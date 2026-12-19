@@ -1,4 +1,4 @@
-import { RIDGE_BUILD } from '../features/ridge/ridge-build';
+import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
 import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';

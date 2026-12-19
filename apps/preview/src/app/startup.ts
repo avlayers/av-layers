@@ -25,7 +25,7 @@ import { prefersReducedMotion } from '../platform/layout';
 import { localeUnits, readSavedUnits, UNITS_STORAGE_KEY } from '../platform/units';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
-import { RIDGE_BUILD } from '../features/ridge/ridge-build';
+import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 
 
 interface Preferences {

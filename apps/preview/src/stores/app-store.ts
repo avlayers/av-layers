@@ -162,6 +162,10 @@ interface NoticeView {
   readonly basemapDown: boolean;
   /** An airspace tile in view failed to load: the map's blank there is unknown, not clear. */
   readonly airspaceFailed?: boolean;
+  /** The map is zoomed out past where Ridge draws. */
+  readonly ridgeFar?: boolean;
+  /** Ridge's build, hour or a tile in view failed to load. */
+  readonly ridgeFailed?: boolean;
 }
 
 export interface PreviewStore {

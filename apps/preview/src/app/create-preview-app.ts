@@ -14,7 +14,7 @@ import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
 import { CLOUD_PLANE_BYTES } from '../features/lift-map/cloud-base-prep';
 import { scalarLayer } from '../layers/registry';
-import { RIDGE_BUILD } from '../features/ridge/ridge-build';
+import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
@@ -343,7 +343,7 @@ export function createPreviewApp(options: {
         else if (!ridge && RIDGE_BUILD && ctx.intent().ridge) {
           ridge = 'loading';
           void import('../features/ridge/ridge-install').then(({ installRidge }) => {
-            if (!state.destroyed) (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek() })).update(ctx.intent());
+            if (!state.destroyed) (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek(), onFailed: ridgeFailed => writer.notices({ ridgeFailed }) })).update(ctx.intent());
           }, () => { ridge = null; });
         }
       },

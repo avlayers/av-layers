@@ -21,15 +21,15 @@ interface StatusContext {
   readonly resolving: boolean;
   readonly expired: boolean;
   readonly timeZone: string;
-  /** The Field is hidden, so it shows no hour. */
-  readonly fieldHidden?: boolean;
+  /** What shows in place of the Field when it is hidden or Ridge draws: then it shows no hour. */
+  readonly fieldHidden?: string;
 }
 
 /** The timeline status line and tile notice for the raster overlay state. */
 export function overlayNotices(state: OverlayState, ctx: StatusContext): { frameStatus: string; tileError: string } {
   const { displayed, requested, quality, viewLoading, incomplete, replacementFailed } = state;
   const { pendingModel } = ctx;
-  if (ctx.fieldHidden) return { frameStatus: ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : 'Field hidden', tileError: pendingModel ? `Loading ${pendingModel}…` : '' };
+  if (ctx.fieldHidden) return { frameStatus: ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : ctx.fieldHidden, tileError: pendingModel ? `Loading ${pendingModel}…` : '' };
   const pending = requested && (!displayed || displayed.build !== requested.build || displayed.layer !== requested.layer || displayed.frame !== requested.frame);
   const displayedTime = displayed?.build.manifest.frames.find(frame => frame.id === displayed.frame)?.validTime;
   const displayedLabel = displayedTime ? formatZoneTime(Date.parse(displayedTime), ctx.timeZone, 'stamp') : '';
@@ -44,7 +44,7 @@ export function overlayNotices(state: OverlayState, ctx: StatusContext): { frame
 /** The overlay's status line and tile notice, derived from the store on each read. */
 export function overlayStatus(view: View): { frameStatus: string; tileError: string } {
   const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
-  return overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible });
+  return overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible ? 'Field hidden' : view.intent.value.ridge ? 'Ridge' : undefined });
 }
 
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */

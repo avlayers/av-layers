@@ -5,33 +5,31 @@ import { WindDataSource } from '@av/client/wind';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Services } from '../../app/services';
 import type { MapChannel } from '../../channels/channel';
-import { scalarLayer } from '../../layers/registry';
 import type { PreviewStore } from '../../stores/app-store';
 import { sampleStops } from '../../themes/palette';
 import { installRidgeField } from './ridge-field';
-import { RIDGE_BUILD } from './ridge-build';
+import { CLIMB } from './ridge-key';
+import { RIDGE_BUILD } from './ridge-release';
 
 export { ridgeLegend } from './ridge-key';
 
-/** Net climb at the ramp's top (m/s): Climb's range, so one colour means one climb on both Fields. */
-const RAMP_TOP_MPS = 5;
-
 /** Draws while Ridge is picked and the Field switch is on, unless peek or Glide (`glide`) hides the Field. */
-export function installRidge({ map, apiBaseUrl, view, services, glide }: {
-  map: MapLibreMap; apiBaseUrl: string; view: PreviewStore['view']; services: Services; glide: () => boolean;
+export function installRidge({ map, apiBaseUrl, view, services, glide, onFailed }: {
+  map: MapLibreMap; apiBaseUrl: string; view: PreviewStore['view']; services: Services; glide: () => boolean; onFailed: (failed: boolean) => void;
 }): MapChannel {
-  const stops = scalarLayer('thermal-velocity')!.stops.stone, ramp = new Uint8Array(256 * 4), active = signal(false);
-  for (let i = 0; i < 256; i++) sampleStops(stops, i / 255 * RAMP_TOP_MPS, ramp, i * 4);
+  // One colour means one net climb on Climb and Ridge.
+  const top = CLIMB.range[1], ramp = new Uint8Array(256 * 4), active = signal(false);
+  for (let i = 0; i < 256; i++) sampleStops(CLIMB.stops.stone, i / 255 * top, ramp, i * 4);
+  const wind = new WindDataSource(apiBaseUrl, { cache: services.windCache, request: services.forecastScheduler.request, budget: services.preparationBudget, priority: 'foreground' });
   const stop = installRidgeField({
-    map, apiBaseUrl, ridgeBuild: RIDGE_BUILD, active, ramp, rampTopMps: RAMP_TOP_MPS,
+    map, apiBaseUrl, ridgeBuild: RIDGE_BUILD, active, ramp, rampTopMps: top, onFailed, wind,
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     frame: computed(() => view.forecast.value.selectedFrame),
-    wind: new WindDataSource(apiBaseUrl, { cache: services.windCache, request: services.forecastScheduler.request, budget: services.preparationBudget, priority: 'foreground' }),
     field: new FieldMapSource({ ...services.mapSource })
   });
   return {
     update() { const intent = view.intent.value; active.value = intent.ridge && intent.liftVisible && !intent.peeking && !glide(); },
     clear() {},
-    destroy: stop
+    destroy() { stop(); wind.dispose(); }
   };
 }

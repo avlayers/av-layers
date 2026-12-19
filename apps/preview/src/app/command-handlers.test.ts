@@ -1,6 +1,5 @@
 import { expect, it, vi } from 'vitest';
 
-vi.mock('../features/ridge/ridge-build', () => ({ RIDGE_BUILD: 'ridge-v2-test' }));
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { ChannelView } from '../channels/channel';
 import { createHistoryController } from '../features/navigation/history-controller';
@@ -14,6 +13,8 @@ import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import type { WindWiring } from './wind-wiring';
+
+vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_MIN_ZOOM: 9 }));
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();

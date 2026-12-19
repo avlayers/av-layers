@@ -17,6 +17,7 @@ import { TermTip } from '../../ui/term-tip';
 
 const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
 import { useEffect, useState } from 'preact/hooks';
+import { ridgeStatus } from '../ridge/ridge-status';
 
 interface KeyProps {
   readonly build: PinnedBuild | null;
@@ -296,7 +297,7 @@ function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clo
     disabled: controlsDisabled(forecast), opacity: intent.opacity, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
-  if (intent.ridge && !overlay) return { ...props, ridge: true, layer: null, linesNote: null, onShowConvergence: undefined, fieldNote: '', model: ridge ?? null };
+  if (intent.ridge && !overlay) return { ...props, ridge: true, layer: null, linesNote: null, onShowConvergence: undefined, fieldNote: ridgeStatus(store) ?? '', model: ridge ?? null };
   return { ...props, model: overlay ? null : cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible) };
 }
 

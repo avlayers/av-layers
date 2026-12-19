@@ -7,7 +7,8 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
-import { RIDGE_BUILD } from '../features/ridge/ridge-build';
+import { RIDGE_BUILD } from '../features/ridge/ridge-release';
+import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
 import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, ROW_FIELDS } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
@@ -96,8 +97,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
   const expert = FIELDS.filter(field => !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId[];
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
-  // Ridge draws on Climb's colours.
-  const climb = RIDGE_BUILD && forecast.build && available('thermal-velocity') ? legendModel(forecast.build, 'thermal-velocity', intent.units, intent.theme) : null;
+  const ridgeNote = ridgeStatus(store);
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       {expert.map(field => {
@@ -115,9 +115,9 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
       })}
       {RIDGE_BUILD ? (
         <button type="button" class="more-row more-field" data-field="ridge" aria-pressed={intent.ridge} title="Ridge lift 50 m AGL" disabled={disabled}
-          onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); onClose(); } }}>
+          aria-description={ridgeNote ?? undefined} onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); onClose(); } }}>
           <Glyph id="terrain" width={20} height={20} /><span class="more-row-label">Ridge</span>
-          {climb ? <span class="more-field-ramp" style={{ '--swatch-bg': spectrumGradientCss(climb.stops) }} aria-hidden="true" /> : null}
+          <span class="more-field-ramp" style={{ '--swatch-bg': climbGradient }} aria-hidden="true" />
         </button>
       ) : null}
       <div class="more-divider" role="separator" />

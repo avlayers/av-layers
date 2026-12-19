@@ -5,6 +5,7 @@ import { fixture } from '../app/services';
 import { convergenceLayer, fieldOf, FIELDS, ROW_FIELDS } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
@@ -29,8 +30,8 @@ const drawsNothing = (store: PreviewStore): string =>
 
 /** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden or draws nothing in view. */
 export function ClockRamp({ store }: { store: PreviewStore }) {
-  const intent = store.view.intent.value, fill = fieldRamp(store, intent.ridge ? 'thermal-velocity' : intent.requestedLayer ?? 'lift');
-  return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking && !drawsNothing(store) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+  const intent = store.view.intent.value, fill = intent.ridge ? climbGradient : fieldRamp(store, intent.requestedLayer ?? 'lift');
+  return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking && !(intent.ridge ? ridgeStatus(store) : drawsNothing(store)) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
 /**
@@ -45,7 +46,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = intent.ridge ? undefined : FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
-  const nothing = drawsNothing(store);
+  const nothing = drawsNothing(store), layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
   const endPress = () => { if (press.current) clearTimeout(press.current.timer); };
@@ -115,10 +116,10 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
-      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && (!available(expert) || nothing) ? '' : undefined}
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={(expert && (!available(expert) || nothing)) || (intent.ridge && ridgeStatus(store)) ? '' : undefined}
         aria-label={intent.ridge ? 'Layers · Ridge' : expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert || intent.ridge ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
-        {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
+        {expert || intent.ridge ? <span class="sh-ramp" style={layersRamp ? { '--swatch-bg': layersRamp } : undefined} aria-hidden="true" /> : null}
       </button>
     </div>
   );

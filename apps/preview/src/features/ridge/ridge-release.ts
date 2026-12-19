@@ -4,3 +4,5 @@
  * tiles still being written.
  */
 export const RIDGE_BUILD: string = 'ridge-v2-fa356a37-20261218T2343Z';
+/** Ridge paints map tiles z9–11 and shows from half a zoom below. */
+export const RIDGE_MIN_ZOOM = 9, RIDGE_MAX_ZOOM = 11;
