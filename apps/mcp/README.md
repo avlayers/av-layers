@@ -5,7 +5,6 @@ Cloudflare Worker serving the forecast to AI assistants over the
 `https://mcp.windmark.app/mcp` as a remote MCP server; no key.
 
 ```sh
-pnpm --filter @av/mcp dev        # http://127.0.0.1:8787/mcp, reads the API service binding
 pnpm test apps/mcp
 pnpm --filter @av/mcp build      # bundle cap 667,000 B
 ```
@@ -35,7 +34,10 @@ A tool call reads the API over the `API` service binding and passes the
 caller's `CF-Connecting-IP`, so the API's per-address rate limits apply. Each
 API request is one unit. The `Budget` Durable Object ([budget.ts](src/budget.ts))
 refuses a call once the month, the UTC day, or the caller's share of the day is
-spent; the assistant gets a tool error saying so. Units cost at most $2 per
+spent; the assistant gets a tool error saying so. Calls running at once all
+pass the check, so a cap overshoots by at most their API requests (200 each).
+Hosted assistants call from their platform's addresses, so their users share
+one address's day share and rate limit: the price of keyless access. Units cost at most $2 per
 million (Worker requests and CPU on both Workers, R2 reads, the ledger calls),
 so the owner's $20 a month is 9,000,000 production units and 1,000,000 staging
 units. Production starts at 4,500,000 until usage is measured.
@@ -53,6 +55,6 @@ units. Production starts at 4,500,000 until usage is measured.
 
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
-`AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call; a
-failed check rolls it back. Production answers on the `mcp.windmark.app` custom
+`AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
+failed check rolls it back and warns; the release stays green. Production answers on the `mcp.windmark.app` custom
 domain, staging on `windy-av-mcp-staging` at workers.dev.

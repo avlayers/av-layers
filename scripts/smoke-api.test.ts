@@ -630,7 +630,7 @@ describe('MCP deployment', () => {
 
   it('passes a deploy that lists its tools and reads a forecast, or has spent its allowance', async () => {
     await check(fake({ content: [{ type: 'text', text: '{}' }] }));
-    await check(fake({ isError: true, content: [{ type: 'text', text: 'The free AV Layers assistant allowance for today is used up' }] }));
+    await check(fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }));
   });
 
   it('fails a stale deploy or a forecast read error', async () => {

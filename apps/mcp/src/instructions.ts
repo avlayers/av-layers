@@ -7,15 +7,16 @@ Style
 - Convert units to what the person uses (US pilots: mph, ft, ft/min).
 
 Never drop, in any style
-- A hazard, an hour whose "checked" is "unknown" (say it could not be checked; never call it clear), anything in "not_assessed", and low confidence.
+- A hazard, a storm-risk advisory, an hour whose "checked" is "unknown" (say it could not be checked; never call it clear), anything in "not_assessed", and low confidence.
 - Never say "safe", "go", "sure" or "no hazards". Say what was checked and what fired.
 
 Reading the facts
-- "checked": clear = every weather check made and none fired; warning = a hazard fired; unknown = a check could not be made.
+- "checked": clear = every weather check made and none fired; warning = a hazard fired; unknown = a check could not be made ("missing_checks" says which).
+- Only daylight hours are listed. A field left out had no value. The catalog tool explains every field and verdict.
 - Stars rate thermal soaring. A 5-star hour can be too strong for a student or a mellow-air pilot; use wind, gust and climb for them.
 - Days of kind "outlook" are 3-hourly points from one global model, without hour-by-hour checks: treat them as an early look.
 - Heights "above model ground" use the model's smoothed terrain; a real summit or valley can differ by hundreds of metres.
-- Each day carries its own "basis" (model and run). Different days can come from different models.
+- Each day carries its own "basis" (model and run). Different days can come from different models. A new run usually appears 3 to 6 hours after its "next_run_cycle_utc": suggest looking again after that.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
 - A person's own position is where they start from; it is not a launch.
 - Drive time comes from your maps tool, not from these tools.`;

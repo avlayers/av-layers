@@ -586,15 +586,20 @@ export async function runOperation(command: string): Promise<void> {
   // The MCP Worker calls the API Worker just deployed and links to the app's public origin.
   const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const mcpUrl = mcpOrigin(cloud.targetEnv, cloud.apiBaseUrl);
-  await deployApi(cloud.targetEnv, {
+  // Pilots never reach this Worker through the app: a failed MCP deploy warns and leaves the release green.
+  const mcpDeployed = await deployApi(cloud.targetEnv, {
     live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => FIRST_DEPLOY.test(String(error)) ? 'first-deploy' as const : 'unknown' as const),
     available: async () => new Map(),
     deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
     verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId }),
     rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }
+  }).then(() => true, (error: unknown) => {
+    console.log(`::warning title=MCP Worker deploy failed::${(error as Error).message}`);
+    return false;
   });
-  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl}, ${mcpUrl}/mcp and ${pagesUrls.join(', ')}`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nMCP: ${mcpUrl}/mcp\n\nPages: ${pagesUrls.join(', ')}\n`);
+  const mcpLine = mcpDeployed ? `${mcpUrl}/mcp` : `${mcpUrl}/mcp (deploy failed)`;
+  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl}, ${mcpLine} and ${pagesUrls.join(', ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nMCP: ${mcpLine}\n\nPages: ${pagesUrls.join(', ')}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

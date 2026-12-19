@@ -35,6 +35,7 @@ describe('point', () => {
     const link = new URL(first.app_url);
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
     expect(new URL(first.latest_url).searchParams.has('run')).toBe(false);
+    expect(first.hours.every(hour => hour.local_time! >= '06:00' && hour.local_time! <= '19:00')).toBe(true);
     expect(rest.some(day => day.kind === 'outlook')).toBe(true);
     const outlook = rest.find(day => day.kind === 'outlook');
     if (outlook?.kind !== 'outlook') throw new Error('no outlook day');
@@ -76,10 +77,24 @@ describe('server', () => {
   it('answers a call with structured content, and a spent allowance as a tool error', async () => {
     const call = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 1 } } };
     const { result } = await read(await handler().fetch(rpc(call)));
-    expect(result.isError).toBeFalsy();
+    expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
     expect(result.structuredContent.days[0].kind).toBe('map');
     const refused = await read(await handler(true).fetch(rpc(call)));
     expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
+  });
+
+  it('keeps a 7-day answer small enough to compare several places', async () => {
+    const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7 } } };
+    const { result } = await read(await handler().fetch(rpc(call)));
+    expect(result.content[0].text.length).toBeLessThan(40_000);
+    expect(result.content[0].text).not.toContain('null');
+  });
+
+  it('rejects a run without its model', async () => {
+    const call = { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'point', arguments: { ...place, run: build.manifest.buildId } } };
+    const { result } = await read(await handler().fetch(rpc(call)));
+    expect(result).toMatchObject({ isError: true });
+    expect(result.content[0].text).toContain('run needs model');
   });
 
   it('rejects arguments outside the schema', async () => {

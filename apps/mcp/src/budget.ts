@@ -1,6 +1,7 @@
 /**
  * The spend cap. Every API request a tool makes (retries included) is one unit, charged after the call; a call is refused
- * once the month, the UTC day or the caller's share of the day is spent. Caps are Worker vars (`wrangler.json`), and
+ * once the month, the UTC day or the caller's share of the day is spent. Calls running at once all pass the check, so a
+ * cap can overshoot by their API requests. Caps are Worker vars (`wrangler.json`), and
  * [README](../README.md#spend-cap) owns how units map to money.
  */
 export interface Caps { readonly month: number; readonly day: number; readonly ipShare: number }
@@ -45,8 +46,11 @@ export class Ledger {
   }
 }
 
+/** Every refusal names it; the deploy check passes a spent allowance by it. */
+export const ALLOWANCE_SPENT = 'free AV Layers assistant allowance';
+
 export const REFUSAL_TEXT: Record<Refusal, string> = {
-  month: 'The free AV Layers assistant allowance for this month is used up. The app still has every forecast',
-  day: 'The free AV Layers assistant allowance for today is used up. It resets at 00:00 UTC; the app still has every forecast',
-  caller: 'This connection used its share of today\'s free AV Layers assistant allowance. It resets at 00:00 UTC; the app still has every forecast'
+  month: `This month's ${ALLOWANCE_SPENT} is used up. The app still has every forecast`,
+  day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC; the app still has every forecast`,
+  caller: `Today's ${ALLOWANCE_SPENT} for this network address is used up. It resets at 00:00 UTC; the app still has every forecast`
 };

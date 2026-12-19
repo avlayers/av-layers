@@ -37,7 +37,8 @@ function basis(build: PinnedBuild, now: number) {
     cycle_utc: manifest.cycle,
     age_hours: Math.round((now - cycleMs) / 360_000) / 10,
     late: lateRun(manifest.model, manifest.cycle, now),
-    next_cycle_utc: next === null ? null : new Date(next).toISOString(),
+    /** The next run's cycle time: its forecast appears hours later. */
+    next_run_cycle_utc: next === null ? null : new Date(next).toISOString(),
     star_method: manifest.descriptors.layers['star-rating']?.methodId ?? null,
     attribution: product?.attribution ?? null
   };
@@ -68,11 +69,10 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     step: mapFrame ? 'hourly-map' as const : 'outlook' as const,
     checked: stars ? checkedHour(stars) : 'unknown' as const,
     stars: stars?.status === 'valid' ? stars.stars : null,
-    hazard: stars?.status === 'hazard',
     limit: stars?.limit ?? null,
     hazards: stars?.hazards.map(hazard => hazard.id) ?? [],
     advisories: stars?.advisories ?? [],
-    missing_checks: stars ? stars.missing : ['reason'],
+    missing_checks: stars?.missing ?? [],
     ...(mapFrame ? {} : { not_assessed: ['launch-gust', 'hourly-steps'] }),
     wind: { from_deg: round(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
     wind_750m_above_model_ground: card.aloft ? { from_deg: round(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
@@ -158,27 +158,27 @@ export async function pointForecast(api: Api, request: PointRequest, options: { 
     if (!classified) return { ...base, kind: 'out_of_horizon' as const };
     if (classified.kind === 'dropped') return { ...base, kind: 'dropped' as const, note: 'too few daytime hours in this run to rate the day' };
     const indices = [...classified.map, ...classified.tail].sort((a, b) => a - b);
-    const hours = indices.map(index => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id)));
     const figure = dayStars(indices.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!) })), timeZone);
+    // Night hours decide nothing and would triple the answer: only daylight hours are listed.
     const light = siteDay(date, timeZone, place);
-    const held = indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length;
-    const noon = frames[indices.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? indices[0]!]!;
+    const daylight = indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime)));
+    const hours = daylight.map(index => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id)));
+    const linkHour = frames[daylight.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? daylight[0] ?? indices[0]!]!;
     return {
       ...base,
       kind: classified.kind,
       stars: figure,
       ...(classified.kind === 'outlook' && typeof figure === 'number' ? { stars_shown_as: wholeStars(figure) } : {}),
-      partial: held < expectedDaylight(light, build),
+      partial: daylight.length < expectedDaylight(light, build),
       hours,
-      app_url: appUrl(options.appOrigin, build.manifest.model, place, noon.validTime, build.manifest.buildId),
-      latest_url: appUrl(options.appOrigin, build.manifest.model, place, noon.validTime, null)
+      app_url: appUrl(options.appOrigin, build.manifest.model, place, linkHour.validTime, build.manifest.buildId),
+      latest_url: appUrl(options.appOrigin, build.manifest.model, place, linkHour.validTime, null)
     };
   });
 
   return {
     now_utc: new Date(now).toISOString(),
     place: { lat: place.lat, lon: place.lon, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: today(now, timeZone) },
-    heights: 'Heights are metres above sea level (msl) or above the model\'s smoothed ground, which can sit far from a real summit or valley floor.',
     not_assessed: NOT_ASSESSED,
     days
   };
@@ -245,7 +245,12 @@ export async function catalogAnswer(api: Api, place: Place | null, options: { no
     verdicts: {
       stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Not a rating for ridge soaring or for calm student air.',
       checked: 'clear: every weather check was made and none fired. warning: a hazard fired. unknown: at least one check could not be made, so never read it as clear.',
-      hazards: 'Checks that fired: storm, storm-ring/storm-nearby, showers, gusts, rain, wind-low (strong low-level wind), wind-aloft, and others named by the run.',
+      hazards: 'Ids of the checks that fired in the hour; any one makes it a warning hour.',
+      advisories: 'Cautions short of a hazard: unstable (lively air), storm-risk (storms possible nearby or later), wet. Always pass storm-risk on.',
+      limit: 'The factor that capped the hour\'s stars.',
+      missing_checks: 'Checks that could not be made this hour; why an hour reads unknown.',
+      no_lift: 'No usable thermals this hour.',
+      sheared: 'Thermals are weak for the wind shear in the lifting layer and get torn up. Shear above the top of lift is not checked.',
       outlook: 'Days past every hourly map are GFS 3-hourly point frames: rated with stars and storm, without the launch gust or hourly steps.'
     }
   };

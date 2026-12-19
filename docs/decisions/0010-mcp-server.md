@@ -24,6 +24,10 @@ anyone can spend the owner's Cloudflare bill.
 
 - The API bundle, its routes and its rate limits are unchanged.
 - Each tool call costs two Durable Object calls besides its API reads.
+- Hosted assistants share their platform's addresses, so their users share one
+  address's day share and rate limit.
+- Concurrent calls pass the check together: a cap overshoots by at most their
+  API requests.
 - Answers use model ground; terrain-corrected heights wait for a server DEM
   decoder.
 

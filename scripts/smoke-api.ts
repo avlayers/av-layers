@@ -10,6 +10,7 @@ import { readBoundedBody } from '../apps/batch/src/http-body.js';
 import { connectFailure } from '../apps/batch/src/retriable.js';
 import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ALLOWANCE_SPENT } from '../apps/mcp/src/budget.js';
 
 function invariant(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -431,6 +432,6 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
     const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) })
       .parse(await mcpCall(options.origin, 'tools/call', { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } }, options));
     const text = call.content[0]?.text ?? '';
-    if (call.isError && !/allowance/.test(text)) throw new Error(`point failed: ${text.slice(0, 200)}`);
+    if (call.isError && !text.includes(ALLOWANCE_SPENT)) throw new Error(`point failed: ${text.slice(0, 200)}`);
   }, options);
 }

@@ -203,7 +203,8 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    before rolling back the Worker; if Pages recovery is ambiguous or fails,
    leaves the compatible Worker in place.
 5. Deploys the [MCP Worker](../apps/mcp/README.md#deploy) and checks its
-   health, tool list and one forecast call; a failed check rolls it back.
+   health, tool list and one forecast call; a failed check rolls it back and
+   warns.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next green

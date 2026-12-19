@@ -28,10 +28,10 @@ export class Budget extends DurableObject {
 let refusedUntil = 0, refusedWith: Refusal = 'day';
 const RECHECK_MS = 60_000;
 
-function caps(env: Env): Caps {
-  const caps = { month: Number(env.AV_MCP_MONTHLY_UNITS), day: Number(env.AV_MCP_DAILY_UNITS), ipShare: Number(env.AV_MCP_IP_SHARE || '0.34') };
-  if (!(caps.month > 0 && caps.day > 0 && caps.ipShare > 0 && caps.ipShare <= 1)) throw new Error('MCP spend caps are not configured');
-  return caps;
+function config(env: Env): { caps: Caps; appOrigin: string } {
+  const caps = { month: Number(env.AV_MCP_MONTHLY_UNITS), day: Number(env.AV_MCP_DAILY_UNITS), ipShare: Number(env.AV_MCP_IP_SHARE) };
+  if (!(caps.month > 0 && caps.day > 0 && caps.ipShare > 0 && caps.ipShare <= 1) || !URL.canParse(env.AV_APP_ORIGIN)) throw new Error('MCP caps or app origin are not configured');
+  return { caps, appOrigin: env.AV_APP_ORIGIN };
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -45,7 +45,7 @@ export default {
     const caller = request.headers.get('cf-connecting-ip') ?? 'local';
     if (request.method === 'POST' && !(await env.CALL_LIMITER.limit({ key: caller })).success) return json({ error: 'Too many requests' }, 429);
 
-    const limits = caps(env), ledger = env.BUDGET.get(env.BUDGET.idFromName('ledger'));
+    const { caps: limits, appOrigin } = config(env), ledger = env.BUDGET.get(env.BUDGET.idFromName('ledger'));
     const gate = async <T>(work: (api: ApiClient) => Promise<T>) => {
       const now = Date.now();
       const refusal = now < refusedUntil ? refusedWith : await ledger.check(caller, limits, now);
@@ -61,7 +61,7 @@ export default {
       }
     };
     const handler = createMcpHandler(() => createServer({
-      appOrigin: env.AV_APP_ORIGIN,
+      appOrigin,
       now: Date.now,
       gate
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: 65_536 });

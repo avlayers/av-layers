@@ -21,12 +21,17 @@ const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from 
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** One forecast day or the column: loose so new facts can land without breaking clients. */
-const POINT_OUT = z.object({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), heights: z.string(), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
+const POINT_OUT = z.object({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
-const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().nullable() });
+const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
+/** A run belongs to one model: `run` needs `model`. */
+const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
+const PINNED = { message: 'run needs model: name the model the run belongs to', path: ['run'] };
 
-function result<T extends object>(value: T) {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> };
+/** Fields without a value are left out: a 7-day answer stays small enough to compare several places. */
+function result(value: object) {
+  const text = JSON.stringify(value, (_key, field: unknown) => field === null ? undefined : field);
+  return { content: [{ type: 'text' as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 const message = (error: unknown) => error instanceof Error && error.name !== 'Error' ? `${error.name}: ${error.message}` : error instanceof Error ? error.message : 'The forecast could not be read';
@@ -34,7 +39,7 @@ const message = (error: unknown) => error instanceof Error && error.name !== 'Er
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS });
-  const run = async <T extends object>(work: (api: ApiClient) => Promise<T>) => {
+  const run = async (work: (api: ApiClient) => Promise<object>) => {
     try {
       const outcome = await deps.gate(work);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
@@ -59,7 +64,7 @@ export function createServer(deps: ToolDeps): McpServer {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
       model: MODEL.optional(), run: RUN.optional()
-    }),
+    }).refine(pinned, PINNED),
     outputSchema: POINT_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => pointForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
@@ -67,7 +72,7 @@ export function createServer(deps: ToolDeps): McpServer {
   server.registerTool('column', {
     title: 'Sounding at a place',
     description: 'The air column above one place at one hour: temperature, dew point and wind by height, model ground height, top of lift and climb. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding.',
-    inputSchema: z.object({ lat: LAT, lon: LON, time: z.string().datetime({ offset: true }).describe('The hour, ISO 8601 with offset'), model: MODEL.optional(), run: RUN.optional() }),
+    inputSchema: z.object({ lat: LAT, lon: LON, time: z.string().datetime({ offset: true }).describe('The hour, ISO 8601 with offset'), model: MODEL.optional(), run: RUN.optional() }).refine(pinned, PINNED),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
