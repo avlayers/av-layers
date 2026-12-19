@@ -28,7 +28,7 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
   const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: (workerError ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
   const map = {
     getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, getCenter: () => ({ lng: 0, lat: 45 }),
-    getSource: () => undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
+    getSource: () => sources.length ? { setTiles(tiles: string[]) { sources.push(tiles[0]!); } } : undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
     addLayer() {}, getLayer: () => undefined, removeLayer() {}, removeSource() {}, getStyle: () => ({ layers: [] }),
     on(event: string, listener: () => void) { if (event === 'style.load') styleLoad = listener; }, off() {}
   } as unknown as MapLibreMap;
@@ -109,11 +109,29 @@ describe('ridge field', () => {
       expect(test.loads()).toBe(2);
       expect(test.sources).toHaveLength(1);
       offline = false;
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(29_999);
+      expect(test.sources).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      // setTiles makes the map ask for every tile in view again.
       expect(test.sources).toHaveLength(2);
+      expect(test.failed).toEqual([true, false]);
       await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
       expect(test.loads()).toBe(4);
       expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('drops the retry when the hour changes first', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const test = harness([], { fieldError: true });
+      test.ready();
+      await test.tile(10, 512, 340);
+      test.frame.value = test.frames[1]!;
+      const shown = test.sources.length;
+      vi.advanceTimersByTime(30_000);
+      expect(test.sources).toHaveLength(shown);
       test.stop();
     } finally { vi.useRealTimers(); }
   });
