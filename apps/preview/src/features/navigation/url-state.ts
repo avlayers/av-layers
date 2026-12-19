@@ -45,6 +45,7 @@ export function previewQuery(search: string, offline: boolean) {
     theme: parseMapTheme(theme),
     // `field` shows or hides the selected Field; `lift` is its name in older links.
     liftVisible: parseFlag(params.get('field') ?? params.get('lift')),
+    ridge: params.get('ridge') === '1',
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
@@ -81,6 +82,7 @@ export function previewUrl(pathname: string, state: {
   validTime?: string | null;
   theme?: MapTheme;
   liftVisible?: boolean;
+  ridge?: boolean;
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
@@ -108,6 +110,7 @@ export function previewUrl(pathname: string, state: {
   if (state.validTime) params.set('t', state.validTime);
   if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
   if (state.liftVisible === false) params.set('field', '0');
+  if (state.ridge) params.set('ridge', '1');
   // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');

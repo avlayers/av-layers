@@ -1,7 +1,7 @@
 # Ridge lift Field: research and plan
 
 Research and a reviewed plan for a ridge lift map Field, dated 2026-12-17.
-Nothing here is built. [#995](https://github.com/avlayers/av-layers/issues/995)
+The Field is in Layers (build order step 2). [#995](https://github.com/avlayers/av-layers/issues/995)
 tracks the Field; [#332](https://github.com/avlayers/av-layers/issues/332)
 keeps the launch verdict.
 
@@ -98,13 +98,12 @@ cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
 fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
-**Wind (client).** Per pixel, the model wind at ground plus height, read from
-the MSL wind levels of v6 frames (`WIND_MSL_HEIGHTS`, linear between levels).
-Below the model's ground the lowest AGL wind is used; older frames read
-unknown. New code: an MSL wind sampler and the tile loader. Reused from glide
-reach: the worker pattern and image-source drawing. The Field gets a
-client-only id `ridge` and its own line in the
-[memory budget](../decisions/0004-raster-stays-on-maplibre.md).
+**Wind (client).** The 50 m wind is the model's 10 m and 100 m AGL wind,
+on a log profile between them (z0 cancels), on a 17 × 17 lattice per map tile (the approach wind
+linear theory wants). The 10 m gust and the stable-air class come from their
+map fields on the same lattice. A worker fetches and decodes response tiles
+and paints 512 px map tiles at z9–11
+([ridge-field.ts](../../apps/preview/src/features/ridge/ridge-field.ts)).
 
 **What the Field draws.**
 
@@ -115,24 +114,31 @@ client-only id `ridge` and its own line in the
   are not drawn or read (Perdigão could not confirm them).
 - **Lee:** a hatch, no number, where the 50 m plane sinks at least 0.15 × the
   wind and that wind is at least 15 km/h, extended downwind 5 × the local
-  relief (capped at 10 km, read across tile seams). It never switches off.
+  relief (capped at 10 km, read across tile seams). It draws by day like the rest of the Field.
 - **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
   hazard) or the model's 10 m gust at or above 44 km/h (the stars' gust
   hazard).
-- **Unknown:** missing wind, a frame without MSL levels, or no terrain tile. A
-  missing gust reads unknown only where the wind alone is not already too
-  strong.
-- **Order:** unknown over too strong over lee over colour; three hatch patterns
-  distinct from each other and from the "elsewhere" hatch, checked at 320 px,
-  zoom 9 to 10 and in glare.
-- Daylight, rain and storm masks as every Field, running to sunset. Wind arrows
-  stay drawable on top.
-- **Key:** the ramp, the three hatch swatches labelled `Lee`, `Too strong` and
-  `Unknown`, and `50 m · sink 1.2 m/s`, following the [UI text](../../AGENTS.md#ui-text)
+- **Unknown:** missing wind, a stored terrain tile or map tile that failed to
+  load, a steep face (owner decision 7), a missing gust where the wind alone
+  is not already too strong, and unbuilt tiles beyond 70° (no ocean there
+  to explain them).
+- **Clear:** sea, ground with under 30 m of relief (except lee carried onto
+  it), and night: the Field runs to sunset. Too strong and stable air hatch
+  only ground with relief. Rain and storms draw over it from the Rain
+  overlay.
+- **Order:** night and flat ground outside lee are clear; then unknown data;
+  on ground with relief, too strong, then a missing gust; then lee; then
+  stable air, a steep face and colour;
+  four hatch patterns (crossed two-tone, one diagonal, level lines, dots),
+  checked at 320 px, zoom 9 to 10 and in glare.
+- **Key:** the ramp, the hatch swatches labelled `too strong ≥ 36 km/h · gust 44`,
+  `lee`, `inversion` and `unknown`, and `50 m AGL · sink 1.2 m/s`, in the
+  pilot's units; `Ridge` and `inversion` open their `ⓘ` terms, following the [UI text](../../AGENTS.md#ui-text)
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 
-**Point Card line.** `Ridge +0.5 m/s`, with the wind used
+**Point Card line** (follows the Layers Field, before the dock step).
+`Ridge +0.5 m/s`, with the wind used
 (`W 25 km/h at 50 m`) in the line's detail. No top: Perdigão could not
 confirm the 150 and 300 m planes, the case the validation bar below fixed in
 advance. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
@@ -151,7 +157,8 @@ reached 7.4 m/s of approach wind, so the strong limit is a short
 extrapolation. Coastal stable onshore flow is hatched unless the land side
 mixes, until pilot truth says otherwise. Model nights are often too well
 mixed, and an isobaric level well above 100 m thins a shallow inversion: both
-make the hatch under-fire.
+make the hatch under-fire. An unknown class, or a build without the field
+(runs before the bits shipped), draws no hatch.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
@@ -321,6 +328,13 @@ Bars are fixed before any result is seen.
    forecast net climb at or above 0 where pilots held height. False alarms:
    forecast at or above 0.5 m/s on a face pilots sled down that hour. Bar: catch
    at least 70%, false alarms at most 10%, on at least 100 beats.
+   Pilot truth also checks the hatches pilots would argue with: the stable-air
+   rule on glass-off evenings and stable onshore coastal days (and the hours
+   with no stable-air class, which draw no inversion hatch); strong colour at
+   30 to 36 km/h, where crest speed-up can blow a paraglider back (a strong
+   band, or the too-strong test on crest wind, if beats show it); and gusty
+   hours under 44 km/h (a gust-spread test, which the stars do not use
+   either).
 3. **Wind honesty.** Every result carries the forecast wind error at the nearest
    station, so each miss is labelled terrain or wind.
 
@@ -332,8 +346,8 @@ Bars are fixed before any result is seen.
    time with the relief plane; licence check; physics validation;
    view-independence test (same point, two tilings, same value, including a lee
    crossing a tile seam).
-2. **Client Field, in Layers.** Wind multiply in a worker, hatches, key, Point
-   Card line, before and after renders at 320 px and desktop, phone timing.
+2. **Client Field, in Layers.** Wind multiply in a worker, hatches, key; then the
+   Point Card line, before and after renders at 320 px and desktop, phone timing.
 3. **Pilot truth study**, then Ridge takes Climb's place in the dock.
 4. **Offline packs** carry response tiles ([#1008](https://github.com/avlayers/av-layers/issues/1008)).
 5. **Only if validation asks:** crest speed-up planes for the

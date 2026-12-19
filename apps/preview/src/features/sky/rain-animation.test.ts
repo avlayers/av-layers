@@ -10,7 +10,7 @@ import { RainAnimator } from './rain-animator';
 import { buildRainContourGeoJson } from './rain-contours';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { buildViewportSpawnDistribution, rainVisualProfileForMmh } from './rain-spawn';
-import { cloudRasterBeforeId, rainCuffBeforeId, weatherContourBeforeId } from './sky-layer-order';
+import { cloudRasterBeforeId, rainCuffBeforeId, ridgeBeforeId, weatherContourBeforeId } from './sky-layer-order';
 import { scaleAdaptiveSampleBox, synopticFieldCoversView, type SynopticField } from './synoptic-sampler';
 
 // Midpoints of the light (first) and squall (sixth) rain bands, in mm/h.
@@ -45,9 +45,13 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     const fakeMap = { getLayer: (id: string) => (layers.has(id) ? { id } : undefined) };
     expect(cloudRasterBeforeId(fakeMap as never)).toBe('waterway');
     expect(rainCuffBeforeId(fakeMap as never)).toBe('waterway');
+    expect(ridgeBeforeId(fakeMap as never)).toBe('waterway');
     expect(weatherContourBeforeId(fakeMap as never)).toBe('aero-strip');
     layers.add('av-rain-cuff');
     expect(cloudRasterBeforeId(fakeMap as never)).toBe('av-rain-cuff');
+    expect(ridgeBeforeId(fakeMap as never)).toBe('av-rain-cuff');
+    layers.add('av-sky-clouds');
+    expect(ridgeBeforeId(fakeMap as never)).toBe('av-sky-clouds');
   });
 
   it('preserves dual-polarity outer casing + inner rim contrast in every theme', () => {

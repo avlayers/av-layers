@@ -37,6 +37,16 @@ export const TERMS = {
     plain: 'Strongest expected climb rate in a thermal after subtracting a typical glider sink rate.',
     group: 'Lift & sky'
   },
+  ridge: {
+    label: 'Ridge',
+    plain: 'Wind pushed up a slope, at 50 m after a glider’s sink. A face behind another ridge may overstate lift; steep faces read unknown; hills under 30 m stay blank.',
+    group: 'Lift & sky'
+  },
+  inversion: {
+    label: 'Inversion',
+    plain: 'Stable air near the ground: light and moderate wind may flow around hills instead of rising over them.',
+    group: 'Lift & sky'
+  },
   'cloud-base': {
     label: 'Cloud base',
     plain: 'Altitude where rising thermal air cools enough to form flat-bottomed cumulus clouds.',

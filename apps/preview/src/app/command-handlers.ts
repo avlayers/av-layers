@@ -1,3 +1,4 @@
+import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
 import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
@@ -102,7 +103,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     return center ? (live.wind?.groundAt?.(center.lat, center.lng) ?? null) : null;
   };
   const showLayer = (
-    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible'>>,
+    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible' | 'ridge'>>,
     mode: 'push' | 'replace' = 'replace',
     afterIntent?: () => void
   ): void => {
@@ -207,6 +208,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         {
           customLayer: validatedCustomLayer(ctx.build(), layer),
           requestedLayer: layer,
+          ridge: false,
           ...(overlays ? overlayIntent(overlays) : {}),
           ...(windChanged ? { windVisible: overlays!.wind } : {})
         },
@@ -217,6 +219,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const last = asRowField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
     },
+    selectRidge() { if (RIDGE_BUILD) showLayer({ ridge: true }); },
     hint(text, tone = 'info') {
       writer.notices({ hint: text, hintTone: tone });
       if (hintTimer !== null) clearTimeout(hintTimer);

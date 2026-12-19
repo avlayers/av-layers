@@ -18,6 +18,12 @@ describe('previewQuery', () => {
     expect(state.windHeight).not.toBeNull();
   });
 
+  it('round-trips Ridge', () => {
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 0, lon: 0, zoom: 9, ridge: true });
+    expect(previewQuery(url.slice(url.indexOf('?')), false).ridge).toBe(true);
+    expect(previewQuery('?ridge=0', false).ridge).toBe(false);
+  });
+
   it('uses stored preferences only when the URL omits them', () => {
     expect(previewQuery('', false).units).toBeNull();
     expect(previewQuery('?units=metric', false).units).toBe('metric');
