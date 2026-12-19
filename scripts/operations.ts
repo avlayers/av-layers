@@ -231,7 +231,7 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
     await deployApi(environment, { ...steps, available: async () => new Map() });
     return true;
   } catch (error) {
-    const message = (error as Error).message.replaceAll(/[\r\n]+/g, ' ');
+    const message = (String((error as Error).message ?? '') || String(error) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
     console.log(`::warning title=MCP Worker deploy failed::${message}`);
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mcp_failed=${message.slice(0, 500)}\n`);
     return false;

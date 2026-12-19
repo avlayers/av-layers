@@ -847,6 +847,7 @@ describe('API deployment', () => {
     expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'healthz not ready']);
     expect(error.mock.calls.flat().join('\n')).toMatch(/failed twice: lost gfs[\s\S]*rolling the Worker back[\s\S]*rollback failed: healthz not ready/);
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 });
 
@@ -869,11 +870,15 @@ describe('MCP deploy', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = join(mkdtempSync(join(tmpdir(), 'mcp-')), 'output');
+    vi.stubEnv('GITHUB_OUTPUT', output);
     await expect(deployMcp('production', failing)).resolves.toBe(false);
     expect(calls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toBe('mcp_failed=tools missing: point\n');
     expect(log).toHaveBeenCalledWith('::warning title=MCP Worker deploy failed::tools missing: point');
     await expect(deployMcp('production', steps(async () => {}, 'unknown').steps)).resolves.toBe(false);
     await expect(deployMcp('staging', steps(async () => {}).steps)).resolves.toBe(true);
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 });
