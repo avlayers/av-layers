@@ -96,11 +96,11 @@ function Terrain({ id, units, launch, ground, model }: {
   );
 }
 
-/** The model's smoothed ground stands in for the point's (or with `forecast`, the forecast CBL sits on model ground without valid `siteTerrain`). */
+/** The model's ground stands in for the point's (or with `forecast`, the shown ground is not the valid `siteTerrain` the forecast's AGL heights stand on). */
 export const modelGround = (
-  point: { readonly site?: { readonly altitude?: number } | null; readonly elevationModel?: boolean; readonly series?: { readonly siteTerrain?: { readonly status: string } | null } | null },
+  point: { readonly site?: { readonly altitude?: number } | null; readonly elevationM?: number | null; readonly elevationModel?: boolean; readonly series?: { readonly siteTerrain?: { readonly status: string; readonly elevationM: number | null } | null } | null },
   forecast?: boolean
-): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && point.series.siteTerrain?.status !== 'valid'));
+): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && (point.series.siteTerrain?.status !== 'valid' || point.series.siteTerrain.elevationM !== point.elevationM)));
 
 export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;

@@ -607,6 +607,12 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   expect(card()).not.toContain('AGL');
   expect(card()).toContain('Model ground');
   expect(card()).toContain('1,213');
+  // Fine-grid siteTerrain: AGL heights only while the shown ground is that siteTerrain.
+  const siteTerrain = { status: 'valid', elevationM: 1490 };
+  store.writer.point({ elevationM: 1490, series: { layers: [], frames: [], siteTerrain } as never });
+  expect(card()).toContain('219 m <span class="point-ref">AGL');
+  store.writer.point({ elevationM: 1508 });
+  expect(card()).not.toContain('AGL');
 });
 
 it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {
