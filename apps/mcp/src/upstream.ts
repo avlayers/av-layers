@@ -18,7 +18,7 @@ export class UpstreamUnreachableError extends TypeError {}
  * `CF-Connecting-IP`; Cloudflare sets that header on internet requests, so only this Worker can set it, and it passes the
  * caller's address on, which keeps the API's per-address limits in force for assistant traffic.
  */
-export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter): ApiClient {
+export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter, origin = 'https://api.internal'): ApiClient {
   const fetchImpl: typeof fetch = (input, init) => {
     if (meter.closed || meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
     meter.units++;
@@ -30,5 +30,6 @@ export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter): Ap
       throw new UpstreamUnreachableError('Network connection lost', { cause: error });
     });
   };
-  return new ApiClient({ baseUrl: 'https://api.internal', fetchImpl });
+  // The binding ignores the host; the API's public origin keeps its cache keys shared with the app's reads.
+  return new ApiClient({ baseUrl: origin, fetchImpl });
 }

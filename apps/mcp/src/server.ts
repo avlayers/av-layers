@@ -73,7 +73,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain and cloud. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
-      date: z.iso.date().optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
+      date: z.iso.date().refine(date => date < '9000', 'not a forecast date').optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
       detail: z.enum(['hours', 'day']).optional().describe('hours (default) lists each daytime hour; day gives the summaries only'),
       model: MODEL.optional(), run: RUN.optional()

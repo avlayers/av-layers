@@ -25,5 +25,6 @@ describe('config', () => {
     expect(config({ ...good, AV_MCP_IP_SHARE: 'x' })).toBeNull();
     expect(config({ ...good, AV_MCP_MONTHLY_UNITS: 'Infinity' })).toBeNull();
     expect(config({ ...good, AV_APP_ORIGIN: '' })).toBeNull();
+    expect(config({ ...good, AV_APP_ORIGIN: 'mailto:x' })).toBeNull();
   });
 });

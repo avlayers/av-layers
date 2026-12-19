@@ -21,6 +21,14 @@ const RECHECK_MS = 60_000, MAX_REMEMBERED = 10_000;
  */
 export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: string; appOrigin: string; waitUntil: (promise: Promise<unknown>) => void; now?: () => number; refused?: Remembered }) {
   const { ledger, caps, caller } = options, now = options.now ?? Date.now, refused = options.refused ?? isolateRefusals;
+  const remember = (refusal: Refusal, at: number) => {
+    if (refused.size >= MAX_REMEMBERED) refused.clear();
+    // Read again after a minute: holds of calls in flight return, and caps may be raised.
+    // Never past the reset the refusal text names: the next UTC day, or month.
+    const day = new Date(at);
+    const reset = refusal === 'month' ? Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1) : Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
+    refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: Math.min(at + RECHECK_MS, reset) });
+  };
   return async <T>(work: (meter: Meter) => Promise<T>): Promise<{ value: T } | { refused: string }> => {
     const at = now();
     const seen = [refused.get('month'), refused.get('day'), refused.get(`caller:${caller}`)].find(entry => entry && entry.until > at);
@@ -28,11 +36,8 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
       .catch((error: unknown) => { throw new LedgerUnavailableError('Spend ledger unavailable', { cause: error }); });
     if ('refused' in hold) {
       const refusal = hold.refused;
-      if (refused.size >= MAX_REMEMBERED) refused.clear();
-      // Read again after a minute: holds of calls in flight return, and caps may be raised.
-      // Never past the reset the refusal text names: the next UTC day, or month.
-      const day = new Date(at), reset = refusal === 'month' ? Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1) : Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
-      refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: Math.min(at + RECHECK_MS, reset) });
+      // Only the ledger's own answer is remembered: a remembered one renewing itself would never ask again.
+      if (!seen) remember(refusal, at);
       return { refused: `${REFUSAL_TEXT[refusal]}. The app has every forecast: ${options.appOrigin}` };
     }
     const meter: Meter = { units: 0, closed: false };

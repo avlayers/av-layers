@@ -13,5 +13,5 @@ export interface CapVars {
 export function config(env: CapVars): { caps: Caps; appOrigin: string } | null {
   const caps = { month: Number(env.AV_MCP_MONTHLY_UNITS), day: Number(env.AV_MCP_DAILY_UNITS), ipShare: Number(env.AV_MCP_IP_SHARE) };
   const fits = Number.isSafeInteger(caps.month) && Number.isSafeInteger(caps.day) && caps.ipShare > 0 && caps.ipShare <= 1 && caps.day * caps.ipShare >= MAX_UPSTREAM_REQUESTS && caps.month >= caps.day;
-  return fits && URL.canParse(env.AV_APP_ORIGIN ?? '') ? { caps, appOrigin: new URL(env.AV_APP_ORIGIN).origin } : null;
+  return fits && URL.canParse(env.AV_APP_ORIGIN ?? '') && new URL(env.AV_APP_ORIGIN).origin !== 'null' ? { caps, appOrigin: new URL(env.AV_APP_ORIGIN).origin } : null;
 }

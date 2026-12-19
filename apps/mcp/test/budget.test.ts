@@ -80,6 +80,27 @@ describe('Ledger', () => {
     expect(await storage.get('d:2026-12-19')).toBe(3);
   });
 
+  it('charges a reserve from a clock behind the ledger\'s day to that day', async () => {
+    const storage = memory(), ledger = new Ledger(storage);
+    await ledger.reserve('a', caps, 1, day2);
+    const behind = await ledger.reserve('b', caps, 2, Date.parse('2026-12-18T23:59:58Z')) as { hold: string };
+    await ledger.settle('b', 2, behind.hold, Date.parse('2026-12-18T23:59:58Z'));
+    await ledger.flush();
+    expect(storage.keys()).toEqual(['c:2026-12-19:a', 'c:2026-12-19:b', 'd:2026-12-19', 'm:2026-12']);
+  });
+
+  it('gives back a lapsed hold from a day already over to the month only', async () => {
+    const storage = memory(), ledger = new Ledger(storage);
+    await ledger.reserve('a', caps, 10, Date.parse('2026-12-18T23:58:00Z'));
+    const b = await ledger.reserve('b', caps, 10, Date.parse('2026-12-19T00:00:01Z')) as { hold: string };
+    await ledger.settle('b', 3, b.hold, Date.parse('2026-12-19T00:00:01Z'));
+    await ledger.flush();
+    await ledger.reserve('c', caps, 1, Date.parse('2026-12-19T00:04:00Z'));
+    await ledger.flush();
+    expect(storage.keys()).toEqual(['c:2026-12-19:b', 'c:2026-12-19:c', 'd:2026-12-19', 'm:2026-12']);
+    expect(await storage.get('m:2026-12')).toBe(3);
+  });
+
   it('prunes earlier days a page at a time, also past a page', async () => {
     const storage = memory();
     await storage.put(Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [`c:2026-12-18:ip${i}`, 1])));
@@ -144,14 +165,5 @@ describe('flushSchedule', () => {
     schedule.changed();
     expect(setAlarm).toHaveBeenCalledTimes(4);
     vi.restoreAllMocks();
-  });
-
-  it('charges a reserve from a clock behind the ledger\'s day to that day', async () => {
-    const storage = memory(), ledger = new Ledger(storage);
-    await ledger.reserve('a', caps, 1, day2);
-    const behind = await ledger.reserve('b', caps, 2, Date.parse('2026-12-18T23:59:58Z')) as { hold: string };
-    await ledger.settle('b', 2, behind.hold, Date.parse('2026-12-18T23:59:58Z'));
-    await ledger.flush();
-    expect(storage.keys()).toEqual(['c:2026-12-19:a', 'c:2026-12-19:b', 'd:2026-12-19', 'm:2026-12']);
   });
 });

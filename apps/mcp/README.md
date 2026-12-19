@@ -18,8 +18,9 @@ curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'acc
 A 2025-era request must accept both `application/json` and
 `text/event-stream` (else 406), and its answer, `initialize` and JSON-RPC
 errors included, comes as one `data: {...}` server-sent event. 2026-07-28
-requests (which also send `Mcp-Method`, and `Mcp-Name` on `tools/call`) and
-HTTP-level rejections answer as plain JSON.
+requests and HTTP-level rejections answer as plain JSON; a hand-written client
+is simplest on the 2025 framing above, since 2026-07-28 also needs the
+`Mcp-Method`/`Mcp-Name` headers and a `_meta` envelope on every request.
 
 ## Tools
 

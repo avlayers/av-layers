@@ -231,9 +231,10 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
       available: async () => new Map(),
       live: async () => { const live = await steps.live(); previous = typeof live === 'object' ? live.version : null; return live; },
       deploy: () => steps.deploy().catch(async (error: unknown) => {
-        // Failed before going live (a build or sign-in error): nothing to check or roll back.
+        // Failed before going live (a build or sign-in error, also when the status read fails the same way): the
+        // version live before, or none on a first deploy, is still live, so there is nothing to check or roll back.
         const live = await steps.live().catch(() => 'unknown' as const);
-        if (typeof live === 'object' && live.version === previous) throw error;
+        if (typeof live === 'object' ? live.version === previous : true) throw error;
         deployError = error;
       })
     });
@@ -630,8 +631,8 @@ export async function runOperation(command: string): Promise<void> {
       console.warn(`MCP deployment: no live Worker version read (${String(error)})`);
       return 'unknown' as const;
     }),
-    deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
-    // Each check stops within 4 minutes, so a hung Worker or domain rolls back well inside the job's timeout.
+    deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`, '--var', `AV_API_ORIGIN:${new URL(cloud.apiBaseUrl).origin}`]); },
+    // Each of the two checks stops within 4 minutes, so a hung Worker or domain rolls back well inside the job's timeout.
     verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId, retries: 6, signal: AbortSignal.timeout(4 * 60_000) }),
     rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }
   });

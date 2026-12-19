@@ -902,6 +902,13 @@ describe('MCP deploy', () => {
     await expect(deployMcp('production', { ...early, deploy: async () => { earlyCalls.push('deploy'); throw new Error('auth failed'); } })).resolves.toBe(false);
     expect(earlyCalls).toEqual(['deploy']);
     expect(readFileSync(output, 'utf8')).toContain('mcp_failed=auth failed\n');
+    for (const live of ['first-deploy', 'unknown'] as const) {
+      const { calls: firstCalls, steps: first } = steps(async () => { throw new Error('unreached'); }, live);
+      const reads = [live === 'first-deploy' ? live : { version: 'v1' } as const, live];
+      await expect(deployMcp('staging', { ...first, live: async () => reads.shift()!, deploy: async () => { firstCalls.push('deploy'); throw new Error(`no token ${live}`); } })).resolves.toBe(false);
+      expect(firstCalls).toEqual(['deploy']);
+      expect(readFileSync(output, 'utf8')).toContain(`mcp_failed=no token ${live}\n`);
+    }
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

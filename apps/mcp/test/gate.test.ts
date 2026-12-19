@@ -25,6 +25,21 @@ describe('spendGate', () => {
     expect(calls.settle.mock.calls.map(call => call[1])).toEqual([3, 2, 1]);
   });
 
+  it('asks the ledger again a minute after its refusal, however often it is called meanwhile', async () => {
+    let now = at, release = () => {};
+    const { calls, gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    const held = [gate('a')(() => running), gate('a')(() => running)];
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    now = at + 50_000;
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    release();
+    await Promise.all(held);
+    now = at + 61_000;
+    calls.reserve.mockClear();
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+    expect(calls.reserve).toHaveBeenCalled();
+  });
+
   it('forgets a caller refusal at 00:00 UTC, as its text says', async () => {
     let now = Date.parse('2026-12-18T23:59:30Z'), release = () => {};
     const { gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
@@ -126,13 +141,13 @@ describe('upstreamClient', () => {
     const seen: (string | null)[] = [];
     let attempts = 0;
     const api = { fetch: async (request: Request) => {
-      seen.push(request.headers.get('cf-connecting-ip'));
+      seen.push(`${new URL(request.url).origin} ${request.headers.get('cf-connecting-ip')}`);
       if (attempts++ === 0) throw new Error('internal error; reference = abc');
       return Response.json({ models: [] });
     } } as unknown as Fetcher;
     const meter = { units: 0, closed: false };
-    expect(await upstreamClient(api, '203.0.113.7', meter).catalog()).toEqual([]);
-    expect([seen, meter.units]).toEqual([['203.0.113.7', '203.0.113.7'], 2]);
+    expect(await upstreamClient(api, '203.0.113.7', meter, 'https://api.example').catalog()).toEqual([]);
+    expect([seen, meter.units]).toEqual([['https://api.example 203.0.113.7', 'https://api.example 203.0.113.7'], 2]);
   });
 
   it('makes no request once the call is settled or past its limit', async () => {

@@ -13,6 +13,8 @@ export interface Env extends CapVars {
   readonly BUDGET: DurableObjectNamespace<Budget>;
   readonly CALL_LIMITER: RateLimit;
   readonly AV_DEPLOYMENT_ID?: string;
+  /** The API's public origin, passed by the deploy so reads share the API's caches. */
+  readonly AV_API_ORIGIN?: string;
 }
 
 /** How long ledger counts wait in memory before they are written. */
@@ -54,7 +56,7 @@ export default {
     const handler = createMcpHandler(() => createServer({
       appOrigin,
       now: Date.now,
-      gate: work => spend(meter => work(upstreamClient(env.API, ip, meter)))
+      gate: work => spend(meter => work(upstreamClient(env.API, ip, meter, env.AV_API_ORIGIN && URL.canParse(env.AV_API_ORIGIN) ? new URL(env.AV_API_ORIGIN).origin : undefined)))
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: MAX_BODY_BYTES,
       // The SDK warns on every request that json mode drops mid-call notifications (none are sent); its errors are logged.
       logger: { warn: () => {}, debug: () => {} }, onerror: error => console.error('MCP handler', String(error)) });
