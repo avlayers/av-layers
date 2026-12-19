@@ -73,6 +73,13 @@ describe('declarative workflows', () => {
     expect(smoke.some(run => run.includes('pnpm smoke:resume'))).toBe(true);
   });
 
+  it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
+    const jobs = record(workflow('deploy.yml').jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
+    expect(steps(deploy).find(step => step.run === 'pnpm operations deploy')?.id).toBe('release');
+    expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
+    expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
+  });
+
   it('pins every uv --with package to one version', () => {
     const dir = new URL('../.github/workflows/', import.meta.url);
     const text = readdirSync(dir).filter(name => name.endsWith('.yml')).map(name => readFileSync(new URL(name, dir), 'utf8')).join('\n');

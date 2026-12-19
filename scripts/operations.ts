@@ -572,6 +572,8 @@ export async function runOperation(command: string): Promise<void> {
     }
   });
   if (!deployed) return;
+  // deploy.yml's alert closes the deploy-failure issue only on a run that released and passed its `/healthz` check.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'deployed=true\n');
   console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pagesUrls.join(', ')}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pagesUrls.join(', ')}\n`);
 }
