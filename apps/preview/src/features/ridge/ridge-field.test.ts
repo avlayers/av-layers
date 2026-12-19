@@ -20,12 +20,12 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][], { styleReady = true, workerError = false, fieldError = false as boolean | (() => boolean) } = {}) {
+function harness(stored: readonly [number, number][], { styleReady = true, workerError = false as boolean | (() => boolean), fieldError = false as boolean | (() => boolean) } = {}) {
   const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
   const frame = signal<string | null>(frames[0]!), jobs: RidgeJob[] = [];
   let resolveWind: (value: 'ready') => void = () => {};
   const windReady = new Promise<'ready'>(resolve => { resolveWind = resolve; });
-  const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: (workerError ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
+  const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: ((typeof workerError === 'function' ? workerError() : workerError) ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
   const map = {
     getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, getCenter: () => ({ lng: 0, lat: 45 }),
     getSource: () => sources.length ? { setTiles(tiles: string[]) { sources.push(tiles[0]!); } } : undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
@@ -155,6 +155,24 @@ describe('ridge field', () => {
       test.healWind();
       await test.tile(10, 512, 340);
       expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
+  it('keeps the notice for a failed tile when an unrelated load comes back whole', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
+    vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+    try {
+      let broken = true;
+      const test = harness([], { workerError: () => broken });
+      test.ready();
+      await test.tile(10, 512, 340);
+      vi.advanceTimersByTime(30_000);
+      broken = false;
+      // Japan is outside the loaded box: a whole load of its own.
+      await test.tile(10, 896, 404);
+      expect(test.failed).toEqual([true]);
       test.stop();
     } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });

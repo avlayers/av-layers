@@ -126,8 +126,8 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     retry = setTimeout(() => {
       retry = undefined;
       if (key !== shownKey) return;
-      if (hour?.key === key && hour.lost) hour.stale = true;
-      retrying = true;
+      // Only a retry that brings a load of its own may clear the notice when that load comes back whole.
+      if (!loading && (hour?.key !== key || hour.lost)) { if (hour?.key === key) hour.stale = true; retrying = true; }
       restyle();
     }, RETRY_MS);
   };
