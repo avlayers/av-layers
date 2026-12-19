@@ -221,6 +221,23 @@ export async function deployApi(environment: Environment, steps: ApiDeploySteps)
   }
 }
 
+/**
+ * Deploys the MCP Worker like the API (`deployApi`). Pilots never reach it through the app, so a failure (a check that
+ * rolled back, a failed rollback, a first deploy with nothing to roll back to, no live version read) warns, sets the
+ * `mcp_failed` step output the deploy workflow files an issue from, and leaves the release green.
+ */
+export async function deployMcp(environment: Environment, steps: Omit<ApiDeploySteps, 'available'>): Promise<boolean> {
+  try {
+    await deployApi(environment, { ...steps, available: async () => new Map() });
+    return true;
+  } catch (error) {
+    const message = (error as Error).message.replaceAll(/[\r\n]+/g, ' ');
+    console.log(`::warning title=MCP Worker deploy failed::${message}`);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mcp_failed=${message.slice(0, 500)}\n`);
+    return false;
+  }
+}
+
 type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
 
 interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
@@ -586,16 +603,11 @@ export async function runOperation(command: string): Promise<void> {
   // The MCP Worker calls the API Worker just deployed and links to the app's public origin.
   const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const mcpUrl = mcpOrigin(cloud.targetEnv, cloud.apiBaseUrl);
-  // Pilots never reach this Worker through the app: a failed MCP deploy warns and leaves the release green.
-  const mcpDeployed = await deployApi(cloud.targetEnv, {
+  const mcpDeployed = await deployMcp(cloud.targetEnv, {
     live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => FIRST_DEPLOY.test(String(error)) ? 'first-deploy' as const : 'unknown' as const),
-    available: async () => new Map(),
     deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
     verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId }),
     rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }
-  }).then(() => true, (error: unknown) => {
-    console.log(`::warning title=MCP Worker deploy failed::${(error as Error).message}`);
-    return false;
   });
   const mcpLine = mcpDeployed ? `${mcpUrl}/mcp` : `${mcpUrl}/mcp (deploy failed)`;
   console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl}, ${mcpLine} and ${pagesUrls.join(', ')}`);

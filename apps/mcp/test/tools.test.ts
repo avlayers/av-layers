@@ -35,7 +35,8 @@ describe('point', () => {
     const link = new URL(first.app_url);
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
     expect(new URL(first.latest_url).searchParams.has('run')).toBe(false);
-    expect(first.hours.every(hour => hour.local_time! >= '06:00' && hour.local_time! <= '19:00')).toBe(true);
+    // Daylight plus the 06:00-21:00 the day's stars cover, so a hazard after an early sunset is listed.
+    expect(first.hours.map(hour => hour.local_time)).toEqual(Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, '0')}:00`));
     expect(rest.some(day => day.kind === 'outlook')).toBe(true);
     const outlook = rest.find(day => day.kind === 'outlook');
     if (outlook?.kind !== 'outlook') throw new Error('no outlook day');
@@ -86,7 +87,9 @@ describe('server', () => {
   it('keeps a 7-day answer small enough to compare several places', async () => {
     const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7 } } };
     const { result } = await read(await handler().fetch(rpc(call)));
-    expect(result.content[0].text.length).toBeLessThan(40_000);
+    // Bounded per listed hour, so summer days with more hourly-map days stay in proportion.
+    const hours = result.structuredContent.days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
+    expect(result.content[0].text.length / hours).toBeLessThan(650);
     expect(result.content[0].text).not.toContain('null');
   });
 

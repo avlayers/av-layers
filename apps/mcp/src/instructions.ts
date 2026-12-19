@@ -12,7 +12,7 @@ Never drop, in any style
 
 Reading the facts
 - "checked": clear = every weather check made and none fired; warning = a hazard fired; unknown = a check could not be made ("missing_checks" says which).
-- Only daylight hours are listed. A field left out had no value. The catalog tool explains every field and verdict.
+- Hours from 06:00 to 21:00 local (and any daylight outside that) are listed. A field left out had no value; no_lift and sheared appear only when true. The catalog tool explains every field and verdict.
 - Stars rate thermal soaring. A 5-star hour can be too strong for a student or a mellow-air pilot; use wind, gust and climb for them.
 - Days of kind "outlook" are 3-hourly points from one global model, without hour-by-hour checks: treat them as an early look.
 - Heights "above model ground" use the model's smoothed terrain; a real summit or valley can differ by hundreds of metres.

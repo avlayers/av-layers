@@ -29,6 +29,7 @@ jobs:
     environment: ${{ inputs.environment || 'production' }}
     outputs:
       airspace_stale: ${{ steps.airspace.outputs.stale }}
+      mcp_failed: ${{ steps.deploy.outputs.mcp_failed }}
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET_ENV: ${{ inputs.environment || 'production' }}
@@ -49,13 +50,14 @@ jobs:
         id: airspace
         run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
       - name: Run deploy
+        id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm operations deploy
   # One open issue per fault: opened (assigned to the pusher) on the first failed deploy, or the first green one serving
-  # stale airspace (an older release than the newest, or past 21 days); commented on while it lasts; closed by the next
-  # green deploy without it. GitHub notifies the assignee and repository watchers.
+  # stale airspace (an older release than the newest, or past 21 days) or with a failed MCP Worker deploy; commented on
+  # while it lasts; closed by the next green deploy without it. GitHub notifies the assignee and repository watchers.
   alert:
     needs: [verify, deploy]
     if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}
@@ -68,6 +70,7 @@ jobs:
       FAILED: ${{ contains(needs.*.result, 'failure') }}
       SUCCEEDED: ${{ needs.verify.result == 'success' && needs.deploy.result == 'success' }}
       AIRSPACE_STALE: ${{ needs.deploy.outputs.airspace_stale }}
+      MCP_FAILED: ${{ needs.deploy.outputs.mcp_failed }}
       ACTOR: ${{ github.actor }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -93,3 +96,5 @@ jobs:
           stale=; [ "$SUCCEEDED" = true ] && [ -n "$AIRSPACE_STALE" ] && stale="Deploy of \`$GITHUB_SHA\` serves airspace $AIRSPACE_STALE: $RUN_URL"
           track 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED"
           track 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED"
+          mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` left the MCP Worker on its previous version or undeployed ($MCP_FAILED): $RUN_URL"
+          track 'fix(api-ops): MCP deploy failing' "$mcp" "$SUCCEEDED"

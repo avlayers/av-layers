@@ -1,5 +1,5 @@
 import {
-  ApiClient, checkedHour, classifyForecastDays, dayStars, expectedDaylight, lateRun, localMs, nextDay, pointCardValues, pointHourStars,
+  ApiClient, checkedHour, classifyForecastDays, dayStars, daytime, expectedDaylight, lateRun, localMs, nextDay, pointCardValues, pointHourStars,
   resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild, type PointFrame
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -81,8 +81,8 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     ceiling_is_cloudbase: card.cloudBase,
     ...(card.dryTopMslM !== undefined ? { dry_top_msl_m: round(card.dryTopMslM) } : {}),
     climb_mps: round(card.climbMps, 1),
-    no_lift: card.noLift,
-    sheared: card.sheared ?? false,
+    ...(card.noLift ? { no_lift: true } : {}),
+    ...(card.sheared ? { sheared: true } : {}),
     rain_mm_h: round(value(frame, 'precip-rate'), 1),
     rain_window_h: card.precipWindowH ?? null,
     cloud_total_pct: round(value(frame, 'cloud-cover-total'))
@@ -159,9 +159,9 @@ export async function pointForecast(api: Api, request: PointRequest, options: { 
     if (classified.kind === 'dropped') return { ...base, kind: 'dropped' as const, note: 'too few daytime hours in this run to rate the day' };
     const indices = [...classified.map, ...classified.tail].sort((a, b) => a - b);
     const figure = dayStars(indices.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!) })), timeZone);
-    // Night hours decide nothing and would triple the answer: only daylight hours are listed.
+    // Night hours decide nothing and would triple the answer: listed are daylight and the 06:00-21:00 the day's stars cover.
     const light = siteDay(date, timeZone, place);
-    const daylight = indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime)));
+    const daylight = indices.filter(index => { const ms = Date.parse(frames[index]!.validTime); return light.daylight(ms) || daytime(ms, timeZone); });
     const hours = daylight.map(index => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id)));
     const linkHour = frames[daylight.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? daylight[0] ?? indices[0]!]!;
     return {
@@ -169,7 +169,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: { 
       kind: classified.kind,
       stars: figure,
       ...(classified.kind === 'outlook' && typeof figure === 'number' ? { stars_shown_as: wholeStars(figure) } : {}),
-      partial: daylight.length < expectedDaylight(light, build),
+      partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
       hours,
       app_url: appUrl(options.appOrigin, build.manifest.model, place, linkHour.validTime, build.manifest.buildId),
       latest_url: appUrl(options.appOrigin, build.manifest.model, place, linkHour.validTime, null)

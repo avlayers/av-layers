@@ -17,7 +17,7 @@ const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)] as [s
   .describe('auto (default) picks the model the app would for each day; name one only when asked');
 const LAT = z.number().min(-90).max(90).describe('Latitude, degrees');
 const LON = z.number().min(-180).max(180).describe('Longitude, degrees');
-const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer\'s basis.run, to read that exact run');
+const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer\'s basis.run, to read that exact run; give that basis.model as model too');
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** One forecast day or the column: loose so new facts can land without breaking clients. */
@@ -28,9 +28,9 @@ const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.loose
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
 const PINNED = { message: 'run needs model: name the model the run belongs to', path: ['run'] };
 
-/** Fields without a value are left out: a 7-day answer stays small enough to compare several places. */
+/** Empty fields (null, []) are left out: a 7-day answer stays small enough to compare several places. */
 function result(value: object) {
-  const text = JSON.stringify(value, (_key, field: unknown) => field === null ? undefined : field);
+  const text = JSON.stringify(value, (_key, field: unknown) => field === null || (Array.isArray(field) && !field.length) ? undefined : field);
   return { content: [{ type: 'text' as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
