@@ -98,8 +98,10 @@
   .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
-  /* The chosen Field, and an active Clouds or Precip overlay, open their key: a caret says so. */
+  /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
   .sh-dock-btn[data-key]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
+  /* An active Clouds or Precip button's caret corner, reaching past the dock's edge for a thumb: the rest of the button toggles. */
+  .sh-key-hit { position: absolute; top: -12px; right: 0; width: min(22px, 50%); height: 24px; }
   .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
   /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
   @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } .model-res-badge { display: none; } }
@@ -358,6 +360,8 @@
   /* Stars on their way: dimmed and still. Every pan sets them loading, and an animation as wide as the tape would redraw the screen each frame under the moving map. */
   .ck[data-stars="loading"] :is(.ck-ribbon, .ck-lane) { opacity: .5; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
+  /* Storm-risk hours keep their stars' colour under Glide's storm cross-hatch along the top. */
+  .ck-storm-hours { position: absolute; top: 0; height: 40%; background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px); }
   .ck-nowmark[hidden] { display: none; }
   /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */
   .ck[data-stars="unavailable"] :is(.ck-ribbon, .ck-lane) { background: none; box-shadow: none; outline: 1px dashed var(--av-text-faint); outline-offset: -1px; }
@@ -404,7 +408,7 @@
   @media (forced-colors: active) {
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
-    .ck-hazard { border: 1px solid currentcolor; box-sizing: border-box; }
+    :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; box-sizing: border-box; }
     .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
   @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }

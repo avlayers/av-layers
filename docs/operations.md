@@ -179,7 +179,10 @@ deploys only on manual dispatch.
 gh workflow run deploy.yml --ref main -f environment=staging
 ```
 
-Pushes to `main` deploy production automatically. CI and deploys run on 4 vCPU
+Pushes to `main` deploy production automatically, one run at a time. A run
+that `main` has moved past still deploys its green commit unless production's
+`/healthz` already serves that commit or a later one, so a red newer commit
+never strands it and production never moves back. CI and deploys run on 4 vCPU
 x64 [RunsOn](https://runs-on.com) runners (x64 for pinned `rasterio 1.4.3`);
 fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 
@@ -202,8 +205,9 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    leaves the compatible Worker in place.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
-assigned to the pusher; later failures comment on it and the next green
-production deploy closes it. A green deploy serving stale airspace (below)
+assigned to the pusher; later failures comment on it and the next production
+deploy that releases and passes its checks closes it. A run that skips its
+release closes nothing. A green deploy serving stale airspace (below)
 does the same with `fix(airspace): deploy serving stale airspace`.
 
 Manual early withdrawal of a build also requires purging its tile path from

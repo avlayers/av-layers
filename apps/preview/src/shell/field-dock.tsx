@@ -35,8 +35,8 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
 
 /**
  * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain and Layers.
- * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field and active Clouds or
- * Precip buttons open their key.
+ * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key;
+ * Clouds and Precip toggle on any tap but one on an active overlay's caret corner, which opens its key.
  */
 export function FieldDock({ store, commands, loading = null, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
@@ -70,17 +70,19 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
     const tip = away ?? title;
     return (
       <button key={key} id={channel.id} type="button" class="sh-dock-btn" data-key={active ? '' : undefined} data-elsewhere={away ? '' : undefined}
-        aria-pressed={active} aria-haspopup={active ? 'dialog' : undefined} aria-busy={state === 'loading' || loading === key || undefined}
-        aria-label={active ? `${title} · key` : title} aria-description={away ?? undefined}
+        aria-pressed={active} aria-busy={state === 'loading' || loading === key || undefined}
+        aria-label={title} aria-description={away ?? undefined}
         title={`${tip} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
         onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
         {...pressHandlers(key, tip, on ? undefined : () => commands.prepareWeatherChannel(key))}
-        onClick={() => {
+        onClick={event => {
           const held = press.current; press.current = null;
           if (held?.shown && held.key === key) return;
-          if (active) onKey(key); else commands.toggleWeatherLayer(key);
+          // An on/off switch keeps its one tap; only its caret corner opens the key (the Field key keeps the legend for keyboards).
+          if (active && (event.target as Element).closest('.sh-key-hit')) onKey(key); else commands.toggleWeatherLayer(key);
         }}>
         <Glyph id={channel.glyph} width={22} height={22} />
+        {active ? <i class="sh-key-hit" title="Key" aria-hidden="true" /> : null}
       </button>
     );
   };

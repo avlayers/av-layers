@@ -515,6 +515,9 @@ it('marks a storm-risk hour beside its stars in a kept slot, and a hazard hour b
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 2], ['f31', 'hazard']]), storms: new Set(['f30', 'f31']), palette, state: 'ready' });
   expect(stars.hasAttribute('data-storm')).toBe(true);
   expect(stars.textContent).toBe('2★');
+  // The tape and the day's lane mark the rated storm hour over its colour; the hazard hour keeps its hatch alone.
+  const ribbon = clock.host.querySelector('.ck-ribbon')!, lane = clock.host.querySelector('.ck-chip[data-day="2026-06-02"] .ck-lane')!;
+  expect([ribbon, lane].map(el => [el.querySelectorAll('.ck-storm-hours').length, el.querySelectorAll('.ck-hazard').length])).toEqual([[1, 1], [1, 1]]);
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, 2 stars, storm risk');
   clock.key('ArrowRight'); clock.run(700);
   expect(stars.hasAttribute('data-storm')).toBe(false);
@@ -522,6 +525,7 @@ it('marks a storm-risk hour beside its stars in a kept slot, and a hazard hour b
   expect(stars.querySelector('.ck-storm')).toBe(glyph);
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 2]]), palette, state: 'ready' });
   expect(stars.hasAttribute('data-storm')).toBe(false);
+  expect(ribbon.querySelector('.ck-storm-hours')).toBeNull();
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 2 stars');
 });
 

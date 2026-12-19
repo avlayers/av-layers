@@ -63,12 +63,21 @@ describe('declarative workflows', () => {
     const deploy = record(workflow('deploy.yml').jobs);
     expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
     expect(record(deploy.deploy).needs).toBe('verify');
+    // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
+    expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
     const smoke = steps(ci.smoke).map(step => String(step.run));
     expect(smoke.some(run => run.includes('pnpm smoke:packs'))).toBe(true);
     expect(smoke.some(run => run.includes('pnpm smoke:resume'))).toBe(true);
+  });
+
+  it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
+    const jobs = record(workflow('deploy.yml').jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
+    expect(steps(deploy).find(step => step.run === 'pnpm operations deploy')?.id).toBe('release');
+    expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
+    expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
   });
 
   it('pins every uv --with package to one version', () => {

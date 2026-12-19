@@ -31,6 +31,8 @@ export interface PointCardState {
 }
 /** `storm`: a rated hour the card marks with a storm (storm risk, a bolt or a storm nearby), which the Clock marks too. */
 export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean; readonly storm?: boolean }
+/** Largest gap (m) between fine-grid `siteTerrain` and the map DEM at which the card measures AGL from `siteTerrain`. */
+const SITE_TERRAIN_AGREES_M = 50;
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, series: null, seriesBuild: null };
 
 function isOutsideDomain(payload: PointSeries | undefined): boolean {
@@ -63,7 +65,7 @@ export interface PointSessionOptions {
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   /** 4-donor bilinear 750 m AGL wind for the card when the map's wind layer holds this build and frame. */
   readonly getAloft?: (build: PinnedBuild, frameId: string, point: GeoPoint) => { mps: number; fromDeg: number } | null | undefined;
-  /** Map DEM ground height (m MSL) at `point` when the forecast carries no `siteTerrain`, or null when unavailable. */
+  /** Map DEM ground height (m MSL) at `point`, or null when unavailable. */
   readonly getDemElevation?: (point: GeoPoint, signal: AbortSignal) => Promise<number | null> | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
@@ -156,13 +158,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   const body = (): HTMLElement | null => options.body();
   const setStatus = (message = ''): void => options.publish.status(message);
 
-  /** Map DEM fallback height for the open point when the forecast carries no valid `siteTerrain`. */
+  /** Map DEM height for the open point. */
   let demElevation: { readonly point: GeoPoint; readonly metres: number } | null = null;
   let demAskedFor: GeoPoint | null = null;
   let demAbort: AbortController | null = null;
   const resetDem = (): void => { demAbort?.abort(); demAbort = null; demElevation = null; demAskedFor = null; };
-  const skipDem = (payload: PointSeries): boolean =>
-    payload.siteTerrain?.status === 'valid' || payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload);
+  const skipDem = (payload: PointSeries): boolean => payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload);
   function activeDemM(context: PointSeriesContext, payload: PointSeries): number | null {
     return !skipDem(payload) && demElevation?.point === context.point ? demElevation.metres : null;
   }
@@ -188,13 +189,15 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       options.publish.elevation(null, null);
       return;
     }
-    if (payload.siteTerrain?.status === 'valid' && payload.siteTerrain.elevationM !== null && Number.isFinite(payload.siteTerrain.elevationM)) {
-      options.publish.elevation(payload.siteTerrain.elevationM, 'terrain');
-      return;
-    }
+    // `siteTerrain` sits on the build's 1-3 km fine grid: it stands as the point's ground only where the map DEM agrees.
+    const siteM = payload.siteTerrain?.status === 'valid' && Number.isFinite(payload.siteTerrain.elevationM) ? payload.siteTerrain.elevationM : null;
     const demM = activeDemM(context, payload);
     if (demM !== null) {
-      options.publish.elevation(demM, 'terrain');
+      options.publish.elevation(siteM !== null && Math.abs(demM - siteM) <= SITE_TERRAIN_AGREES_M ? siteM : demM, 'terrain');
+      return;
+    }
+    if (siteM !== null) {
+      options.publish.elevation(siteM, 'model');
       return;
     }
     for (const frame of payload.frames) {

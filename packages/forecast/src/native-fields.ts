@@ -18,6 +18,7 @@ import type { GridField } from './sampler.js';
 import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
+import { surfaceStabilityPass } from './surface-stability.js';
 import { starRatingPass, type StarTerrain } from './star-rating.js';
 import type { TerrainReference } from './terrain-reference.js';
 
@@ -186,6 +187,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   // The hilltop bit reads the star pass's ridge reference.
   if (cloudBits && cloudField && !stars) throw new Error('Cloud base bits need the star pass');
   const cloud = cloudBits && cloudField ? (cloudField.cloud = new Uint8Array(size)) : undefined;
+  const stability = cloud ? surfaceStabilityPass(frame) : undefined;
   // Each column's output slot, kept for the neighbourhood layers written after every column is read.
   const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
@@ -203,6 +205,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
     convergence?.column(i, input, count);
+    stability?.column(i, input, count);
     const terrain = stars ? stars.pass.terrain(i) : undefined;
     if (cloud && diagnostic) cloud[slot] = cloudBaseBits(diagnostic, daylight, input.terrainM, terrain!.ridgeM);
     if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, terrain!, daylight), stars.model, sunUp));
@@ -230,6 +233,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
       if (!field || slot < 0) return;
       field.values[slot] = value; field.flags[slot] = status;
     });
+    stability?.finish((i, bits) => { const slot = slots![i]!; if (slot >= 0) cloud![slot]! |= bits; });
     const rating = fields['star-rating'], reason = fields['star-rating-reason'], level = fields['storm-level'];
     const rain = frame.precipitationMmPerHour, rainMissing = frame.missing.precipitation;
     stars?.pass.finish((i, result) => {
