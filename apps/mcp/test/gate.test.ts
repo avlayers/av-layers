@@ -25,6 +25,17 @@ describe('spendGate', () => {
     expect(calls.settle.mock.calls.map(call => [call[1], call[2]])).toEqual([[3, 200], [2, 200], [1, 200]]);
   });
 
+  it('forgets a day refusal at 00:00 UTC, as its text says', async () => {
+    let now = Date.parse('2026-12-18T23:59:30Z'), release = () => {};
+    const { gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    const held = [gate('a')(() => running), gate('a')(() => running)];
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    now = Date.parse('2026-12-19T00:00:01Z');
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+    release();
+    await Promise.all(held);
+  });
+
   it('reports an unreachable ledger as a transient failure, running nothing', async () => {
     const { calls, gate } = setup(), work = vi.fn(async () => 'ok');
     calls.reserve.mockRejectedValueOnce(new Error('Durable Object reset'));
@@ -38,7 +49,7 @@ describe('spendGate', () => {
     // Two calls in flight hold 400 of the caller's 500.
     const first = gate('a')(() => running.then(() => 'ok')), second = gate('a')(() => running.then(() => 'ok'));
     const refused = await gate('a')(async () => 'ok');
-    expect(refused).toEqual({ refused: expect.stringContaining('for this network address is used up') });
+    expect(refused).toEqual({ refused: expect.stringContaining('for callers from this network is used up') });
     expect(refused).toEqual({ refused: expect.stringContaining('https://windmark.app') });
     release();
     await Promise.all([first, second]);
@@ -64,6 +75,10 @@ describe('admit', () => {
     expect(callerKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
   });
 
+  it('lets notifications past the rate limit, since they reach no tool', async () => {
+    expect(await admit(post('{"jsonrpc":"2.0","method":"notifications/initialized"}'), limiter(false))).toMatchObject({ body: { method: 'notifications/initialized' } });
+  });
+
   it('passes the parsed message on, and leaves other content types to the SDK\'s 415', async () => {
     expect(await admit(post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'), limiter())).toMatchObject({ body: { method: 'tools/list' } });
     expect(await admit(post('{}', '203.0.113.7', 'text/plain'), limiter())).toEqual({ ip: '203.0.113.7', caller: '203.0.113.7' });
@@ -86,7 +101,7 @@ describe('admit', () => {
   it('answers a limited tool call as a tool error the assistant can read', async () => {
     const limited = (await admit(post('{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"point"}}'), limiter(false))) as Response;
     expect(limited.status).toBe(200);
-    expect(await limited.json()).toMatchObject({ id: 9, result: { isError: true, content: [{ text: expect.stringContaining('Try again in a minute') }] } });
+    expect(await limited.json()).toMatchObject({ id: 9, result: { resultType: 'complete', isError: true, content: [{ text: expect.stringContaining('Try again in a minute') }] } });
   });
 });
 

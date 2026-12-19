@@ -45,7 +45,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === '/healthz') return json({ ok: true, deploymentId: env.AV_DEPLOYMENT_ID ?? null });
-    if (pathname !== '/mcp') return json({ error: 'Not found. The MCP endpoint is /mcp' }, 404);
+    if (pathname.replace(/\/+$/, '') !== '/mcp') return json({ error: 'Not found. The MCP endpoint is /mcp' }, 404);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
 
     const admitted = await admit(request, env.CALL_LIMITER);

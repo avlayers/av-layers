@@ -79,7 +79,9 @@ describe('point', () => {
     const day = answer.days[0];
     if (day?.kind !== 'map') throw new Error('no map day');
     const past = day.hours!.filter(hour => hour.past).map(hour => hour.local_time);
-    expect(past.at(-1)).toBe('12:00');
+    // 12:30 local: the 12:00 hour is still the one the pilot is in.
+    expect(past.at(-1)).toBe('11:00');
+    expect(day).toHaveProperty('stars_rest_of_day');
     expect([...day.summary.clear_hours, ...day.summary.unchecked_hours, ...day.summary.warning_hours].some(time => past.includes(time))).toBe(false);
   });
 

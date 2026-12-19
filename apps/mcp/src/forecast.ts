@@ -67,21 +67,23 @@ const degrees = (deg: number | null | undefined): number | null => deg == null ?
  */
 function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number) {
   const card = pointCardValues(frame, build), stars = card.stars;
-  const verdict = stars ? checkedHour(stars) : 'unknown' as const;
+  // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
+  const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
   return {
     local_time: localTime(Date.parse(frame.validTime), timeZone),
     valid_utc: frame.validTime,
-    ...(Date.parse(frame.validTime) < now ? { past: true } : {}),
+    // The hour the pilot is in stays current until it ends.
+    ...(Date.parse(frame.validTime) + 3_600_000 <= now ? { past: true } : {}),
     ...(mapFrame ? {} : { outlook: true }),
-    checked: !mapFrame && verdict === 'clear' ? 'unknown' as const : verdict,
+    checked: (!mapFrame || edge) && verdict === 'clear' ? 'unknown' as const : verdict,
     stars: stars?.status === 'valid' ? stars.stars : null,
     limit: stars?.limit ?? null,
     hazards: stars?.hazards.map(hazard => hazard.id) ?? [],
     ...(storm && 'level' in storm && storm.level ? { storm_level: storm.level } : {}),
     advisories: stars?.advisories ?? [],
     ...(stars?.lowCloud ? { low_cloud: true } : {}),
-    missing_checks: [...stars ? stars.missing : ['rating'], ...mapFrame ? [] : ['launch-gust']],
+    missing_checks: [...stars ? stars.missing : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
     wind_10m: { from_deg: degrees(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
     wind_750m_above_model_ground: card.aloft ? { from_deg: degrees(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
     lift_top_msl_m: round(card.liftMslM),
@@ -219,11 +221,17 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     const light = siteDay(date, timeZone, place);
     const listed = indices.filter(index => { const ms = Date.parse(frames[index]!.validTime); return light.daylight(ms) || daytime(ms, timeZone); });
     const hours = listed.map(index => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id), now));
+    // Today, the stars of the hours not yet over, beside the whole day's.
+    const ahead = indices.filter(index => Date.parse(frames[index]!.validTime) + 3_600_000 > now);
+    const remaining = ahead.length < indices.length && ahead.length
+      ? dayStars(ahead.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!) })), timeZone) : undefined;
+    const whole = (stars: typeof figure) => classified.kind === 'outlook' && typeof stars === 'number' ? wholeStars(stars) : stars;
     const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? listed[0] ?? indices[0]!]!;
     return {
       ...base,
       kind: classified.kind,
-      stars: classified.kind === 'outlook' && typeof figure === 'number' ? wholeStars(figure) : figure,
+      stars: whole(figure),
+      ...(remaining === undefined ? {} : { stars_rest_of_day: whole(remaining) }),
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
       summary: summary(hours),
       ...(request.detail === 'day' ? {} : { hours }),
@@ -253,8 +261,8 @@ function instant(time: string, timeZone: string): number {
 /** The `column` tool: the hour's sounding at a place as data (`/profile`). */
 export async function columnForecast(api: Api, request: ColumnRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now();
-  const { timeZone } = resolveSiteTimeZone(place.lat, place.lon), validMs = instant(request.time, timeZone);
-  const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone }, requested_utc: new Date(validMs).toISOString() };
+  const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, validMs = instant(request.time, timeZone);
+  const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback }, requested_utc: new Date(validMs).toISOString() };
   const pinned = request.model && request.model !== 'auto' ? request.model : null;
   if (pinned && !covers(pinned, place)) return { ...head, available: false as const, reason: 'that model does not cover this place' };
   let build = pinned ? await pinnedBuild(api, pinned, request.run, options.signal)
@@ -292,13 +300,13 @@ const GLOSSARY = {
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
   summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, storm_risk_hours, low_cloud_hours; the hazards and advisories; max_storm_level and the strongest or highest values.',
-  past: 'The hour is before now_utc (present only when true); the summary leaves it out, the day\'s stars do not.',
+  past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over.',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
   hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain, gusts, wind-low (strong wind in the lowest 500 m), wind-aloft (strong wind above it). Any one makes the hour a warning.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
   low_cloud: 'A low cloud deck over the model\'s ground; it may be valley stratus below a high launch, or cloud on the hill.',
   limit: 'The factor that capped the hour\'s stars.',
-  missing_checks: 'gust, rain, cape, storm, reason, wind-profile: inputs that were missing; rating: the hour has no star rating; launch-gust: an outlook hour has no gust check.',
+  missing_checks: 'gust, rain, cape, storm, reason, wind-profile: inputs that were missing; rating: the hour has no star rating; storm-neighbourhood: the search for storms and showers around the point was cut short at the model\'s edge; launch-gust: an outlook hour has no gust check.',
   wind_10m: 'Wind 10 m above the model\'s ground, from_deg where it blows from. gust_mps is the strongest gust over the gust_window_h hours up to the hour (0: at the hour), at least the mean wind.',
   wind_750m_above_model_ground: 'Wind 750 m above the model\'s ground.',
   lift_top_msl_m: 'The usable ceiling above sea level: the top of usable thermals or the cloudbase, whichever is lower (ceiling_is_cloudbase). dry_top_msl_m is the dry thermal top when cloudbase caps it.',
@@ -309,7 +317,8 @@ const GLOSSARY = {
   sheared: 'Thermals are weak for the wind shear in the lifting layer and get torn up (present only when true).',
   runs: 'Each run\'s model, grid, cycle_utc and age_hours (for a nested regional model, of the global run feeding it), late (older than the model usually is, counted from its own cycle), next_run_cycle_utc (the next run appears hours later, a day later for nested regional runs) and model_ground_m.',
   kinds: 'map: hourly map day. not_covered: the asked model\'s domain does not hold the place. outlook: past every hourly map, 3-hourly global-model points with stars and storm checks only. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour.',
-  column: 'requested_utc is the time asked; valid_utc and local_time the model hour answered, up to 3 hours earlier. levels are pressure levels with height_msl_m: read the one at the launch\'s elevation, not the first; profile_status other than valid means some levels are missing.',
+  column: 'requested_utc is the time asked; valid_utc and local_time the model hour answered, up to 3 hours earlier. levels are pressure levels with height_msl_m: read the one at the launch\'s elevation, not the first. Levels start above the model\'s ground, so a launch below basis.model_ground_m has none: say its wind is uncertain. profile_status other than valid means some levels are missing.',
+  not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing. model-agreement and run-change: other models and earlier runs. true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer. airspace: airspace limits.',
   partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'
 };
 

@@ -11,7 +11,8 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
   Response.json(body, { status, headers: { 'cache-control': 'no-store', ...CORS, ...headers } });
 export const rpcError = (status: number, message: string, headers: Record<string, string> = {}, code = -32000, id: unknown = null) =>
   json({ jsonrpc: '2.0', id, error: { code, message } }, status, headers);
-const LIMITED = 'Too many requests from this address. Try again in a minute';
+// Hosted assistants call from shared addresses, so the words don't blame the person.
+const LIMITED = 'The forecast tools are busy for callers from this network. Try again in a minute';
 
 /** Reads at most `limit` bytes of `body`; null past it. */
 async function readCapped(body: ReadableStream<Uint8Array> | null, limit: number): Promise<string | null> {
@@ -47,12 +48,14 @@ export async function admit(request: Request, limiter: Pick<RateLimit, 'limit'>)
   let body: unknown;
   try { body = JSON.parse(text); } catch { return rpcError(400, 'Parse error: send one JSON-RPC message', {}, -32700); }
   // One message per POST, so the rate limit and the spend gate see every call.
-  if (Array.isArray(body)) return rpcError(400, 'Batches are not supported: send one JSON-RPC message per request');
+  if (Array.isArray(body)) return rpcError(400, 'Batches are not supported: send one JSON-RPC message per request', {}, -32600);
+  const message = (body ?? {}) as { id?: unknown; method?: unknown };
+  // A notification reaches no tool, and clients treat a refused one as a failed connection.
+  if (message.id === undefined && typeof message.method === 'string') return { ip, caller, body };
   if (!(await allowed())) {
-    const message = (body ?? {}) as { id?: unknown; method?: unknown };
     // A limited tool call is a tool error the assistant can read out, not a broken connection.
     if (message.method === 'tools/call' && message.id !== undefined) {
-      return json({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: LIMITED }], isError: true } }, 200, { 'retry-after': '60' });
+      return json({ jsonrpc: '2.0', id: message.id, result: { resultType: 'complete', content: [{ type: 'text', text: LIMITED }], isError: true } }, 200, { 'retry-after': '60' });
     }
     return rpcError(429, LIMITED, { 'retry-after': '60' }, -32000, message.id ?? null);
   }

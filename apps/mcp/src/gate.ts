@@ -30,7 +30,9 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
       const refusal = hold.refused;
       if (refused.size >= MAX_REMEMBERED) refused.clear();
       // Read again after a minute: holds of calls in flight return, and caps may be raised.
-      refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: at + RECHECK_MS });
+      // Never past the reset the refusal text names: the next UTC day, or month.
+      const day = new Date(at), reset = refusal === 'month' ? Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1) : Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
+      refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: Math.min(at + RECHECK_MS, reset) });
       return { refused: `${REFUSAL_TEXT[refusal]}. The app has every forecast: ${options.appOrigin}` };
     }
     const meter: Meter = { units: 0, closed: false };

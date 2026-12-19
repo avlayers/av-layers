@@ -2,9 +2,11 @@
 
 Cloudflare Worker serving the forecast to AI assistants over the
 [Model Context Protocol](https://modelcontextprotocol.io). In Claude or
-ChatGPT, add a custom connector with the URL `https://mcp.windmark.app/mcp`
-and no authentication. Clients set up by file take
-`{"mcpServers":{"av-layers":{"url":"https://mcp.windmark.app/mcp"}}}`.
+ChatGPT (developer mode), add a custom connector with the URL
+`https://mcp.windmark.app/mcp` and no authentication. Claude Code:
+`claude mcp add --transport http av-layers https://mcp.windmark.app/mcp`.
+Clients set up by file, such as Cursor, take
+`{"mcpServers":{"av-layers":{"type":"http","url":"https://mcp.windmark.app/mcp"}}}`.
 
 ```sh
 pnpm test apps/mcp
@@ -36,7 +38,7 @@ tells the assistant how to read and word the answers.
 
 Stateless: no session id, one JSON-RPC message per POST (batches get 400), and
 `GET`/`DELETE` get 405. Any origin may call it (CORS). Each address (IPv6: its
-/64) may send 120 POSTs a minute, handshakes included; past that a tool call
+/64) may send 120 POSTs a minute (staging 30), handshakes included; past that a tool call
 answers a tool error saying to wait a minute, other messages a 429. A spent
 allowance is also a tool error, with the app's link.
 
@@ -55,9 +57,10 @@ address's day share and rate limit; an integrator with heavy use runs its own
 copy.
 
 Units are estimated to cost at most $2 per million, until Workers analytics measure them (Worker requests and CPU on both Workers, R2
-reads, the ledger calls), so the owner's $20 a month is 9,000,000 production
-units and 1,000,000 staging units; production starts at half until usage is
-measured. Requests that reach no tool (`tools/list`, refusals, 404s, and the
+reads, the ledger calls), and the owner's $20 a month keeps about $4 for Durable
+Object time and requests outside the units: up to 7,000,000 production and
+1,000,000 staging units. Production starts at 4,500,000 until usage is
+measured; the day cap is the configured month over 15. Requests that reach no tool (`tools/list`, refusals, 404s, and the
 429s, `GET`s and `OPTIONS` that `CALL_LIMITER` answers or skips) are billed
 Worker requests outside the units. `CALL_LIMITER` bounds each caller's `POST`s;
 only a Cloudflare WAF rate-limiting rule on both custom domains stops a flood

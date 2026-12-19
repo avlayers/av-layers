@@ -116,5 +116,5 @@ export const ALLOWANCE_SPENT = 'free AV Layers assistant allowance';
 export const REFUSAL_TEXT: Record<Refusal, string> = {
   month: `This month's ${ALLOWANCE_SPENT} is used up`,
   day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC`,
-  caller: `Today's ${ALLOWANCE_SPENT} for this network address is used up. It resets at 00:00 UTC`
+  caller: `Today's share of the ${ALLOWANCE_SPENT} for callers from this network is used up. It resets at 00:00 UTC`
 };

@@ -875,7 +875,9 @@ describe('MCP deploy', () => {
     expect(calls).toEqual(['deploy', 'rollback v1']);
     expect(readFileSync(output, 'utf8')).toBe('mcp_failed=tools missing: point\n');
     expect(log).toHaveBeenCalledWith('::warning title=MCP Worker deploy failed::tools missing: point');
-    await expect(deployMcp('production', steps(async () => {}, 'unknown').steps)).resolves.toBe(false);
+    const unknown = steps(async () => {}, 'unknown');
+    await expect(deployMcp('production', unknown.steps)).resolves.toBe(false);
+    expect(unknown.calls).toEqual([]);
     await expect(deployMcp('staging', steps(async () => {}).steps)).resolves.toBe(true);
     expect(readFileSync(output, 'utf8')).toContain('mcp_deployed=true\n');
     // A deploy that failed after going live (a custom domain it could not attach) is checked, rolled back and reported.
@@ -883,6 +885,11 @@ describe('MCP deploy', () => {
     await expect(deployMcp('production', { ...domain, deploy: async () => { domainCalls.push('deploy'); throw new Error('custom domain: no zone access'); } })).resolves.toBe(false);
     expect(domainCalls).toEqual(['deploy', 'rollback v1']);
     expect(readFileSync(output, 'utf8')).toContain('mcp_failed=custom domain: no zone access\n');
+    // Also when the check passes: the unchecked deploy does not stay live.
+    const { calls: passCalls, steps: passing } = steps(async () => {});
+    await expect(deployMcp('production', { ...passing, deploy: async () => { passCalls.push('deploy'); throw new Error('100% failed'); } })).resolves.toBe(false);
+    expect(passCalls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=100% failed\n');
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

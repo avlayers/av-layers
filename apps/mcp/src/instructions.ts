@@ -23,7 +23,7 @@ Reading the facts
 - Stars rate thermal soaring. A 5-star hour can be too strong for a student; use wind, gust and climb for them. A day's stars are its best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is one: read the hours for the window around it.
 - Outlook days are 3-hourly points from one global model without the launch gust check: an early look.
 - Heights: lift_top_msl_m is above sea level. Compare it with the launch's real elevation; heights above model ground and the 10 m wind are at the model's smoothed ground (about runs[].model_ground_m), which can sit hundreds of metres from the real launch. When the launch is more than about 300 m above or below it, wind_10m is not the launch wind: read the column wind at the launch's height, or say the launch wind is uncertain.
-- Today: hours marked past are over and the summary leaves them out; plan from the hours after now_utc. If time_zone_is_utc_fallback is true, local times are UTC: say so.
+- Today: hours marked past are over and the summary leaves them out; plan from the rest, and use stars_rest_of_day for what is left of today. If time_zone_is_utc_fallback is true, local times are UTC: say so.
 - Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
-- A field left out had no value. The catalog tool's glossary explains every field.`;
+- A field left out had no value; a list left out was empty (none). The catalog tool's glossary explains every field.`;
