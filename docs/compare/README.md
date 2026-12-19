@@ -3,12 +3,12 @@
 AV Layers is a free soaring forecast map for paraglider, hang glider and
 sailplane pilots: no account, no ads, open source. This page sets it beside
 Windy, meteoblue, SkySight, XC Skies, Airmass, Meteo-Parapente, Fickle
-Sports and four more.
-Facts checked 2026-12-13; Fickle Sports 2026-12-19. [Report a wrong fact](https://github.com/avlayers/av-layers/issues/new).
+Sports, GlideOrNot and four more.
+Facts checked 2026-12-13; Fickle Sports and GlideOrNot 2026-12-19. [Report a wrong fact](https://github.com/avlayers/av-layers/issues/new).
 
 Head to head, with screenshots: [Windy](windy.md) · [meteoblue](meteoblue.md) ·
 [SkySight, XC Skies, Airmass and Meteo-Parapente](soaring-apps.md) ·
-[Fickle Sports](fickle.md).
+[Fickle Sports and GlideOrNot](site-finders.md).
 
 | AV Layers · WRF-NZ Alps 1.5 km | Windy · ECMWF 9 km, free tier |
 |---|---|
@@ -25,7 +25,7 @@ OpenFreeMap.
 | Pilot | Best fit | Why |
 |---|---|---|
 | Club pilot, which day and hours at my launch | AV Layers; Burnair in Switzerland | Stars by the hour and your launch's good wind sectors against the forecast wind, on one card. Burnair: today's launch forecast, free |
-| Which of my sites this week | Fickle Sports | Every site within a drive ranked by day, with drive time, a 7-day score and ridge days. AV Layers: star map across launches, maps 1½–3½ days, GFS points 7 |
+| Which of my sites this week | Fickle Sports, GlideOrNot | Fickle Sports: every site within a drive ranked by day, with drive time, a 7-day score and ridge days. GlideOrNot: sites within 320 km that fit your own limits in the next 7 days, with email alerts. AV Layers: star map across launches, maps 1½–3½ days, GFS points 7 |
 | Local PG/HG, North America | AV Layers; XC Skies | AV Layers: RRFS 3 km, HRDPS 2.5 km, free. XC Skies: HRRR updated every hour, radiosondes |
 | Local PG/HG, Alps and Europe | Meteo-Parapente, Soaringmeteo, Burnair | Meteo-Parapente and Soaringmeteo: 1–2.5 km Alpine models. Burnair: 5,000+ launches, valley winds. AV Layers runs ICON-EU 7 km here; use it for stars, routes and offline |
 | XC, next 3 days | AV Layers; Airmass, SkySight | AV Layers: star map, route profile with arrival times. Airmass Pro: XC speed from your polar. SkySight: XC speed and flight distance. In the Alps, Meteo-Parapente's XC planner |
@@ -110,6 +110,7 @@ step 3-hourly after 72 h.
 | Airmass | Today, ICON, no account; every model about 24 h ahead with a free account | Pro: more days, ridge, wave, convergence, XC speed; 7-day trial | Free account for models |
 | Meteo-Parapente | Most days; some days for members | €36/yr | Members |
 | Fickle Sports | Everything | – | Free, for your wing, limits and own sites |
+| GlideOrNot | Everything | – | Optional, for saved limits and alerts |
 
 Windy has held a majority of meteoblue since June 2024; the two sell separate
 plans.
