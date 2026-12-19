@@ -32,25 +32,28 @@ export class Ledger {
   private pruned = '';
   /** Runs reserve and settle one at a time, so a read and its write never interleave with another call's. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** This instance's memory: a hold made before an eviction or reset is gone with it. */
+  private readonly epoch = crypto.randomUUID();
 
   /** `changed` runs after counts change: the object schedules its flush there. */
   constructor(private readonly storage: LedgerStorage, private readonly changed: () => void = () => {}) {}
 
-  /** Holds `units` for a call when every cap has room for them; else names the cap that is spent. */
-  reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> {
+  /** Holds `units` for a call when every cap has room for them, naming the memory that holds them; else names the cap that is spent. */
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }> {
     return this.serial(async () => {
       const names = keys(caller, now), [month, day, mine] = await this.read(names, now);
-      if (month + units > caps.month) return 'month';
-      if (day + units > caps.day) return 'day';
-      if (mine + units > caps.day * caps.ipShare) return 'caller';
+      if (month + units > caps.month) return { refused: 'month' as const };
+      if (day + units > caps.day) return { refused: 'day' as const };
+      if (mine + units > caps.day * caps.ipShare) return { refused: 'caller' as const };
       this.add(names, units);
-      return null;
+      return { epoch: this.epoch };
     });
   }
 
-  /** Adds `delta` (what the call spent minus what it held, so usually negative) to the counters `reserve` charged at `now`. */
-  settle(caller: string, delta: number, now: number): Promise<void> {
+  /** Replaces a call's hold with what it spent, on the counters `reserve` charged at `now`; a hold lost with an earlier memory is skipped. */
+  settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void> {
     return this.serial(async () => {
+      const delta = epoch === this.epoch ? spent - held : spent;
       if (delta === 0) return;
       const names = keys(caller, now);
       await this.read(names, now);
@@ -66,9 +69,13 @@ export class Ledger {
 
   /** Writes changed counters, and on a new UTC day drops earlier days' caller and day counters (months stay). */
   async flush(): Promise<void> {
-    const entries = Object.fromEntries([...this.dirty].map(name => [name, this.counts.get(name) ?? 0]));
-    this.dirty.clear();
-    if (Object.keys(entries).length) await this.storage.put(entries);
+    // A put takes at most 128 keys; a failed slice stays dirty for the alarm's retry.
+    const names = [...this.dirty];
+    for (let index = 0; index < names.length; index += 128) {
+      const slice = names.slice(index, index + 128);
+      await this.storage.put(Object.fromEntries(slice.map(name => [name, this.counts.get(name) ?? 0])));
+      for (const name of slice) this.dirty.delete(name);
+    }
     if (this.pruned === this.day) return;
     this.pruned = this.day;
     const stale: string[] = [];

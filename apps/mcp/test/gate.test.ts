@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
 import { spendGate } from '../src/gate.ts';
 import { admit, callerKey } from '../src/http.ts';
+import { upstreamClient } from '../src/upstream.ts';
 import { memory } from './memory-storage.ts';
 
 const at = Date.parse('2026-12-18T10:00:00Z');
@@ -21,7 +22,7 @@ describe('spendGate', () => {
     await expect(gate('a')(async meter => { meter.units = 2; throw new Error('boom'); })).rejects.toThrow('boom');
     expect(await gate('a')(async () => 'nothing read')).toEqual({ value: 'nothing read' });
     await settled();
-    expect(calls.settle.mock.calls.map(call => call[1])).toEqual([-197, -198, -199]);
+    expect(calls.settle.mock.calls.map(call => [call[1], call[2]])).toEqual([[3, 200], [2, 200], [1, 200]]);
   });
 
   it('holds units while calls run, and remembers a refusal for a minute without asking the ledger again', async () => {
@@ -45,7 +46,7 @@ describe('spendGate', () => {
 
 describe('admit', () => {
   const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
-  const post = (body: string, ip = '203.0.113.7') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip } });
+  const post = (body: string, ip = '203.0.113.7', type = 'application/json; charset=utf-8') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip, 'content-type': type } });
 
   it('counts IPv6 callers by their /64 and lets one message through', async () => {
     const gate = limiter();
@@ -55,17 +56,42 @@ describe('admit', () => {
     expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
   });
 
-  it('passes the parsed message on', async () => {
+  it('passes the parsed message on, and leaves other content types to the SDK\'s 415', async () => {
     expect(await admit(post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'), limiter())).toMatchObject({ body: { method: 'tools/list' } });
+    expect(await admit(post('{}', '203.0.113.7', 'text/plain'), limiter())).toEqual({ ip: '203.0.113.7', caller: '203.0.113.7' });
+    const broken = (await admit(post('{'), limiter())) as Response;
+    expect([broken.status, (await broken.json() as { error: { code: number } }).error.code]).toEqual([400, -32700]);
   });
 
   it('refuses batches, bodies past the cap, unknown callers and callers past the rate limit', async () => {
     expect(((await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response).status).toBe(400);
     const chunked = new ReadableStream({ start(controller) { for (let i = 0; i < 70; i++) controller.enqueue(new Uint8Array(1024).fill(32)); controller.close(); } });
-    const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7' }, duplex: 'half' } as RequestInit);
+    const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' }, duplex: 'half' } as RequestInit);
     expect(((await admit(large, limiter())) as Response).status).toBe(413);
     expect(((await admit(new Request('https://mcp.test/mcp', { method: 'POST', body: '{}' }), limiter())) as Response).status).toBe(400);
     const limited = (await admit(post('{}'), limiter(false))) as Response;
     expect([limited.status, limited.headers.get('retry-after'), limited.headers.get('access-control-allow-origin')]).toEqual([429, '60', '*']);
+  });
+});
+
+describe('upstreamClient', () => {
+  it('retries a lost binding once as the caller, counting both requests', async () => {
+    const seen: (string | null)[] = [];
+    let attempts = 0;
+    const api = { fetch: async (request: Request) => {
+      seen.push(request.headers.get('cf-connecting-ip'));
+      if (attempts++ === 0) throw new Error('internal error; reference = abc');
+      return Response.json({ models: [] });
+    } } as unknown as Fetcher;
+    const meter = { units: 0, closed: false };
+    expect(await upstreamClient(api, '203.0.113.7', meter).catalog()).toEqual([]);
+    expect([seen, meter.units]).toEqual([['203.0.113.7', '203.0.113.7'], 2]);
+  });
+
+  it('makes no request once the call is settled or past its limit', async () => {
+    const api = { fetch: vi.fn(async () => Response.json({ models: [] })) } as unknown as Fetcher;
+    await expect(upstreamClient(api, '203.0.113.7', { units: 0, closed: true }).catalog()).rejects.toThrow('at most 200');
+    await expect(upstreamClient(api, '203.0.113.7', { units: 200, closed: false }).catalog()).rejects.toThrow('at most 200');
+    expect(api.fetch).not.toHaveBeenCalled();
   });
 });

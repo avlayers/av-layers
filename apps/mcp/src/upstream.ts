@@ -26,7 +26,8 @@ export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter): Ap
     request.headers.set('cf-connecting-ip', callerIp);
     return api.fetch(request).catch((error: unknown) => {
       if ((error as Error)?.name === 'AbortError') throw error;
-      throw new UpstreamUnreachableError(String(error));
+      // p-retry retries a TypeError only with a known network message.
+      throw new UpstreamUnreachableError('Network connection lost', { cause: error });
     });
   };
   return new ApiClient({ baseUrl: 'https://api.internal', fetchImpl });

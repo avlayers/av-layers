@@ -51,10 +51,11 @@ copy.
 Units cost at most $2 per million (Worker requests and CPU on both Workers, R2
 reads, the ledger calls), so the owner's $20 a month is 9,000,000 production
 units and 1,000,000 staging units; production starts at half until usage is
-measured. Requests that reach no tool (`tools/list`, refusals, 429s, 404s) are
-Worker requests outside the units: `CALL_LIMITER` bounds each caller, and a
-Cloudflare WAF rate-limiting rule on `mcp.windmark.app` bounds floods before
-they are billed. Production has no workers.dev address, so the rule covers it.
+measured. Requests that reach no tool (`tools/list`, refusals, 404s, and the
+429s, `GET`s and `OPTIONS` that `CALL_LIMITER` answers or skips) are billed
+Worker requests outside the units. `CALL_LIMITER` bounds each caller's `POST`s;
+only a Cloudflare WAF rate-limiting rule on both custom domains stops a flood
+before it is billed.
 
 | Var ([wrangler.json](wrangler.json)) | Meaning |
 |---|---|
@@ -68,5 +69,6 @@ The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
 `AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
 failed check rolls it back and opens an issue; the release stays green.
-Production answers on the `mcp.windmark.app` custom domain, staging on
-`windy-av-mcp-staging` at workers.dev.
+Production answers on the `mcp.windmark.app` custom domain and staging on
+`mcp-staging.windmark.app`; neither has a workers.dev address, so a zone
+rate-limiting rule covers every request.

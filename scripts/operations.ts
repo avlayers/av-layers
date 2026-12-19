@@ -106,17 +106,11 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
 }
 
 const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
-/** `apps/mcp/wrangler.json` routes production to this custom domain. */
-const PRODUCTION_MCP_URL = 'https://mcp.windmark.app';
+/** `apps/mcp/wrangler.json` routes each environment to its custom domain, so a zone rate-limiting rule covers both. */
+const MCP_URLS: Record<Environment, string> = { production: 'https://mcp.windmark.app', staging: 'https://mcp-staging.windmark.app' };
 
-/** Where the MCP Worker answers: its custom domain on production, else the workers.dev host beside the API Worker's. */
-export function mcpOrigin(targetEnv: Environment, apiBaseUrl: string): string {
-  if (targetEnv === 'production') return PRODUCTION_MCP_URL;
-  const url = new URL(apiBaseUrl);
-  if (!url.hostname.endsWith('.workers.dev') || !url.hostname.startsWith('windy-av-api-')) throw new Error('MCP origin needs the API on its workers.dev host');
-  url.hostname = url.hostname.replace(/^windy-av-api-/, 'windy-av-mcp-');
-  return url.origin;
-}
+/** Where the MCP Worker answers. */
+export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
 export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
@@ -602,7 +596,7 @@ export async function runOperation(command: string): Promise<void> {
   if (!deployed) return;
   // The MCP Worker calls the API Worker just deployed and links to the app's public origin.
   const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
-  const mcpUrl = mcpOrigin(cloud.targetEnv, cloud.apiBaseUrl);
+  const mcpUrl = mcpOrigin(cloud.targetEnv);
   const mcpDeployed = await deployMcp(cloud.targetEnv, {
     live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => FIRST_DEPLOY.test(String(error)) ? 'first-deploy' as const : 'unknown' as const),
     deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },

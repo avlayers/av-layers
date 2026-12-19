@@ -69,7 +69,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (rated and warning hours, hazards, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift, cloudbase, climb, rain and cloud. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
+    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (clear, unchecked, warning and low-cloud hours, hazards, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift, cloudbase, climb, rain and cloud. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
       date: z.iso.date().optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),

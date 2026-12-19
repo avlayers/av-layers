@@ -852,10 +852,9 @@ describe('API deployment', () => {
 });
 
 describe('MCP origin', () => {
-  it('is the custom domain on production and the API\'s workers.dev neighbour on staging', () => {
-    expect(mcpOrigin('production', 'https://windy-av-api-production.acct.workers.dev')).toBe('https://mcp.windmark.app');
-    expect(mcpOrigin('staging', 'https://windy-av-api-staging.acct.workers.dev')).toBe('https://windy-av-mcp-staging.acct.workers.dev');
-    expect(() => mcpOrigin('staging', 'https://api.example.com')).toThrow('workers.dev');
+  it('is each environment\'s custom domain', () => {
+    expect(mcpOrigin('production')).toBe('https://mcp.windmark.app');
+    expect(mcpOrigin('staging')).toBe('https://mcp-staging.windmark.app');
   });
 });
 

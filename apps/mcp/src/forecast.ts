@@ -101,11 +101,12 @@ type Hour = ReturnType<typeof hourOf>;
 function summary(hours: readonly Hour[]) {
   const max = (pick: (hour: Hour) => number | null) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v !== null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
-  const times = (checked: Hour['checked'], rated: boolean) => hours.filter(hour => hour.checked === checked && (!rated || (hour.stars ?? 0) > 0)).map(hour => hour.local_time);
+  const times = (keep: (hour: Hour) => boolean) => hours.filter(keep).map(hour => hour.local_time);
   return {
-    clear_hours: times('clear', true),
-    unchecked_hours: times('unknown', false),
-    warning_hours: times('warning', false),
+    clear_hours: times(hour => hour.checked === 'clear'),
+    unchecked_hours: times(hour => hour.checked === 'unknown'),
+    warning_hours: times(hour => hour.checked === 'warning'),
+    low_cloud_hours: times(hour => hour.low_cloud === true),
     hazards: union(hour => hour.hazards),
     advisories: union(hour => hour.advisories),
     max_wind_10m_mps: max(hour => hour.wind_10m.mps),
@@ -270,10 +271,10 @@ const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and none fired; the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  summary: 'clear_hours: rated hours with every check made; unchecked_hours: hours that read unknown; warning_hours: hours with a hazard; then the day\'s hazards, advisories, and strongest or highest values over its listed hours.',
-  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm within 15 km), storm-ring (a storm within the 30 km ring), showers, rain, gusts, wind-low (strong wind in the lowest 500 m), wind-aloft (strong wind above it). Any one makes the hour a warning.',
+  summary: 'clear_hours: hours with every check made and none fired, 0-star calm hours too; unchecked_hours: hours that read unknown; warning_hours: hours with a hazard; low_cloud_hours: hours under a low cloud deck; then the day\'s hazards, advisories, and strongest or highest values over its listed hours.',
+  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain, gusts, wind-low (strong wind in the lowest 500 m), wind-aloft (strong wind above it). Any one makes the hour a warning.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
-  low_cloud: 'A low cloud deck over the point.',
+  low_cloud: 'A low cloud deck over the model\'s ground; it may be valley stratus below a high launch, or cloud on the hill.',
   limit: 'The factor that capped the hour\'s stars.',
   missing_checks: 'gust, rain, cape, storm, reason, wind-profile: inputs that were missing; launch-gust: an outlook hour has no gust check.',
   wind_10m: 'Wind 10 m above the model\'s ground, from_deg where it blows from. gust_mps is the strongest gust over the gust_window_h hours up to the hour (0: at the hour), at least the mean wind.',

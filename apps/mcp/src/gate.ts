@@ -3,8 +3,8 @@ import { MAX_UPSTREAM_REQUESTS, type Meter } from './upstream.ts';
 
 /** The ledger's two calls, as the `Budget` Durable Object answers them. */
 interface LedgerClient {
-  reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null>;
-  settle(caller: string, delta: number, now: number): Promise<void>;
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }>;
+  settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void>;
 }
 
 type Remembered = Map<string, { readonly until: number; readonly refusal: Refusal }>;
@@ -21,8 +21,9 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
   return async <T>(work: (meter: Meter) => Promise<T>): Promise<{ value: T } | { refused: string }> => {
     const at = now();
     const seen = [refused.get('month'), refused.get('day'), refused.get(`caller:${caller}`)].find(entry => entry && entry.until > at);
-    const refusal = seen?.refusal ?? await ledger.reserve(caller, caps, MAX_UPSTREAM_REQUESTS, at);
-    if (refusal) {
+    const hold = seen ? { refused: seen.refusal } : await ledger.reserve(caller, caps, MAX_UPSTREAM_REQUESTS, at);
+    if ('refused' in hold) {
+      const refusal = hold.refused;
       if (refused.size >= MAX_REMEMBERED) refused.clear();
       // Read again after a minute: holds of calls in flight return, and caps may be raised.
       refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: at + RECHECK_MS });
@@ -34,7 +35,7 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
     } finally {
       // Every call costs at least one unit: a call that reads nothing still runs the Worker and the ledger.
       meter.closed = true;
-      options.waitUntil(ledger.settle(caller, Math.max(1, meter.units) - MAX_UPSTREAM_REQUESTS, at)
+      options.waitUntil(ledger.settle(caller, Math.max(1, meter.units), MAX_UPSTREAM_REQUESTS, hold.epoch, at)
         .catch((error: unknown) => console.error('MCP ledger settle failed', { caller, units: meter.units, error: String(error) })));
     }
   };

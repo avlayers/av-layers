@@ -23,12 +23,18 @@ const FLUSH_MS = 10_000;
 
 /** The one spend ledger per environment. */
 export class Budget extends DurableObject {
+  private scheduled = false;
   private readonly ledger = new Ledger(this.ctx.storage, () => {
-    this.ctx.waitUntil(this.ctx.storage.getAlarm().then(alarm => alarm === null ? this.ctx.storage.setAlarm(Date.now() + FLUSH_MS) : undefined));
+    if (this.scheduled) return;
+    this.scheduled = true;
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + FLUSH_MS));
   });
-  override alarm(): Promise<void> { return this.ledger.flush(); }
-  reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> { return this.ledger.reserve(caller, caps, units, now); }
-  settle(caller: string, delta: number, now: number): Promise<void> { return this.ledger.settle(caller, delta, now); }
+  override async alarm(): Promise<void> {
+    this.scheduled = false;
+    await this.ledger.flush();
+  }
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }> { return this.ledger.reserve(caller, caps, units, now); }
+  settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void> { return this.ledger.settle(caller, spent, held, epoch, now); }
 }
 
 function config(env: Env): { caps: Caps; appOrigin: string } {

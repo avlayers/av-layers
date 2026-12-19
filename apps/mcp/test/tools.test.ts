@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { ApiClient, ExpiredBuildError } from '@av/client';
+import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { columnForecast, pointForecast } from '../src/forecast.ts';
 import { createServer } from '../src/server.ts';
+import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
 // The Alps, UTC+1 in late October after the clock change.
 const place = { lat: 46.5, lon: 10 };
@@ -37,6 +38,8 @@ describe('point', () => {
     expect(hours[0]).not.toHaveProperty('outlook');
     expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
     expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
+    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear').map(hour => hour.local_time));
+    expect(first.summary.low_cloud_hours).toEqual(hours.filter(hour => hour.low_cloud).map(hour => hour.local_time));
     const link = new URL(first.app_url);
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
     // Daylight plus the 06:00-21:00 the day's stars cover, so a hazard after an early sunset is listed.
@@ -126,10 +129,29 @@ describe('server', () => {
     }
   });
 
-  it('turns a gone run into words the assistant can act on', async () => {
-    const gone = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
-      gate: async () => { throw new ExpiredBuildError('2026-10-01T00:00:00Z'); } }), { responseMode: 'json' });
-    const { result } = await read(await gone.fetch(rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'point', arguments: place } })));
-    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('Call again without run') }] });
+  it('turns failures into words the assistant can act on, never internals', async () => {
+    const cases: [unknown, string][] = [
+      [new ExpiredBuildError('2026-10-01T00:00:00Z'), 'Call again without run'],
+      [new UpstreamLimitError(), 'at most 200 forecast requests'],
+      [new UpstreamUnreachableError('Network connection lost'), 'busy or unreachable'],
+      [new ApiError(503, 'unavailable', 'x'), 'busy or unreachable'],
+      [new ApiError(429, 'rate_limited', 'x'), 'busy or unreachable'],
+      [new ApiError(400, 'bad_request', 'secret detail'), 'could not be read'],
+      [new Error('secret detail'), 'could not be read']
+    ];
+    for (const [error, words] of cases) {
+      const failing = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
+        gate: async () => { throw error; } }), { responseMode: 'json' });
+      const { result } = await read(await failing.fetch(rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'point', arguments: place } })));
+      expect(result, String(error)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(words) }] });
+      expect(result.content[0].text).not.toContain('secret');
+    }
+  });
+
+  it('rejects column times that are not on the clock or calendar', async () => {
+    for (const time of ['2026-10-30T24:00', '2026-10-30T12:60', '2026-02-30T12:00']) {
+      const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'column', arguments: { ...place, time } } })));
+      expect(result.isError, time).toBe(true);
+    }
   });
 });

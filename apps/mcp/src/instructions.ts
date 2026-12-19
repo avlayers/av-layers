@@ -15,6 +15,7 @@ Style
 Always keep, in any style
 - Every hazard and storm-risk advisory, and every hour whose "checked" is "unknown": say it could not be checked; never call it clear.
 - What was not assessed (not_assessed), in one plain line, and low confidence (outlook days, partial days, late runs).
+- Low cloud (low_cloud): launch may be in cloud, or above valley stratus; say which is unknown.
 - Never say "safe", "go", "sure" or "no hazards". Say what was checked and what fired.
 
 Reading the facts
