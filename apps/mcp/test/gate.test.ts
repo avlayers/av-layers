@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
-import { forgetRefusals, spendGate } from '../src/gate.ts';
+import { spendGate } from '../src/gate.ts';
 import { admit, callerKey } from '../src/http.ts';
 import { memory } from './memory-storage.ts';
 
@@ -8,13 +8,11 @@ const at = Date.parse('2026-12-18T10:00:00Z');
 const caps = { month: 10_000, day: 1_000, ipShare: 0.5 };
 
 function setup(now = () => at) {
-  const ledger = new Ledger(memory()), pending: Promise<unknown>[] = [];
+  const ledger = new Ledger(memory()), pending: Promise<unknown>[] = [], refused = new Map();
   const calls = { reserve: vi.spyOn(ledger, 'reserve'), settle: vi.spyOn(ledger, 'settle') };
-  const gate = (caller: string) => spendGate({ ledger, caps, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now });
+  const gate = (caller: string) => spendGate({ ledger, caps, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now, refused });
   return { calls, gate, settled: () => Promise.all(pending) };
 }
-
-afterEach(() => forgetRefusals());
 
 describe('spendGate', () => {
   it('charges what a call spent, also when it throws', async () => {
