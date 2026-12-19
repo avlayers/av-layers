@@ -120,7 +120,7 @@
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
   .point-summary .point-line > .ceiling-terrain { order: -1; }
-  .point-summary .point-line > :is(.tol-badge, .point-line-lead) { order: -2; }
+  .point-summary .point-line > :is(.tol-badge, .point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
   .point-summary .point-line:has(.point-sheared) { gap: 5px; }
   .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
   .point-summary .point-stars { min-width: 36px; }
@@ -159,11 +159,12 @@
   .point-line:has(.point-sheared) { gap: 3px; }
   .point-line:has(.point-sheared) .point-line-lead { width: 16px; }
   .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
-  .point-sheared { flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0 4px; border-radius: var(--av-radius-pill); background: color-mix(in srgb, var(--av-text-warn) 14%, transparent); color: var(--av-text-warn); font-size: 0.65rem; font-weight: 700; line-height: 16px; text-overflow: ellipsis; }
+  .point-line > .term-tip:has(.point-sheared) { flex: 0 1 auto; min-width: 0; }
+  .point-sheared { z-index: 1; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0 4px; border-radius: var(--av-radius-pill); background: color-mix(in srgb, var(--av-text-warn) 14%, transparent); color: var(--av-text-warn); font-size: 0.65rem; font-weight: 700; line-height: 16px; text-overflow: ellipsis; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   /* At least the lead glyph's width, so the ceiling value stays put when cloud base takes the lead; larger reader text widens it rather than spilling. */
-  .point-line > .tol-badge { box-sizing: border-box; min-width: 36px; }
+  .point-line > .tol-badge, .point-line > .term-tip > .tol-badge { box-sizing: border-box; min-width: 36px; }
   .point-stars { flex: none; font-weight: 800; }
   /* The hour's weather flags: tinted on a rated hour, solid on a hazard hour, as the dial's ring. */
   .point-hazard {
@@ -173,7 +174,7 @@
   }
   button.point-hazard { cursor: pointer; }
   .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
-  .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(.ceiling-terrain[open]) { z-index: var(--av-z-open); }
+  .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   .point-cue { left: 0; align-items: start; padding: 8px; font-size: 0.75rem; }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }

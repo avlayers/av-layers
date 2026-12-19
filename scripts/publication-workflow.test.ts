@@ -38,7 +38,7 @@ vi.mock('node:child_process', async () => {
 });
 vi.mock('node:fs/promises', () => ({ writeFile: fake.write, mkdir: fake.mkdir, readdir: fake.directories,
   stat: async (path: string) => { await fake.readLocal(path); return { isFile: () => true }; } }));
-import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, downloadForecastArtifact, planForecast, prepareForecastTerrain, runForecastShard, finalizeAndPublish, publicationWorkflow } from './publication-workflow.js';
+import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, downloadForecastArtifact, planForecast, prepareForecastTerrain, runForecastShard, finalizeAndPublish, publicationWorkflow, servesRevision } from './publication-workflow.js';
 import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
@@ -934,6 +934,18 @@ it('rejects a stale artifact from a previous run attempt', async () => {
   fake.gh.mockResolvedValueOnce(sha(JSON.stringify(run)));
   fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ runId: '123', attempt: 1, model: 'gfs', environment: 'staging', revision })));
   await expect(downloadForecastArtifact('123')).rejects.toThrow('run attempt');
+});
+
+it('orders the served commit against the run commit on main, and refuses any other order', async () => {
+  const served = 'b'.repeat(40);
+  for (const [status, serves] of [['identical', true], ['ahead', true], ['behind', false]] as const) {
+    fake.gh.mockClear().mockResolvedValueOnce(sha(`${status}\n`));
+    await expect(servesRevision(served)).resolves.toBe(serves);
+    expect(fake.gh).toHaveBeenCalledWith('gh', ['api', `repos/owner/repo/compare/${revision}...${served}`, '--jq', '.status'], expect.objectContaining({ timeout: 15_000 }));
+  }
+  fake.gh.mockResolvedValueOnce(sha('diverged\n'));
+  await expect(servesRevision(served)).rejects.toThrow('Cannot order');
+  await expect(servesRevision('main')).rejects.toThrow('not a commit SHA');
 });
 
 const shardStorage = () => ({ get: vi.fn(), head: vi.fn(), put: vi.fn(), list: vi.fn(), delete: vi.fn() });

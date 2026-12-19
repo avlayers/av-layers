@@ -3,6 +3,7 @@ import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METR
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
+import { TermTip } from '../../ui/term-tip';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { formatLateralDist } from '../airspace/airspace-inspector-model';
@@ -70,10 +71,10 @@ function Terrain({ id, units, launch, ground, model }: {
   const base = launch ?? ground;
   const imperial = units === 'imperial';
   const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
-  const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step') => {
+  const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step', term?: 'model-ground') => {
     const delta = height(metres - base);
     return <tr>
-      <th scope="row"><Glyph id={icon} width={16} height={16} />{label}</th>
+      <th scope="row"><Glyph id={icon} width={16} height={16} />{term ? <TermTip term={term}>{label}</TermTip> : label}</th>
       <td>{height(metres)}</td>
       <td>{metres > base && delta !== '0' ? '+' : ''}{delta}</td>
     </tr>;
@@ -87,7 +88,7 @@ function Terrain({ id, units, launch, ground, model }: {
           <tbody>
             {launch != null && row('Launch', launch, 'launch')}
             {row('Ground', ground, 'terrain')}
-            {model != null && row('Model ground', model, 'step')}
+            {model != null && row('Model ground', model, 'step', 'model-ground')}
           </tbody>
         </table>
       </div>
@@ -95,11 +96,11 @@ function Terrain({ id, units, launch, ground, model }: {
   );
 }
 
-/** The model's smoothed ground stands in for the point's (or with `forecast`, the forecast CBL sits on model ground without valid `siteTerrain`). */
+/** The model's ground stands in for the point's (or with `forecast`, the shown ground is not the valid `siteTerrain` the forecast's AGL heights stand on). */
 export const modelGround = (
-  point: { readonly site?: { readonly altitude?: number } | null; readonly elevationModel?: boolean; readonly series?: { readonly siteTerrain?: { readonly status: string } | null } | null },
+  point: { readonly site?: { readonly altitude?: number } | null; readonly elevationM?: number | null; readonly elevationModel?: boolean; readonly series?: { readonly siteTerrain?: { readonly status: string; readonly elevationM: number | null } | null } | null },
   forecast?: boolean
-): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && point.series.siteTerrain?.status !== 'valid'));
+): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && (point.series.siteTerrain?.status !== 'valid' || point.series.siteTerrain.elevationM !== point.elevationM)));
 
 export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;
@@ -197,10 +198,9 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
 /** Terse grid-edge cue shown when the 15 km hazard neighbourhood clipped a grid boundary or missing donor. */
 export function EdgeBadge() {
   return (
-    <details class="pop point-edge-pop" onClick={e => e.stopPropagation()}>
-      <summary class="point-edge" aria-label="Grid edge · < 15 km"><Glyph id="grid-edge" width={12} height={12} />Edge</summary>
-      <div class="point-cue pop-body" role="region" aria-label="Grid edge">Grid edge · &lt; 15 km</div>
-    </details>
+    <TermTip term="grid-edge" class="point-edge" ariaLabel="Grid edge · < 15 km">
+      <Glyph id="grid-edge" width={12} height={12} />Edge
+    </TermTip>
   );
 }
 
