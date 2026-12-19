@@ -117,7 +117,22 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   };
 
   let retry: ReturnType<typeof setTimeout> | undefined, retrying = false;
-  const dropHour = () => { clearTimeout(retry); hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
+  /**
+   * Tiles in view are not asked for again on their own: after a failure, `RETRY_MS` later the map is asked for them
+   * again, and a lost hour reloads.
+   */
+  const armRetry = (key: string) => {
+    if (retry !== undefined) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (key !== shownKey) return;
+      if (hour?.key === key && hour.lost) hour.stale = true;
+      retrying = true;
+      restyle();
+    }, RETRY_MS);
+  };
+  const endRetry = () => { clearTimeout(retry); retry = undefined; retrying = false; };
+  const dropHour = () => { hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
   const mark = (tile: string, bad: boolean) => {
     const had = failed.size > 0;
     if (bad) failed.add(tile); else failed.delete(tile);
@@ -135,6 +150,8 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     const metresPerPixel = EARTH_M / (512 * 2 ** Math.max(RIDGE_MIN_ZOOM, Math.floor(map.getZoom())));
     // The wind source clears its hour as a load starts, so the old hour goes now.
     dropHour();
+    const afterRetry = retrying;
+    retrying = false;
     const done = (async () => {
       if (await options.wind.load({ build, frame, bounds: box, height: 'surface', overview: true, signal }) === 'ready') await options.wind.loadHeights([100], signal);
       const field = <T>(layer: string, failed: T) => options.field.load({ build, frame, layer, bounds: box, metresPerPixel, priority: 'foreground', signal })
@@ -143,11 +160,9 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       if (signal.aborted) { if (typeof gust === 'object') gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
       const lost = gust === 'lost' || cloud === 'lost';
       // After a retry the notice stays until the hour is whole, so tiles that left view stop holding it.
-      if (retrying && !lost) clearFailed();
-      retrying = false;
-      const loaded: Hour = hour = { key, box, validMs, lost, stale: false, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
-      // Tiles in view are not asked for again on their own: new tile URLs make the map ask, and the hour reloads.
-      if (lost) retry = setTimeout(() => { if (hour === loaded && loaded.key === shownKey) { loaded.stale = true; retrying = true; restyle(); } }, RETRY_MS);
+      if (afterRetry && !lost) clearFailed();
+      hour = { key, box, validMs, lost, stale: false, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
+      if (lost) armRetry(key);
     })().catch(() => {}).finally(() => { if (loading?.done === done) loading = null; });
     loading = { key, done, abort };
   }
@@ -220,6 +235,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
         const now = options.build.peek(), later = options.frame.peek();
         if (painted && now && later && frameKey(now, later) === key) {
           if (painted.image) mark(tile, Boolean(painted.partial));
+          if (painted.partial) armRetry(key);
           return painted.image ?? null;
         }
         painted?.image?.close();
@@ -228,6 +244,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       if (signal.aborted) throw error;
       // A failed tile reads unknown, never as clear air.
       mark(tile, true);
+      if (shownKey) armRetry(shownKey);
       return unknownTile();
     }
   };
@@ -255,7 +272,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     const key = active && build && frame ? frameKey(build, frame) : null;
     // Another hour, or Ridge off, stops the load under way; off also frees the hour and the worker.
     if (loading && loading.key !== key) loading.abort.abort();
-    if (key !== shownKey) clearFailed();
+    if (key !== shownKey) { clearFailed(); endRetry(); }
     shownKey = key;
     if (key) show(build!, frame!);
     else { hide(); dropHour(); endWorker(); }
@@ -263,7 +280,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   const restyle = () => { const build = options.build.peek(), frame = options.frame.peek(); if (options.active.peek() && build && frame) show(build, frame); };
   map.on('style.load', restyle);
   return () => {
-    stop(); map.off('style.load', restyle); hide();
+    stop(); map.off('style.load', restyle); hide(); endRetry();
     if (handler === mine) handler = null;
     loading?.abort.abort(); endWorker(); dropHour();
   };

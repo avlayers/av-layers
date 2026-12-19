@@ -33,10 +33,10 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
     on(event: string, listener: () => void) { if (event === 'style.load') styleLoad = listener; }, off() {}
   } as unknown as MapLibreMap;
   const failed: boolean[] = [], sources: string[] = [];
-  let styleLoad = () => {}, loads = 0;
+  let styleLoad = () => {}, loads = 0, windBroken = false;
   const stop = installRidgeField({
     map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active: signal(true),
-    wind: { load: () => windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
+    wind: { load: () => windBroken ? Promise.reject(new Error('offline')) : windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
     field: { load: async () => { loads++; if (typeof fieldError === 'function' ? fieldError() : fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
     ramp: new Uint8Array(1024), rampTopMps: 5, onFailed: value => failed.push(value),
     fetch: (async () => new Response(await manifest(stored))) as typeof fetch, spawn: () => worker as unknown as Worker
@@ -44,7 +44,7 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
   const key = (id: string) => encodeURIComponent(`${build.manifest.buildId}~${id}`);
   const tile = (z: number, x: number, y: number, id = frame.peek()!) => protocol.load!({ url: `av-ridge://${key(id)}/${z}/${x}/${y}` }, new AbortController());
   return {
-    frame, frames, jobs, tile, failed, stop, sources, loads: () => loads, ready: () => resolveWind('ready'),
+    frame, frames, jobs, tile, failed, stop, sources, loads: () => loads, failWind: () => { windBroken = true; }, healWind: () => { windBroken = false; }, ready: () => resolveWind('ready'),
     styleLoaded: () => { styleReady = true; styleLoad(); }
   };
 }
@@ -134,6 +134,29 @@ describe('ridge field', () => {
       expect(test.failed).toEqual([true]);
       test.stop();
     } finally { vi.useRealTimers(); }
+  });
+
+  it('asks again 30 s after a tile failed, and holds the notice until a retry loads whole', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
+      vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+      let fail = true;
+      const test = harness([], { fieldError: () => fail });
+      test.ready();
+      await test.tile(10, 512, 340);
+      vi.advanceTimersByTime(30_000);
+      // The retry's load fails outright (the worker is fine; here the wind source rejects).
+      test.failWind();
+      await test.tile(10, 512, 340);
+      expect(test.failed).toEqual([true]);
+      fail = false;
+      vi.advanceTimersByTime(30_000);
+      test.healWind();
+      await test.tile(10, 512, 340);
+      expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
   it('drops the retry when the hour changes first', async () => {
