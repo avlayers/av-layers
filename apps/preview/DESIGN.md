@@ -93,6 +93,7 @@ more than the class.
 | zoom | `(max-width: 299px)`: 200% zoom or the largest text on a phone |
 | short | `(max-height: 560px)` |
 | zoom short | `(max-height: 420px)`, with zoom |
+| zoom tall | `(min-height: 330px)`, with zoom: the place card's head takes two rows |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |

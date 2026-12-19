@@ -249,6 +249,11 @@
     .sh-dock { max-width: calc(100% - 40px); overflow-x: auto; scrollbar-width: none; }
     .sh-fields, .sh-dock-btn { flex: none; }
   }
+  /* Zoom tall: a place's head buttons take a row under its name; the 25 px taller sheet's grip still clears Route and the model. */
+  @media (max-width: 299px) and (min-height: 330px) {
+    .point-summary-head { flex-wrap: wrap; gap: 0; height: auto; }
+    .point-summary-title { flex-basis: 100%; }
+  }
   /* Under 300 by 420 px the week folds as with the ribbon; with a place open the glance takes the screen under Route and the model, and the right column and the float row return with the map. */
   @media (max-width: 299px) and (max-height: 420px) {
     .sh-bottom .ck-week { display: none; }
