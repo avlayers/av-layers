@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { ApiError, isGoneRun, type ApiClient } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
+import { LedgerUnavailableError } from './gate.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
@@ -22,7 +23,7 @@ const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from 
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
-const POINT_OUT = z.object({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
+const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
 /** A run belongs to one model: `run` needs `model`. */
@@ -41,7 +42,7 @@ function explain(error: unknown): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof UpstreamLimitError) return error.message;
   if (isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
-  if (error instanceof UpstreamUnreachableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
+  if (error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
   }
   return 'The forecast could not be read for this request';
@@ -49,7 +50,7 @@ function explain(error: unknown): string {
 
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
-  const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
   const run = async (work: (api: ApiClient) => Promise<object>) => {
     try {
       const outcome = await deps.gate(work);
@@ -62,7 +63,7 @@ export function createServer(deps: ToolDeps): McpServer {
   server.registerTool('catalog', {
     title: 'Models and fields',
     description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run), the glossary of every field and verdict the tools return, and, given a place, which models cover it and which one Auto uses there now. Call it once when you need to explain a model or a field.',
-    inputSchema: z.object({ lat: LAT.optional(), lon: LON.optional() }),
+    inputSchema: z.object({ lat: LAT.optional(), lon: LON.optional() }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together'),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => catalogAnswer(api, args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, { now: deps.now, signal: ctx.mcpReq.signal })));
@@ -88,7 +89,8 @@ export function createServer(deps: ToolDeps): McpServer {
       lat: LAT, lon: LON,
       time: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
         .refine(time => !Number.isNaN(Date.parse(`${time.slice(0, 10)}T00:00:00Z`)) && new Date(`${time.slice(0, 10)}T00:00:00Z`).toISOString().startsWith(time.slice(0, 10)), 'not a calendar date')
-        .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00'),
+        .refine(time => !/[+-]\d{2}:\d{2}$/.test(time) || !Number.isNaN(Date.parse(time)), 'not a valid offset')
+        .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. To explain a point hour, pass that day\'s run and its model too'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED),
     outputSchema: COLUMN_OUT,

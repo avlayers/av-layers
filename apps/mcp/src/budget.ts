@@ -13,7 +13,7 @@ export interface LedgerStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
   delete(keys: string[]): Promise<number>;
-  list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+  list<T>(options: { prefix: string; limit: number; startAfter?: string }): Promise<Map<string, T>>;
 }
 
 const keys = (caller: string, now: number) => {
@@ -69,18 +69,29 @@ export class Ledger {
 
   /** Writes changed counters, and on a new UTC day drops earlier days' caller and day counters (months stay). */
   async flush(): Promise<void> {
-    // A put takes at most 128 keys; a failed slice stays dirty for the alarm's retry.
-    const names = [...this.dirty];
-    for (let index = 0; index < names.length; index += 128) {
-      const slice = names.slice(index, index + 128);
-      await this.storage.put(Object.fromEntries(slice.map(name => [name, this.counts.get(name) ?? 0])));
-      for (const name of slice) this.dirty.delete(name);
+    // A put takes at most 128 keys. A slice leaves the dirty set before its write, so a change made meanwhile is written
+    // next time, and goes back if the write fails, for the alarm's retry.
+    for (let names = [...this.dirty].slice(0, 128); names.length; names = [...this.dirty].slice(0, 128)) {
+      for (const name of names) this.dirty.delete(name);
+      try {
+        await this.storage.put(Object.fromEntries(names.map(name => [name, this.counts.get(name) ?? 0])));
+      } catch (error) {
+        for (const name of names) this.dirty.add(name);
+        throw error;
+      }
     }
     if (this.pruned === this.day) return;
+    // Earlier days sort first; read a page at a time so a busy day's callers never load at once.
+    for (const prefix of ['c:', 'd:']) {
+      for (let after: string | undefined; ;) {
+        const page = [...(await this.storage.list({ prefix, limit: 1000, ...after ? { startAfter: after } : {} })).keys()];
+        const stale = page.filter(key => !key.startsWith(`${prefix}${this.day}`));
+        for (let index = 0; index < stale.length; index += 128) await this.storage.delete(stale.slice(index, index + 128));
+        if (page.length < 1000 || stale.length < page.length) break;
+        after = page.at(-1);
+      }
+    }
     this.pruned = this.day;
-    const stale: string[] = [];
-    for (const prefix of ['c:', 'd:']) for (const key of (await this.storage.list({ prefix })).keys()) if (!key.startsWith(`${prefix}${this.day}`)) stale.push(key);
-    for (let index = 0; index < stale.length; index += 128) await this.storage.delete(stale.slice(index, index + 128));
   }
 
   private async read(names: readonly string[], now: number): Promise<[number, number, number]> {

@@ -13,16 +13,17 @@ Style
 - Students, tandem pilots and anyone asking for mellow air: their limits are often wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s. Ask for their own.
 
 Always keep, in any style
-- Every hazard and storm-risk advisory, and every hour whose "checked" is "unknown": say it could not be checked; never call it clear.
+- Every hazard, and the storm-risk hours by time (summary.storm_risk_hours), and every hour whose "checked" is "unknown": say it could not be checked; never call it clear.
 - What was not assessed (not_assessed), in one plain line, and low confidence (outlook days, partial days, late runs).
 - Low cloud (low_cloud): launch may be in cloud, or above valley stratus; say which is unknown.
 - Never say "safe", "go", "sure" or "no hazards". Say what was checked and what fired.
 
 Reading the facts
-- "checked": clear = every check the star rating makes was made and none fired; warning = a hazard fired; unknown = a check could not be made. The items in not_assessed are outside every check.
+- "checked": clear = every check the star rating makes was made and no hazard fired. It does not mean flyable (that takes stars, wind and climb), and advisories can still apply. warning = a hazard fired; unknown = a check could not be made. The items in not_assessed are outside every check.
 - Stars rate thermal soaring. A 5-star hour can be too strong for a student; use wind, gust and climb for them. A day's stars are its best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is one: read the hours for the window around it.
 - Outlook days are 3-hourly points from one global model without the launch gust check: an early look.
-- Heights: lift_top_msl_m is above sea level. Compare it with the launch's real elevation; heights above model ground and the 10 m wind are at the model's smoothed ground (about runs[].model_ground_m), which can sit hundreds of metres from the real launch.
+- Heights: lift_top_msl_m is above sea level. Compare it with the launch's real elevation; heights above model ground and the 10 m wind are at the model's smoothed ground (about runs[].model_ground_m), which can sit hundreds of metres from the real launch. When the launch is more than about 300 m above or below it, wind_10m is not the launch wind: read the column wind at the launch's height, or say the launch wind is uncertain.
+- Today: hours marked past are over and the summary leaves them out; plan from the hours after now_utc. If time_zone_is_utc_fallback is true, local times are UTC: say so.
 - Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
 - A field left out had no value. The catalog tool's glossary explains every field.`;

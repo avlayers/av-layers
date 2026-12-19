@@ -32,7 +32,8 @@ apply across all grids touched by a request.
 - **MCP spend cap**: the [MCP Worker](../apps/mcp/README.md#spend-cap) counts
   its API requests against monthly, daily and per-address caps.
   `CALL_LIMITER` ([apps/mcp/wrangler.json](../apps/mcp/wrangler.json)) allows
-  120 requests a minute per caller (staging 30).
+  about 120 POSTs a minute per caller (staging 30); the binding counts per
+  Cloudflare location and settles over seconds.
 - **Map-data frame descriptor**: capped at 32 KiB
   ([wind-data.ts](../packages/contracts/src/wind-data.ts); GFS reserves
   22,544 B with 9 fields; HRDPS 29,256 B).

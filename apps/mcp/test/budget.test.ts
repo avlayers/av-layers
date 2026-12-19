@@ -29,6 +29,15 @@ describe('Ledger', () => {
     expect(await storage.get('m:2026-12')).toBe(3);
   });
 
+  it('prunes earlier days a page at a time, also past a page', async () => {
+    const storage = memory();
+    await storage.put(Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [`c:2026-12-18:ip${i}`, 1])));
+    const ledger = new Ledger(storage);
+    await ledger.reserve('a', caps, 1, day2);
+    await ledger.flush();
+    expect(storage.keys()).toEqual(['c:2026-12-19:a', 'd:2026-12-19', 'm:2026-12']);
+  });
+
   it('writes at most 128 keys a put and keeps a failed slice for the next flush', async () => {
     const storage = memory(), put = storage.put, sizes: number[] = [];
     let fail = true;

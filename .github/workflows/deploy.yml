@@ -30,6 +30,7 @@ jobs:
     outputs:
       airspace_stale: ${{ steps.airspace.outputs.stale }}
       mcp_failed: ${{ steps.deploy.outputs.mcp_failed }}
+      mcp_deployed: ${{ steps.deploy.outputs.mcp_deployed }}
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET_ENV: ${{ inputs.environment || 'production' }}
@@ -71,6 +72,7 @@ jobs:
       SUCCEEDED: ${{ needs.verify.result == 'success' && needs.deploy.result == 'success' }}
       AIRSPACE_STALE: ${{ needs.deploy.outputs.airspace_stale }}
       MCP_FAILED: ${{ needs.deploy.outputs.mcp_failed }}
+      MCP_DEPLOYED: ${{ needs.deploy.outputs.mcp_deployed }}
       ACTOR: ${{ github.actor }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -96,5 +98,7 @@ jobs:
           stale=; [ "$SUCCEEDED" = true ] && [ -n "$AIRSPACE_STALE" ] && stale="Deploy of \`$GITHUB_SHA\` serves airspace $AIRSPACE_STALE: $RUN_URL"
           track 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED"
           track 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED"
-          mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` left the MCP Worker on its previous version or undeployed ($MCP_FAILED): $RUN_URL"
-          track 'fix(api-ops): MCP deploy failing' "$mcp" "$SUCCEEDED"
+          mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` may have left the MCP Worker on an unchecked, earlier or no version ($MCP_FAILED): $RUN_URL"
+          # Closes only when the MCP Worker itself deployed, not on a run that skipped it.
+          mcpok=false; [ "$SUCCEEDED" = true ] && [ "$MCP_DEPLOYED" = true ] && mcpok=true
+          track 'fix(api-ops): MCP deploy failing' "$mcp" "$mcpok"

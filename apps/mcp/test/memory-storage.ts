@@ -8,6 +8,7 @@ export function memory(): LedgerStorage & { keys(): string[] } {
     get: async <T>(key: string) => map.get(key) as T | undefined,
     put: async entries => { for (const [key, value] of Object.entries(entries)) map.set(key, value); },
     delete: async keys => keys.filter(key => map.delete(key)).length,
-    list: async <T>({ prefix }: { prefix: string }) => new Map([...map].filter(([key]) => key.startsWith(prefix))) as Map<string, T>
+    list: async <T>({ prefix, limit, startAfter = '' }: { prefix: string; limit: number; startAfter?: string }) =>
+      new Map([...map].filter(([key]) => key.startsWith(prefix) && key > startAfter).sort(([a], [b]) => a < b ? -1 : 1).slice(0, limit)) as Map<string, T>
   };
 }

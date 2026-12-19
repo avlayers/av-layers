@@ -218,16 +218,23 @@ export async function deployApi(environment: Environment, steps: ApiDeploySteps)
 /**
  * Deploys the MCP Worker like the API (`deployApi`). Pilots never reach it through the app, so a failure (a check that
  * rolled back, a failed rollback, a first deploy with nothing to roll back to, no live version read) warns, sets the
- * `mcp_failed` step output the deploy workflow files an issue from, and leaves the release green.
+ * `mcp_failed` step output the deploy workflow files an issue from, and leaves the release green. `wrangler deploy` can
+ * fail after the new version is live (a custom domain it could not attach), so a failed deploy is still checked and rolled
+ * back, then counts as failed; success sets `mcp_deployed`.
  */
 export async function deployMcp(environment: Environment, steps: Omit<ApiDeploySteps, 'available'>): Promise<boolean> {
+  let deployError: unknown = null;
+  const output = (line: string) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`); };
   try {
-    await deployApi(environment, { ...steps, available: async () => new Map() });
+    await deployApi(environment, { ...steps, available: async () => new Map(), deploy: () => steps.deploy().catch((error: unknown) => { deployError = error; }) });
+    if (deployError) throw deployError;
+    output('mcp_deployed=true');
     return true;
   } catch (error) {
-    const message = (String((error as Error).message ?? '') || String(error) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
+    const cause = deployError ?? error;
+    const message = ((cause instanceof Error ? cause.message : String(cause)) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
     console.log(`::warning title=MCP Worker deploy failed::${message}`);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mcp_failed=${message.slice(0, 500)}\n`);
+    output(`mcp_failed=${message.slice(0, 500)}`);
     return false;
   }
 }

@@ -7,6 +7,9 @@ interface LedgerClient {
   settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void>;
 }
 
+/** The ledger could not be reached: transient, so the assistant is told to try again. */
+export class LedgerUnavailableError extends Error {}
+
 type Remembered = Map<string, { readonly until: number; readonly refusal: Refusal }>;
 /** Refusals this isolate has seen, by `month`, `day` or caller: later calls skip the ledger until they lapse. */
 const isolateRefusals: Remembered = new Map();
@@ -21,7 +24,8 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
   return async <T>(work: (meter: Meter) => Promise<T>): Promise<{ value: T } | { refused: string }> => {
     const at = now();
     const seen = [refused.get('month'), refused.get('day'), refused.get(`caller:${caller}`)].find(entry => entry && entry.until > at);
-    const hold = seen ? { refused: seen.refusal } : await ledger.reserve(caller, caps, MAX_UPSTREAM_REQUESTS, at);
+    const hold = seen ? { refused: seen.refusal } : await ledger.reserve(caller, caps, MAX_UPSTREAM_REQUESTS, at)
+      .catch((error: unknown) => { throw new LedgerUnavailableError('Spend ledger unavailable', { cause: error }); });
     if ('refused' in hold) {
       const refusal = hold.refused;
       if (refused.size >= MAX_REMEMBERED) refused.clear();

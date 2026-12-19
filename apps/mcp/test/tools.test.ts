@@ -4,6 +4,7 @@ import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { columnForecast, pointForecast } from '../src/forecast.ts';
+import { LedgerUnavailableError } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
 import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
@@ -15,7 +16,8 @@ function client(calls: string[] = []) {
   return new ApiClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
-    const body = url.pathname.endsWith('/latest') ? fixtureLatest(build.manifest) : fixturePointFetch(build, url.href);
+    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: build.manifest.cycle }] }
+      : url.pathname.endsWith('/latest') ? fixtureLatest(build.manifest) : fixturePointFetch(build, url.href);
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   } });
 }
@@ -60,6 +62,27 @@ describe('point', () => {
     expect(later.days).toEqual([expect.objectContaining({ date: '2026-11-20', kind: 'out_of_horizon' })]);
   });
 
+  it('reads Auto\'s days past the hourly map from the global model\'s outlook', async () => {
+    const answer = await pointForecast(client(), { ...place, date: '2026-10-30', days: 7 }, options);
+    expect(answer.days[0]).toMatchObject({ kind: 'map' });
+    expect(answer.days.some(day => day.kind === 'outlook')).toBe(true);
+  });
+
+  it('says when the asked model does not cover the place', async () => {
+    const answer = await pointForecast(client(), { lat: 40, lon: -77, model: 'icon-eu', days: 1 }, options);
+    expect(answer.days).toEqual([expect.objectContaining({ kind: 'not_covered' })]);
+  });
+
+  it('marks hours before now past and leaves them out of the summary', async () => {
+    const late = { ...options, now: () => Date.parse('2026-10-30T11:30:00Z') };
+    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, late);
+    const day = answer.days[0];
+    if (day?.kind !== 'map') throw new Error('no map day');
+    const past = day.hours!.filter(hour => hour.past).map(hour => hour.local_time);
+    expect(past.at(-1)).toBe('12:00');
+    expect([...day.summary.clear_hours, ...day.summary.unchecked_hours, ...day.summary.warning_hours].some(time => past.includes(time))).toBe(false);
+  });
+
   it('gives summaries without hours for detail day', async () => {
     const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-30', days: 2, detail: 'day' }, options);
     expect(answer.days.every(day => !('hours' in day) && 'summary' in day)).toBe(true);
@@ -71,6 +94,12 @@ describe('column', () => {
     const answer = await columnForecast(client(), { ...place, model: 'gfs', time: '2026-10-30T04:00' }, options);
     if (!answer.available) throw new Error(answer.reason);
     expect(answer.valid_utc).toBe('2026-10-30T03:00:00.000Z');
+  });
+
+  it('refuses a time past the run\'s last hour', async () => {
+    const last = Date.parse(build.manifest.frames.at(-1)!.validTime);
+    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: new Date(last + 2 * 3_600_000).toISOString() }, options);
+    expect(answer).toMatchObject({ available: false, reason: 'that time is outside this run' });
   });
 
   it('returns the sounding with wind from u and v', async () => {
@@ -135,6 +164,7 @@ describe('server', () => {
       [new UpstreamLimitError(), 'at most 200 forecast requests'],
       [new UpstreamUnreachableError('Network connection lost'), 'busy or unreachable'],
       [new ApiError(503, 'unavailable', 'x'), 'busy or unreachable'],
+      [new LedgerUnavailableError('Spend ledger unavailable'), 'busy or unreachable'],
       [new ApiError(429, 'rate_limited', 'x'), 'busy or unreachable'],
       [new ApiError(400, 'bad_request', 'secret detail'), 'could not be read'],
       [new Error('secret detail'), 'could not be read']
@@ -149,7 +179,7 @@ describe('server', () => {
   });
 
   it('rejects column times that are not on the clock or calendar', async () => {
-    for (const time of ['2026-10-30T24:00', '2026-10-30T12:60', '2026-02-30T12:00']) {
+    for (const time of ['2026-10-30T24:00', '2026-10-30T12:60', '2026-02-30T12:00', '2026-10-30T12:00+25:99']) {
       const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'column', arguments: { ...place, time } } })));
       expect(result.isError, time).toBe(true);
     }

@@ -877,6 +877,12 @@ describe('MCP deploy', () => {
     expect(log).toHaveBeenCalledWith('::warning title=MCP Worker deploy failed::tools missing: point');
     await expect(deployMcp('production', steps(async () => {}, 'unknown').steps)).resolves.toBe(false);
     await expect(deployMcp('staging', steps(async () => {}).steps)).resolves.toBe(true);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_deployed=true\n');
+    // A deploy that failed after going live (a custom domain it could not attach) is checked, rolled back and reported.
+    const { calls: domainCalls, steps: domain } = steps(async () => { throw new Error('fetch failed'); });
+    await expect(deployMcp('production', { ...domain, deploy: async () => { domainCalls.push('deploy'); throw new Error('custom domain: no zone access'); } })).resolves.toBe(false);
+    expect(domainCalls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=custom domain: no zone access\n');
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

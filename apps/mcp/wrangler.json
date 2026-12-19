@@ -80,6 +80,7 @@
         }
       ],
       "vars": {
+        "AV_APP_ORIGIN": "https://www.windmark.app",
         "AV_MCP_MONTHLY_UNITS": "1000000",
         "AV_MCP_DAILY_UNITS": "66000",
         "AV_MCP_IP_SHARE": "0.34"

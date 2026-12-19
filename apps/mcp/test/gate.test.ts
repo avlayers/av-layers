@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
-import { spendGate } from '../src/gate.ts';
+import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { admit, callerKey } from '../src/http.ts';
 import { upstreamClient } from '../src/upstream.ts';
 import { memory } from './memory-storage.ts';
@@ -23,6 +23,13 @@ describe('spendGate', () => {
     expect(await gate('a')(async () => 'nothing read')).toEqual({ value: 'nothing read' });
     await settled();
     expect(calls.settle.mock.calls.map(call => [call[1], call[2]])).toEqual([[3, 200], [2, 200], [1, 200]]);
+  });
+
+  it('reports an unreachable ledger as a transient failure, running nothing', async () => {
+    const { calls, gate } = setup(), work = vi.fn(async () => 'ok');
+    calls.reserve.mockRejectedValueOnce(new Error('Durable Object reset'));
+    await expect(gate('a')(work)).rejects.toBeInstanceOf(LedgerUnavailableError);
+    expect(work).not.toHaveBeenCalled();
   });
 
   it('holds units while calls run, and remembers a refusal for a minute without asking the ledger again', async () => {
@@ -54,6 +61,7 @@ describe('admit', () => {
     expect(gate.limit).toHaveBeenCalledWith({ key: '2001:db8:1:2::/64' });
     expect(callerKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
     expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(callerKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
   });
 
   it('passes the parsed message on, and leaves other content types to the SDK\'s 415', async () => {
@@ -64,13 +72,21 @@ describe('admit', () => {
   });
 
   it('refuses batches, bodies past the cap, unknown callers and callers past the rate limit', async () => {
-    expect(((await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response).status).toBe(400);
+    const batch = (await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response;
+    expect([batch.status, (await batch.json() as { error: { message: string } }).error.message]).toEqual([400, expect.stringContaining('Batches')]);
     const chunked = new ReadableStream({ start(controller) { for (let i = 0; i < 70; i++) controller.enqueue(new Uint8Array(1024).fill(32)); controller.close(); } });
     const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' }, duplex: 'half' } as RequestInit);
     expect(((await admit(large, limiter())) as Response).status).toBe(413);
     expect(((await admit(new Request('https://mcp.test/mcp', { method: 'POST', body: '{}' }), limiter())) as Response).status).toBe(400);
-    const limited = (await admit(post('{}'), limiter(false))) as Response;
+    const limited = (await admit(post('{"jsonrpc":"2.0","id":4,"method":"tools/list"}'), limiter(false))) as Response;
     expect([limited.status, limited.headers.get('retry-after'), limited.headers.get('access-control-allow-origin')]).toEqual([429, '60', '*']);
+    expect(await limited.json()).toMatchObject({ id: 4, error: { code: -32000 } });
+  });
+
+  it('answers a limited tool call as a tool error the assistant can read', async () => {
+    const limited = (await admit(post('{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"point"}}'), limiter(false))) as Response;
+    expect(limited.status).toBe(200);
+    expect(await limited.json()).toMatchObject({ id: 9, result: { isError: true, content: [{ text: expect.stringContaining('Try again in a minute') }] } });
   });
 });
 

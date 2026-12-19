@@ -1,15 +1,17 @@
 # `@av/mcp`
 
 Cloudflare Worker serving the forecast to AI assistants over the
-[Model Context Protocol](https://modelcontextprotocol.io). Add
-`https://mcp.windmark.app/mcp` as a remote MCP server; no key.
+[Model Context Protocol](https://modelcontextprotocol.io). In Claude or
+ChatGPT, add a custom connector with the URL `https://mcp.windmark.app/mcp`
+and no authentication. Clients set up by file take
+`{"mcpServers":{"av-layers":{"url":"https://mcp.windmark.app/mcp"}}}`.
 
 ```sh
 pnpm test apps/mcp
 pnpm --filter @av/mcp build      # bundle cap: docs/serving-budgets.md
 curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}' \
-  | sed -n 's/^data: //p'        # 2025-era requests answer as one server-sent event
+  | sed -n 's/^data: //p'        # 2025-era requests, initialize included, answer as one server-sent event
 ```
 
 ## Tools
@@ -32,7 +34,11 @@ reads stay in the app ([#1153](https://github.com/avlayers/av-layers/issues/1153
 and place search waits for a later tool. [instructions.ts](src/instructions.ts)
 tells the assistant how to read and word the answers.
 
-One JSON-RPC message per POST; batches get 400. Any origin may call it (CORS).
+Stateless: no session id, one JSON-RPC message per POST (batches get 400), and
+`GET`/`DELETE` get 405. Any origin may call it (CORS). Each address (IPv6: its
+/64) may send 120 POSTs a minute, handshakes included; past that a tool call
+answers a tool error saying to wait a minute, other messages a 429. A spent
+allowance is also a tool error, with the app's link.
 
 ## Spend cap
 
@@ -48,7 +54,7 @@ Hosted assistants call from their platform's addresses, so their users share one
 address's day share and rate limit; an integrator with heavy use runs its own
 copy.
 
-Units cost at most $2 per million (Worker requests and CPU on both Workers, R2
+Units are estimated to cost at most $2 per million, until Workers analytics measure them (Worker requests and CPU on both Workers, R2
 reads, the ledger calls), so the owner's $20 a month is 9,000,000 production
 units and 1,000,000 staging units; production starts at half until usage is
 measured. Requests that reach no tool (`tools/list`, refusals, 404s, and the
@@ -68,7 +74,9 @@ before it is billed.
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
 `AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
-failed check rolls it back and opens an issue; the release stays green.
+failed deploy or check rolls back to the version that was live (a first deploy
+has none) and, on production deploys from main, opens an issue; the release
+stays green.
 Production answers on the `mcp.windmark.app` custom domain and staging on
 `mcp-staging.windmark.app`; neither has a workers.dev address, so a zone
 rate-limiting rule covers every request.
