@@ -18,9 +18,15 @@ export interface Env {
   readonly AV_DEPLOYMENT_ID?: string;
 }
 
+/** How long ledger counts wait in memory before they are written. */
+const FLUSH_MS = 10_000;
+
 /** The one spend ledger per environment. */
 export class Budget extends DurableObject {
-  private readonly ledger = new Ledger(this.ctx.storage);
+  private readonly ledger = new Ledger(this.ctx.storage, () => {
+    this.ctx.waitUntil(this.ctx.storage.getAlarm().then(alarm => alarm === null ? this.ctx.storage.setAlarm(Date.now() + FLUSH_MS) : undefined));
+  });
+  override alarm(): Promise<void> { return this.ledger.flush(); }
   reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> { return this.ledger.reserve(caller, caps, units, now); }
   settle(caller: string, delta: number, now: number): Promise<void> { return this.ledger.settle(caller, delta, now); }
 }
@@ -40,7 +46,7 @@ export default {
 
     const admitted = await admit(request, env.CALL_LIMITER);
     if (admitted instanceof Response) return admitted;
-    const { ip, caller } = admitted;
+    const { ip, caller, body } = admitted;
 
     const { caps, appOrigin } = config(env), ledger = env.BUDGET.get(env.BUDGET.idFromName('ledger'));
     const spend = spendGate({ ledger, caps, caller, appOrigin, waitUntil: promise => ctx.waitUntil(promise) });
@@ -49,7 +55,7 @@ export default {
       now: Date.now,
       gate: work => spend(meter => work(upstreamClient(env.API, ip, meter)))
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: MAX_BODY_BYTES });
-    const response = await handler.fetch(request);
+    const response = await handler.fetch(request, body === undefined ? {} : { parsedBody: body });
     for (const [name, value] of Object.entries(CORS)) response.headers.set(name, value);
     return response;
   }

@@ -1,10 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { failureKind, type ApiClient } from '@av/client';
+import { ApiError, isGoneRun, type ApiClient } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { UpstreamLimitError } from './upstream.ts';
+import { UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
@@ -36,13 +36,14 @@ function result(value: object) {
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
-/** An error as the assistant can act on it. */
+/** An error as the assistant can act on it; every one is logged. */
 function explain(error: unknown): string {
-  if (error instanceof UpstreamLimitError) return error.message;
-  const kind = failureKind(error);
-  if (kind === 'expired' || kind === 'missing') return 'That run is no longer kept. Call again without run to read the latest one';
-  if (kind === 'unreachable') return 'The forecast service is busy or unreachable. Try again in a minute';
   console.error('MCP tool failed', String(error));
+  if (error instanceof UpstreamLimitError) return error.message;
+  if (isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
+  if (error instanceof UpstreamUnreachableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
+    return 'The forecast service is busy or unreachable. Try again in a minute';
+  }
   return 'The forecast could not be read for this request';
 }
 
@@ -82,10 +83,11 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('column', {
     title: 'Sounding at a place',
-    description: 'The air column above one place at one hour: temperature, dew point and wind by height, model ground height, top of lift and climb. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding.',
+    description: 'The air column above one place at one hour: temperature, dew point and wind by height, and the model ground height. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding; top of lift and climb come from point.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
-      time: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
+      time: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
+        .refine(time => !Number.isNaN(Date.parse(`${time.slice(0, 10)}T00:00:00Z`)) && new Date(`${time.slice(0, 10)}T00:00:00Z`).toISOString().startsWith(time.slice(0, 10)), 'not a calendar date')
         .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED),

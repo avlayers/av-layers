@@ -90,7 +90,7 @@ Worker bundle: 168 KB gzip, 5.6 MiB Node heap.
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 (770 KB measured) or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 667,000 B minified `dist/index.js`
-(613 KB measured; the MCP SDK brings classic zod).
+(615 KB measured; the MCP SDK brings classic zod).
 
 ## Runtime and load checks
 

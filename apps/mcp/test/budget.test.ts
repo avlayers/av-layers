@@ -18,12 +18,19 @@ describe('Ledger', () => {
     expect(await ledger.reserve('d', { ...caps, month: 40 }, 10, day2)).toBe('month');
   });
 
-  it('prunes earlier days on a new day\'s first charge and keeps months', async () => {
-    const storage = memory(), ledger = new Ledger(storage);
+  it('writes nothing until it flushes, then prunes earlier days and keeps months', async () => {
+    const storage = memory();
+    let changes = 0;
+    const ledger = new Ledger(storage, () => changes++);
     await ledger.reserve('a', caps, 5, day1);
+    expect([storage.keys(), changes]).toEqual([[], 1]);
+    await ledger.flush();
     expect(storage.keys()).toEqual(['c:2026-12-18:a', 'd:2026-12-18', 'm:2026-12']);
     await ledger.reserve('a', caps, 2, day2);
+    await ledger.flush();
     expect(storage.keys()).toEqual(['c:2026-12-19:a', 'd:2026-12-19', 'm:2026-12']);
     expect(await storage.get('m:2026-12')).toBe(7);
+    // A fresh object (after eviction) reads the flushed counts back.
+    expect(await new Ledger(storage).reserve('a', { ...caps, month: 10 }, 5, day2)).toBe('month');
   });
 });

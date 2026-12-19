@@ -101,11 +101,11 @@ type Hour = ReturnType<typeof hourOf>;
 function summary(hours: readonly Hour[]) {
   const max = (pick: (hour: Hour) => number | null) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v !== null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
-  const rated = hours.filter(hour => hour.stars !== null && hour.stars > 0 && hour.checked !== 'warning');
+  const times = (checked: Hour['checked'], rated: boolean) => hours.filter(hour => hour.checked === checked && (!rated || (hour.stars ?? 0) > 0)).map(hour => hour.local_time);
   return {
-    rated_hours: rated.map(hour => hour.local_time),
-    warning_hours: hours.filter(hour => hour.checked === 'warning').map(hour => hour.local_time),
-    unknown_hours: hours.filter(hour => hour.checked === 'unknown').length,
+    clear_hours: times('clear', true),
+    unchecked_hours: times('unknown', false),
+    warning_hours: times('warning', false),
     hazards: union(hour => hour.hazards),
     advisories: union(hour => hour.advisories),
     max_wind_10m_mps: max(hour => hour.wind_10m.mps),
@@ -170,7 +170,8 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
   const dates: string[] = [first];
   while (dates.length < count) dates.push(nextDay(dates.at(-1)!));
 
-  const fixed = request.model && request.model !== 'auto' ? await pinnedBuild(api, request.model, request.run, options.signal) : null;
+  const future = dates.at(-1)! >= localToday;
+  const fixed = future && request.model && request.model !== 'auto' ? await pinnedBuild(api, request.model, request.run, options.signal) : null;
   const pick = fixed ? null : autoPicker(api, place, options.signal, options.now);
   const builds = new Map<string, PinnedBuild>(), byDate = new Map<string, PinnedBuild | null>();
   for (const date of dates) {
@@ -247,7 +248,7 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
     return { ...head, available: false as const, reason: 'that time is outside this run', basis: basis(build, now) };
   }
   const response = await api.profile(build, { ...place, frames: [frame.id], signal: options.signal });
-  const hour = response.frames[0]!, card = pointCardValues(hour, build), profile = hour.profile;
+  const hour = response.frames[0]!, profile = hour.profile;
   return {
     ...head,
     available: true as const,
@@ -255,9 +256,6 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
     basis: basis(build, now, profile.modelTerrainM),
     valid_utc: hour.validTime,
     profile_status: profile.status,
-    lift_top_msl_m: round(card.liftMslM),
-    ceiling_is_cloudbase: card.cloudBase,
-    climb_mps: round(card.climbMps, 1),
     levels: profile.levels.map(level => {
       const wind = windFromComponents(level.uWindMps, level.vWindMps);
       return { pressure_hpa: round(level.pressureHpa, 1), height_msl_m: round(level.heightM), temp_c: round(level.temperatureC, 1),
@@ -269,26 +267,26 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
 
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
-  stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead. A day\'s stars are its best hour in 06:00-21:00 local, or "hazard"; an outlook day\'s are rounded to whole stars.',
+  stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
+  day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and none fired; the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby and storm-ring (a storm near the point), showers, rain, gusts, wind-low (strong wind in the lowest 500 m), wind-aloft (strong wind above it). Any one makes the hour a warning.',
+  summary: 'clear_hours: rated hours with every check made; unchecked_hours: hours that read unknown; warning_hours: hours with a hazard; then the day\'s hazards, advisories, and strongest or highest values over its listed hours.',
+  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm within 15 km), storm-ring (a storm within the 30 km ring), showers, rain, gusts, wind-low (strong wind in the lowest 500 m), wind-aloft (strong wind above it). Any one makes the hour a warning.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
   low_cloud: 'A low cloud deck over the point.',
   limit: 'The factor that capped the hour\'s stars.',
   missing_checks: 'gust, rain, cape, storm, reason, wind-profile: inputs that were missing; launch-gust: an outlook hour has no gust check.',
-  wind_10m: 'Wind 10 m above the model\'s ground, from_deg where it blows from; gust_mps is the strongest gust over the gust_window_h hours before.',
+  wind_10m: 'Wind 10 m above the model\'s ground, from_deg where it blows from. gust_mps is the strongest gust over the gust_window_h hours up to the hour (0: at the hour), at least the mean wind.',
   wind_750m_above_model_ground: 'Wind 750 m above the model\'s ground.',
   lift_top_msl_m: 'The usable ceiling above sea level: the top of usable thermals or the cloudbase, whichever is lower (ceiling_is_cloudbase). dry_top_msl_m is the dry thermal top when cloudbase caps it.',
-  lift_top_above_model_ground_m: 'The same ceiling above the model\'s ground (basis.model_ground_m). Above a real launch it is lift_top_msl_m minus the launch\'s elevation.',
-  climb_mps: 'Peak climb a glider can expect, after its own sink.',
-  rain_mm_h: 'Rain rate over the rain_window_h hours before.',
+  lift_top_above_model_ground_m: 'The same ceiling above the model\'s ground, about runs[].model_ground_m (column: basis.model_ground_m), the nearest model cell\'s height. Above a real launch it is lift_top_msl_m minus the launch\'s elevation.',
+  climb_mps: 'Peak climb in a thermal core after a glider\'s 1.2 m/s sink; average climbs are lower.',
+  rain_mm_h: 'Mean precipitation rate, snow included, over the rain_window_h hours up to the hour (0: at the hour).',
   no_lift: 'No usable thermals this hour (present only when true).',
   sheared: 'Thermals are weak for the wind shear in the lifting layer and get torn up (present only when true).',
-  outlook: 'Days past every hourly map: 3-hourly global-model points, rated with stars and storm checks only.',
-  partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.',
-  late: 'The run is older than this model usually is.',
-  dropped: 'Too few daytime hours in the run to rate the day.',
-  next_run_cycle_utc: 'The next run\'s cycle time; it appears hours later, a day later for nested regional runs.'
+  runs: 'Each run\'s model, grid, cycle_utc and age_hours (for a nested regional model, of the global run feeding it), late (older than the model usually is, counted from its own cycle), next_run_cycle_utc (the next run appears hours later, a day later for nested regional runs) and model_ground_m.',
+  kinds: 'map: hourly map day. outlook: past every hourly map, 3-hourly global-model points with stars and storm checks only. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour.',
+  partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'
 };
 
 /** The `catalog` tool: the models, which cover a place and which Auto picks there now, and what each field and verdict means. */

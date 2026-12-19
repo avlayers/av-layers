@@ -36,6 +36,7 @@ describe('point', () => {
     expect(hours[0]).toMatchObject({ wind_10m: { mps: 5 } });
     expect(hours[0]).not.toHaveProperty('outlook');
     expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
+    expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
     const link = new URL(first.app_url);
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
     // Daylight plus the 06:00-21:00 the day's stars cover, so a hazard after an early sunset is listed.

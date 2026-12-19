@@ -7,8 +7,11 @@ export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
 }
 
-/** Counts every request a tool call makes, retries included: the units the budget charges. */
-export interface Meter { units: number }
+/** Counts every request a tool call makes, retries included: the units the budget charges. Closed once the call is settled. */
+export interface Meter { units: number; closed: boolean }
+
+/** The service binding failed before the API answered: a `TypeError`, so the client retries it as a network failure. */
+export class UpstreamUnreachableError extends TypeError {}
 
 /**
  * An API client that reaches the forecast API over the service binding, as the caller. The API rate-limits by
@@ -17,11 +20,14 @@ export interface Meter { units: number }
  */
 export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter): ApiClient {
   const fetchImpl: typeof fetch = (input, init) => {
-    if (meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
+    if (meter.closed || meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
     meter.units++;
     const request = new Request(input, init);
     request.headers.set('cf-connecting-ip', callerIp);
-    return api.fetch(request);
+    return api.fetch(request).catch((error: unknown) => {
+      if ((error as Error)?.name === 'AbortError') throw error;
+      throw new UpstreamUnreachableError(String(error));
+    });
   };
   return new ApiClient({ baseUrl: 'https://api.internal', fetchImpl });
 }

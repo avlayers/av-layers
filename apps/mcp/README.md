@@ -8,7 +8,8 @@ Cloudflare Worker serving the forecast to AI assistants over the
 pnpm test apps/mcp
 pnpm --filter @av/mcp build      # bundle cap: docs/serving-budgets.md
 curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}' \
+  | sed -n 's/^data: //p'        # 2025-era requests answer as one server-sent event
 ```
 
 ## Tools
@@ -37,11 +38,12 @@ One JSON-RPC message per POST; batches get 400. Any origin may call it (CORS).
 
 A tool call reads the API over the `API` service binding and passes the
 caller's `CF-Connecting-IP`, so the API's per-address rate limits apply. Each
-API request is one unit. The `Budget` Durable Object ([budget.ts](src/budget.ts))
+API request is one unit, and every tool call at least one. The `Budget` Durable Object ([budget.ts](src/budget.ts))
 holds a call's most units ([upstream.ts](src/upstream.ts)) before it runs and
 returns the rest after, so calls at once stay inside the caps; past the month,
 the UTC day or the caller's share of the day, the assistant gets a tool error
-saying so ([gate.ts](src/gate.ts)). Callers count by IPv4 address or IPv6 /64.
+saying so ([gate.ts](src/gate.ts)). The ledger keeps counts in memory and
+writes them every 10 s. Callers count by IPv4 address or IPv6 /64.
 Hosted assistants call from their platform's addresses, so their users share one
 address's day share and rate limit; an integrator with heavy use runs its own
 copy.
@@ -49,8 +51,10 @@ copy.
 Units cost at most $2 per million (Worker requests and CPU on both Workers, R2
 reads, the ledger calls), so the owner's $20 a month is 9,000,000 production
 units and 1,000,000 staging units; production starts at half until usage is
-measured. Requests that make no API read (`tools/list`, refusals) are held by
-`CALL_LIMITER` and fall outside the units.
+measured. Requests that reach no tool (`tools/list`, refusals, 429s, 404s) are
+Worker requests outside the units: `CALL_LIMITER` bounds each caller, and a
+Cloudflare WAF rate-limiting rule on `mcp.windmark.app` bounds floods before
+they are billed. Production has no workers.dev address, so the rule covers it.
 
 | Var ([wrangler.json](wrangler.json)) | Meaning |
 |---|---|
