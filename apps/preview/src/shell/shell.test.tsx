@@ -446,7 +446,10 @@ describe('sheets', () => {
     const helpSheet = host.querySelector<HTMLElement>('#help-sheet')!;
     const helpClose = helpSheet.querySelector<HTMLElement>('.sh-sheet-close')!;
     const helpSwitch = helpSheet.querySelector<HTMLElement>('.sh-help-keys')!;
+    const helpTerms = helpSheet.querySelector<HTMLElement>('.sh-help-terms')!;
+    expect(helpTerms.textContent).toContain('Dry top');
     helpSwitch.style.display = 'none';
+    helpTerms.style.display = 'none';
     expect(tab({ shiftKey: true }).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(helpClose);
     expect(tab().defaultPrevented).toBe(true);

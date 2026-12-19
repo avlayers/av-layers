@@ -354,6 +354,8 @@ Devil's Dyke) paint nothing, with or without the clearance.
 - **Preview** ([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)):
   five base-height bands for cumulus, lighter alpha for maybe, stipple for
   spreads out, grey hatch for hilltop, and 500 m / 1,500 ft contours on cumulus.
+- **Stable-air bits** (`STABLE_SHIFT`): near-surface stability for the Ridge
+  Field ([research](research/ridge-lift.md)); the Cloud base Field ignores them.
 - **Validation** (220 US airports, NOAA ISD, July 2025, GFS 12Z at 18Z/21Z,
   bases <= 12,000 ft): cumulus base bias +242 m (median miss 378 m, 39% > 500 m;
   2 m air 1.7 °C too dry). Cloud observed in 33% blue, 50% maybe, 57% cumulus,

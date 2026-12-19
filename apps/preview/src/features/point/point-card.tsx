@@ -8,6 +8,7 @@ import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -353,14 +354,14 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <div class="point-line">
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
-                : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
+                : <TermTip term="tol" class="tol-badge" ariaLabel="Explain TOL (Top of lift)">▲ TOL</TermTip>}
               <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
                 units={units} reference={reference} approx={mslOnly} select={commands.selectReference} />
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
-              {values?.sheared ? <span class="point-sheared">Sheared</span> : null}
+              {values?.sheared ? <TermTip term="sheared" class="point-sheared" ariaLabel="Explain Sheared">Sheared</TermTip> : null}
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>

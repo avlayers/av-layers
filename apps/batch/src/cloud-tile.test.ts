@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { sparseCoverageFromDense, sparseCoverageLookup } from '@av/contracts/sparse-coverage';
-import { CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_CELL_BYTES, FIELD_ENCODINGS } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_CELL_BYTES, FIELD_ENCODINGS, STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG } from '@av/contracts/wind-data';
 import type { WholeDomainGrid } from '@av/contracts';
 import { encodeCloudTile } from './wind-data.js';
 
@@ -58,6 +58,14 @@ describe('encodeCloudTile', () => {
       for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) set(x, y, 3000, y < 8 ? CLOUD_HILLS | CLOUD_LAND : 0);
     });
     expect(strip(32).flags).toBe(STATUS_VALID | CLOUD_HILLS | CLOUD_LAND);
+  });
+
+  it('keeps the strongest stable-air class half the cells of known stability reach', () => {
+    const stable = (k: number) => k << STABLE_SHIFT;
+    // A 2 × 2 cell: strong, slight, none, unknown. Two of three known reach slight; one of three reaches strong.
+    const at = grid(set => { set(0, 0, 3000, CLOUD_LAND | stable(STABLE_STRONG)); set(1, 0, 3000, CLOUD_LAND | stable(STABLE_SLIGHT)); set(0, 1, 3000, CLOUD_LAND | stable(STABLE_NONE)); });
+    expect([at(1, 0, 0).flags, at(2).flags]).toEqual([STATUS_VALID | CLOUD_LAND | stable(STABLE_STRONG), STATUS_VALID | CLOUD_LAND | stable(STABLE_SLIGHT)]);
+    expect(at(1, 1, 1).flags).toBe(STATUS_VALID | CLOUD_LAND);
   });
 
   it('counts land from half the valid cells', () => {

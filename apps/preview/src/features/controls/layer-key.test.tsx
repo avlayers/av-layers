@@ -88,9 +88,9 @@ describe('LayerKey', () => {
   it('keys the cloud shading and the total-cover lines apart, the lines in the map\'s stroke', () => {
     for (const theme of MAP_THEMES) {
       const key = dock(fixtureBuild(), 'usable-lift-agl', { cloudsVisible: true, theme }), contours = themeOption(theme).cloudContours;
-      expect(key).toMatch(/>Cloud<\/p>[\s\S]*>Total cover<\/p>/);
+      expect(key).toMatch(/>Cloud<\/p>[\s\S]*>Total cover<\/summary>/);
       // Only the lines carry percentages.
-      expect(key.slice(key.indexOf('>Cloud</p>'), key.indexOf('>Total cover</p>'))).not.toMatch(/\d%/);
+      expect(key.slice(key.indexOf('>Cloud</p>'), key.indexOf('>Total cover</summary>'))).not.toMatch(/\d%/);
       expect(key).toContain(`${SKY_COVER_TIERS.broken}% BKN`);
       expect(key).toContain(`${SKY_COVER_TIERS.overcast}% OVC`);
       expect(key).toContain(`--swatch-bg:${contours.brokenColor}`);
@@ -115,7 +115,7 @@ describe('LayerKey', () => {
     // 1h map frame: says Precip · 1h mean, never claims Rain.
     const hourly = dock(gfs, 'usable-lift-agl', { rainVisible: true }, 'f072');
     expect(hourly).toContain('data-precip-window="1h"');
-    expect(hourly).toContain('>Precip · 1h mean</p>');
+    expect(hourly).toContain('>Precip · 1h mean</summary>');
     expect(hourly).toContain('Precip edge');
     expect(hourly).toContain('8+ mm/h');
     expect(hourly).not.toContain('>Rain</p>');
@@ -125,7 +125,7 @@ describe('LayerKey', () => {
     // 3h GFS outlook frame (hours 72-75): marked distinctly from 1h rates and shows 3h total on the 8+ mm/h stop.
     const outlook = dock(gfs, 'usable-lift-agl', { rainVisible: true }, 'f075');
     expect(outlook).toContain('data-precip-window="3h-outlook"');
-    expect(outlook).toContain('>Precip · 3h outlook mean</p>');
+    expect(outlook).toContain('>Precip · 3h outlook mean</summary>');
     expect(outlook).toContain('8+ mm/h (24+ mm / 3h)');
 
     // 3h non-outlook map frame (e.g. ICON global >78h): marked as 3h mean without outlook.
@@ -134,7 +134,7 @@ describe('LayerKey', () => {
     icon3h.manifest.frames = [{ id: 'f081', validTime: iso(81), intervalStart: iso(78), intervalEnd: iso(81) }];
     const map3h = dock(icon3h, 'usable-lift-agl', { rainVisible: true }, 'f081');
     expect(map3h).toContain('data-precip-window="3h"');
-    expect(map3h).toContain('>Precip · 3h mean</p>');
+    expect(map3h).toContain('>Precip · 3h mean</summary>');
     expect(map3h).toContain('8+ mm/h (24+ mm / 3h)');
   });
 

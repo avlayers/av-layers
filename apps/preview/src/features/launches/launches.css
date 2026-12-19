@@ -736,6 +736,14 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .launch-kpi:has(.launch-kpi-val :is(button, summary)) .launch-kpi-label .term-tip-trigger {
+    z-index: 1;
+  }
+
+  .launch-kpi:has(.launch-kpi-val :is(button, summary)) .launch-kpi-label .term-tip-trigger::before {
+    bottom: -1px;
+  }
+
   .launch-time-dock {
     position: relative;
     margin: 0 auto 8px;
