@@ -29,6 +29,33 @@ describe('Ledger', () => {
     expect(await storage.get('m:2026-12')).toBe(3);
   });
 
+  it('never writes a hold, so a reset after a flush drops it too', async () => {
+    const storage = memory(), first = new Ledger(storage);
+    const held = await first.reserve('a', caps, 10, day1) as { epoch: string };
+    await first.flush();
+    expect(await storage.get('m:2026-12')).toBe(0);
+    // Same memory: the settle replaces the hold with the spend.
+    await first.settle('a', 2, 10, held.epoch, day1);
+    await first.flush();
+    expect(await storage.get('m:2026-12')).toBe(2);
+    const lost = await first.reserve('a', caps, 10, day1) as { epoch: string };
+    await first.flush();
+    const second = new Ledger(storage);
+    await second.settle('a', 3, 10, lost.epoch, day1);
+    await second.flush();
+    expect(await storage.get('m:2026-12')).toBe(5);
+  });
+
+  it('charges a call that settles after its UTC day ended to the month only', async () => {
+    const storage = memory(), ledger = new Ledger(storage);
+    const held = await ledger.reserve('a', caps, 10, day1) as { epoch: string };
+    await ledger.reserve('b', caps, 1, day2);
+    await ledger.settle('a', 4, 10, held.epoch, day1);
+    await ledger.flush();
+    expect(storage.keys()).toEqual(['c:2026-12-19:b', 'd:2026-12-19', 'm:2026-12']);
+    expect(await storage.get('m:2026-12')).toBe(4);
+  });
+
   it('prunes earlier days a page at a time, also past a page', async () => {
     const storage = memory();
     await storage.put(Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [`c:2026-12-18:ip${i}`, 1])));
@@ -60,11 +87,13 @@ describe('Ledger', () => {
     const storage = memory();
     let changes = 0;
     const ledger = new Ledger(storage, () => changes++);
-    await ledger.reserve('a', caps, 5, day1);
-    expect([storage.keys(), changes]).toEqual([[], 1]);
+    const first = await ledger.reserve('a', caps, 5, day1) as { epoch: string };
+    await ledger.settle('a', 5, 5, first.epoch, day1);
+    expect([storage.keys(), changes]).toEqual([[], 2]);
     await ledger.flush();
     expect(storage.keys()).toEqual(['c:2026-12-18:a', 'd:2026-12-18', 'm:2026-12']);
-    await ledger.reserve('a', caps, 2, day2);
+    const second = await ledger.reserve('a', caps, 2, day2) as { epoch: string };
+    await ledger.settle('a', 2, 2, second.epoch, day2);
     await ledger.flush();
     expect(storage.keys()).toEqual(['c:2026-12-19:a', 'd:2026-12-19', 'm:2026-12']);
     expect(await storage.get('m:2026-12')).toBe(7);

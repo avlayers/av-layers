@@ -37,12 +37,12 @@ function result(value: object) {
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
-/** An error as the assistant can act on it; every one is logged. */
-function explain(error: unknown): string {
+/** An error as the assistant can act on it; every one is logged. A latest run gone means publishing stalls: busy. */
+function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof UpstreamLimitError) return error.message;
-  if (isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
-  if (error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
+  if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
+  if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
   }
   return 'The forecast could not be read for this request';
@@ -51,12 +51,12 @@ function explain(error: unknown): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: ApiClient) => Promise<object>) => {
+  const run = async (work: (api: ApiClient) => Promise<object>, pinnedRun = false) => {
     try {
       const outcome = await deps.gate(work);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
     } catch (error) {
-      return failure(explain(error));
+      return failure(explain(error, pinnedRun));
     }
   };
 
@@ -70,7 +70,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (clear, unchecked, warning and low-cloud hours, hazards, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift, cloudbase, climb, rain and cloud. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
+    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (clear, unchecked, warning, storm-risk and low-cloud hours, each hazard\'s hours, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift, cloudbase, climb, rain and cloud. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
       date: z.iso.date().optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
@@ -80,7 +80,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED),
     outputSchema: POINT_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => pointForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run(api => pointForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
   server.registerTool('column', {
     title: 'Sounding at a place',
@@ -95,7 +95,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
   return server;
 }

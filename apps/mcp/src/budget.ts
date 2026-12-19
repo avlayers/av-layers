@@ -8,7 +8,7 @@ export interface Caps { readonly month: number; readonly day: number; readonly i
 
 export type Refusal = 'month' | 'day' | 'caller';
 
-/** The storage the ledger needs: a Durable Object's key-value API, whose input gate makes each method atomic. */
+/** The storage the ledger needs: a Durable Object's key-value API. */
 export interface LedgerStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
@@ -28,11 +28,13 @@ const keys = (caller: string, now: number) => {
 export class Ledger {
   private readonly counts = new Map<string, number>();
   private readonly dirty = new Set<string>();
+  /** Units held by calls still running, per counter: counted against the caps but never written, so a reset drops them. */
+  private readonly holds = new Map<string, number>();
   private day = '';
   private pruned = '';
   /** Runs reserve and settle one at a time, so a read and its write never interleave with another call's. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** This instance's memory: a hold made before an eviction or reset is gone with it. */
+  /** This instance's memory: holds made before an eviction or reset are gone with it. */
   private readonly epoch = crypto.randomUUID();
 
   /** `changed` runs after counts change: the object schedules its flush there. */
@@ -46,18 +48,22 @@ export class Ledger {
       if (day + units > caps.day) return { refused: 'day' as const };
       if (mine + units > caps.day * caps.ipShare) return { refused: 'caller' as const };
       this.add(names, units);
+      for (const name of names) this.holds.set(name, (this.holds.get(name) ?? 0) + units);
       return { epoch: this.epoch };
     });
   }
 
-  /** Replaces a call's hold with what it spent, on the counters `reserve` charged at `now`; a hold lost with an earlier memory is skipped. */
+  /**
+   * Replaces a call's hold with what it spent, on the counters `reserve` charged at `now`; a hold lost with an earlier
+   * memory charges only the spend. A call that settles after its UTC day ended charges only the month.
+   */
   settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void> {
     return this.serial(async () => {
-      const delta = epoch === this.epoch ? spent - held : spent;
-      if (delta === 0) return;
-      const names = keys(caller, now);
+      const all = keys(caller, now), names = all[1] < `d:${this.day}` ? all.slice(0, 1) : all;
       await this.read(names, now);
-      this.add(names, delta);
+      const mine = epoch === this.epoch;
+      if (mine) for (const name of all) { const left = (this.holds.get(name) ?? 0) - held; if (left > 0) this.holds.set(name, left); else this.holds.delete(name); }
+      this.add(names, mine ? spent - held : spent);
     });
   }
 
@@ -74,7 +80,7 @@ export class Ledger {
     for (let names = [...this.dirty].slice(0, 128); names.length; names = [...this.dirty].slice(0, 128)) {
       for (const name of names) this.dirty.delete(name);
       try {
-        await this.storage.put(Object.fromEntries(names.map(name => [name, this.counts.get(name) ?? 0])));
+        await this.storage.put(Object.fromEntries(names.map(name => [name, Math.max(0, (this.counts.get(name) ?? 0) - (this.holds.get(name) ?? 0))])));
       } catch (error) {
         for (const name of names) this.dirty.add(name);
         throw error;
@@ -97,7 +103,7 @@ export class Ledger {
   private async read(names: readonly string[], now: number): Promise<[number, number, number]> {
     const day = new Date(now).toISOString().slice(0, 10);
     if (day > this.day) {
-      for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); }
+      for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); this.holds.delete(name); }
       this.day = day;
     }
     for (const name of names) if (!this.counts.has(name)) this.counts.set(name, await this.storage.get<number>(name) ?? 0);

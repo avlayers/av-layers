@@ -239,7 +239,8 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
     output('mcp_deployed=true');
     return true;
   } catch (error) {
-    const cause = deployError ?? error;
+    // A failed rollback outranks the deploy error that led to it.
+    const cause = error instanceof AggregateError ? error : deployError ?? error;
     const message = ((cause instanceof Error ? cause.message : String(cause)) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
     console.log(`::warning title=MCP Worker deploy failed::${message.replaceAll('%', '%25')}`);
     output(`mcp_failed=${message.slice(0, 500)}`);
@@ -613,7 +614,11 @@ export async function runOperation(command: string): Promise<void> {
   const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const mcpUrl = mcpOrigin(cloud.targetEnv);
   const mcpDeployed = await deployMcp(cloud.targetEnv, {
-    live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => FIRST_DEPLOY.test(String(error)) ? 'first-deploy' as const : 'unknown' as const),
+    live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => {
+      if (FIRST_DEPLOY.test(String(error))) return 'first-deploy' as const;
+      console.warn(`MCP deployment: no live Worker version read (${String(error)})`);
+      return 'unknown' as const;
+    }),
     deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
     verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId }),
     rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }

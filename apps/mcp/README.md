@@ -12,9 +12,12 @@ Clients set up by file, such as Cursor, take
 pnpm test apps/mcp
 pnpm --filter @av/mcp build      # bundle cap: docs/serving-budgets.md
 curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}' \
-  | sed -n 's/^data: //p'        # 2025-era requests, initialize included, answer as one server-sent event
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}'
 ```
+
+A 2025-era request, `initialize` included, answers as one `data: {...}`
+server-sent event; errors and 2026-era requests answer as plain JSON. Requests
+must accept both `application/json` and `text/event-stream`, or get 406.
 
 ## Tools
 
@@ -38,9 +41,10 @@ tells the assistant how to read and word the answers.
 
 Stateless: no session id, one JSON-RPC message per POST (batches get 400), and
 `GET`/`DELETE` get 405. Any origin may call it (CORS). Each address (IPv6: its
-/64) may send 120 POSTs a minute (staging 30), handshakes included; past that a tool call
-answers a tool error saying to wait a minute, other messages a 429. A spent
-allowance is also a tool error, with the app's link.
+/64) may make 120 tool calls a minute (staging 30); past that a call answers a
+tool error saying to wait a minute. Handshakes, listings and notifications are
+not limited, since hosted assistants share addresses. A spent allowance is also
+a tool error, with the app's link.
 
 ## Spend cap
 
@@ -60,10 +64,10 @@ Units are estimated to cost at most $2 per million, until Workers analytics meas
 reads, the ledger calls), and the owner's $20 a month keeps about $4 for Durable
 Object time and requests outside the units: up to 7,000,000 production and
 1,000,000 staging units. Production starts at 4,500,000 until usage is
-measured; the day cap is the configured month over 15. Requests that reach no tool (`tools/list`, refusals, 404s, and the
-429s, `GET`s and `OPTIONS` that `CALL_LIMITER` answers or skips) are billed
-Worker requests outside the units. `CALL_LIMITER` bounds each caller's `POST`s;
-only a Cloudflare WAF rate-limiting rule on both custom domains stops a flood
+measured; the day cap is the configured month over 15. Requests that reach no tool (handshakes,
+`tools/list`, notifications, refusals, limited calls, 404s, `GET`s and
+`OPTIONS`) are billed Worker requests outside the units. `CALL_LIMITER` bounds
+each caller's tool calls; only a Cloudflare WAF rate-limiting rule on both custom domains stops a flood
 before it is billed.
 
 | Var ([wrangler.json](wrangler.json)) | Meaning |

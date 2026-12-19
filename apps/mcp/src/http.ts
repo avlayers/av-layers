@@ -30,19 +30,15 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, limit: number
 }
 
 /**
- * Lets one JSON-RPC message through per POST, within the caller's rate limit and the body cap, and names who is calling:
- * the address the API sees, the key the limits count by, and the parsed body for the SDK.
+ * Lets one JSON-RPC message through per POST, tool calls within the caller's rate limit, all within the body cap, and
+ * names who is calling: the address the API sees, the key the limits count by, and the parsed body for the SDK.
  */
 export async function admit(request: Request, limiter: Pick<RateLimit, 'limit'>): Promise<{ ip: string; caller: string; body?: unknown } | Response> {
   const ip = request.headers.get('cf-connecting-ip');
   if (!ip) return rpcError(400, 'No caller address');
   const caller = callerKey(ip);
-  if (request.method !== 'POST') return { ip, caller };
-  const allowed = async () => (await limiter.limit({ key: caller })).success;
-  // The SDK answers other content types with 415, reading no more than its own body cap.
-  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
-    return await allowed() ? { ip, caller } : rpcError(429, LIMITED, { 'retry-after': '60' });
-  }
+  // The SDK answers other methods with 405 and other content types with 415, reading no more than its own body cap.
+  if (request.method !== 'POST' || request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return { ip, caller };
   const text = await readCapped(request.body, MAX_BODY_BYTES);
   if (text === null) return rpcError(413, 'Request too large');
   let body: unknown;
@@ -50,15 +46,13 @@ export async function admit(request: Request, limiter: Pick<RateLimit, 'limit'>)
   // One message per POST, so the rate limit and the spend gate see every call.
   if (Array.isArray(body)) return rpcError(400, 'Batches are not supported: send one JSON-RPC message per request', {}, -32600);
   const message = (body ?? {}) as { id?: unknown; method?: unknown };
-  // A notification reaches no tool, and clients treat a refused one as a failed connection.
-  if (message.id === undefined && typeof message.method === 'string') return { ip, caller, body };
-  if (!(await allowed())) {
-    // A limited tool call is a tool error the assistant can read out, not a broken connection.
-    if (message.method === 'tools/call' && message.id !== undefined) {
-      return json({ jsonrpc: '2.0', id: message.id, result: { resultType: 'complete', content: [{ type: 'text', text: LIMITED }], isError: true } }, 200, { 'retry-after': '60' });
-    }
-    return rpcError(429, LIMITED, { 'retry-after': '60' }, -32000, message.id ?? null);
-  }
+  // Only tool calls spend: handshakes, listings and notifications pass, since hosted assistants share addresses and a
+  // refused handshake reads as a broken connector. The zone's WAF rule bounds floods of them.
+  if (message.method !== 'tools/call' || message.id === undefined) return { ip, caller, body };
+  // A limiter fault lets the call through: the spend cap still holds.
+  const { success } = await limiter.limit({ key: caller }).catch((error: unknown) => { console.error('MCP rate limiter failed', String(error)); return { success: true }; });
+  // A limited tool call is a tool error the assistant can read out, not a broken connection.
+  if (!success) return json({ jsonrpc: '2.0', id: message.id, result: { resultType: 'complete', content: [{ type: 'text', text: LIMITED }], isError: true } });
   return { ip, caller, body };
 }
 

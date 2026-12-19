@@ -8,10 +8,10 @@ import { memory } from './memory-storage.ts';
 const at = Date.parse('2026-12-18T10:00:00Z');
 const caps = { month: 10_000, day: 1_000, ipShare: 0.5 };
 
-function setup(now = () => at) {
+function setup(now = () => at, limits = caps) {
   const ledger = new Ledger(memory()), pending: Promise<unknown>[] = [], refused = new Map();
   const calls = { reserve: vi.spyOn(ledger, 'reserve'), settle: vi.spyOn(ledger, 'settle') };
-  const gate = (caller: string) => spendGate({ ledger, caps, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now, refused });
+  const gate = (caller: string) => spendGate({ ledger, caps: limits, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now, refused });
   return { calls, gate, settled: () => Promise.all(pending) };
 }
 
@@ -25,7 +25,7 @@ describe('spendGate', () => {
     expect(calls.settle.mock.calls.map(call => [call[1], call[2]])).toEqual([[3, 200], [2, 200], [1, 200]]);
   });
 
-  it('forgets a day refusal at 00:00 UTC, as its text says', async () => {
+  it('forgets a caller refusal at 00:00 UTC, as its text says', async () => {
     let now = Date.parse('2026-12-18T23:59:30Z'), release = () => {};
     const { gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
     const held = [gate('a')(() => running), gate('a')(() => running)];
@@ -34,6 +34,19 @@ describe('spendGate', () => {
     expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
     release();
     await Promise.all(held);
+  });
+
+  it('forgets a month refusal when the month turns', async () => {
+    let now = Date.parse('2026-12-31T23:59:30Z'), release = () => {};
+    const { calls, gate } = setup(() => now, { month: 300, day: 300, ipShare: 1 }), running = new Promise<void>(resolve => { release = resolve; });
+    const held = gate('a')(() => running);
+    expect(await gate('b')(async () => 'ok')).toEqual({ refused: expect.stringContaining('This month') });
+    now = Date.parse('2027-01-01T00:00:01Z');
+    calls.reserve.mockClear();
+    expect(await gate('b')(async () => 'ok')).toEqual({ value: 'ok' });
+    expect(calls.reserve).toHaveBeenCalled();
+    release();
+    await held;
   });
 
   it('reports an unreachable ledger as a transient failure, running nothing', async () => {
@@ -67,16 +80,22 @@ describe('admit', () => {
   const post = (body: string, ip = '203.0.113.7', type = 'application/json; charset=utf-8') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip, 'content-type': type } });
 
   it('counts IPv6 callers by their /64 and lets one message through', async () => {
-    const gate = limiter();
-    expect(await admit(post('{}', '2001:db8:1:2:aaaa::1'), gate)).toEqual({ ip: '2001:db8:1:2:aaaa::1', caller: '2001:db8:1:2::/64', body: {} });
+    const gate = limiter(), call = '{"jsonrpc":"2.0","id":1,"method":"tools/call"}';
+    expect(await admit(post(call, '2001:db8:1:2:aaaa::1'), gate)).toEqual({ ip: '2001:db8:1:2:aaaa::1', caller: '2001:db8:1:2::/64', body: JSON.parse(call) });
     expect(gate.limit).toHaveBeenCalledWith({ key: '2001:db8:1:2::/64' });
     expect(callerKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
     expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
     expect(callerKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
   });
 
-  it('lets notifications past the rate limit, since they reach no tool', async () => {
-    expect(await admit(post('{"jsonrpc":"2.0","method":"notifications/initialized"}'), limiter(false))).toMatchObject({ body: { method: 'notifications/initialized' } });
+  it('limits only tool calls, so a shared address never breaks the handshake', async () => {
+    for (const message of ['{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":4,"method":"initialize"}', '{"jsonrpc":"2.0","id":5,"method":"tools/list"}']) {
+      expect(await admit(post(message), limiter(false))).toMatchObject({ body: JSON.parse(message) });
+    }
+    const broken = { limit: vi.fn(async () => { throw new Error('limiter down'); }) };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await admit(post('{"jsonrpc":"2.0","id":6,"method":"tools/call"}'), broken)).toHaveProperty('body');
+    vi.restoreAllMocks();
   });
 
   it('passes the parsed message on, and leaves other content types to the SDK\'s 415', async () => {
@@ -86,21 +105,18 @@ describe('admit', () => {
     expect([broken.status, (await broken.json() as { error: { code: number } }).error.code]).toEqual([400, -32700]);
   });
 
-  it('refuses batches, bodies past the cap, unknown callers and callers past the rate limit', async () => {
+  it('refuses batches, bodies past the cap and unknown callers', async () => {
     const batch = (await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response;
     expect([batch.status, (await batch.json() as { error: { message: string } }).error.message]).toEqual([400, expect.stringContaining('Batches')]);
     const chunked = new ReadableStream({ start(controller) { for (let i = 0; i < 70; i++) controller.enqueue(new Uint8Array(1024).fill(32)); controller.close(); } });
     const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' }, duplex: 'half' } as RequestInit);
     expect(((await admit(large, limiter())) as Response).status).toBe(413);
     expect(((await admit(new Request('https://mcp.test/mcp', { method: 'POST', body: '{}' }), limiter())) as Response).status).toBe(400);
-    const limited = (await admit(post('{"jsonrpc":"2.0","id":4,"method":"tools/list"}'), limiter(false))) as Response;
-    expect([limited.status, limited.headers.get('retry-after'), limited.headers.get('access-control-allow-origin')]).toEqual([429, '60', '*']);
-    expect(await limited.json()).toMatchObject({ id: 4, error: { code: -32000 } });
   });
 
   it('answers a limited tool call as a tool error the assistant can read', async () => {
     const limited = (await admit(post('{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"point"}}'), limiter(false))) as Response;
-    expect(limited.status).toBe(200);
+    expect([limited.status, limited.headers.get('access-control-allow-origin')]).toEqual([200, '*']);
     expect(await limited.json()).toMatchObject({ id: 9, result: { resultType: 'complete', isError: true, content: [{ text: expect.stringContaining('Try again in a minute') }] } });
   });
 });
