@@ -43,7 +43,7 @@ export class Ledger {
   /** Holds `units` for a call when every cap has room for them, naming the memory that holds them; else names the cap that is spent. */
   reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }> {
     return this.serial(async () => {
-      const names = keys(caller, now), [month, day, mine] = await this.read(names, now);
+      const names = keys(caller, now), [month = 0, day = 0, mine = 0] = await this.read(names, now);
       if (month + units > caps.month) return { refused: 'month' as const };
       if (day + units > caps.day) return { refused: 'day' as const };
       if (mine + units > caps.day * caps.ipShare) return { refused: 'caller' as const };
@@ -86,28 +86,30 @@ export class Ledger {
         throw error;
       }
     }
-    if (this.pruned === this.day) return;
+    // Only days before the one read when the prune starts: a fresh object may hold an earlier day than storage.
+    const today = this.day;
+    if (this.pruned === today) return;
     // Earlier days sort first; read a page at a time so a busy day's callers never load at once.
     for (const prefix of ['c:', 'd:']) {
       for (let after: string | undefined; ;) {
         const page = [...(await this.storage.list({ prefix, limit: 1000, ...after ? { startAfter: after } : {} })).keys()];
-        const stale = page.filter(key => !key.startsWith(`${prefix}${this.day}`));
+        const stale = page.filter(key => key < `${prefix}${today}`);
         for (let index = 0; index < stale.length; index += 128) await this.storage.delete(stale.slice(index, index + 128));
         if (page.length < 1000 || stale.length < page.length) break;
         after = page.at(-1);
       }
     }
-    this.pruned = this.day;
+    this.pruned = today;
   }
 
-  private async read(names: readonly string[], now: number): Promise<[number, number, number]> {
+  private async read(names: readonly string[], now: number): Promise<number[]> {
     const day = new Date(now).toISOString().slice(0, 10);
     if (day > this.day) {
       for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); this.holds.delete(name); }
       this.day = day;
     }
     for (const name of names) if (!this.counts.has(name)) this.counts.set(name, await this.storage.get<number>(name) ?? 0);
-    return names.map(name => this.counts.get(name)!) as [number, number, number];
+    return names.map(name => this.counts.get(name)!);
   }
 
   private add(names: readonly string[], delta: number): void {
@@ -120,7 +122,7 @@ export class Ledger {
 export const ALLOWANCE_SPENT = 'free AV Layers assistant allowance';
 
 export const REFUSAL_TEXT: Record<Refusal, string> = {
-  month: `This month's ${ALLOWANCE_SPENT} is used up`,
+  month: `This month's ${ALLOWANCE_SPENT} is used up. It resets on the 1st at 00:00 UTC`,
   day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC`,
   caller: `Today's share of the ${ALLOWANCE_SPENT} for callers from this network is used up. It resets at 00:00 UTC`
 };

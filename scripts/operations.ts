@@ -233,8 +233,14 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
       deploy: () => steps.deploy().catch((error: unknown) => { deployError = error; })
     });
     if (deployError) {
-      if (previous) await steps.rollback(previous);
-      throw deployError;
+      const failed = deployError;
+      if (previous) {
+        const version = previous;
+        await steps.rollback(version).catch((rollbackError: unknown) => {
+          throw new AggregateError([failed, rollbackError], `Deploy failed (${String(failed)}) and the rollback to ${version} failed (${String(rollbackError)})`);
+        });
+      }
+      throw failed;
     }
     output('mcp_deployed=true');
     return true;
@@ -620,7 +626,8 @@ export async function runOperation(command: string): Promise<void> {
       return 'unknown' as const;
     }),
     deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
-    verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId }),
+    // Each check stops within 4 minutes, so a hung Worker or domain rolls back well inside the job's timeout.
+    verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId, retries: 6, signal: AbortSignal.timeout(4 * 60_000) }),
     rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }
   });
   const mcpLine = mcpDeployed ? `${mcpUrl}/mcp` : `${mcpUrl}/mcp (deploy failed)`;

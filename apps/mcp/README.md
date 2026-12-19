@@ -55,10 +55,13 @@ holds a call's most units ([upstream.ts](src/upstream.ts)) before it runs and
 returns the rest after, so calls at once stay inside the caps; past the month,
 the UTC day or the caller's share of the day, the assistant gets a tool error
 saying so ([gate.ts](src/gate.ts)). The ledger keeps counts in memory and
-writes them every 10 s. Callers count by IPv4 address or IPv6 /64.
+writes them every 10 s, without the holds of calls still running, so an
+eviction or redeploy drops those holds and their calls charge only what they
+spent. Callers count by IPv4 address or IPv6 /64.
 Hosted assistants call from their platform's addresses, so their users share one
-address's day share and rate limit; an integrator with heavy use runs its own
-copy.
+address's day share and rate limit; an integrator with heavy use asks the owner
+for a larger share. Limits and refusals are tool errors, which can also come as
+plain JSON to 2025-era clients.
 
 Units are estimated to cost at most $2 per million, until Workers analytics measure them (Worker requests and CPU on both Workers, R2
 reads, the ledger calls), and the owner's $20 a month keeps about $4 for Durable
@@ -83,7 +86,8 @@ deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
 `AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
 failed deploy or check rolls back to the version that was live (a first deploy
 has none) and, on production deploys from main, opens an issue; the release
-stays green.
+stays green. On a first deploy the custom domain's certificate may still be
+issuing, so its check can fail; the next deploy closes that issue.
 Production answers on the `mcp.windmark.app` custom domain and staging on
 `mcp-staging.windmark.app`; neither has a workers.dev address, so a zone
 rate-limiting rule covers every request.

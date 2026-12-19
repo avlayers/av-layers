@@ -890,6 +890,10 @@ describe('MCP deploy', () => {
     await expect(deployMcp('production', { ...passing, deploy: async () => { passCalls.push('deploy'); throw new Error('100% failed'); } })).resolves.toBe(false);
     expect(passCalls).toEqual(['deploy', 'rollback v1']);
     expect(readFileSync(output, 'utf8')).toContain('mcp_failed=100% failed\n');
+    // A rollback that fails after a failed deploy is what the warning names.
+    const { steps: stuck } = steps(async () => {});
+    await expect(deployMcp('production', { ...stuck, deploy: async () => { throw new Error('domain'); }, rollback: async () => { throw new Error('rollback refused'); } })).resolves.toBe(false);
+    expect(readFileSync(output, 'utf8')).toContain('the rollback to v1 failed (Error: rollback refused)');
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

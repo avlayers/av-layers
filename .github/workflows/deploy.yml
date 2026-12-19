@@ -86,7 +86,7 @@ jobs:
               if [ -n "$open" ]; then
                 gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$2" --silent
               else
-                number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$1" -f body="$2. Closes on the next green deploy without it." --jq .number)
+                number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$1" -f body="$2. Closes on the next deploy that proves it fixed." --jq .number)
                 gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=$ACTOR" --silent || true
               fi
             elif [ "$3" = true ] && [ -n "$open" ]; then

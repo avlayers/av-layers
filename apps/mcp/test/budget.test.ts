@@ -56,6 +56,18 @@ describe('Ledger', () => {
     expect(await storage.get('m:2026-12')).toBe(4);
   });
 
+  it('never prunes a later day than its own, when a fresh object first settles yesterday\'s call', async () => {
+    const storage = memory(), first = new Ledger(storage);
+    const late = await first.reserve('a', caps, 10, Date.parse('2026-12-18T23:59:59Z')) as { epoch: string };
+    const today = await first.reserve('b', caps, 3, day2) as { epoch: string };
+    await first.settle('b', 3, 3, today.epoch, day2);
+    await first.flush();
+    const second = new Ledger(storage);
+    await second.settle('a', 2, 10, late.epoch, Date.parse('2026-12-18T23:59:59Z'));
+    await second.flush();
+    expect(await storage.get('d:2026-12-19')).toBe(3);
+  });
+
   it('prunes earlier days a page at a time, also past a page', async () => {
     const storage = memory();
     await storage.put(Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [`c:2026-12-18:ip${i}`, 1])));
