@@ -1,7 +1,7 @@
 # Ridge lift Field: research and plan
 
 Research and a reviewed plan for a ridge lift map Field, dated 2026-12-17.
-Nothing here is built. [#995](https://github.com/avlayers/av-layers/issues/995)
+The Field is in Layers (build order step 2). [#995](https://github.com/avlayers/av-layers/issues/995)
 tracks the Field; [#332](https://github.com/avlayers/av-layers/issues/332)
 keeps the launch verdict.
 
@@ -99,7 +99,7 @@ fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
 **Wind (client).** The 50 m wind is the model's 10 m and 100 m AGL wind,
-linear between them, on a 17 × 17 lattice per map tile (the approach wind
+on a log profile between them (z0 cancels), on a 17 × 17 lattice per map tile (the approach wind
 linear theory wants). The 10 m gust and the stable-air class come from their
 map fields on the same lattice. A worker fetches and decodes response tiles
 and paints 512 px map tiles at z9–11
@@ -114,23 +114,26 @@ and paints 512 px map tiles at z9–11
   are not drawn or read (Perdigão could not confirm them).
 - **Lee:** a hatch, no number, where the 50 m plane sinks at least 0.15 × the
   wind and that wind is at least 15 km/h, extended downwind 5 × the local
-  relief (capped at 10 km, read across tile seams). It never switches off.
+  relief (capped at 10 km, read across tile seams). It draws by day like the rest of the Field.
 - **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
   hazard) or the model's 10 m gust at or above 44 km/h (the stars' gust
   hazard).
-- **Unknown:** missing wind, a stored terrain tile that failed to load, a
-  steep face (owner decision 7), or a missing gust where the wind alone is
-  not already too strong.
+- **Unknown:** missing wind, a stored terrain tile or map tile that failed to
+  load, a steep face (owner decision 7), a missing gust where the wind alone
+  is not already too strong, and unbuilt tiles beyond 70° (no ocean there
+  to explain them).
 - **Clear:** sea, ground with under 30 m of relief (except lee carried onto
   it), and night: the Field runs to sunset. Too strong and stable air hatch
   only ground with relief. Rain and storms draw over it from the Rain
   overlay.
-- **Order:** unknown over too strong over lee over stable air over colour;
+- **Order:** night and flat ground outside lee are clear; then unknown data;
+  on ground with relief, too strong, then a missing gust; then lee; then
+  stable air, a steep face and colour;
   four hatch patterns (crossed two-tone, one diagonal, level lines, dots),
   checked at 320 px, zoom 9 to 10 and in glare.
-- **Key:** the ramp, the hatch swatches labelled `too strong ≥ 36 km/h`,
-  `lee`, `inversion` and `unknown`, `50 m AGL · sink 1.2 m/s` and
-  `Relief < 30 m clear`, in the pilot's units, following the [UI text](../../AGENTS.md#ui-text)
+- **Key:** the ramp, the hatch swatches labelled `too strong ≥ 36 km/h · gust 44`,
+  `lee`, `inversion` and `unknown`, and `50 m AGL · sink 1.2 m/s`, in the
+  pilot's units; `Ridge` and `inversion` open their `ⓘ` terms, following the [UI text](../../AGENTS.md#ui-text)
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 

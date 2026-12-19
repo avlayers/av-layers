@@ -8,7 +8,7 @@ import type { MapChannel } from '../../channels/channel';
 import type { PreviewStore } from '../../stores/app-store';
 import { sampleStops } from '../../themes/palette';
 import { installRidgeField } from './ridge-field';
-import { CLIMB } from './ridge-key';
+import { CLIMB } from './ridge-status';
 import { RIDGE_BUILD } from './ridge-release';
 
 export { ridgeLegend } from './ridge-key';

@@ -14,10 +14,10 @@ import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
-
-const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
 import { useEffect, useState } from 'preact/hooks';
 import { ridgeStatus } from '../ridge/ridge-status';
+
+const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
 
 interface KeyProps {
   readonly build: PinnedBuild | null;
@@ -54,7 +54,8 @@ interface ResolvedKeyProps extends KeyProps {
 }
 
 function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
-  const title = props.layer && LAYER_TERM_IDS.has(props.layer) ? <TermTip term={props.layer as LayerTermId}>{props.model.title}</TermTip> : props.model.title;
+  const term = props.layer && LAYER_TERM_IDS.has(props.layer) ? props.layer as LayerTermId : props.model.term;
+  const title = term ? <TermTip term={term}>{props.model.title}</TermTip> : props.model.title;
   return (
     <div>
       <div class="key-title">{title}</div>
@@ -71,7 +72,7 @@ function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
       ) : null}
       {props.model.marks ? (
         <div class="key-veil">{props.model.marks.map(mark => {
-          const term = mark.label === 'spreads out' ? 'spreads-out' : mark.label === 'base near hilltops' ? 'base-near-hilltops' : undefined;
+          const term = mark.term ?? (mark.label === 'spreads out' ? 'spreads-out' : mark.label === 'base near hilltops' ? 'base-near-hilltops' : undefined);
           return <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{term ? <TermTip term={term}>{mark.label}</TermTip> : mark.label}</span>;
         })}</div>
       ) : null}
@@ -306,10 +307,10 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   // Ridge's key comes with its drawing code, which is loaded while Ridge is picked.
   const { ridge, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
   useEffect(() => {
-    if (!ridge) return;
+    if (!ridge || overlay) return;
     let live = true;
     void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units)); });
     return () => { live = false; };
-  }, [ridge, units]);
+  }, [ridge, units, overlay]);
   return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;
 }

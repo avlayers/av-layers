@@ -19,12 +19,14 @@ export interface RidgeWind {
 
 /**
  * A response tile; `'flat'` where the build stored none (relief under 30 m), `'unknown'` where a stored one failed to
- * load, null where the build has none (sea).
+ * load, null where the build has none (sea, or unknown beyond 70°).
  */
 export type RidgeTileAt = (x: number, y: number) => RidgeTile | 'flat' | 'unknown' | null;
 
 const EARTH_M = 40_075_016.686;
 const LEE_GRID = 128, CELL_PX = TILE_PX / LEE_GRID;
+/** Beyond this latitude the build's land inventory is unchecked, so where it built nothing reads unknown. */
+const UNBUILT_CLEAR_LAT = 70;
 
 /**
  * RGBA for map tile `z/x/y` (z 9 … 11). `ramp` is a 256-entry RGBA lookup over 0 … `rampTopMps` of net climb.
@@ -34,17 +36,19 @@ const LEE_GRID = 128, CELL_PX = TILE_PX / LEE_GRID;
 export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTileAt, wind: RidgeWind, ramp: Uint8Array, rampTopMps: number, state?: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
   const rgba = new Uint8ClampedArray(TILE_PX * TILE_PX * 4);
   const scale = 2 ** (RIDGE_ZOOM - z), latMid = tileLat(y + 0.5, z), pixelM = EARTH_M * Math.cos(latMid * Math.PI / 180) / (2 ** z * TILE_PX);
-  const lee = leeMask(x, y, tileAt, wind, scale, pixelM);
+  const lee = leeMask(x, y, tileAt, wind, scale, pixelM), polar = Math.abs(latMid) > UNBUILT_CLEAR_LAT;
   const at = { u: 0, v: 0, gust: 0, stable: 0, night: 0 };
+  let tile: ReturnType<RidgeTileAt> = null, tileX = NaN, tileY = NaN;
   for (let py = 0; py < TILE_PX; py++) for (let px = 0; px < TILE_PX; px++) {
-    const i = py * TILE_PX + px, gx = (x * TILE_PX + px + 0.5) * scale, gy = (y * TILE_PX + py + 0.5) * scale;
-    const tile = tileAt(Math.floor(gx / RIDGE_SIZE), Math.floor(gy / RIDGE_SIZE)), inLee = lee[(py >> 2) * LEE_GRID + (px >> 2)] === 1;
+    const i = py * TILE_PX + px, gx = Math.floor((x * TILE_PX + px + 0.5) * scale), gy = Math.floor((y * TILE_PX + py + 0.5) * scale);
+    const tx = Math.floor(gx / RIDGE_SIZE), ty = Math.floor(gy / RIDGE_SIZE), inLee = lee !== null && lee[(py >> 2) * LEE_GRID + (px >> 2)] === 1;
+    if (tx !== tileX || ty !== tileY) { tile = tileAt(tx, ty); tileX = tx; tileY = ty; }
     windAt(wind, px, py, at);
-    const speed = Math.hypot(at.u, at.v), lx = Math.floor(gx) % RIDGE_SIZE, ly = Math.floor(gy) % RIDGE_SIZE;
+    const speed = Math.sqrt(at.u * at.u + at.v * at.v), lx = gx & (RIDGE_SIZE - 1), ly = gy & (RIDGE_SIZE - 1);
     const hilly = typeof tile === 'object' && tile !== null && tile.relief[(ly >> 2) * 128 + (lx >> 2)]! >= RELIEF_MIN_M;
     let s: RidgeState;
-    if (at.night || tile === null || (tile === 'flat' && !inLee)) s = RidgeState.Clear;
-    else if (tile === 'unknown' || Number.isNaN(speed)) s = RidgeState.Unknown;
+    if (at.night || (tile === null && !polar) || (tile === 'flat' && !inLee)) s = RidgeState.Clear;
+    else if (tile === null || tile === 'unknown' || Number.isNaN(speed)) s = RidgeState.Unknown;
     else if (hilly && (speed >= TOO_STRONG_MPS || at.gust >= TOO_STRONG_GUST_MPS)) s = RidgeState.TooStrong;
     else if (hilly && Number.isNaN(at.gust)) s = RidgeState.Unknown;
     else if (inLee && speed >= LEE_MIN_MPS) s = RidgeState.Lee;
@@ -80,43 +84,47 @@ function paintHatch(s: RidgeState, px: number, py: number, out: Uint8ClampedArra
 }
 const TOO_STRONG_LIGHT = [255, 255, 255, 230] as const;
 
-/**
- * Bilinear lattice wind at tile pixel (px, py), held at the tile's edge outside it; the stable class, gust and night
- * come from the nearest lattice point.
- */
+/** Lattice coordinate of tile pixel `p`, held at the tile's edge outside it. */
+const latticeAt = (p: number) => Math.min(LATTICE - 1, Math.max(0, (p + 0.5) / TILE_PX * (LATTICE - 1)));
+
+/** Bilinear lattice wind at tile pixel (px, py); the stable class, gust and night come from the nearest lattice point. */
 function windAt(wind: RidgeWind, px: number, py: number, out: { u: number; v: number; gust: number; stable: number; night: number }): void {
-  const lattice = (p: number) => Math.min(LATTICE - 1, Math.max(0, (p + 0.5) / TILE_PX * (LATTICE - 1)));
-  const fx = lattice(px), fy = lattice(py);
+  const fx = latticeAt(px), fy = latticeAt(py);
   const x0 = Math.min(LATTICE - 2, Math.floor(fx)), y0 = Math.min(LATTICE - 2, Math.floor(fy)), tx = fx - x0, ty = fy - y0;
   const a = y0 * LATTICE + x0, b = a + 1, c = a + LATTICE, d = c + 1;
-  const mix = (p: Float32Array) => (p[a]! * (1 - tx) + p[b]! * tx) * (1 - ty) + (p[c]! * (1 - tx) + p[d]! * tx) * ty;
-  out.u = mix(wind.u); out.v = mix(wind.v);
+  const wa = (1 - tx) * (1 - ty), wb = tx * (1 - ty), wc = (1 - tx) * ty, wd = tx * ty, { u, v } = wind;
+  out.u = u[a]! * wa + u[b]! * wb + u[c]! * wc + u[d]! * wd;
+  out.v = v[a]! * wa + v[b]! * wb + v[c]! * wc + v[d]! * wd;
   const near = Math.round(fy) * LATTICE + Math.round(fx);
   out.gust = wind.gust[near]!; out.stable = wind.stable[near]!; out.night = wind.night[near]!;
 }
 
 /**
- * Lee cells on a 128² grid over the map tile: a cell whose 4 × 4 pixels reach w/U ≤ `LEE_WU` seeds sink, carried
- * downwind `LEE_CARRY` × its relief up to `LEE_MAX_M`. Seeds come from a margin one carry deep around the tile, so lee
- * crosses map tile seams and reads the same at every zoom.
+ * Lee cells on a 128² grid over the map tile, or null in wind too light for lee anywhere: a cell whose response pixels
+ * reach w/U ≤ `LEE_WU` seeds sink, carried downwind `LEE_CARRY` × its relief up to `LEE_MAX_M`. Seeds come from a
+ * margin one carry deep around the tile, so lee crosses map tile seams and reads the same at every zoom.
  */
-function leeMask(x: number, y: number, tileAt: RidgeTileAt, wind: RidgeWind, scale: number, pixelM: number): Uint8Array {
+function leeMask(x: number, y: number, tileAt: RidgeTileAt, wind: RidgeWind, scale: number, pixelM: number): Uint8Array | null {
+  let peak = 0;
+  for (let k = 0; k < wind.u.length; k++) peak = Math.max(peak, Math.sqrt(wind.u[k]! ** 2 + wind.v[k]! ** 2) || 0);
+  if (peak < LEE_MIN_MPS) return null;
   const mask = new Uint8Array(LEE_GRID * LEE_GRID), at = { u: 0, v: 0, gust: 0, stable: 0, night: 0 }, cellM = pixelM * CELL_PX;
-  const margin = Math.ceil(LEE_MAX_M / cellM);
+  const margin = Math.ceil(LEE_MAX_M / cellM), span = Math.max(1, CELL_PX * scale);
   for (let cy = -margin; cy < LEE_GRID + margin; cy++) for (let cx = -margin; cx < LEE_GRID + margin; cx++) {
-    windAt(wind, cx * CELL_PX + 2, cy * CELL_PX + 2, at);
-    const speed = Math.hypot(at.u, at.v);
+    windAt(wind, cx * CELL_PX + CELL_PX / 2 - 0.5, cy * CELL_PX + CELL_PX / 2 - 0.5, at);
+    const speed = Math.sqrt(at.u * at.u + at.v * at.v);
     if (!(speed >= LEE_MIN_MPS)) continue;
     // The carry runs downwind: a seed whose path cannot reach the tile is skipped before its pixels are read.
-    const steps = LEE_MAX_M / cellM, dx = at.u / speed, dy = -at.v / speed;
-    if (!reaches(cx, cy, cx + dx * steps, cy + dy * steps)) continue;
+    const reach = LEE_MAX_M / cellM, dx = at.u / speed, dy = -at.v / speed;
+    if (!reaches(cx, cy, cx + dx * reach, cy + dy * reach)) continue;
+    // Every response pixel under the cell (8 × 8 at z9), so a narrow sink line is never stepped over.
+    const gx0 = Math.floor((x * TILE_PX + cx * CELL_PX) * scale), gy0 = Math.floor((y * TILE_PX + cy * CELL_PX) * scale);
     let low = Infinity, relief = 0;
-    for (let sy = 0; sy < CELL_PX; sy++) for (let sx = 0; sx < CELL_PX; sx++) {
-      const gx = (x * TILE_PX + cx * CELL_PX + sx + 0.5) * scale, gy = (y * TILE_PX + cy * CELL_PX + sy + 0.5) * scale;
+    for (let gy = gy0; gy < gy0 + span; gy++) for (let gx = gx0; gx < gx0 + span; gx++) {
       const tile = tileAt(Math.floor(gx / RIDGE_SIZE), Math.floor(gy / RIDGE_SIZE));
       if (typeof tile !== 'object' || tile === null) continue;
-      const lx = Math.floor(gx) % RIDGE_SIZE, ly = Math.floor(gy) % RIDGE_SIZE;
-      low = Math.min(low, (at.u * tile.east[ly * RIDGE_SIZE + lx]! + at.v * tile.north[ly * RIDGE_SIZE + lx]!) * tile.step / speed);
+      const lx = gx & (RIDGE_SIZE - 1), ly = gy & (RIDGE_SIZE - 1), k = ly * RIDGE_SIZE + lx;
+      low = Math.min(low, (at.u * tile.east[k]! + at.v * tile.north[k]!) * tile.step / speed);
       relief = Math.max(relief, tile.relief[(ly >> 2) * 128 + (lx >> 2)]!);
     }
     if (low > LEE_WU) continue;

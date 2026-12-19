@@ -114,8 +114,9 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
         );
       })}
       {RIDGE_BUILD ? (
-        <button type="button" class="more-row more-field" data-field="ridge" aria-pressed={intent.ridge} title="Ridge lift 50 m AGL" disabled={disabled}
-          aria-description={ridgeNote ?? undefined} onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); onClose(); } }}>
+        <button type="button" class="more-row more-field" data-field="ridge" aria-pressed={intent.ridge} title="Ridge" disabled={disabled}
+          data-elsewhere={ridgeNote ? '' : undefined} aria-description={ridgeNote ?? undefined}
+          onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); if (ridgeNote) commands.hint(ridgeNote); onClose(); } }}>
           <Glyph id="terrain" width={20} height={20} /><span class="more-row-label">Ridge</span>
           <span class="more-field-ramp" style={{ '--swatch-bg': climbGradient }} aria-hidden="true" />
         </button>

@@ -8,6 +8,7 @@ import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
+import type { TermKey } from '../../content/term-glossary';
 import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { bandSwatches, rgba } from '../../layers/bands';
@@ -31,7 +32,9 @@ export interface LegendModel {
   /** Each label names its swatch's band (stars), so the last one sits at its band's start, not the scale's end. */
   readonly banded?: boolean;
   /** Marks drawn over the bands (Cloud base tiers and hatch): CSS background and word. */
-  readonly marks?: readonly { readonly color: string; readonly label: string }[];
+  readonly marks?: readonly { readonly color: string; readonly label: string; readonly term?: TermKey }[];
+  /** Glossary entry behind the title, where the layer has none of its own. */
+  readonly term?: TermKey;
 }
 
 const timeNote = (descriptor: { timeSupport: string }): string =>

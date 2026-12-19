@@ -19,17 +19,20 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][]) {
+function harness(stored: readonly [number, number][], { styleReady = true, workerError = false } = {}) {
   const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
   const frame = signal<string | null>(frames[0]!), jobs: RidgeJob[] = [];
   let resolveWind: (value: 'ready') => void = () => {};
   const windReady = new Promise<'ready'>(resolve => { resolveWind = resolve; });
-  const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: { id: job.id, image: { close() {} } as unknown as ImageBitmap } satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
+  const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: (workerError ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
   const map = {
-    getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, isStyleLoaded: () => true,
-    getSource: () => undefined, addSource() {}, addLayer() {}, getLayer: () => undefined, removeLayer() {}, removeSource() {}, getStyle: () => ({ layers: [] }), on() {}, off() {}
+    getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, getCenter: () => ({ lng: 0, lat: 45 }),
+    getSource: () => undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
+    addLayer() {}, getLayer: () => undefined, removeLayer() {}, removeSource() {}, getStyle: () => ({ layers: [] }),
+    on(event: string, listener: () => void) { if (event === 'style.load') styleLoad = listener; }, off() {}
   } as unknown as MapLibreMap;
-  const failed: boolean[] = [];
+  const failed: boolean[] = [], sources: string[] = [];
+  let styleLoad = () => {};
   const stop = installRidgeField({
     map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active: signal(true),
     wind: { load: () => windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
@@ -39,7 +42,10 @@ function harness(stored: readonly [number, number][]) {
   });
   const key = (id: string) => encodeURIComponent(`${build.manifest.buildId}~${id}`);
   const tile = (z: number, x: number, y: number, id = frame.peek()!) => protocol.load!({ url: `av-ridge://${key(id)}/${z}/${x}/${y}` }, new AbortController());
-  return { frame, frames, jobs, tile, failed, stop, ready: () => resolveWind('ready') };
+  return {
+    frame, frames, jobs, tile, failed, stop, sources, ready: () => resolveWind('ready'),
+    styleLoaded: () => { styleReady = true; styleLoad(); }
+  };
 }
 
 describe('ridge field', () => {
@@ -58,13 +64,36 @@ describe('ridge field', () => {
     test.stop();
   });
 
-  it('draws nothing for a tile whose hour went off screen while it loaded', async () => {
+  it('paints a tile whose hour changed while it loaded with the hour now shown', async () => {
     const test = harness([]);
     const pending = test.tile(10, 512, 340);
     test.frame.value = test.frames[1]!;
     test.ready();
-    expect((await pending).data).toBeInstanceOf(ArrayBuffer);
-    expect(test.jobs).toHaveLength(0);
+    expect((await pending).data).not.toBeInstanceOf(ArrayBuffer);
+    expect(test.jobs).toHaveLength(1);
+    test.stop();
+  });
+
+  it('paints a failed tile unknown and says so until the hour changes', async () => {
+    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
+    vi.stubGlobal('createImageBitmap', async (data: { data: Uint8ClampedArray }) => ({ pixels: data.data, close() {} }));
+    try {
+      const test = harness([], { workerError: true });
+      test.ready();
+      const { data } = await test.tile(10, 512, 340) as { data: { pixels: Uint8ClampedArray } };
+      expect(data.pixels[3]).toBeGreaterThan(data.pixels[4 * 3 + 3]!);
+      expect(test.failed).toEqual([true]);
+      test.frame.value = test.frames[1]!;
+      expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('adds the source once the style loads when the map refuses it before', () => {
+    const test = harness([], { styleReady: false });
+    expect(test.sources).toHaveLength(0);
+    test.styleLoaded();
+    expect(test.sources).toEqual(['ridge']);
     test.stop();
   });
 
