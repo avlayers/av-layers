@@ -15,9 +15,11 @@ curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'acc
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}'
 ```
 
-A 2025-era request, `initialize` included, answers as one `data: {...}`
-server-sent event; errors and 2026-era requests answer as plain JSON. Requests
-must accept both `application/json` and `text/event-stream`, or get 406.
+A 2025-era request must accept both `application/json` and
+`text/event-stream` (else 406), and its answer, `initialize` and JSON-RPC
+errors included, comes as one `data: {...}` server-sent event. 2026-07-28
+requests (which also send `Mcp-Method`, and `Mcp-Name` on `tools/call`) and
+HTTP-level rejections answer as plain JSON.
 
 ## Tools
 
@@ -41,7 +43,7 @@ tells the assistant how to read and word the answers.
 
 Stateless: no session id, one JSON-RPC message per POST (batches get 400), and
 `GET`/`DELETE` get 405. Any origin may call it (CORS). Each address (IPv6: its
-/64) may make 120 tool calls a minute (staging 30); past that a call answers a
+/64) may make about 120 tool calls a minute per Cloudflare location (staging 30); past that a call answers a
 tool error saying to wait a minute. Handshakes, listings and notifications are
 not limited, since hosted assistants share addresses. A spent allowance is also
 a tool error, with the app's link.
@@ -57,7 +59,7 @@ the UTC day or the caller's share of the day, the assistant gets a tool error
 saying so ([gate.ts](src/gate.ts)). The ledger keeps counts in memory and
 writes them every 10 s, without the holds of calls still running, so an
 eviction or redeploy drops those holds and their calls charge only what they
-spent. Callers count by IPv4 address or IPv6 /64.
+spent. A hold whose call never settles returns after 5 minutes. Callers count by IPv4 address or IPv6 /64.
 Hosted assistants call from their platform's addresses, so their users share one
 address's day share and rate limit; an integrator with heavy use asks the owner
 for a larger share. Limits and refusals are tool errors, which can also come as

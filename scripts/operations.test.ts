@@ -864,6 +864,9 @@ describe('MCP deploy', () => {
     return { calls, steps: { live: async () => live, deploy: async () => { calls.push('deploy'); }, verify, rollback: async (version: string) => { calls.push(`rollback ${version}`); }, againAfterMs: 0 } };
   };
 
+  // The live version before a deploy, then the one it left live.
+  const wentLive = () => { let reads = 0; return async (): Promise<LiveWorker> => ({ version: reads++ ? 'v2' : 'v1' }); };
+
   it('rolls a failed check back, warns and stays green', async () => {
     const { calls, steps: failing } = steps(async () => { throw new Error('tools missing: point'); });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -882,18 +885,23 @@ describe('MCP deploy', () => {
     expect(readFileSync(output, 'utf8')).toContain('mcp_deployed=true\n');
     // A deploy that failed after going live (a custom domain it could not attach) is checked, rolled back and reported.
     const { calls: domainCalls, steps: domain } = steps(async () => { throw new Error('fetch failed'); });
-    await expect(deployMcp('production', { ...domain, deploy: async () => { domainCalls.push('deploy'); throw new Error('custom domain: no zone access'); } })).resolves.toBe(false);
+    await expect(deployMcp('production', { ...domain, live: wentLive(), deploy: async () => { domainCalls.push('deploy'); throw new Error('custom domain: no zone access'); } })).resolves.toBe(false);
     expect(domainCalls).toEqual(['deploy', 'rollback v1']);
     expect(readFileSync(output, 'utf8')).toContain('mcp_failed=custom domain: no zone access\n');
     // Also when the check passes: the unchecked deploy does not stay live.
     const { calls: passCalls, steps: passing } = steps(async () => {});
-    await expect(deployMcp('production', { ...passing, deploy: async () => { passCalls.push('deploy'); throw new Error('100% failed'); } })).resolves.toBe(false);
+    await expect(deployMcp('production', { ...passing, live: wentLive(), deploy: async () => { passCalls.push('deploy'); throw new Error('100% failed'); } })).resolves.toBe(false);
     expect(passCalls).toEqual(['deploy', 'rollback v1']);
     expect(readFileSync(output, 'utf8')).toContain('mcp_failed=100% failed\n');
     // A rollback that fails after a failed deploy is what the warning names.
     const { steps: stuck } = steps(async () => {});
-    await expect(deployMcp('production', { ...stuck, deploy: async () => { throw new Error('domain'); }, rollback: async () => { throw new Error('rollback refused'); } })).resolves.toBe(false);
+    await expect(deployMcp('production', { ...stuck, live: wentLive(), deploy: async () => { throw new Error('domain'); }, rollback: async () => { throw new Error('rollback refused'); } })).resolves.toBe(false);
     expect(readFileSync(output, 'utf8')).toContain('the rollback to v1 failed (Error: rollback refused)');
+    // A deploy that failed before going live is reported at once: nothing to check or roll back.
+    const { calls: earlyCalls, steps: early } = steps(async () => { throw new Error('unreached'); });
+    await expect(deployMcp('production', { ...early, deploy: async () => { earlyCalls.push('deploy'); throw new Error('auth failed'); } })).resolves.toBe(false);
+    expect(earlyCalls).toEqual(['deploy']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=auth failed\n');
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

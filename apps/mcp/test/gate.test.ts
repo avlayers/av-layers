@@ -22,7 +22,7 @@ describe('spendGate', () => {
     await expect(gate('a')(async meter => { meter.units = 2; throw new Error('boom'); })).rejects.toThrow('boom');
     expect(await gate('a')(async () => 'nothing read')).toEqual({ value: 'nothing read' });
     await settled();
-    expect(calls.settle.mock.calls.map(call => [call[1], call[2]])).toEqual([[3, 200], [2, 200], [1, 200]]);
+    expect(calls.settle.mock.calls.map(call => call[1])).toEqual([3, 2, 1]);
   });
 
   it('forgets a caller refusal at 00:00 UTC, as its text says', async () => {

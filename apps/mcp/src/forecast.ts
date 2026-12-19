@@ -83,7 +83,7 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     ...(storm && 'level' in storm && storm.level ? { storm_level: storm.level } : {}),
     advisories: stars?.advisories ?? [],
     ...(stars?.lowCloud ? { low_cloud: true } : {}),
-    missing_checks: [...stars ? stars.missing : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
+    missing_checks: [...stars ? stars.missing : [], ...stars?.status === 'valid' || stars?.status === 'hazard' ? [] : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
     wind_10m: { from_deg: degrees(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
     wind_750m_above_model_ground: card.aloft ? { from_deg: degrees(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
     lift_top_msl_m: round(card.liftMslM),
@@ -106,16 +106,22 @@ function summary(listed: readonly Hour[]) {
   const max = (pick: (hour: Hour) => number | null) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v !== null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
   const times = (keep: (hour: Hour) => boolean) => hours.filter(keep).flatMap(hour => hour.local_time ?? []);
+  // Each id with its hours, left out when none fired, like an empty list.
+  const byId = (key: string, pick: (hour: Hour) => readonly string[]) => {
+    const ids = union(pick);
+    return ids.length ? { [key]: Object.fromEntries(ids.map(id => [id, times(hour => pick(hour).includes(id))])) } : {};
+  };
   return {
     clear_hours: times(hour => hour.checked === 'clear'),
     unchecked_hours: times(hour => hour.checked === 'unknown'),
     warning_hours: times(hour => hour.checked === 'warning'),
     low_cloud_hours: times(hour => hour.low_cloud === true),
-    hazard_hours: Object.fromEntries(union(hour => hour.hazards).map(id => [id, times(hour => (hour.hazards as readonly string[]).includes(id))])),
+    ...byId('hazard_hours', hour => hour.hazards),
+    ...byId('advisory_hours', hour => hour.advisories),
     max_storm_level: max(hour => hour.storm_level ?? null),
-    advisory_hours: Object.fromEntries(union(hour => hour.advisories).map(id => [id, times(hour => (hour.advisories as readonly string[]).includes(id))])),
     max_wind_10m_mps: max(hour => hour.wind_10m.mps),
     max_gust_mps: max(hour => hour.wind_10m.gust_mps),
+    max_wind_750m_mps: max(hour => hour.wind_750m_above_model_ground?.mps ?? null),
     max_lift_top_msl_m: max(hour => hour.lift_top_msl_m),
     max_climb_mps: max(hour => hour.climb_mps)
   };
@@ -298,10 +304,10 @@ const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours and advisory_hours (each hazard or advisory and its hours); max_storm_level and the strongest or highest values.',
+  summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours and advisory_hours (each hazard or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
   past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over.',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
-  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (45 km/h or more in the lowest 500 m), wind-aloft (45 km/h or more higher in the climb, 40 among high mountains). Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
+  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (in the lowest 500 m, from 45 km/h on flat ground down to 36 among mountains), wind-aloft (higher in the climb or at ridge height, from 45 km/h down to 36 among mountains, or 38 through the whole column). Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
   low_cloud: 'A low cloud deck over the model\'s ground; it may be valley stratus below a high launch, or cloud on the hill.',
   limit: 'The factor that capped the hour\'s stars: night; no-thermals; cloud-too-low (cloudbase too low to soar); climb (weak); height (low top of lift); strong-thermals (rough for students); wind-aloft; gusts; storms (deep convection); spreading-out (cumulus spreading into overcast); rain; low-cloud; hazard-data-missing; storm-nearby; storm; showers; wind-low.',

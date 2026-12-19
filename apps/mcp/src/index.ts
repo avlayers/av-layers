@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { Ledger, type Caps, type Refusal } from './budget.ts';
+import { flushSchedule, Ledger, type Caps, type Refusal } from './budget.ts';
 import { config, type CapVars } from './config.ts';
 import { spendGate } from './gate.ts';
 import { admit, CORS, json, MAX_BODY_BYTES, rpcError } from './http.ts';
@@ -20,22 +20,14 @@ const FLUSH_MS = 10_000;
 
 /** The one spend ledger per environment. */
 export class Budget extends DurableObject {
-  private scheduled = false;
-  private readonly ledger = new Ledger(this.ctx.storage, () => {
-    if (this.scheduled) return;
-    this.scheduled = true;
-    // A failed schedule lets the next change try again, so counts are never left unflushed.
-    this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + FLUSH_MS).catch((error: unknown) => {
-      this.scheduled = false;
-      console.error('MCP ledger alarm not set', String(error));
-    }));
-  });
+  private readonly flushes = flushSchedule(at => this.ctx.storage.setAlarm(at), promise => this.ctx.waitUntil(promise), FLUSH_MS);
+  private readonly ledger = new Ledger(this.ctx.storage, this.flushes.changed);
   override async alarm(): Promise<void> {
-    this.scheduled = false;
+    this.flushes.fired();
     await this.ledger.flush();
   }
-  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }> { return this.ledger.reserve(caller, caps, units, now); }
-  settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void> { return this.ledger.settle(caller, spent, held, epoch, now); }
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { hold: string }> { return this.ledger.reserve(caller, caps, units, now); }
+  settle(caller: string, spent: number, hold: string, now: number): Promise<void> { return this.ledger.settle(caller, spent, hold, now); }
 }
 
 /** The ledger lives in one place; created there rather than beside whoever calls first. Between US and European pilots. */

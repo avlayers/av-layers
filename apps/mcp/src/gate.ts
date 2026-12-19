@@ -3,8 +3,8 @@ import { MAX_UPSTREAM_REQUESTS, type Meter } from './upstream.ts';
 
 /** The ledger's two calls, as the `Budget` Durable Object answers them. */
 interface LedgerClient {
-  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { epoch: string }>;
-  settle(caller: string, spent: number, held: number, epoch: string, now: number): Promise<void>;
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { hold: string }>;
+  settle(caller: string, spent: number, hold: string, now: number): Promise<void>;
 }
 
 /** The ledger could not be reached: transient, so the assistant is told to try again. */
@@ -36,13 +36,18 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
       return { refused: `${REFUSAL_TEXT[refusal]}. The app has every forecast: ${options.appOrigin}` };
     }
     const meter: Meter = { units: 0, closed: false };
-    try {
-      return { value: await work(meter) };
-    } finally {
-      // Every call costs at least one unit: a call that reads nothing still runs the Worker and the ledger.
-      meter.closed = true;
-      options.waitUntil(ledger.settle(caller, Math.max(1, meter.units), MAX_UPSTREAM_REQUESTS, hold.epoch, at)
-        .catch((error: unknown) => console.error('MCP ledger settle failed', { caller, units: meter.units, error: String(error) })));
-    }
+    // The call and its settle are kept alive past a client that hangs up, so the hold is returned.
+    const call = (async () => {
+      try {
+        return await work(meter);
+      } finally {
+        // Every call costs at least one unit: a call that reads nothing still runs the Worker and the ledger.
+        meter.closed = true;
+        await ledger.settle(caller, Math.max(1, meter.units), hold.hold, at)
+          .catch((error: unknown) => console.error('MCP ledger settle failed', { caller, units: meter.units, error: String(error) }));
+      }
+    })();
+    options.waitUntil(call.catch(() => {}));
+    return { value: await call };
   };
 }

@@ -230,7 +230,12 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
       ...steps,
       available: async () => new Map(),
       live: async () => { const live = await steps.live(); previous = typeof live === 'object' ? live.version : null; return live; },
-      deploy: () => steps.deploy().catch((error: unknown) => { deployError = error; })
+      deploy: () => steps.deploy().catch(async (error: unknown) => {
+        // Failed before going live (a build or sign-in error): nothing to check or roll back.
+        const live = await steps.live().catch(() => 'unknown' as const);
+        if (typeof live === 'object' && live.version === previous) throw error;
+        deployError = error;
+      })
     });
     if (deployError) {
       const failed = deployError;
@@ -249,7 +254,7 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
     const cause = error instanceof AggregateError ? error : deployError ?? error;
     const message = ((cause instanceof Error ? cause.message : String(cause)) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
     console.log(`::warning title=MCP Worker deploy failed::${message.replaceAll('%', '%25')}`);
-    output(`mcp_failed=${message.slice(0, 500)}`);
+    output(`mcp_failed=${[...message].slice(0, 500).join('')}`);
     return false;
   }
 }

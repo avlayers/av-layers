@@ -203,13 +203,16 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    before rolling back the Worker; if Pages recovery is ambiguous or fails,
    leaves the compatible Worker in place.
 5. Deploys the [MCP Worker](../apps/mcp/README.md#deploy) and checks its
-   health, tool list and one forecast call; a failed check rolls it back and
-   warns.
+   health, tool list and one forecast call within 4 minutes; a failed deploy
+   or check rolls it back (a first deploy has nothing to roll back to) and
+   warns, and the release stays green.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next green
 production deploy closes it. A green deploy serving stale airspace (below)
-does the same with `fix(airspace): deploy serving stale airspace`.
+does the same with `fix(airspace): deploy serving stale airspace`, and a failed
+MCP deploy with `fix(api-ops): MCP deploy failing`, which closes only on a run
+that deployed and checked the MCP Worker.
 
 Manual early withdrawal of a build also requires purging its tile path from
 [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
