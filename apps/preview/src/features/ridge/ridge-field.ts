@@ -68,7 +68,7 @@ addProtocol(SCHEME, async ({ url }, controller) => {
 /** The loaded hour over `box` (in the view's longitudes, which may run past ±180): wind in `options.wind`, gust and stability. */
 interface Hour {
   readonly key: string; readonly box: GeographicBounds; readonly validMs: number;
-  /** When gust or stability failed to load (ms epoch); such an hour is loaded again after `RETRY_MS`. */
+  /** When gust or stability failed to load (ms epoch); after `RETRY_MS` the map asks for its tiles again and the hour reloads. */
   readonly lostAt: number | null;
   readonly gust: FieldMosaic | null;
   /** The stable-air class's field; null where the model has none, 'lost' where it failed to load. */
@@ -116,7 +116,8 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     return spawned;
   };
 
-  const dropHour = () => { hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
+  let retry: ReturnType<typeof setTimeout> | undefined, retries = 0;
+  const dropHour = () => { clearTimeout(retry); hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
   const mark = (tile: string, bad: boolean) => {
     const had = failed.size > 0;
     if (bad) failed.add(tile); else failed.delete(tile);
@@ -141,7 +142,9 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       const [gust, cloud] = await Promise.all([field('wind-gust-10m', 'lost' as const), field('surface-lcl-msl', 'lost' as const)]);
       if (signal.aborted) { if (typeof gust === 'object') gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
       const lostAt = gust === 'lost' || cloud === 'lost' ? Date.now() : null;
-      hour = { key, box, validMs, lostAt, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
+      const loaded: Hour = hour = { key, box, validMs, lostAt, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
+      // Tiles in view are not asked for again on their own: new tile URLs make the map ask, and the hour reloads.
+      if (lostAt !== null) retry = setTimeout(() => { if (hour === loaded && options.active.peek()) { retries++; show(build, frame); } }, RETRY_MS);
     })().catch(() => {}).finally(() => { if (loading?.done === done) loading = null; });
     loading = { key, done, abort };
   }
@@ -229,7 +232,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   handler = mine;
 
   const add = (build: PinnedBuild, frame: string) => {
-    const tiles = [`${SCHEME}://${encodeURIComponent(frameKey(build, frame))}/{z}/{x}/{y}`];
+    const tiles = [`${SCHEME}://${encodeURIComponent(`${frameKey(build, frame)}~${retries}`)}/{z}/{x}/{y}`];
     const source = map.getSource(SOURCE) as { setTiles?: (tiles: string[]) => void } | undefined;
     if (source?.setTiles) { source.setTiles(tiles); return; }
     map.addSource(SOURCE, { type: 'raster', tiles, tileSize: 512, minzoom: RIDGE_MIN_ZOOM, maxzoom: RIDGE_MAX_ZOOM });

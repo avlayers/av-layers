@@ -20,7 +20,7 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][], { styleReady = true, workerError = false, fieldError = false } = {}) {
+function harness(stored: readonly [number, number][], { styleReady = true, workerError = false, fieldError = false as boolean | (() => boolean) } = {}) {
   const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
   const frame = signal<string | null>(frames[0]!), jobs: RidgeJob[] = [];
   let resolveWind: (value: 'ready') => void = () => {};
@@ -33,18 +33,18 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
     on(event: string, listener: () => void) { if (event === 'style.load') styleLoad = listener; }, off() {}
   } as unknown as MapLibreMap;
   const failed: boolean[] = [], sources: string[] = [];
-  let styleLoad = () => {};
+  let styleLoad = () => {}, loads = 0;
   const stop = installRidgeField({
     map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active: signal(true),
     wind: { load: () => windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
-    field: { load: async () => { if (fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
+    field: { load: async () => { loads++; if (typeof fieldError === 'function' ? fieldError() : fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
     ramp: new Uint8Array(1024), rampTopMps: 5, onFailed: value => failed.push(value),
     fetch: (async () => new Response(await manifest(stored))) as typeof fetch, spawn: () => worker as unknown as Worker
   });
   const key = (id: string) => encodeURIComponent(`${build.manifest.buildId}~${id}`);
   const tile = (z: number, x: number, y: number, id = frame.peek()!) => protocol.load!({ url: `av-ridge://${key(id)}/${z}/${x}/${y}` }, new AbortController());
   return {
-    frame, frames, jobs, tile, failed, stop, sources, ready: () => resolveWind('ready'),
+    frame, frames, jobs, tile, failed, stop, sources, loads: () => loads, ready: () => resolveWind('ready'),
     styleLoaded: () => { styleReady = true; styleLoad(); }
   };
 }
@@ -97,6 +97,25 @@ describe('ridge field', () => {
     expect(test.jobs[0]!.wind.stable.every(value => value === STABLE_LOST)).toBe(true);
     expect(test.failed).toEqual([true]);
     test.stop();
+  });
+
+  it('asks for the tiles in view again 30 s after a failed load, and reloads the hour once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      let offline = true;
+      const test = harness([], { fieldError: () => offline });
+      test.ready();
+      await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
+      expect(test.loads()).toBe(2);
+      expect(test.sources).toHaveLength(1);
+      offline = false;
+      vi.advanceTimersByTime(30_000);
+      expect(test.sources).toHaveLength(2);
+      await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
+      expect(test.loads()).toBe(4);
+      expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.useRealTimers(); }
   });
 
   it('adds the source once the style loads when the map refuses it before', () => {
