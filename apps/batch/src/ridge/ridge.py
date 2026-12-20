@@ -252,7 +252,7 @@ def build_tile(fetch, z, x, y, pin):
 def terrarium(data, *, strict=False):
     image = Image.open(io.BytesIO(data))
     if strict and (image.size != (SIZE, SIZE) or image.mode not in ("RGB", "RGBA") or
-                   ("A" in image.getbands() and image.getchannel("A").getextrema()[0] != 255)):
+                   "transparency" in image.info or ("A" in image.getbands() and image.getchannel("A").getextrema()[0] != 255)):
         raise ValueError("Invalid or transparent terrain image")
     rgb = np.asarray(image.convert("RGB")).astype(np.float32)
     return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768

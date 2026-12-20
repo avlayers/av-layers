@@ -260,7 +260,9 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
   CC0, public domain, Etalab, DL-DE, open government licences, Copernicus).
   Japan's GSI tiles carry a Survey Act approval issued to Mapterhorn.
   Pending reuse clearance, [z11](../../apps/batch/src/ridge/detail.py) omits
-  padded windows touching Japan, including outlying islands. The Field shows `© Mapterhorn`, as the basemap does.
+  padded windows touching the rectangle around Japan and its outlying
+  islands. This leaves parts of Korea, Taiwan and the Russian Far East
+  at z10. The Field shows `© Mapterhorn`, as the basemap does.
 - **Open for validation.** Steep Alpine faces exceed what linear theory can
   hold, so slope saturation is decided with physics validation, whose sites
   have gentler slopes, and with pilot truth. Canopy edges on GLO-30 farmland

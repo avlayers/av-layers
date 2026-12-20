@@ -72,5 +72,9 @@ class DetailTest(unittest.TestCase):
             image.save(data, "WEBP", lossless=True)
             with self.assertRaises(ValueError):
                 ridge.terrarium(data.getvalue(), strict=True)
+        data = io.BytesIO()
+        Image.new("RGB", (512, 512)).save(data, "PNG", transparency=(0, 0, 0))
+        with self.assertRaises(ValueError):
+            ridge.terrarium(data.getvalue(), strict=True)
         with self.assertRaises(ValueError):
             detail._window(lambda *_: np.full((512, 512), np.nan), 288, 392, 8)
