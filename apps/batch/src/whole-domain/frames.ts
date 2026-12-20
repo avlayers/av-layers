@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertWholeDomainDonorsActive, isStarRatingLayer, matchesFrameIntervals, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
 import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type TerrainReference, type ShardedSamplePackLayout } from '@av/forecast';
-import { createNormalizedFrameTarget, type ForecastProvider } from '../provider.js';
+import { createNormalizedFrameTarget, type ForecastProvider, type ForecastRun } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
 import { failureReason } from '../failure.js';
@@ -29,8 +29,7 @@ export interface WholeDomainSurfaceResult {
   profiles?: { layout: ShardedSamplePackLayout; levelCount: number; recordBytes: number; shards: ShardedSamplePackShard[] };
   terrain?: { dataId: string; verticalDatum: string; surface: string; ref: WholeDomainPrepared['terrain']; layoutVersion: 1 };
 }
-export interface WholeDomainFrameResult {
-  cycle: string;
+export interface WholeDomainFrameResult extends ForecastRun {
   frames: ManifestV5['frames'];
   receipts: ProvenanceFrameReference[];
   surfaces: WholeDomainSurfaceResult[];
@@ -256,7 +255,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
         layout, shards: [...selected], ...(surface === 'native' && profileLayout && shards.profiles ? { profiles: { layout: profileLayout, levelCount: provider.maxLevels, recordBytes: profileBytes, shards: [...shards.profiles] } } : {}), ...(terrain ? { terrain } : {}) });
     }
     packMs += Date.now() - tPack;
-    return { cycle, frames, receipts, surfaces, capacity, metrics: {
+    return { cycle, forcingCycle: session.forcingCycle, forcingModel: session.forcingModel, frames, receipts, surfaces, capacity, metrics: {
       frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs: 0 },
       renderer: { native: { tiles: 0 }, fine: { tiles: 0 }, packFinishWallMs }, acquisition: acquisition.stats,
       elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024

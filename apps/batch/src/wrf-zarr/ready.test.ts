@@ -8,6 +8,7 @@ import { createWrfFixtureStore } from '../../../../scripts/fixtures/wrf-zarr-sto
 import { denseFixtureMask, syntheticWholeDomain } from '../../../../scripts/fixtures/whole-domain.js';
 import ready from '../../../../scripts/fixtures/wrf-zarr/_ready.json' with { type: 'json' };
 import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { type: 'json' };
+import { buildForecast } from '../build.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from '../parallel.js';
 import type { ForecastSourceStore } from '../provider.js';
 import { createWrfZarrProvider } from './provider.js';
@@ -157,15 +158,16 @@ it('validates forcing_profile_id against configured forcingModel while remaining
   await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ unexpected_field: true }) })).rejects.toThrow();
 });
 
-it('propagates accepted forcingModel and forcingCycle from the admitted receipt into the build plan and manifest', async () => {
+it('keeps the admitted WRF parent in the build plan and both serial and parallel manifests', async () => {
   const root = await temp.dir('av-wrf-forcing-manifest-');
   const prefix = `upstream/${ready.model_id}/${ready.cycle_partition}/`, original = createWrfFixtureStore();
   const forcingCycle = '2026-11-12T18:00:00.000Z';
+  let receiptReads = 0;
   const wrfStore: ForecastSourceStore = { ...original,
     async get(key, ...args) {
-      return key === `${prefix}_ready.json`
-        ? { bytes: Buffer.from(JSON.stringify({ ...ready, forcing_profile_id: 'dwd-icon-eu-v1', forcing_cycle_utc: forcingCycle })), etag: '' }
-        : original.get(key, ...args);
+      if (key !== `${prefix}_ready.json`) return original.get(key, ...args);
+      receiptReads++;
+      return { bytes: Buffer.from(JSON.stringify({ ...ready, forcing_profile_id: 'dwd-icon-eu-v1', forcing_cycle_utc: forcingCycle })), etag: '' };
     } };
   const store = new MemoryStorage(), meta = new Map<string, Record<string, string>>();
   const baseGet = store.get.bind(store), baseHead = store.head.bind(store), basePut = store.put.bind(store);
@@ -204,6 +206,21 @@ it('propagates accepted forcingModel and forcingCycle from the admitted receipt 
   const manifest = manifestV5Schema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
   expect(manifest.source.forcingModel).toBe('icon-eu');
   expect(manifest.source.forcingCycle).toBe(forcingCycle);
+
+  const out = await temp.dir('av-wrf-serial-');
+  const serial = { out, product, mask, provider, cycle: resolved.cycle, wholeDomain: await syntheticWholeDomain(out, product), numericWind: true };
+  const pinned = { ...serial, sourceStore: store, sourcePin: resolved.sourcePin };
+  const before = receiptReads;
+  const path = await buildForecast(pinned);
+  expect(receiptReads - before).toBe(1);
+  const source = manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8'))).source;
+  expect(source).toMatchObject({ forcingModel: manifest.source.forcingModel, forcingCycle: manifest.source.forcingCycle });
+
+  const absent = await buildForecast({ ...serial, sourceStore: original });
+  const fixtureSource = manifestV5Schema.parse(JSON.parse(await readFile(absent, 'utf8'))).source;
+  expect(fixtureSource).not.toHaveProperty('forcingModel');
+  expect(fixtureSource).not.toHaveProperty('forcingCycle');
+  await expect(buildForecast({ ...pinned, product: unconfigured })).rejects.toThrow('forcingModel icon-eu differs from configured forcingModel none');
 
   await expect(verifyBuildReceipts(root, { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } }, store, undefined, { product, provider, mask }))
     .rejects.toThrow('Manifest forecast plan identity mismatch');

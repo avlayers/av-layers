@@ -39,8 +39,14 @@ export function createNormalizedFrameTarget(cells: number, levels: number, model
     ...(modelLevels ? { pressurePa: Array.from({ length: levels }, values) } : {}), missing } as NormalizedFrameTarget;
 }
 
-interface ForecastSession {
+export interface ForecastRun {
   cycle: string;
+  /** Parent run and model, when recorded by the producer. */
+  forcingCycle?: string;
+  forcingModel?: ModelId;
+}
+
+interface ForecastSession extends ForecastRun {
   readonly stats: Record<string, unknown>;
   /** Acquire sequentially; the caller owns each returned frame and closes the session in finally. */
   acquire(hour: number, target?: NormalizedFrameTarget): Promise<NormalizedFrame>;
@@ -62,8 +68,7 @@ export interface ForecastProvider {
   sourceMappingBytesPerCell?: number;
   auxiliarySurfaceFields?: number;
   auxiliaryLevelFields?: number;
-  /** `forcingCycle` and `forcingModel`: the parent run and model behind a regional model's cycle, when the producer records them. */
-  resolveRun?(options: ForecastRunOptions): Promise<{ cycle: string; sourcePin: ForecastSourcePin; forcingCycle?: string; forcingModel?: ModelId }>;
+  resolveRun?(options: ForecastRunOptions): Promise<ForecastRun & { sourcePin: ForecastSourcePin }>;
   open(options: ForecastRunOptions & { activeIndices: Uint32Array; sourcePin?: ForecastSourcePin; readOnlyCache?: boolean; offline?: boolean }): Promise<ForecastSession>;
 }
 

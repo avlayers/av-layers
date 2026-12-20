@@ -634,7 +634,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 };
   for (const receipt of receipts) for (const key of Object.keys(phasesMs) as (keyof typeof phasesMs)[]) phasesMs[key] += receipt.metrics.phasesMs[key];
   const frames = plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(options.product, hour)));
-  const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, frames,
+  const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, forcingCycle: plan.forcingCycle, forcingModel: plan.forcingModel, frames,
     receipts: receipts.flatMap(receipt => receipt.provenance), surfaces, capacity,
     metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) },
       peakRssBytes: Math.max(plan.preparation.peakRssBytes, process.resourceUsage().maxRSS * 1024, ...receipts.map(receipt => receipt.metrics.peakRssBytes)) } };
@@ -647,8 +647,6 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   options.signal?.throwIfAborted();
   if (objects) await writeReceipt(localPath(root, `builds/${plan.model}/${plan.buildId}/serving-receipts.json`), { version: 1, planHash: planHash(plan), objects: servingObjects });
   return finishWholeDomain({ ...options, prepared: whole, result, identity, buildId: plan.buildId, createdAt: plan.createdAt, preparation: plan.preparation, assemblyStartedAt, sampleGroups, profileGroups, mapData,
-    ...(plan.forcingCycle ? { forcingCycle: plan.forcingCycle } : {}),
-    ...(plan.forcingModel ? { forcingModel: plan.forcingModel } : {}),
     ...(objects ? { remote: { store: options.store!, objects, signal: options.signal } } : {}) });
 }
 
