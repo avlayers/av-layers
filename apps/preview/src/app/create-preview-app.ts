@@ -667,7 +667,7 @@ export function createPreviewApp(options: {
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({
-      api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
+      api: offlineFixture ? undefined : services.api, forecast: ctx.forecast, signal,
       centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),

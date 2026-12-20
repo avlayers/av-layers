@@ -138,6 +138,17 @@ describe('forecast session', () => {
     expect([pinned.run.mock.calls.length, pinned.latest.mock.calls.length, pinned.session.expired]).toEqual([0, 0, true]);
   });
 
+  it.each(['auto', 'gfs'] as const)('reports a failed first %s load as offline when disconnected', async model => {
+    const test = harness();
+    test.latest.mockRejectedValue(new TypeError('Failed to fetch'));
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('gfs').then(() => null, () => null));
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await test.session.load(model);
+      expect(test.calls).toContain('cleared:Offline');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('names an unreachable server plainly and loads again on retry, only after such a failure', async () => {
     const test = harness();
     test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));

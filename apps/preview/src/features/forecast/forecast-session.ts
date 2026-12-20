@@ -123,6 +123,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
   let failed = false;
+  const reportFailure = (message: string) => hooks.onCleared(failed && globalThis.navigator?.onLine === false ? 'Offline' : message);
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null, catalog: CatalogModelEntry[] | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
@@ -277,7 +278,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
     const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
-    if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
+    if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…', error: '' }); writer.forecast({ resolving: true }); }
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
@@ -335,7 +336,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       }
       hooks.stopTimer(); disposeExpiry(); clearBuild();
       failed = lost && !reached;
-      hooks.onCleared(failed ? UNREACHABLE : 'No forecast available');
+      reportFailure(failed ? UNREACHABLE : 'No forecast available');
       hooks.onUrl('replace');
       return true;
     } catch (error) {
@@ -348,7 +349,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       failed = fetched && !build && unreachable(error);
       if (!build) {
         hooks.stopTimer(); disposeExpiry(); clearBuild();
-        hooks.onCleared(failureText(error, fetched));
+        reportFailure(failureText(error, fetched));
       } else {
         writer.notices({ error: failureText(error, fetched) });
       }
@@ -442,7 +443,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return false;
       }
       failed = !answered && unreachable(error);
-      clearBuild(); hooks.onCleared(failureText(error, !answered));
+      clearBuild(); reportFailure(failureText(error, !answered));
       return false;
     } finally {
       if (chosenRequest === request) chosenRequest = null;

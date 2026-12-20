@@ -3,12 +3,16 @@ import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type P
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-types';
+import type { PreviewStore } from '../stores/app-store';
 import { lruSet } from '../platform/lru';
+
+type Forecast = Pick<PreviewStore['view']['forecast']['value'], 'build' | 'resolving' | 'pendingModel'>;
+const waitingForRun = (forecast: Forecast) => !forecast.build && (forecast.resolving || forecast.pendingModel !== null);
 
 /** The open point's hours, otherwise one background sample at the settled map centre. */
 interface ClockStarsOptions {
   readonly api: Pick<ApiClient, 'fieldSeries' | 'run'> | undefined;
-  readonly build: () => PinnedBuild | null;
+  readonly forecast: () => Forecast;
   readonly centre: () => GeoPoint | null;
   /** The open point, whose hours `pointHours` gives. */
   readonly point?: () => GeoPoint | undefined;
@@ -40,7 +44,7 @@ export function createClockStars(options: ClockStarsOptions): {
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
-    const build = options.build();
+    const build = options.forecast().build;
     if (!options.api || !build?.manifest.layers.includes('star-rating')) return null;
     const at = options.centre();
     if (!at) return null;
@@ -49,7 +53,7 @@ export function createClockStars(options: ClockStarsOptions): {
 
   /** The previous run's stars, read lazily: only a GFS build with outlook days (frames past the map) loads them. */
   function source(): Promise<Previous | undefined> | undefined {
-    const build = options.build();
+    const build = options.forecast().build;
     if (!options.api || !build?.retained || !(build.manifest.mapFrameCount! < build.manifest.frames.length)) { previous?.cancel(); return; }
     return importing ??= import('./previous-stars').then(({ createPreviousStars }) => {
       previous = createPreviousStars({ api: options.api!, series: cache, changed: refresh });
@@ -59,7 +63,7 @@ export function createClockStars(options: ClockStarsOptions): {
   }
 
   function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, storms?: ReadonlySet<string>): void {
-    const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.build()!, at) : undefined;
+    const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.forecast().build!, at) : undefined;
     const next = [stars, state, palette.colors.join(), palette.hatch, was, storms];
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
@@ -90,8 +94,11 @@ export function createClockStars(options: ClockStarsOptions): {
     }
     const want = target();
     if (request && request.key !== want?.key) cancel();
-    // Before the first build there is nothing to lack: the lanes wait.
-    if (!want) { const built = Boolean(options.build()); show(built ? null : EMPTY, built ? 'unavailable' : 'loading'); return; }
+    if (!want) {
+      if (waitingForRun(options.forecast())) show(EMPTY, 'loading');
+      else show(null, 'unavailable');
+      return;
+    }
     const cached = cache.get(want.key);
     show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading', want.at);
     if (closed && !cached && !moving) schedule();
@@ -141,14 +148,14 @@ export function createClockStars(options: ClockStarsOptions): {
 }
 
 /**
- * Refreshes the stars when the build, the theme or the open place changes, and settles them on a new build.
+ * Refreshes the stars when the build, the first load, the theme or the open place changes, and settles them on a new build.
  * Only those: the forecast and intent signals change whole with every scrubbed hour, and a refresh reads the map's centre.
  */
 export function followClockStars(
-  view: { forecast: ReadonlySignal<{ build: PinnedBuild | null }>; intent: ReadonlySignal<{ theme: unknown }>; point: ReadonlySignal<{ open: boolean; hours?: unknown; failed?: unknown }> },
+  view: { forecast: ReadonlySignal<Forecast>; intent: ReadonlySignal<{ theme: unknown }>; point: ReadonlySignal<{ open: boolean; hours?: unknown; failed?: unknown }> },
   stars: { refresh(): void; settled(): void }
 ): () => void {
-  const slices = [computed(() => view.forecast.value.build), computed(() => view.intent.value.theme), computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)];
+  const slices = [computed(() => view.forecast.value.build), computed(() => waitingForRun(view.forecast.value)), computed(() => view.intent.value.theme), computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)];
   let settledFor: unknown = null;
   return effect(() => {
     const [build] = slices.map(slice => slice.value);
