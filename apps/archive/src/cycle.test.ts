@@ -690,6 +690,27 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     });
   });
 
+  it('keeps every model’s first date when the cycle budget expires before compaction', async () => {
+    const archive = createMemoryArchiveStore();
+    const options = {
+      liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs', 'icon-eu'],
+      includeLaunches: false, autoCompactYesterday: true, maxCompactDaysPerCycle: 1
+    } as const;
+    const start = Date.parse('2026-12-15T18:35:00Z'), maxDurationMs = 2_100_000;
+    let elapsed = 0;
+    const first = await runArchiveCycle({ ...options, maxDurationMs, now: () => start + elapsed++ * maxDurationMs });
+    expect(first.failures).toEqual([]);
+    for (const model of options.models) expect(await readCompactionCheckpoint(archive, 'production', model)).toBeNull();
+
+    const retry = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-16T06:35:00Z') });
+    expect(retry.failures).toEqual([]);
+    for (const model of options.models) {
+      expect(await readCompactionCheckpoint(archive, 'production', model)).toMatchObject({
+        lastCompactedDate: '2026-12-14', status: 'empty', revision: 1
+      });
+    }
+  });
+
   it('starts empty history at yesterday even after a manual date override', async () => {
     const archive = createMemoryArchiveStore();
     const options = {

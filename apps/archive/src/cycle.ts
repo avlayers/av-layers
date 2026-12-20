@@ -773,6 +773,26 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     }
   }
 
+  // Record each model's first pending date before extraction can exhaust the cycle budget.
+  const plans: { model: ModelId; checkpoint: Awaited<ReturnType<typeof readCompactionCheckpoint>>; targetDates: string[] }[] = [];
+  if (compactDate !== undefined) {
+    for (const model of models) plans.push({ model, checkpoint: null, targetDates: [compactDate] });
+  } else if (autoCompactYesterday && new Date(startedAt).getUTCHours() >= 6) {
+    const yesterday = new Date(startedAt - 86_400_000).toISOString().slice(0, 10);
+    for (const model of models) {
+      signal?.throwIfAborted();
+      try {
+        const checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
+        const first = checkpoint ? undefined : await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
+        const targetDates = planCompactionDates(checkpoint?.lastCompactedDate ?? null, yesterday, maxCompactDaysPerCycle, first);
+        if (targetDates.length) plans.push({ model, checkpoint, targetDates });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        failures.push(`compact(${model}/checkpoint): ${msg}`);
+      }
+    }
+  }
+
   // Phase 2: Compile and persist self-describing active roster snapshot when point/profile extraction is enabled.
   let rosterSnapshot: ArchivedRosterCoordinatesSnapshot | null = null;
   if (extractPoints || extractProfiles) {
@@ -951,13 +971,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
 
   // Phase 4: Optional (or checkpointed catch-up through yesterday >= 06:00 UTC) cycle-date compaction.
   const compactions: { model: ModelId; partitionKey: string; seq: number; totalRows: number }[] = [];
-  const autoCompactYesterdayDate = compactDate === undefined
-    && autoCompactYesterday
-    && new Date(startedAt).getUTCHours() >= 6
-    ? new Date(startedAt - 86_400_000).toISOString().slice(0, 10)
-    : undefined;
-
-  if (compactDate !== undefined || autoCompactYesterdayDate !== undefined) {
+  if (plans.length) {
     const isPointExtractionIncomplete = (model: ModelId): boolean =>
       ledgerErrors.has(model)
       || (extractPoints && rosterSnapshot === null)
@@ -968,28 +982,12 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       rosterCoordinatesCache.set(rosterSnapshot.rosterHash, rosterSnapshot);
     }
 
-    for (const model of models) {
+    for (const plan of plans) {
       signal?.throwIfAborted();
       if (now() - startedAt >= maxDurationMs) break;
 
-      let checkpoint: Awaited<ReturnType<typeof readCompactionCheckpoint>> = null;
-      let targetDates: string[];
-      if (compactDate !== undefined) {
-        targetDates = [compactDate];
-      } else {
-        try {
-          checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
-          const yesterday = autoCompactYesterdayDate!;
-          const first = checkpoint ? undefined : await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
-          targetDates = planCompactionDates(checkpoint?.lastCompactedDate ?? null, yesterday, maxCompactDaysPerCycle, first);
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          failures.push(`compact(${model}/checkpoint): ${msg}`);
-          continue;
-        }
-      }
-      if (targetDates.length === 0) continue;
-
+      const { model, targetDates } = plan;
+      let checkpoint = plan.checkpoint;
       const prefix = `runs/${environment}/${model}/`;
       let listedRuns: Awaited<ReturnType<ArchiveWriteStore['list']>>;
       try {
@@ -1020,7 +1018,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
           if (result.compaction) {
             compactions.push(result.compaction);
           }
-          if (autoCompactYesterdayDate !== undefined && !isPointExtractionIncomplete(model)) {
+          if (compactDate === undefined && !isPointExtractionIncomplete(model)) {
             checkpoint = await advanceCompactionCheckpoint(
               archiveStore,
               environment,
