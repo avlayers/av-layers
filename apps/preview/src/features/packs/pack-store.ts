@@ -307,7 +307,7 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
  * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
-export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: ReadonlyMap<string, number>) {
+export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Pick<ReadonlySet<string>, 'size' | 'has'>) {
   if (blocked?.size) packs = packs.map(({ builds }) => ({ builds: builds.filter(build => !blocked.has(build.buildId)) }));
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
@@ -331,8 +331,8 @@ export async function heldBuilds(db: PackStore, now = Date.now()) {
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
 export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
 
-/** Record withdrawals atomically with removing held and begun runs from every pack. */
-export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
+/** Discovery commits the exclusions immediately. Pack sync removes the data references in the same transaction. */
+async function recordWithdrawals(db: PackStore, now: number, ids?: readonly string[]) {
   const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
   const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
   const blocked = withdrawn(text);
@@ -346,6 +346,17 @@ export async function trimPacks(db: PackStore, now: number, ids?: readonly strin
   }
   const nextText = JSON.stringify([...blocked]);
   if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');
+  return { tx, store, packs, blocked };
+}
+
+/** Discovery invalidates held runs before the next pack sweep reclaims the space. */
+export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<void> {
+  const { tx } = await recordWithdrawals(db, now, ids);
+  await tx.done;
+}
+
+export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
+  const { tx, store, packs, blocked } = await recordWithdrawals(db, now, ids);
   const served = servedBuilds(packs, now, blocked);
   for (const [i, pack] of packs.entries()) {
     const valid = pack.builds.filter(build => !blocked.has(build.buildId) && keptUntil(build) > now);

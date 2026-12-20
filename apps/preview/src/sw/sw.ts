@@ -64,8 +64,8 @@ async function killSwitch(): Promise<void> {
  * New deploys install a new worker in the background and activate via `worker-control.ts`, never overwriting this
  * worker's precached page in place.
  */
-async function shell(request: Request): Promise<Response> {
-  return (await matchPrecache(SHELL).catch(() => undefined)) ?? fetch(request);
+async function shell(request: Request, path = SHELL): Promise<Response> {
+  return (await matchPrecache(path).catch(() => undefined)) ?? fetch(request);
 }
 
 /**
@@ -113,7 +113,7 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     const wait = () => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)).then(killSwitch);
-    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname) || /^\/launches\/?$/.test(url.pathname);
+    const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
     if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(wait());
       return;
@@ -123,6 +123,6 @@ self.addEventListener('fetch', event => {
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(wait, wait));
   } else if (getCacheKeyForURL(url.pathname)) {
-    event.respondWith(matchPrecache(url.pathname).catch(() => undefined).then(hit => hit ?? fetch(request)));
+    event.respondWith(shell(request, url.pathname));
   }
 });

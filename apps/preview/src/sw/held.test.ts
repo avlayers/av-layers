@@ -83,6 +83,52 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
   expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
 });
 
+const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
+const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
+const pointer = { ...rollback, retained: [replacement] };
+
+it.each([
+  [catalogUrl, { models: [{ ...rollback, available: true }] }],
+  [latestUrl, { pointer, manifest: replacement }]
+] as const)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
+  const online = responder(async () => Response.json(body));
+  expect(await (await get(online, url)).json()).toEqual(body);
+  expect(await db.get('meta', 'withdrawn')).toContain('build-a');
+  const restarted = responder(offline);
+  await restarted.refresh();
+  for (const worker of [online, restarted]) {
+    for (const endpoint of [catalogUrl, latestUrl, RUN]) expect(worker.handles(new URL(endpoint))).toBe(false);
+  }
+});
+
+it.each([
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: undefined }] }],
+  [latestUrl, { pointer: { ...pointer, rolledBackFrom: undefined }, manifest: replacement }],
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: 'build-a' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, model: 'icon-eu' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: false }] }],
+  [latestUrl, { pointer, manifest: { ...replacement, buildId: 'wrong' } }],
+  [latestUrl, { pointer: { ...pointer, rolledBackFrom: ['build-a', 'build-b'] }, manifest: replacement }]
+] as const)('leaves the held pack intact without a valid withdrawal in %s', async (url, body) => {
+  const held = responder(async () => Response.json(body));
+  await get(held, url);
+  expect(await db.get('meta', 'withdrawn')).toBeUndefined();
+  expect(held.handles(new URL(RUN))).toBe(true);
+});
+
+it('drops a begun run before it can replace the active one, even if the pack is written back', async () => {
+  const pending = build({ buildId: 'begun', held: false });
+  const snapshot = pack([build(), pending]);
+  await db.put('packs', snapshot);
+  const held = responder(async () => Response.json({ models: [{ ...rollback, available: true, rolledBackFrom: ['begun'] }] }));
+  await get(held, catalogUrl);
+  expect(held.handles(new URL(RUN))).toBe(true);
+  await db.put('packs', pack([{ ...pending, held: true }]));
+  await held.refresh();
+  expect(held.handles(new URL(latestUrl))).toBe(false);
+});
+
 it('excludes a withdrawn newer build from cached catalog, latest and run reads after reload', async () => {
   const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
   const caches = cacheStorage({ [buildCache('build-a')]: {
@@ -591,6 +637,7 @@ it('falls back to stored catalog and latest on truncated, invalid, or stalled 20
     () => new Response('{"models":[{"model":"gfs"', { status: 200, headers: { 'content-type': 'application/json' } }),
     () => new Response('<html>captive portal</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
     () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response(JSON.stringify({ payload: 'x'.repeat(1024 * 1024) })),
     () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
     () => new Response(new ReadableStream({
       start(controller) {
