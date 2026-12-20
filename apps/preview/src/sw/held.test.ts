@@ -129,6 +129,63 @@ it.each(withdrawals)('keeps a run withdrawn by %s out of warm and cold fallback 
   }
 });
 
+async function delayedLatest() {
+  const reading = deferred(), release = deferred();
+  const stored = (manifest: PackBuild) => ({ pointer: { latestBuildId: manifest.buildId, retained: [] }, manifest });
+  const caches = cacheStorage({ [buildCache(replacement.buildId)]: { [latestUrl]: JSON.stringify(stored(build(replacement))) } });
+  const open = caches.open, cache = await open(buildCache('build-a'));
+  caches.open = async name => name === buildCache('build-a') ? cache : open(name);
+  cache.match = async key => {
+    if (key !== latestUrl) return undefined;
+    const response = new Response();
+    response.json = async () => { reading.resolve(); await release.promise; return stored(build()); };
+    return response;
+  };
+  return { caches, reading, release };
+}
+
+it.each([
+  [latestUrl, catalogUrl, false],
+  [latestUrl, catalogUrl, true],
+  [latestUrl, latestUrl, false],
+  [RUN, latestUrl, false]
+] as const)('rechecks a delayed %s after withdrawal by %s (storage full: %s)', async (url, via, full) => {
+  const { caches, reading, release } = await delayedLatest();
+  const body = via === catalogUrl ? withdrawals[0][1] : withdrawals[1][1];
+  const pinned = Response.json({ buildId: 'build-a' });
+  const network = vi.fn<typeof fetch>(async () => pinned);
+  if (url === latestUrl) network.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  network.mockResolvedValueOnce(Response.json(body));
+  const worker = responder(network, caches);
+  const late = get(worker, url);
+  await reading.promise;
+  const write = full ? vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); }) : undefined;
+  try {
+    expect(await (await get(worker, via)).json()).toEqual(body);
+    expect(worker.handles(new URL(RUN))).toBe(false);
+  } finally { write?.mockRestore(); release.resolve(); }
+  const response = await late;
+  expect(response.headers.has(DEVICE_HEADER)).toBe(false);
+  if (url === RUN) expect(response).toBe(pinned);
+  else expect(response.headers.get(MISS_HEADER)).toBe('1');
+  expect(network).toHaveBeenCalledTimes(2);
+});
+
+it.each([latestUrl, RUN])('keeps a delayed %s available over a healthy pack refresh', async url => {
+  const { caches, reading, release } = await delayedLatest();
+  const network = vi.fn(offline), worker = responder(network, caches);
+  const late = get(worker, url);
+  await reading.promise;
+  const newer = build({ ...replacement, cycle: '2026-12-03T18:00:00.000Z' });
+  await db.put('packs', pack(url === RUN ? [build(), newer] : [newer]));
+  await worker.refresh();
+  release.resolve();
+  const response = await late;
+  expect(response.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(await response.json()).toMatchObject(url === RUN ? { buildId: 'build-a' } : { manifest: { buildId: newer.buildId } });
+  expect(network).toHaveBeenCalledTimes(url === RUN ? 0 : 1);
+});
+
 it.each(withdrawals)('keeps %s online and retries a withdrawal after storage fills', async (url, body) => {
   const older = build({ buildId: 'older', cycle: '2026-12-03T06:00:00.000Z' });
   await db.put('packs', pack([build(), older]));
