@@ -83,6 +83,8 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
         </dd>
         <dt>Visits</dt>
         <dd>{link('https://www.cloudflare.com/web-analytics/', 'Cloudflare Web Analytics')}</dd>
+        <dt>Contact</dt>
+        <dd><a href="mailto:contact@windmark.app">contact@windmark.app</a></dd>
       </dl>
       <p class="about-links">
         {reportLink('forecast.yml', 'Report forecast')}
