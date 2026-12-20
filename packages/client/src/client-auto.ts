@@ -12,6 +12,8 @@ const GLOBE_MAX_ZOOM = 2;
 const GLOBE_MIN_LONGITUDE_SPAN = 180;
 /** Minimum viewport degree-area fraction for an off-center regional domain to qualify as covering the camera view. */
 const VIEWPORT_MIN_OVERLAP_FRACTION = 0.15;
+/** On first open a device build may have the map but lack the center sample. Field and Lift share this wait. */
+const DEVICE_PROBE_MS = 1_000;
 /** Probe answers for a grid that holds the center: Convergence reports a skipped cell as not-evaluated and the star rating a hazard. */
 const USABLE = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 export interface AutoForecastSelection { build: PinnedBuild; frame: FrameLike }
@@ -289,7 +291,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             }
             continue;
           }
-          const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal })).frames[0]?.layers[id]?.status;
+          const deadline = build.fromDevice && !currentBuild ? new AbortController() : undefined;
+          const timer = deadline ? setTimeout(() => deadline.abort(), DEVICE_PROBE_MS) : undefined;
+          const probeSignal = deadline ? AbortSignal.any([signal, deadline.signal]) : signal;
+          const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal: probeSignal })).frames[0]?.layers[id]?.status;
           let status: string | undefined;
           try {
             status = await probe(layer);
@@ -301,7 +306,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
             if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, actualLate, spacing);
             continue;
-          }
+          } finally { clearTimeout(timer); }
           signal.throwIfAborted();
           if (build.expiresAtMs <= clock()) continue;
           if (!USABLE.has(status!)) {

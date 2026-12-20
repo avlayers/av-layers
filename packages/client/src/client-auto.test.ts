@@ -216,7 +216,12 @@ it('ranks Lift from map-data on a build with no lift tiles, and probes it where 
   expect(probed).toEqual(['precip-rate', 'usable-lift-agl']);
 });
 
-it.each(['latest', 'sample'] as const)('falls back to the coarser model after a finer %s deadline', async route => {
+it.each([
+  ['latest', 'network', DEFAULT_REQUEST_TIMEOUT_MS],
+  ['sample', 'network', DEFAULT_REQUEST_TIMEOUT_MS],
+  ['sample', 'current', DEFAULT_REQUEST_TIMEOUT_MS],
+  ['sample', 'device', 1_000]
+] as const)('prefers a coarser answer after a finer %s deadline (%s)', async (route, source, wait) => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(autoTime(0)));
   const fetchImpl = vi.fn<typeof fetch>(async input => {
@@ -224,13 +229,52 @@ it.each(['latest', 'sample'] as const)('falls back to the coarser model after a 
     if (path.endsWith('/catalog')) return Response.json({ models: [models[1]!, models[2]!] });
     const build = path.startsWith(`/v1/models/${regionA.manifest.model}/`) ? regionA : regional;
     if (build === regionA && path.endsWith(`/${route}`)) return new Promise(() => {});
-    if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest), { headers: source === 'device' ? { 'x-av-device': '1' } : {} });
     return Response.json(fixturePointSample(build, String(input)));
   });
-  const selection = resolveAt(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), { layers: ['usable-lift-msl'] });
+  const currentBuild = source === 'current' ? { ...regionA, fromDevice: true } : null;
+  const selection = resolveAt(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), { layers: ['usable-lift-msl'], currentBuild });
   const fallback = expect(selection).resolves.toMatchObject({ build: { manifest: { model: 'icon-eu' } }, frame: { id: 'f018' } });
-  await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+  await vi.advanceTimersByTimeAsync(wait - 1);
+  expect(fetchImpl.mock.calls.some(([input]) => pathOf(input).includes('/icon-eu/'))).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
   await fallback;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['live', 'expired', 'aborted'])('cancels a stalled device sample body and keeps only a live fallback (%s)', async outcome => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(autoTime(0)));
+  const cancel = vi.fn(), controller = new AbortController();
+  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async input => {
+    const path = pathOf(input);
+    if (path.endsWith('/catalog')) return Response.json({ models: [models[2]!] });
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(regionA.manifest), { headers: { 'x-av-device': '1' } });
+    return new Response(new ReadableStream({ cancel }));
+  } });
+  const selection = resolveAt(api, { signal: controller.signal });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(cancel).not.toHaveBeenCalled();
+  if (outcome === 'aborted') {
+    controller.abort();
+    await expect(selection).rejects.toBe(controller.signal.reason);
+  } else {
+    if (outcome === 'expired') vi.setSystemTime(regionA.expiresAtMs);
+    await vi.advanceTimersByTimeAsync(500);
+    if (outcome === 'expired') await expect(selection).resolves.toBeNull();
+    else await expect(selection).resolves.toMatchObject({ build: { fromDevice: true, manifest: { buildId: regionA.manifest.buildId } }, frame: { id: 'f018' } });
+  }
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['outside-domain', 'unavailable'] as const)('honors a device sample reporting %s', async status => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(autoTime(0)));
+  const { api } = autoFetch([models[2]!], () => regionA, blank(status));
+  vi.spyOn(api, 'latest').mockResolvedValue({ ...regionA, fromDevice: true });
+  expect(await resolveAt(api, {})).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('falls through a globe view when the pinned GFS build misses the center', async () => {
