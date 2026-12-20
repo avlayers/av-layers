@@ -387,6 +387,22 @@ it.each([1, 2])('protects the selected and nearest hours when only %i fits', asy
   held.release();
 });
 
+it('preserves a selected night when the warmed day fits only without its weather', async () => {
+  const t = harness({ zoom: 11 });
+  t.preferred.value = [b, c];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - 2 * width * height)!;
+  t.finish(); await tick();
+  baseWithDetail(t); await tick();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  t.frame.value = c;
+  t.frame.value = b;
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(1);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(width * height);
+  held.release();
+});
+
 it('stops preparing on terrain eviction or a wind turn outside the decoded footprint', async () => {
   const t = harness();
   t.preferred.value = [b, c, a];
@@ -396,7 +412,8 @@ it('stops preparing on terrain eviction or a wind turn outside the decoded footp
   t.frame.value = c;
   t.preferred.value = [c, a, d];
   await tick(); t.finish(); await tick();
-  expect(t.jobs[2]!.spare).toBe(64);
+  const { width, height, spare } = t.jobs[2]!;
+  expect(spare).toBe(Math.floor((t.budget.backgroundLimit - t.budget.used - width * height) / 593_920));
   t.receive({ id: t.jobs[2]!.id, terrainReady: false }); await tick();
   expect(t.jobs).toHaveLength(3);
   expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c]), 1, c);
