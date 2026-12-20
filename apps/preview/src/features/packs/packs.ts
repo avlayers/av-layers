@@ -8,7 +8,7 @@ import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -464,9 +464,10 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
   async function list(): Promise<void> {
-    const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
+    const packs = await readPacks(await open());
     flagPacks(packs.length > 0);
-    patch({ packs, ...await room?.() });
+    patch({ packs: packs.toSorted((a, b) => b.createdAt - a.createdAt) });
+    if (room) patch(await room());
   }
   /** Asks the browser for persistent storage and records whether it granted it. */
   async function requestPersistence(): Promise<void> {

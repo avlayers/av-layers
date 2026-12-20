@@ -59,4 +59,8 @@ it('checks the active run and exact frame, skips a rounded self match and crosse
   expect(await nearestHeld(pin, 'gfs', 'held', 'f002', 0)).toBeNull();
   expect(await nearestHeld(pin, 'gfs', 'old', 'f001', 0)).toBeNull();
   expect(await nearestHeld(pin, 'gfs', 'held', 'f001', 7_200_000)).toBeNull();
+  const store = await openPackStore();
+  await store.put('meta', JSON.stringify([['held', run.throughMs]]), 'withdrawn');
+  store.close();
+  expect(await find()).toBeNull();
 });

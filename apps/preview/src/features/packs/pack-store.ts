@@ -303,12 +303,22 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
   ]));
 }
 
+type Blocked = Pick<ReadonlySet<string>, 'size' | 'has'>;
+const available = <T extends Pick<Pack, 'builds'>>(packs: readonly T[], blocked?: Blocked) =>
+  blocked?.size ? packs.map(pack => ({ ...pack, builds: pack.builds.filter(build => !blocked.has(build.buildId)) })) : packs;
+
+/** Withdrawals take effect on the worker and in open pack lists before the next sweep. */
+export async function readPacks(db: PackStore) {
+  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
+  return available(packs, withdrawn(text));
+}
+
 /**
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
  * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
-export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Pick<ReadonlySet<string>, 'size' | 'has'>) {
-  if (blocked?.size) packs = packs.map(({ builds }) => ({ builds: builds.filter(build => !blocked.has(build.buildId)) }));
+export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Blocked) {
+  packs = available(packs, blocked);
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
     const id = served.get(build.model);
@@ -324,8 +334,7 @@ export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = D
  * so the worker can reselect in memory when a served run expires.
  */
 export async function heldBuilds(db: PackStore, now = Date.now()) {
-  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
-  return selectHeldBuilds(packs, now, withdrawn(text));
+  return selectHeldBuilds(await readPacks(db), now);
 }
 
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
@@ -342,14 +351,15 @@ function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly st
   for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
 }
 
-/** Discovery cannot know the final set of stored hours until the next pack sweep. */
-export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<void> {
+/** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */
+export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<boolean> {
   const tx = db.transaction('meta', 'readwrite');
   const text = await tx.store.get('withdrawn'), blocked = activeWithdrawals(text, now);
   blockUnseen(blocked, now, ids);
   const next = JSON.stringify([...blocked]);
   if (next !== text) await tx.store.put(next, 'withdrawn');
   await tx.done;
+  return next !== text;
 }
 
 /** Record withdrawals atomically with removing held and begun runs from every pack. */

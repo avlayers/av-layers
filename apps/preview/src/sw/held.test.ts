@@ -6,10 +6,11 @@ import { fixturePointSample } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { createPacks } from '../features/packs/packs';
 import { SITE_TILES } from '../features/sites/site-tiles';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
-import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
+import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from '../platform/discovery';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
@@ -88,6 +89,30 @@ const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest
 const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
 const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
 const pointer = { ...rollback, retained: [replacement] };
+
+it('clears downloaded status in open and reopened pack lists without a sync', async () => {
+  const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
+  const estimate = deferred<StorageEstimate>();
+  const open = () => createPacks({ api: API, origin: 'https://app.test', caches, fetch: offline, storage: { estimate: () => estimate.promise } });
+  const held = createHeldResponder({ store: async () => db, caches, channel, fetch: async () => Response.json({ pointer, manifest: replacement }) });
+  let packs = open();
+  const whole = () => {
+    const [area] = packs.state.value.packs;
+    return area && packWhole(area, Date.now());
+  };
+  try {
+    await vi.waitFor(() => expect(whole()).toBe(true));
+    await get(held, latestUrl);
+    await vi.waitFor(() => expect(whole()).toBe(false));
+    estimate.resolve({ usage: 10 });
+    await vi.waitFor(() => expect(packs.state.value.usage).toBe(10));
+    expect(whole()).toBe(false);
+    packs.dispose();
+    packs = open();
+    await vi.waitFor(() => expect(whole()).toBe(false));
+    expect(packs.state.value.packs).toMatchObject([{ id: 'pack', builds: [] }]);
+  } finally { channel.close(); packs.dispose(); }
+});
 
 it.each([
   [catalogUrl, { models: [{ ...rollback, available: true }] }],

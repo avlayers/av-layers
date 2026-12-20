@@ -16,8 +16,9 @@ precache(self.__WB_MANIFEST);
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
-const held = createHeldResponder({ store: open, caches, fetch: (input, init) => fetch(input, init) });
-new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
+const channel = new BroadcastChannel(PACK_CHANNEL);
+const held = createHeldResponder({ store: open, caches, channel, fetch: (input, init) => fetch(input, init) });
+channel.onmessage = held.refresh;
 
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
