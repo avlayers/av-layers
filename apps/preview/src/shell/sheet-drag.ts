@@ -18,7 +18,7 @@ import {
   VELOCITY_STALE_MS
 } from './gesture-tokens';
 
-export interface SheetDragOptions {
+interface SheetDragOptions {
   /** Selectors inside `sheet` that start a vertical drag (grips, headers). */
   readonly handleSelector: string;
   /** Optional scroll container whose `scrollTop <= 0` gates downward pull-to-dismiss/collapse. */
