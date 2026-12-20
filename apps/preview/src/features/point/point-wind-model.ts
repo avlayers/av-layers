@@ -294,6 +294,7 @@ function resolveUpperWind(
       return { status: 'no-lift', mps: null, fromDeg: null };
     }
     if (rawMsl === null && rawAgl === null) return { status: loading && (!mslCell || !aglCell) ? 'loading' : 'unavailable', mps: null, fromDeg: null };
+    if (rawMsl !== null && groundM !== null && rawMsl <= groundM) return { status: 'below-terrain', mps: null, fromDeg: null };
     if (!frame.profile && loading) return { status: 'loading', mps: null, fromDeg: null };
     if (modelGround === null || !Number.isFinite(modelGround)) return { status: 'unavailable', mps: null, fromDeg: null };
     const targetMsl = rawMsl ?? (rawAgl !== null ? (groundM ?? modelGround) + rawAgl : null);

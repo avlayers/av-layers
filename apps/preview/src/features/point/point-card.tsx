@@ -229,10 +229,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
       dayKey: ambientDayKey,
       timeZone: forecast.timeZone,
       point: at,
-      elevationM: elevation,
+      elevationM: point.elevationM,
       site: point.site
     })
-    : null, [ambientDayKey, point.series, seriesBuild, forecast.timeZone, at, elevation, point.site]);
+    : null, [ambientDayKey, point.series, seriesBuild, forecast.timeZone, at, point.elevationM, point.site]);
   const ambientDot = useMemo(
     () => resolveAmbientPlayhead(ambient, forecast.selectedFrame, validMs),
     [ambient, forecast.selectedFrame, validMs]

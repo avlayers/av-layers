@@ -332,18 +332,20 @@ describe('day-wind ribbon model', () => {
     const build = hourlyBuild([13]);
     const first = build.manifest.frames[0]!;
     const frame = makeFrame(first.id, first.validTime, {
-      modelTerrainM: 1200, fineTerrainM: 1254, levels: [
+      modelTerrainM: 1200, fineTerrainM: 1254, liftAglM: 246, levels: [
         { heightM: 1500, uWindMps: 0, vWindMps: -5 },
         { heightM: 2004, uWindMps: 0, vWindMps: -6 },
         { heightM: 2450, uWindMps: 0, vWindMps: 11 }
       ]
     });
     const series = { layers: [], frames: [frame], siteTerrain: terrainOf(1254) };
-    const ribbon = (reference: 'agl' | 'msl', elevationM?: number) => buildPointWindRibbonSeries({
-      build, series, reference, elevationM, site: { wind: 2 }, windHeight: reference === 'msl' ? 1500 : 750,
+    const ribbon = (reference: 'agl' | 'msl', elevationM?: number, windHeight: number | 'lift' = reference === 'msl' ? 1500 : 750) => buildPointWindRibbonSeries({
+      build, series, reference, elevationM, site: { wind: 2 }, windHeight,
       dayKey: '2026-07-15', timeZone: 'UTC', units: 'metric'
     })!;
     expect(ribbon('msl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(ribbon('msl', 1254, 'lift').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(ribbon('agl', 1700, 'lift').cells[0]).toMatchObject({ skyStatus: 'below-terrain', skyMps: null });
     expect(ribbon('agl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 6, skyHazard: false });
     const higher = ribbon('msl', 1700);
     expect(higher.groundM).toBe(1700);

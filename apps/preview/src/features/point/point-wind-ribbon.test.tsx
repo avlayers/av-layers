@@ -12,7 +12,7 @@ import { createPreviewStore } from '../../stores/app-store';
 import { PointCard } from './point-card';
 import { PointWindRibbon } from './point-wind-ribbon';
 
-function makeHourlyWorld() {
+function makeHourlyWorld(reverseTop = false) {
   const frames = [14, 15, 16, 17, 18, 19].map(h => ({
     id: `f${String(h).padStart(3, '0')}`,
     validTime: `2026-07-15T${String(h).padStart(2, '0')}:00:00.000Z`,
@@ -58,7 +58,7 @@ function makeHourlyWorld() {
           levels: [
             { pressureHpa: 925, heightM: 650, temperatureC: 16, dewPointC: 6, uWindMps: 0, vWindMps: -(6 + idx), omegaPaS: null },
             { pressureHpa: 850, heightM: 1150, temperatureC: 11, dewPointC: 3, uWindMps: 0, vWindMps: -(8 + idx), omegaPaS: null },
-            { pressureHpa: 780, heightM: 1900, temperatureC: 5, dewPointC: -2, uWindMps: 0, vWindMps: -(10 + idx), omegaPaS: null }
+            { pressureHpa: 780, heightM: 1900, temperatureC: 5, dewPointC: -2, uWindMps: 0, vWindMps: reverseTop ? 10 : -(10 + idx), omegaPaS: null }
           ]
         }
       };
@@ -152,6 +152,21 @@ const pointer = (target: Element, type: string, init: PointerEventInit) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true, buttons: 1, ...init }));
 
 describe('PointCard + PointWindRibbon', () => {
+  it('keeps the wind preview and ribbon lee warning together as terrain changes under a saved launch', () => {
+    const w = makeHourlyWorld(true);
+    w.store.writer.point({ site: { lat: 40, lon: -105, altitude: 400, wind: 2 } });
+    for (const elevationM of [400, 1150, 400]) {
+      w.store.writer.point({ elevationM });
+      render(<>
+        <PointCard store={w.store} commands={w.as} ribbonMounted />
+        <PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />
+      </>, host);
+      const lee = elevationM === 1150;
+      expect(host.querySelector('.pw-val[data-row="sfc"]')!.hasAttribute('data-hazard')).toBe(lee);
+      expect(host.querySelector('#point-ambient-sfc stop')!.getAttribute('stop-color') === 'var(--av-hazard)').toBe(lee);
+    }
+  });
+
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
     const w = makeHourlyWorld();
     const show = () => render(<>
