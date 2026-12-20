@@ -98,7 +98,8 @@ shift slightly at those borders.
 Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log
 profile between model surface wind (10 m) and wind 100 m above fine terrain.
 At source z11 and for a standalone pin, the [wind loader](../../packages/client/src/client-wind.ts)
-samples native columns at the local terrain height plus 100 m. Source z9–10
+samples native columns at the local terrain height plus 100 m. It loads only
+the wind and terrain chunks that contribute to the lattice. Source z9–10
 and views that exceed detail coverage or capacity use the overview, which
 averages vectors sampled above fine terrain at native nodes. A missing
 wind leaves the adjacent lattice squares unknown. A pin on a cached image

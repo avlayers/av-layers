@@ -546,6 +546,27 @@ it('loads both seam edges for wrapping grids and keeps regional grids unwrapped'
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/wind/0') || String(url).endsWith('/fine/0'))).toBe(false);
 });
 
+it('loads just the fixed samples’ donors including the wrapped neighbour and falls back as a whole', async () => {
+  const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  const grid = pinned.manifest.surfaces[0]!.grid;
+  metadata.overview = [stubLevel(2)];
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => scratchTile(() => [7, 9]));
+    return reply(path.includes('/wind/') ? globalWind : globalFine);
+  });
+  const source = src({ fetchImpl: fetcher });
+  const load = (longitudes: number[]) => source.load({ build: pinned, frame, bounds: [-180, 0, 180, 1], detailGrids: [{ latitudes: [0.5], longitudes }] });
+  expect(await load([-179.9, 179.95])).toBe('ready');
+  expect(source.admitted).toBeNull();
+  expect(source.sample(0.5, 179.95, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
+  expect(fetcher.mock.calls.slice(1).map(([url]) => String(url).split(`/${frame}/`)[1]).sort()).toEqual(['fine/0', 'fine/22', 'wind/0', 'wind/89']);
+  expect(await load(Array.from({ length: 90 }, (_, i) => i * 4 - 180))).toBe('ready');
+  expect(source.overviewStride).toBe(2);
+  expect(source.sample(0.5, 0, 'surface')).toEqual({ status: 'valid', u: 7, v: 9 });
+  source.dispose();
+});
+
 it('finishes multiple slow chunk waves within the workload deadline', async () => {
   vi.useFakeTimers();
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;

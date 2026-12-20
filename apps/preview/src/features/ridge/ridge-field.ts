@@ -2,7 +2,7 @@
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { fieldValue, mosaicTexelAt, type FieldMapSource, type FieldMosaic, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
-import type { WindDataSource } from '@av/client/wind';
+import type { WindDataSource, WindSampleGrid } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
@@ -53,11 +53,11 @@ interface Hour {
 }
 
 /** Blend model surface wind with wind 100 m above fine terrain on a log profile to estimate 50 m wind. */
-function lattice(current: Hour, z: number, x: number, y: number): RidgeWind {
+function lattice(current: Hour, { latitudes, longitudes }: WindSampleGrid): RidgeWind {
   const n = LATTICE * LATTICE, u = new Float32Array(n).fill(NaN), v = new Float32Array(n).fill(NaN), gust = new Float32Array(n).fill(NaN);
   const stable = new Uint8Array(n).fill(current.cloud ? STABLE_LOST : 0), night = new Uint8Array(n), { grid, geometry } = current;
   for (let j = 0; j < LATTICE; j++) for (let i = 0; i < LATTICE; i++) {
-    const lat = tileLat(y + j / (LATTICE - 1), 2 ** z), lon = (x + i / (LATTICE - 1)) / 2 ** z * 360 - 180, k = j * LATTICE + i;
+    const lat = latitudes[j]!, lon = longitudes[i]!, k = j * LATTICE + i;
     night[k] = solarPosition(lat, lon, current.validMs).isDaylight ? 0 : 1;
     const low = current.wind.sample(lat, lon, 'surface'), high = current.wind.sample(lat, lon, 100);
     if (low.status === 'valid' && high.status === 'valid' && low.u !== null && low.v !== null && high.u !== null && high.v !== null) {
@@ -89,6 +89,10 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
   const { zoom, tiles } = crop, n = 2 ** zoom, first = tiles[0]!, last = tiles.at(-1)!;
   const lon = (x: number) => lonNear(x / n * 360 - 180, 0);
   const bounds: GeographicBounds = [lon(first.x), tileLat(last.y + 1, n), lon(last.x + 1), tileLat(first.y, n)];
+  const grids = tiles.map(({ canonicalX, y }) => ({
+    latitudes: Array.from({ length: LATTICE }, (_, i) => tileLat(y + i / (LATTICE - 1), n)),
+    longitudes: Array.from({ length: LATTICE }, (_, i) => (canonicalX + i / (LATTICE - 1)) / n * 360 - 180)
+  }));
   const request = { build, frame, bounds, priority, signal, metresPerPixel: EARTH_M / crop.worldSize };
   const field = (layer: string) => options.field.load({ ...request, layer }).then(value => value === 'unavailable' ? null : value, () => 'lost' as const);
   const wind = options.wind(priority);
@@ -96,7 +100,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
   const overview = zoom < RIDGE_MAX_ZOOM || crop.mapStride != null;
   const [gust, cloud, ready] = await Promise.all([
     field('wind-gust-10m'), field('surface-lcl-msl'),
-    wind.load({ ...request, overview }).then(async result => {
+    wind.load({ ...request, overview, detailGrids: overview ? undefined : grids }).then(async result => {
       if (result !== 'ready' || (crop.mapStride !== undefined && wind.overviewStride !== crop.mapStride)) return false;
       await wind.loadHeights([100], signal);
       return true;
@@ -110,7 +114,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
     const hour = { validMs, wind, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid && prepareGridGeometry(grid) };
     return {
       stride: wind.overviewStride, partial: gust === 'lost' || cloud === 'lost',
-      tiles: tiles.map(({ canonicalX: x, y, drawX, drawY }) => ({ x, y, drawX, drawY, wind: lattice(hour, zoom, x, y) }))
+      tiles: tiles.map(({ canonicalX: x, y, drawX, drawY }, i) => ({ x, y, drawX, drawY, wind: lattice(hour, grids[i]!) }))
     };
   } finally {
     wind.dispose();

@@ -185,6 +185,10 @@ it.each([[9, true], [10.49, true], [10.5, false], [12.02, false]] as const)(
     t.preferred.value = [b, c];
     await tick(); t.finish(); await tick();
     expect(t.load.mock.calls.map(([r]) => [r.frame, r.overview])).toEqual([[b, overview], [c, overview]]);
+    for (const [request] of t.load.mock.calls) {
+      if (overview) expect(request.detailGrids).toBeUndefined();
+      else expect(request.detailGrids).toHaveLength(t.jobs[0]!.tiles.length);
+    }
   });
 
 it.each([[null, 2], [2, null], [4, 2], [2, 2], [null, null]] as const)(

@@ -6,12 +6,13 @@ import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-fi
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, validateChunk, values } from './client-wind-sampling.ts';
+import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, tilesForSamples, validateChunk, values, windSlot, type WindSampleGrid } from './client-wind-sampling.ts';
 import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { frameRoot, loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
+export type { WindSampleGrid } from './client-wind-sampling.ts';
 export { isTransientNumericError } from './client-wind-transport.ts';
 export { WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 export { preparedBounds, preparedGridSerial, type WindPreparedGrid } from './client-wind-preparation.ts';
@@ -70,6 +71,12 @@ const statusCode = (status: WindStatus) => status === 'valid' ? STATUS_VALID : s
 const DETAIL_MAX_BYTES = WIND_NUMERIC_BYTES / 2 - WIND_FRAME_LIMIT, SINGLE_VIEW_MAX_BYTES = WIND_NUMERIC_BYTES - WIND_FRAME_LIMIT;
 const FIELD_SLOTS = WIND_FIELD_SLOTS;
 const OUTSIDE_WIND = decodePackedWindChunk(encodeWindColumns([null], 1));
+
+interface WindViewRequest {
+  build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds;
+  signal?: AbortSignal; finerThan?: number; height?: WindHeight; reference?: WindReference;
+  overview?: boolean; detailGrids?: readonly WindSampleGrid[];
+}
 
 interface WindSourceOptions extends WindTransportOptions {
   cache?: WindDataCache;
@@ -420,8 +427,11 @@ export class WindDataSource {
    * Loads the view. A view too wide for native detail loads an overview level, which carries one
    * wind height per chunk: `height` picks the one fetched now, and `loadHeight` or `prepareAsync` fetches others on demand.
    * `overview` loads an overview level whatever the view's width.
+   * `detailGrids` restricts native reads to the given sample positions. Only sample those positions.
+   * A point-only load leaves `admitted` null. Overview fallback still covers `bounds`.
    */
-  async load({ build, frame, bounds, core, signal, finerThan, height = 'surface', reference = 'agl', overview = false }: { build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds; signal?: AbortSignal; finerThan?: number; height?: WindHeight; reference?: WindReference; overview?: boolean }): Promise<'ready' | 'unavailable'> {
+  async load(request: WindViewRequest): Promise<'ready' | 'unavailable'> {
+    const { signal } = request;
     this.controller?.abort(); this.clearCurrent(); this.admitted = null; this.horizonResources = undefined; this.prepared.clear(); this.generation++;
     if (this.disposed) throw new Error('Wind source is disposed');
     const controller = new AbortController(); this.controller = controller;
@@ -443,7 +453,7 @@ export class WindDataSource {
       this.active = controller;
       const abort = () => this.transport.releaseAll();
       waiting.addEventListener('abort', abort, { once: true });
-      try { return await this.loadView(build, frame, bounds, controller, signal, core, finerThan, height, reference, overview); }
+      try { return await this.loadView(request, controller, waiting); }
       finally { waiting.removeEventListener('abort', abort); }
     } finally {
       if (this.active === controller) {
@@ -454,7 +464,9 @@ export class WindDataSource {
     }
   }
 
-  private async loadView(build: PinnedBuild, frame: string, bounds: GeographicBounds, controller: AbortController, signal?: AbortSignal, core?: GeographicBounds, finerThan?: number, height: WindHeight = 'surface', reference: WindReference = 'agl', overviewOnly = false): Promise<'ready' | 'unavailable'> {
+  private async loadView(request: WindViewRequest, controller: AbortController, baseSignal: AbortSignal): Promise<'ready' | 'unavailable'> {
+    const { build, frame, bounds, finerThan, height = 'surface', reference = 'agl', overview: overviewOnly, detailGrids } = request;
+    const core = detailGrids ? undefined : request.core;
     if (build.expiresAtMs <= Date.now() || Date.parse(build.manifest.expiresAt) !== build.expiresAtMs) return 'unavailable';
     if (this.cache.isBuildUnavailable(build.manifest.buildId)) return 'unavailable';
     if (!build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length).some(item => item.id === frame)) return 'unavailable';
@@ -464,15 +476,16 @@ export class WindDataSource {
     if (!validExtent(bounds)) throw new RangeError('Invalid wind bounds');
     const native = build.manifest.surfaces.find(s => s.kind === 'native'), fine = build.manifest.surfaces.find(s => s.kind === 'fine');
     if (!native || !fine) return 'unavailable';
-    const baseSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     baseSignal.throwIfAborted();
     const root = frameRoot(this.baseUrl, build.manifest, frame);
     const frameLayout = await loadWindFrame(this.transport, this.cache, { root, frame, buildId: build.manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal: baseSignal });
     if (!frameLayout) return 'unavailable';
     const { entry: descEntry, descriptor, windMask, fineMask, windBytes, fineBytes } = frameLayout;
     let box = bounds;
-    let winds = tilesForBounds(native.grid, bounds, descriptor.tileSize, 2, windMask);
-    let fines = tilesForBounds(fine.grid, bounds, descriptor.fineTileSize, 2, fineMask);
+    const detailTiles = (grid: Grid, size: number, mask?: TileMask) => detailGrids
+      ? tilesForSamples(grid, detailGrids, size, mask) : tilesForBounds(grid, bounds, size, 2, mask);
+    let winds = detailTiles(native.grid, descriptor.tileSize, windMask);
+    let fines = detailTiles(fine.grid, descriptor.fineTileSize, fineMask);
     const wind = new Map<number, PackedWindChunk>(), fineData = new Map<number, DataView>();
     let capacityResource: 'numeric' | 'preparation' | null = null;
     // One cache scan per synchronous admission pass; the pass after a failed fetch scans again.
@@ -595,7 +608,7 @@ export class WindDataSource {
     }
     const hasOverviewTerrain = Boolean(descriptor.fields?.some(item => item.layer === OVERVIEW_TERRAIN_FIELD));
     this.generation++;
-    this.admitted = box;
+    this.admitted = detailGrids && !overview ? null : box;
     this.current = { build, version: descriptor.version, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
     return 'ready';
   }
@@ -613,8 +626,7 @@ export class WindDataSource {
     let nearest = 0, nearestOutput = 0;
     for (let i = 0; i < finePlan.contributors.length; i++) {
       const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
-      const logical = Math.floor(item.row / size) * Math.ceil(current.fineGrid.width / size) + Math.floor(item.column / size);
-      const slot = current.fineMask ? current.fineMask.slot(logical) : logical;
+      const slot = windSlot(current.fineGrid, size, current.fineMask, item);
       let packed = STATUS_OUTSIDE, val = 0;
       if (slot >= 0) {
         const view = current.fine.get(slot);
@@ -641,8 +653,7 @@ export class WindDataSource {
     let nearest = 0, nearestOutput = 0;
     for (let i = 0; i < finePlan.contributors.length; i++) {
       const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
-      const logical = Math.floor(item.row / size) * Math.ceil(current.fineGrid.width / size) + Math.floor(item.column / size);
-      const slot = current.fineMask ? current.fineMask.slot(logical) : logical;
+      const slot = windSlot(current.fineGrid, size, current.fineMask, item);
       let packed = STATUS_OUTSIDE, liftFlags = STATUS_OUTSIDE, val = 0;
       if (slot >= 0) {
         const view = current.fine.get(slot);
@@ -666,8 +677,7 @@ export class WindDataSource {
     chunks.length = windPlan.contributors.length;
     for (let i = 0; i < windPlan.contributors.length; i++) {
       const item = windPlan.contributors[i], size = current.tileSize;
-      const logical = Math.floor(item.row / size) * Math.ceil(current.native.width / size) + Math.floor(item.column / size);
-      const slot = current.windMask ? current.windMask.slot(logical) : logical;
+      const slot = windSlot(current.native, size, current.windMask, item);
       if (slot < 0) { chunks[i] = OUTSIDE_WIND; offsets[i] = 0; continue; }
       chunks[i] = current.wind.get(slot);
       offsets[i] = (item.row % size) * size + item.column % size;
