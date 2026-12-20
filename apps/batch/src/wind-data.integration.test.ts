@@ -1,10 +1,10 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD,
-  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
+  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { useTempDirs } from '~tests/temp-dirs.js';
@@ -206,6 +206,20 @@ it('aborts mid-frame without registering partial objects', async () => {
   spy.mockRestore();
 });
 
+it('reads at most one scratch tile to publish all modes of a single-tile overview', async () => {
+  const root = await temp.dir('av-overview-reads-'), grid = latlon(4, 4), plan = { native: grid, fine: grid };
+  const coverage = dense(4, 4, () => true), field = lift(stored(coverage), 500);
+  const file = await open(join(root, 'probe'), 'wx'), prototype = Object.getPrototypeOf(file);
+  await file.close();
+  const reads = vi.spyOn(prototype, 'read');
+  try {
+    await writerAt(root, plan).writeFrame(frameOf(indices(16)), 'f1', { msl: field, agl: field }, prepare(plan, coverage), terrainOf(stored(coverage)));
+    // Include the single fine tile read by the lift pyramid.
+    const bytes = reads.mock.calls.reduce((sum, args) => sum + Number(args[2]), 0);
+    expect(bytes).toBeLessThanOrEqual(WIND_OVERVIEW_MODES * WIND_OVERVIEW_CELLS * 32 + 64 * 64 * WIND_FINE_CELL_BYTES);
+  } finally { reads.mockRestore(); }
+});
+
 it('keeps useful overview coverage around a no-lift island and preserves wholly missing regions', async () => {
   const root = await temp.dir('av-wind-overview-'), grid = latlon(259, 2, { lon0: -130 }), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
   const frame = frameOf(indices(cells), [1, 2, 10, 20]);
@@ -239,7 +253,7 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
   expect(overviewStatus(chunk(overviewMode(5500, 'msl')), 0)).toBe(STATUS_UNAVAILABLE);
   expect(overviewU(chunk(overviewMode(5500, 'msl')), 0)).toBe(0);
   expect(overviewU(chunk(0, 2), 0)).toBe(257);
-  // The interleaved scratch tiles the next level read are not left behind.
+  // Scratch tiles must be removed after the pyramid is complete.
   expect((await readdir(join(root, 'builds/gfs/build/map-data/f1'))).filter(name => name.endsWith('.scratch'))).toEqual([]);
 });
 
