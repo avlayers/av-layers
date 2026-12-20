@@ -12,6 +12,8 @@ const GLOBE_MAX_ZOOM = 2;
 const GLOBE_MIN_LONGITUDE_SPAN = 180;
 /** Minimum viewport degree-area fraction for an off-center regional domain to qualify as covering the camera view. */
 const VIEWPORT_MIN_OVERLAP_FRACTION = 0.15;
+/** On first open a device build may have the map but lack the center sample. Field and Lift share this wait. */
+const DEVICE_PROBE_MS = 1_000;
 /** Probe answers for a grid that holds the center: Convergence reports a skipped cell as not-evaluated and the star rating a hazard. */
 const USABLE = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 export interface AutoForecastSelection { build: PinnedBuild; frame: FrameLike }
@@ -198,6 +200,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   field?: LayerId | null;
   /** Whether this device draws Lift from map-data (default true); false ranks Lift from raster tiles alone. */
   mapDataLift?: boolean;
+  /** On map startup, bound the wait for a center sample missing from a downloaded area. */
+  mapStartup?: boolean;
   currentBuild?: PinnedBuild | null;
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
@@ -219,20 +223,22 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   const runPass = async (clampTime: boolean, onlyKeys?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
     const tried = new Set<string>();
-    let fallbackSelection: AutoForecastSelection | null = null;
-    let fallbackTier = 0, fallbackLate = false, fallbackSpacing = 0;
-    let best: ProbedCandidate | null = null;
+    const fallbacks: { selection: AutoForecastSelection; tier: number; late: boolean; spacing: number }[] = [];
+    const confirmed: ProbedCandidate[] = [];
     const hasLocation = point !== null || hasViewport;
+    const prefer = (best: ProbedCandidate | null, candidate: ProbedCandidate) =>
+      !best || isBetterProbed(candidate, best, globe, hasLocation) ? candidate : best;
+    let best: ProbedCandidate | null = null;
+    function refreshBest(now: number): void {
+      if (best && best.selection.build.expiresAtMs <= now) {
+        best = confirmed.filter(item => item.selection.build.expiresAtMs > now).reduce<ProbedCandidate | null>(prefer, null);
+      }
+    }
     // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `best`. Any probed-valid build
     // still stands ahead of every fallback, one that keeps the Field included.
-    const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, fbLate: boolean, spacing: number): void => {
+    const recordFallback = (build: PinnedBuild, frame: FrameLike, tier: number, late: boolean, spacing: number): void => {
       if (field && !build.manifest.layers.includes(field)) spacing *= 2;
-      if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && (Number(fbLate) < Number(fallbackLate) || (fbLate === fallbackLate && spacing < fallbackSpacing)))) {
-        fallbackSelection = { build, frame };
-        fallbackTier = fbTier;
-        fallbackLate = fbLate;
-        fallbackSpacing = spacing;
-      }
+      fallbacks.push({ selection: { build, frame }, tier, late, spacing });
     };
     for (let index = 0; index < candidates.length; index += 1) {
       const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[index]!;
@@ -243,6 +249,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         deferredFutureOnly.add(key);
         continue;
       }
+      refreshBest(clock());
       if (best) {
         if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
         if (!best.late) {
@@ -289,7 +296,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             }
             continue;
           }
-          const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal })).frames[0]?.layers[id]?.status;
+          const deadline = options.mapStartup && build.fromDevice && !currentBuild ? new AbortController() : undefined;
+          const timer = deadline ? setTimeout(() => deadline.abort(), DEVICE_PROBE_MS) : undefined;
+          const probeSignal = deadline ? AbortSignal.any([signal, deadline.signal]) : signal;
+          const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal: probeSignal })).frames[0]?.layers[id]?.status;
           let status: string | undefined;
           try {
             status = await probe(layer);
@@ -301,7 +311,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
             if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, actualLate, spacing);
             continue;
-          }
+          } finally { clearTimeout(timer); }
           signal.throwIfAborted();
           if (build.expiresAtMs <= clock()) continue;
           if (!USABLE.has(status!)) {
@@ -322,12 +332,19 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           buildId: build.manifest.buildId,
           model,
         };
-        if (!best || isBetterProbed(probedCandidate, best, globe, hasLocation)) best = probedCandidate;
+        refreshBest(clock());
+        confirmed.push(probedCandidate);
+        best = prefer(best, probedCandidate);
         if (!best.late && best.hasField) return best.selection;
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
-    return best?.selection ?? fallbackSelection;
+    // A run can expire while a later candidate is being probed.
+    const now = clock();
+    refreshBest(now);
+    if (best) return best.selection;
+    return fallbacks.sort((a, b) => a.tier - b.tier || Number(a.late) - Number(b.late) || a.spacing - b.spacing)
+      .find(item => item.selection.build.expiresAtMs > now)?.selection ?? null;
   };
 
   const primary = await runPass(false);

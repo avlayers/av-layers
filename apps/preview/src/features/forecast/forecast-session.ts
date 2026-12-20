@@ -301,7 +301,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         ...(located ? normalizePoint(raw.lat, raw.lon) : {}),
         ...(viewBounds ? { bounds: viewBounds } : {}),
         ...(!expired && build && !fresh ? { currentBuild: build } : {}),
-        globe: options.globe?.() ?? false,
+        globe: options.globe?.() ?? false, mapStartup: !build && !fresh && !staging,
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
