@@ -660,6 +660,31 @@ describe('native profile API', () => {
     assertReleased(f);
   });
 
+  it('skips terrain storage after donor failure during a shared metadata cache miss', async () => {
+    const { f, prefix, url } = coldProfile(), hold = gate(), owners = waitContext();
+    const key = prefix + '.json';
+    const match = async (request: Request) => {
+      if (decodeURIComponent(request.url).includes('wind:' + key)) { hold.open(); await hold.released; }
+    };
+    vi.stubGlobal('caches', { default: { match, put: async () => {} } });
+    const get = f.get.getMockImplementation()!;
+    f.get.mockImplementation(async (name, options) => {
+      if (name.includes('/profiles/')) { await hold.opened; return null; }
+      return get(name, options);
+    });
+    try {
+      const res = await f.app.fetch(apiRequest(url), workerEnv(f.bucket), owners.ctx);
+      await res.arrayBuffer();
+      expect(res.status).toBe(503);
+    } finally {
+      hold.release();
+      await owners.settle();
+      vi.unstubAllGlobals();
+    }
+    expect(f.get.mock.calls.some(([name]) => name === key)).toBe(false);
+    assertReleased(f);
+  });
+
   it('computes per-point belowGroundBridgeExceeded from fine companion DEM tiles without reading fine coverage, omits it on retained builds and outside fine DEM, and bypasses profile-v6 cache', async () => {
     // 1. Retained builds without mapData omit belowGroundBridgeExceeded.
     const retainedFixture = fixture();

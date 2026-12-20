@@ -35,16 +35,22 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
+  const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
+  // Coalesce each stage separately. Only callers still waiting after a cache miss can start an R2 read.
+  if (ctx.cacheOrigin && ctx.responseCacheEnabled !== false) {
+    const shared = await binaryRead(bucket, 'cache:' + cacheKey, async ownerSignal => {
+      const hit = await matchStorageBytes(sharedKey, limit, ctx, ownerSignal);
+      return hit && hit.until === until && hit.bytes.length === ref.bytes ? hit.bytes : new Uint8Array(0);
+    }, ctx, signal);
+    if (shared.length) {
+      if (remember) cache.set(cacheKey, shared, shared.byteLength, until);
+      countCacheHit(ctx);
+      return shared;
+    }
+  }
   const bytes = await binaryRead(bucket, cacheKey, async ownerSignal => {
     const cached = cache.get(cacheKey);
     if (cached) return cached;
-    const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
-    const shared = await matchStorageBytes(sharedKey, limit, ctx, ownerSignal);
-    if (shared && shared.until === until && shared.bytes.length === ref.bytes) {
-      if (remember) cache.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
-      countCacheHit(ctx);
-      return shared.bytes;
-    }
     const bytes = await readVerifiedObject(bucket, key, ref, limit, ctx, ownerSignal, {
       missing: () => fail(503, 'publication-incomplete', 'Wind data object missing'),
       invalid: () => fail(503, 'publication-invalid', 'Wind data digest mismatch')
