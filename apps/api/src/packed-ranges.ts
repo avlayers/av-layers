@@ -34,13 +34,14 @@ async function readPackedRange(
 /** Validate and execute a request's selected v5 ranges before passing bytes to its decoder. */
 export async function readPackedRanges<T extends PackedRange>(
   bucket: R2Bucket, ctx: WaitContext, signal: AbortSignal, expiresAt: string, kind: RangeKind,
-  ranges: readonly T[], consume: (range: T, bytes: Uint8Array) => void, maxBytes = MAX_SAMPLE_RANGE_BYTES
+  ranges: readonly T[], consume: (range: T, bytes: Uint8Array) => void, maxBytes = MAX_SAMPLE_RANGE_BYTES,
+  concurrency = MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST
 ): Promise<void> {
   let total = 0;
   for (const range of ranges) total += validatedRangeLength(range, range.shard, kind);
   if (total > maxBytes) fail(429, 'sample-limit', `Selected ${kind} ranges exceed the byte budget`);
 
-  await mapBounded(ranges, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, signal, async (selected, reads) => {
+  await mapBounded(ranges, concurrency, signal, async (selected, reads) => {
     consume(selected, await readPackedRange(bucket, ctx, reads, expiresAt, kind, selected));
   });
   signal.throwIfAborted();

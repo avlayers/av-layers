@@ -35,16 +35,22 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
+  const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
+  // Coalesce each stage separately. Only callers still waiting after a cache miss can start an R2 read.
+  if (ctx.cacheOrigin && ctx.responseCacheEnabled !== false) {
+    const shared = await binaryRead(bucket, 'cache:' + cacheKey, async ownerSignal => {
+      const hit = await matchStorageBytes(sharedKey, limit, ctx, ownerSignal);
+      return hit && hit.until === until && hit.bytes.length === ref.bytes ? hit.bytes : new Uint8Array(0);
+    }, ctx, signal);
+    if (shared.length) {
+      if (remember) cache.set(cacheKey, shared, shared.byteLength, until);
+      countCacheHit(ctx);
+      return shared;
+    }
+  }
   const bytes = await binaryRead(bucket, cacheKey, async ownerSignal => {
     const cached = cache.get(cacheKey);
     if (cached) return cached;
-    const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
-    const shared = await matchStorageBytes(sharedKey, limit, ctx, ownerSignal);
-    if (shared && shared.until === until && shared.bytes.length === ref.bytes) {
-      if (remember) cache.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
-      countCacheHit(ctx);
-      return shared.bytes;
-    }
     const bytes = await readVerifiedObject(bucket, key, ref, limit, ctx, ownerSignal, {
       missing: () => fail(503, 'publication-incomplete', 'Wind data object missing'),
       invalid: () => fail(503, 'publication-invalid', 'Wind data digest mismatch')
@@ -215,7 +221,7 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 
 /** Static fine-grid DEM elevation (m MSL) at `(lat, lon)` from the build's numeric fine companion tiles, or null when absent or outside fine DEM coverage. */
 export async function readPointFineTerrainM(
-  bucket: R2Bucket, m: ManifestV5, lat: number, lon: number, ctx: WaitContext, signal: AbortSignal
+  bucket: R2Bucket, m: ManifestV5, lat: number, lon: number, ctx: WaitContext, signal: AbortSignal, concurrency = 4
 ): Promise<number | null> {
   if (!m.mapData) return null;
   const fine = m.surfaces.find(surface => surface.kind === 'fine');
@@ -259,19 +265,19 @@ export async function readPointFineTerrainM(
   const chunkCache = perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
-  await Promise.all([...neededSlots].map(async slot => {
+  await mapBounded([...neededSlots], concurrency, signal, async (slot, reads) => {
     const chunkKey = JSON.stringify(['fine-terrain-chunk', m.model, m.buildId, m.mapData!.sha256, firstFrame, slot]);
     let bytes = chunkCache.get(chunkKey);
     if (bytes) {
       countCacheHit(ctx);
     } else {
-      const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, signal);
+      const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, reads);
       if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
       bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
       chunkCache.set(chunkKey, bytes, bytes.byteLength, until);
     }
     views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-  }));
+  });
   const elevations = new Float64Array(contributors.length);
   const statuses = new Uint8Array(contributors.length);
   let nearest = 0, nearestOutput = 0;
