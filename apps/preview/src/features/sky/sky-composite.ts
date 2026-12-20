@@ -58,7 +58,7 @@ export class SkyComposite implements MapChannel {
   private fadeKey = '1:1';
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Another hour or build is warming ahead of the one shown, so the shown hour's rain walk waits. */
+  /** A different hour or build is loading. The shown hour waits to warm its neighbours. */
   private ahead = false;
   private synopticSeq = 0;
   private rainSeq = 0;
@@ -133,19 +133,19 @@ export class SkyComposite implements MapChannel {
     if (this.disposed) return;
     if (build.expiresAtMs <= Date.now()) { this.clear(); return; }
     const buildChanged = this.build !== build;
-    // The old hour's rain walk stops; it restarts once this hour paints.
-    if (buildChanged || this.frame !== frame) { this.rain.pauseWarming(); this.ahead = false; }
+    if (buildChanged || this.frame !== frame) {
+      this.sampler.pauseWarming(buildChanged ? undefined : frame);
+      this.rain.pauseWarming();
+    }
+    // A selection still ahead of the displayed hour follows this call with prepare.
+    this.ahead = false;
     this.build = build;
     this.frame = frame;
-    if (buildChanged) {
-      this.cancelWarmTimer();
-      this.sampler.pauseWarming();
-    }
     this.syncActiveFrame();
   }
 
   /** Frame intent for synoptic horizon warming; see `SynopticSampler.preferFrames`. */
-  preferFrames(frames: readonly string[]): void { this.sampler.preferFrames(frames); }
+  preferFrames(frames: readonly string[]): void { this.sampler.preferFrames(constrainedNetwork() ? [] : frames); }
 
   /** The storm level of the rain drawn under a point (`RainLayerController.stormAt`); null while rain is hidden. */
   stormAt(build: PinnedBuild, frame: string, lat: number, lon: number): { level: number; coarse: boolean } | null {
@@ -160,10 +160,13 @@ export class SkyComposite implements MapChannel {
     const wantIso = channel ? channel === 'isobars' : this.isobarsVisible;
     const wantRain = this.supported && (channel ? channel === 'rain' : this.rainVisible);
 
+    if (!channel) {
+      this.ahead = build !== this.build || frame !== this.frame;
+      if (this.ahead) this.sampler.pauseWarming(build === this.build ? frame : undefined);
+    }
     if ((wantClouds || wantIso) && !this.sampler.findCached(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso })) {
       void this.sampler.load(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso });
     }
-    if (!channel && wantRain) this.ahead = build !== this.build || frame !== this.frame;
     if (wantRain && !this.rain.findCachedField(build, frame, raw)) this.rain.warmHorizon(build, frame, raw, [frame]);
   }
 
@@ -217,10 +220,8 @@ export class SkyComposite implements MapChannel {
       this.covered.clouds = false;
       this.clouds.clear();
     }
-    if (enteredPeek || hidRain) {
-      this.rain.pauseWarming();
-      this.ahead = false;
-    }
+    if (enteredPeek || hidRain) this.rain.pauseWarming();
+    if (enteredPeek) this.ahead = false;
     if (prevRain && !this.rainVisible) {
       this.rainSeq++;
       this.painted.rain = null;
@@ -389,7 +390,7 @@ export class SkyComposite implements MapChannel {
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;
       if (this.disposed || this.peeking || this.build !== build || this.frame !== frame) return;
-      if (this.map.isMoving()) return;
+      if (this.map.isMoving() || this.ahead || constrainedNetwork()) return;
       const raw = rawMapViewBounds(this.map);
       if (wantSynoptic) {
         const warmClouds = this.loadable('clouds') && (this.coarse || !coverGrid(build)), warmIso = this.loadable('isobars');
@@ -401,7 +402,7 @@ export class SkyComposite implements MapChannel {
         }
       }
       // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn and no other hour is warming ahead of it.
-      if (wantRain && this.loadable('rain') && !this.ahead && this.painted.rain === this.selection() && this.covered.rain) {
+      if (wantRain && this.loadable('rain') && this.painted.rain === this.selection() && this.covered.rain) {
         this.rain.warmHorizon(build, frame, raw);
       }
     }, WARM_IDLE_MS);

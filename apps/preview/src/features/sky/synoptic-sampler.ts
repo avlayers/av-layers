@@ -49,8 +49,7 @@ interface WarmPlan {
   readonly wantMslp: boolean;
   readonly hasLow: boolean;
   readonly batchSize: number;
-  /** Hours to warm, most urgent first. */
-  readonly frames: readonly string[];
+  readonly anchorFrame: string;
   readonly failed: Set<string>;
 }
 
@@ -169,11 +168,8 @@ function fieldSatisfies(field: SynopticField, wantClouds: boolean, wantMslp: boo
 export class SynopticSampler {
   private readonly cache = new Map<string, SynopticField>();
   private readonly fgInflight = new Map<string, { promise: Promise<SynopticField | null>; controller: AbortController }>();
-  /** Hours being warmed, by `buildId:frame:box`; a plan from a new anchor does not ask for them again. */
-  private readonly warmInflight = new Set<string>();
-  private warmAbort: AbortController | null = null;
+  private readonly warmInflight = new Map<AbortController, readonly string[]>();
   private warmPlan: WarmPlan | null = null;
-  private warmRequests = 0;
   private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
@@ -189,13 +185,12 @@ export class SynopticSampler {
     this.fgInflight.clear();
   }
 
-  /** Stops warming and drops its requests in flight: the view or build they were for has gone. */
-  pauseWarming(): void {
+  /** A step inside the current window keeps its batches until the clock settles. A jump, pan or build change drops them. */
+  pauseWarming(nextFrame?: string): void {
     this.warmPlan = null;
-    this.warmAbort?.abort();
-    this.warmAbort = null;
+    if (nextFrame && this.preferred.includes(nextFrame)) return;
+    for (const controller of this.warmInflight.keys()) controller.abort();
     this.warmInflight.clear();
-    this.warmRequests = 0;
   }
 
   resetActive(): void {
@@ -299,13 +294,18 @@ export class SynopticSampler {
     return controller.signal.aborted ? undefined : field;
   }
 
-  /** The app's frame intent (selected first); `warmHorizon` follows it while it leads with the anchor frame. */
-  preferFrames(frames: readonly string[]): void { this.preferred = [...frames]; }
+  /** The clock can settle after the sky idle timer. Resume only for the displayed anchor. */
+  preferFrames(frames: readonly string[]): void {
+    if (frames.length === this.preferred.length && frames.every((frame, i) => frame === this.preferred[i])) return;
+    this.preferred = frames;
+    for (const [controller, batch] of this.warmInflight) {
+      if (batch.some(frame => frames.includes(frame))) continue;
+      this.warmInflight.delete(controller);
+      controller.abort();
+    }
+    this.pumpWarming();
+  }
 
-  /**
-   * Politely warms multi-frame synoptic batches across the forecast horizon in pilot scrub order
-   * so subsequent hour drags and multi-day jumps resolve synchronously in `0 ms` from RAM.
-   */
   warmHorizon(
     build: PinnedBuild,
     anchorFrame: string,
@@ -326,22 +326,19 @@ export class SynopticSampler {
     const layerCount = (wantClouds ? (hasLow ? 2 : 1) : 0) + (wantMslp ? 1 : 0);
     const maxValues = build.manifest.descriptors.maxSampleValues || 256;
     const batchSize = Math.max(1, Math.min(6, Math.floor(maxValues / Math.max(1, SAMPLE_COLS * SAMPLE_ROWS * layerCount))));
-    // A new anchor replaces the plan; requests in flight for the old one still land in the cache.
-    this.warmPlan = {
-      build, raw, box, wantClouds, wantMslp, hasLow, batchSize, failed: new Set(),
-      frames: this.preferred[0] === anchorFrame ? this.preferred.slice(1) : pilotHorizonFrameOrder(build, anchorFrame)
-    };
+    this.warmPlan = { build, anchorFrame, raw, box, wantClouds, wantMslp, hasLow, batchSize, failed: new Set() };
     this.pumpWarming();
   }
 
-  /** Starts warming requests for the plan's next missing hours, at most `WARM_CONCURRENCY` requests in flight. */
   private pumpWarming(): void {
     const plan = this.warmPlan;
-    while (plan && this.warmPlan === plan && this.warmRequests < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
+    if (!plan || this.preferred[0] !== plan.anchorFrame) return;
+    while (this.warmPlan === plan && this.warmInflight.size < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
       const { build, box, wantClouds, wantMslp } = plan, buildId = build.manifest.buildId;
-      const batch = plan.frames.filter(frame => {
+      const batch = this.preferred.filter(frame => {
+        if (frame === plan.anchorFrame || plan.failed.has(frame)) return false;
+        for (const warming of this.warmInflight.values()) if (warming.includes(frame)) return false;
         const key = `${buildId}:${frame}:${box.key}`;
-        if (this.warmInflight.has(key) || plan.failed.has(frame)) return false;
         const exact = this.cache.get(key);
         if (exact && fieldSatisfies(exact, wantClouds, wantMslp)) return false;
         // Without touching the cache's order: warming must not keep fields alive.
@@ -351,19 +348,14 @@ export class SynopticSampler {
         return true;
       }).slice(0, plan.batchSize);
       if (!batch.length) return;
-      const controller = this.warmAbort ??= new AbortController();
-      const keys = batch.map(frame => `${buildId}:${frame}:${box.key}`);
-      for (const key of keys) this.warmInflight.add(key);
-      this.warmRequests++;
+      const controller = new AbortController();
+      this.warmInflight.set(controller, batch);
       void this.fetchBatch(build, batch, box, { fetchClouds: wantClouds, hasLow: wantClouds && plan.hasLow, fetchMslp: wantMslp }, controller.signal, 'background').then(fields => {
         // An hour that failed is not asked again until warming is planned again.
         for (const frame of batch) if (!fields.some(field => field.frame === frame)) plan.failed.add(frame);
         return true;
       }, () => false).then(more => {
-        // A pause cleared the set and dropped the plan.
-        if (this.warmAbort !== controller) return;
-        for (const key of keys) this.warmInflight.delete(key);
-        this.warmRequests--;
+        if (!this.warmInflight.delete(controller)) return;
         // Background capacity is exhausted: later hours, of any plan, would fail the same way.
         if (more) this.pumpWarming(); else this.warmPlan = null;
       });

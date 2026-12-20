@@ -388,12 +388,12 @@ export function createPreviewApp(options: {
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
       const frames = renderedFrames(current.manifest).map(frame => frame.id);
-      const constrained = constrainedNetwork();
-      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, offWifi());
-      state.targetFrames = constrained ? intent.frames.slice(0, intent.near) : intent.frames;
+      const constrained = constrainedNetwork(), bounded = offWifi();
+      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, bounded);
+      state.targetFrames = constrained || bounded ? intent.frames.slice(0, intent.near) : intent.frames;
       overlay.preferPreviewFrames(intent.frames, intent.near);
       live.wind?.session.preferFrames(intent.frames, intent.near);
-      live.sky?.preferFrames(intent.frames);
+      live.sky?.preferFrames(state.targetFrames);
       convergence.preferFrames(intent.frames);
       live.ridge?.preferFrames();
       ops.updatePreparation();

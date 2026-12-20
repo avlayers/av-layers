@@ -9,7 +9,7 @@ import type { WindField, WindOverlay } from './wind-overlay';
 import { isMslStopBelowGround, lowestAboveGroundMslStop, windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark, windBench } from '../../platform/trace';
 import { constrainedNetwork, offWifi } from '../../platform/connection';
-import { onNetworkChange } from '../../platform/network';
+import { meteredNetwork, onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
 
@@ -93,7 +93,7 @@ export interface WindSession {
   canShow(target: { build: PinnedBuild; frame: string }): boolean;
   /** The app's frame intent (selected first); horizon warming follows it while it leads with the selected frame. */
   preferFrames(frames: readonly string[], near?: number): void;
-  /** Frames in the active warming/readiness window (full `ordered()` when unconstrained, capped to `near` on Save-Data / 2G). */
+  /** Frames in the active warming and readiness window. */
   readonly horizonFrames: readonly string[];
   readonly ready: ReadonlyMap<string, ReadonlySet<WindHeight>>;
   readonly staged: { build: PinnedBuild; frame: string; height: WindHeight } | null;
@@ -390,12 +390,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (hinted.length) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
     return byDistance;
   }
-  function horizonLimit(total: number, frames?: readonly string[]): number {
+  function horizonLimit(frames: readonly string[]): number {
+    const total = frames.length;
     if (total <= 0) return 0;
     if (!constrainedNetwork()) {
-      const hinted = frames ? hintedFrames(frames) : (state().build ? hintedFrames(renderedFrames(state().build!.manifest).map(frame => frame.id)) : []);
-      // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
-      if (offWifi()) return Math.min(total, hinted.length || 1);
+      const hinted = hintedFrames(frames);
+      // Off Wi-Fi, warm scrub neighbours and the next day chip once the Clock rests.
+      if (offWifi()) return Math.min(hinted.length, preferredNear ?? hinted.length) || 1;
       return Math.min(total, hinted.length ? Math.min(hinted.length, WIFI_HORIZON_FRAMES) : WIFI_HORIZON_FRAMES);
     }
     const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
@@ -403,13 +404,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function allowedFrames(): string[] {
     const frames = ordered();
-    return frames.slice(0, horizonLimit(frames.length, frames));
+    return frames.slice(0, horizonLimit(frames));
   }
   function horizonWindow(): string[] {
     const s = state();
     if (!s.build) return [];
     const frames = s.selectedFrame ? ordered() : renderedFrames(s.build.manifest).map(frame => frame.id);
-    return frames.slice(0, horizonLimit(frames.length, frames));
+    return frames.slice(0, horizonLimit(frames));
   }
   function cancelOutOfWindowPreparation(): void {
     if (!preparing || preparing.job.frame === state().selectedFrame) return;
@@ -421,18 +422,20 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (constrainedNetwork()) return Math.max(1, target === state().build ? allowedFrames().length : Math.min(total, CONSTRAINED_HORIZON_FRAMES));
     if (target === state().build) {
       const hinted = hintedFrames(renderedFrames(target.manifest).map(frame => frame.id));
-      if (hinted.length) return Math.max(1, allowedFrames().length);
+      // The full intent prices tile padding. A shorter horizon can more than double bytes per hour.
+      if (hinted.length) return offWifi() ? hinted.length : Math.min(hinted.length, WIFI_HORIZON_FRAMES);
     }
     return Math.max(1, Math.min(total, offWifi() ? OFF_WIFI_HORIZON_FRAMES : WIFI_HORIZON_FRAMES));
   }
+  const backgroundLimit = () => meteredNetwork() ? 1 : 6;
   function pruneLoading(): void {
-    // Loading hours past the active window and the six that pump() would load next stop, so they free their requests.
     const kept = new Set<string>();
     const s = state();
     if (s.selectedFrame) kept.add(s.selectedFrame);
-    let room = 7;
+    let room = backgroundLimit();
     for (const frame of allowedFrames()) {
       if (!room) break;
+      if (frame === s.selectedFrame || narrowPlans.size && narrowPlans.has(planToken(frame))) continue;
       kept.add(frame);
       if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
     }
@@ -700,12 +703,14 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     reconcile();
     const selectedFailure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
     if (!admissionBlocked() && (readyAt(selected(), s.height, ref) || !selected() && selectedFailure && (selectedFailure.retryAt === null || selectedFailure.retryAt > Date.now()))) {
+      const limit = backgroundLimit();
       let background = [...jobs.values()].filter(job => job.status === 'loading' && job.frame !== s.selectedFrame).length;
       for (const frame of frames) {
-        if (background >= 6) break;
+        if (background >= limit) break;
         const failure = failures.get(frame);
         if (jobs.has(frame) || failure && (failure.retryAt === null || failure.retryAt > Date.now())) continue;
-        start(frame, false); background++;
+        start(frame, false);
+        if (jobs.has(frame)) background++;
       }
     }
     schedulePreparation();
@@ -786,7 +791,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         }
       }
       if (!selected()) releaseAdmission();
-      if (constrainedNetwork()) pruneLoading();
+      if (meteredNetwork()) pruneLoading();
       selected()?.source.promote?.();
     }
     if (timer !== null) { clearTimeout(timer); timer = null; }

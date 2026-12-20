@@ -8,7 +8,7 @@ import type { WindHeight } from './wind-model';
 interface Request { frame: string; bounds: [number, number, number, number]; core?: number[]; finerThan?: number; signal: AbortSignal; startedAt: number }
 interface Source {
   frame: string; disposed: number; prepared: Set<string | number>; fetchImpl: typeof fetch; settled: boolean;
-  requests: Request[]; readonly request: Request | undefined; numeric: number;
+  admitted?: Request['bounds']; requests: Request[]; readonly request: Request | undefined; numeric: number;
   resolve: ((status: 'ready' | 'unavailable') => void) | null; reject: ((error: Error) => void) | null;
   promote: () => void; setPriority: (priority: 'foreground' | 'background') => void;
   fields: Set<string | number>; fieldBuilds: number; memoryCalls: number;
@@ -324,6 +324,45 @@ it('off Wi-Fi warms only the frame intent, and the hour shown until one arrives'
   for (const source of wind.sources) if (!source.settled) source.resolve?.('ready');
   await run(5_000);
   expect(new Set(wind.sources.map(source => source.frame))).toEqual(new Set(f.frames.slice(0, 3)));
+});
+
+it('paces one background hour off Wi-Fi and promotes it on selection without restarting it', async () => {
+  vi.stubGlobal('navigator', {});
+  wind.deferred = true;
+  const f = harness();
+  f.session.preferFrames(f.frames);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  expect(wind.sources.map(source => source.frame)).toEqual(f.frames.slice(0, 2));
+  const next = wind.sources[1]!;
+  f.state.selectedFrame = next.frame;
+  f.session.update();
+  expect(next.promote).toHaveBeenCalled();
+  expect(next.request!.signal.aborted).toBe(false);
+  expect(loads(next.frame)).toBe(1);
+  next.resolve!('ready');
+  await run(100);
+  expect(f.session.current?.frame).toBe(next.frame);
+});
+
+it('skips a narrow wind plan without starving the next off-Wi-Fi hour, then cancels on a day jump', async () => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
+  wind.deferred = true;
+  const f = harness();
+  f.session.preferFrames(f.frames);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  const narrow = wind.sources[1]!;
+  narrow.admitted = [0, 0, 1, 1];
+  narrow.resolve!('ready');
+  await run(100);
+  expect(wind.sources.map(source => source.frame)).toEqual(f.frames.slice(0, 3));
+  f.state.selectedFrame = f.frames.at(-1)!;
+  f.session.update();
+  expect(wind.sources[2]!.request!.signal.aborted).toBe(true);
+  expect(wind.sources.at(-1)!.frame).toBe(f.state.selectedFrame);
 });
 
 it('passes the actual camera as core before the optional pan halo', () => {

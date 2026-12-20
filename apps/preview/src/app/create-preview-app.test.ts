@@ -62,12 +62,13 @@ vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { upd
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
 let reportSky: (status: SkyStatus) => void;
+const skyPrefer = vi.fn();
 vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
   constructor(_map: unknown, _api: unknown, options: { onStatus: typeof reportSky }) { reportSky = options.onStatus; }
   select(...args: unknown[]) { mocks.skySelect(...args); }
   prepare(...args: unknown[]) { mocks.skyPrepare(...args); }
   retry() { mocks.skyRetry(); }
-  update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {}
+  update() {} preferFrames = skyPrefer; relievePressure() { return false; } clear() {} destroy() {}
 } }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
@@ -1354,12 +1355,20 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
   } finally { vi.useRealTimers(); }
 });
 
-it('forwards intent.near to wind.session.preferFrames under constrained and unconstrained connections', async () => {
-  await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
-  const connection = Object.assign(new EventTarget(), { saveData: true, effectiveType: '4g' });
-  vi.stubGlobal('navigator', { connection });
-  mocks.windPrefer.mockClear();
-  timelineOptions.preview?.prefer?.([0]);
+it('limits sky to nearby hours and keeps the full wind tile plan off Wi-Fi', async () => {
+  const { build, frames } = await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
+  build.manifest.mapFrameCount = frames.length;
+  const ids = frames.map(frame => frame.id);
+  timelineOptions.preview?.prefer?.([0, 6]);
+  expect(mocks.windPrefer).toHaveBeenLastCalledWith(expect.arrayContaining([ids[5]]), 4);
+  expect(skyPrefer).toHaveBeenLastCalledWith([ids[0], ids[1], ids[2], ids[6]]);
+
+  vi.stubGlobal('navigator', { connection: { type: 'wifi' } });
+  timelineOptions.preview?.prefer?.([0, 6]);
+  expect(skyPrefer).toHaveBeenLastCalledWith(expect.arrayContaining(ids));
+
+  vi.stubGlobal('navigator', { connection: { saveData: true } });
+  timelineOptions.preview?.prefer?.([0, 6]);
   expect(mocks.windPrefer).toHaveBeenLastCalledWith(expect.any(Array), 2);
 });
 
