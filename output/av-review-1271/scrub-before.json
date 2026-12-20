@@ -1,0 +1,265 @@
+{
+  "url": "http://127.0.0.1:4321/?lat=47.3491&lon=8.4913&z=10&model=gfs&wstyle=barbs&clouds=0&rain=0&benchObserver=1&renderQuality=full",
+  "profile": "full",
+  "fixture": false,
+  "expectedBuildId": null,
+  "windProfile": null,
+  "deviceProfile": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "devicePixelRatio": 1,
+    "hardwareConcurrency": 16,
+    "deviceMemory": 32,
+    "webdriver": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+  },
+  "glRenderer": {
+    "renderer": "WebKit WebGL",
+    "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "WebKit",
+    "unmaskedVendor": "Google Inc. (Google)"
+  },
+  "quiet": {
+    "scrub": {
+      "settled": true,
+      "inFlight": 0
+    },
+    "gestures": [
+      {
+        "gesture": "pan-out",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "zoom-in",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "zoom-out",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "pan-back",
+        "settled": true,
+        "inFlight": 0
+      }
+    ]
+  },
+  "scrubSteps": {
+    "ok": true,
+    "initialFrame": "f009",
+    "frames": [
+      "f010",
+      "f011",
+      "f012",
+      "f013",
+      "f012"
+    ],
+    "distinctFrames": [
+      "f010",
+      "f011",
+      "f012",
+      "f013"
+    ],
+    "errors": []
+  },
+  "finalPaint": {
+    "ok": true,
+    "frame": "f012",
+    "buildId": "20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36",
+    "generation": 6,
+    "requiredLayers": [
+      "usable-lift-agl"
+    ],
+    "paintedLayers": [
+      "usable-lift-agl",
+      "wind"
+    ],
+    "missingLayers": [],
+    "wrongBuilds": [],
+    "wrongFrames": [],
+    "errors": []
+  },
+  "presses": [
+    {
+      "kind": "step",
+      "frame": "f010",
+      "painted": {
+        "wind": 23,
+        "usable-lift-agl": 708
+      },
+      "requests": 10,
+      "urls": [
+        "2000-2047 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f010/field-wind-gust-10m/23",
+        "2001-2234 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/samples?points=47.32249%2C8.50069%3B47.3224%2C8.5006%3B47.2672%2C8.57511%3B47.17882%2C8.61921%3B47.1983%2C8.23307%3B47.17203%2C8.79783%3B47.1682%2C8.80349%3B47.1658%2C8.81019&frame=f010&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "2005-2242 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f034/fine/1138-1139",
+        "2006-2068 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f034/wind/211-212",
+        "2006-2057 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f016/fine/1138-1139",
+        "2006-2106 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f016/wind/211-212",
+        "2008-2057 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f016/lift-4/359-360",
+        "2008-2108 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f034/lift-4/359-360",
+        "2009-2009 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f012/fine/1138-1139",
+        "2009-2242 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f034/fine/1138-1139"
+      ]
+    },
+    {
+      "kind": "step",
+      "frame": "f011",
+      "painted": {
+        "wind": 18,
+        "usable-lift-agl": 661
+      },
+      "requests": 10,
+      "urls": [
+        "1381-1426 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f011/field-wind-gust-10m/23",
+        "1382-1597 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/samples?points=47.32249%2C8.50069%3B47.3224%2C8.5006%3B47.2672%2C8.57511%3B47.17882%2C8.61921%3B47.1983%2C8.23307%3B47.17203%2C8.79783%3B47.1682%2C8.80349%3B47.1658%2C8.81019&frame=f011&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "1386-1436 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f035/fine/1138-1139",
+        "1386-1452 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f035/wind/211-212",
+        "1386-1456 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f017/fine/1138-1139",
+        "1386-1450 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f017/wind/211-212",
+        "1388-1456 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f017/lift-4/359-360",
+        "1388-1456 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f035/lift-4/359-360",
+        "1389-1389 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f013/fine/1138-1139",
+        "1389-1437 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f035/fine/1138-1139"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f012",
+      "painted": {
+        "wind": 16,
+        "usable-lift-agl": 632
+      },
+      "requests": 2,
+      "urls": [
+        "1449-2769 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f012/field-wind-gust-10m/23",
+        "1450-2769 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/samples?points=47.32249%2C8.50069%3B47.3224%2C8.5006%3B47.2672%2C8.57511%3B47.17882%2C8.61921%3B47.1983%2C8.23307%3B47.17203%2C8.79783%3B47.1682%2C8.80349%3B47.1658%2C8.81019&frame=f012&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f013",
+      "painted": {
+        "wind": 17,
+        "usable-lift-agl": 672
+      },
+      "requests": 2,
+      "urls": [
+        "1318-2768 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f013/field-wind-gust-10m/23",
+        "1319-2768 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/samples?points=47.32249%2C8.50069%3B47.3224%2C8.5006%3B47.2672%2C8.57511%3B47.17882%2C8.61921%3B47.1983%2C8.23307%3B47.17203%2C8.79783%3B47.1682%2C8.80349%3B47.1658%2C8.81019&frame=f013&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level"
+      ]
+    },
+    {
+      "kind": "reverse",
+      "frame": "f012",
+      "painted": {
+        "wind": 12,
+        "usable-lift-agl": 688
+      },
+      "requests": 9,
+      "urls": [
+        "1448-1449 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f012/field-wind-gust-10m/23",
+        "1449-1449 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/samples?points=47.32249%2C8.50069%3B47.3224%2C8.5006%3B47.2672%2C8.57511%3B47.17882%2C8.61921%3B47.1983%2C8.23307%3B47.17203%2C8.79783%3B47.1682%2C8.80349%3B47.1658%2C8.81019&frame=f012&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "1453-1506 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f036/fine/1138-1139",
+        "1453-1506 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f018/fine/1138-1139",
+        "1453-1517 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f036/wind/211-212",
+        "1453-1524 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f018/wind/211-212",
+        "1457-1507 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f018/lift-4/359-360",
+        "1457-1515 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f036/lift-4/359-360",
+        "1457-1506 /v1/models/gfs/runs/20261220T102131Z-ed879dbe-9c38-47a5-9c38-849768c56e36/data/f036/fine/1138-1139"
+      ]
+    }
+  ],
+  "gestures": [
+    {
+      "gesture": "pan-out",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "windy-av-api-production.jdorrance.workers.dev": 5,
+        "tiles.mapterhorn.com": 3,
+        "field-bl-w": 2,
+        "field-star-rating": 2,
+        "lift-4": 1
+      },
+      "kilobytes": 15,
+      "hours": 2,
+      "lastResponseMs": 79049,
+      "painted": {
+        "usable-lift-agl": 44542,
+        "wind": 69337
+      },
+      "cleared": {},
+      "longTaskMs": 78625,
+      "p95FrameMs": 1967
+    },
+    {
+      "gesture": "zoom-in",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "tiles.mapterhorn.com": 22,
+        "windy-av-api-production.jdorrance.workers.dev": 1
+      },
+      "kilobytes": 0,
+      "hours": 0,
+      "lastResponseMs": 15375,
+      "painted": {
+        "usable-lift-agl": 8636
+      },
+      "cleared": {},
+      "longTaskMs": 14294,
+      "p95FrameMs": 2783
+    },
+    {
+      "gesture": "zoom-out",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "windy-av-api-production.jdorrance.workers.dev": 5,
+        "tiles.mapterhorn.com": 24
+      },
+      "kilobytes": 9,
+      "hours": 0,
+      "lastResponseMs": 26743,
+      "painted": {
+        "usable-lift-agl": 1112
+      },
+      "cleared": {},
+      "longTaskMs": 24414,
+      "p95FrameMs": 3033
+    },
+    {
+      "gesture": "pan-back",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "fine": 14,
+        "windy-av-api-production.jdorrance.workers.dev": 4,
+        "tiles.mapterhorn.com": 2
+      },
+      "kilobytes": 358,
+      "hours": 14,
+      "lastResponseMs": 77705,
+      "painted": {
+        "wind": 39273,
+        "usable-lift-agl": 46196
+      },
+      "cleared": {},
+      "longTaskMs": 78272,
+      "p95FrameMs": 2033
+    }
+  ]
+}

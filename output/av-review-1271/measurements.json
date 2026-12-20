@@ -1,0 +1,1238 @@
+{
+  "baseline": "baf25c42",
+  "final": "61084107",
+  "coldViews": {
+    "phone-before": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=19.2&t=2026-12-20T21%3A00%3A00Z&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 47400000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021081
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 34,
+            "responseBodySize": 916814
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 224637
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 167339
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167339,
+          "startedMs": 7633,
+          "finishedMs": 9617
+        }
+      ]
+    },
+    "phone-after": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=19.2&t=2026-12-20T21%3A00%3A00Z&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 56800000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021121
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 36,
+            "responseBodySize": 1717340
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 224623
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 5,
+            "responseBodySize": 740809
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167341,
+          "startedMs": 3769,
+          "finishedMs": 3996
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 173743,
+          "startedMs": 5361,
+          "finishedMs": 5372
+        },
+        {
+          "path": "/17/68627/45914.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 147029,
+          "startedMs": 5599,
+          "finishedMs": 5671
+        },
+        {
+          "path": "/18/137255/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 137199,
+          "startedMs": 5941,
+          "finishedMs": 5945
+        },
+        {
+          "path": "/18/137255/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 115497,
+          "startedMs": 5941,
+          "finishedMs": 5945
+        }
+      ]
+    },
+    "desktop-before": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=18.8&t=2026-12-20T21%3A00%3A00Z&theme=slate&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 47400000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021081
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 36,
+            "responseBodySize": 1718045
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222738
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 167330
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167330,
+          "startedMs": 6942,
+          "finishedMs": 9515
+        }
+      ]
+    },
+    "desktop-after": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=18.8&t=2026-12-20T21%3A00%3A00Z&theme=slate&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 60300000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021121
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 36,
+            "responseBodySize": 1717568
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222740
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 7,
+            "responseBodySize": 972355
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167334,
+          "startedMs": 3450,
+          "finishedMs": 3716
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 173740,
+          "startedMs": 5453,
+          "finishedMs": 5472
+        },
+        {
+          "path": "/17/68627/45914.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 147009,
+          "startedMs": 5874,
+          "finishedMs": 5880
+        },
+        {
+          "path": "/18/137255/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 137213,
+          "startedMs": 6221,
+          "finishedMs": 6227
+        },
+        {
+          "path": "/18/137255/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 115480,
+          "startedMs": 6221,
+          "finishedMs": 6227
+        },
+        {
+          "path": "/18/137254/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 118373,
+          "startedMs": 6221,
+          "finishedMs": 6227
+        },
+        {
+          "path": "/18/137254/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 113206,
+          "startedMs": 6221,
+          "finishedMs": 6226
+        }
+      ]
+    },
+    "ridge-before": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=18&t=2026-12-20T21%3A00%3A00Z&theme=slate&ridge=1&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&hatches=1&wind=1&wheight=surface",
+      "presentedMs": 4390.600000023842,
+      "heapBytes": 53500000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 34,
+            "responseBodySize": 1025784
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 79,
+            "responseBodySize": 2634263
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222739
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 167335
+          }
+        },
+        "scrub": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 22,
+            "responseBodySize": 287331
+          }
+        },
+        "pan": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 2,
+            "responseBodySize": 6332
+          }
+        },
+        "return": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 2,
+            "responseBodySize": 6090
+          }
+        },
+        "pin": {
+          "127.0.0.1": {
+            "requests": 14,
+            "responseBodySize": 98436
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 21,
+            "responseBodySize": 149469
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 102293
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167335,
+          "startedMs": 4004,
+          "finishedMs": 4173
+        },
+        {
+          "path": "/10/536/358.webp",
+          "phase": "pin",
+          "status": 200,
+          "responseBodySize": 102293,
+          "startedMs": 22399,
+          "finishedMs": 22502
+        }
+      ]
+    },
+    "ridge-after": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=18&t=2026-12-20T21%3A00%3A00Z&theme=slate&ridge=1&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&hatches=1&wind=1&wheight=surface",
+      "presentedMs": 8644.5,
+      "heapBytes": 68000000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 34,
+            "responseBodySize": 1025825
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 90,
+            "responseBodySize": 2656151
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222714
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 7,
+            "responseBodySize": 972378
+          }
+        },
+        "scrub": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 11,
+            "responseBodySize": 262892
+          }
+        },
+        "pan": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 2,
+            "responseBodySize": 6153
+          }
+        },
+        "return": {
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 2,
+            "responseBodySize": 6174
+          }
+        },
+        "pin": {
+          "127.0.0.1": {
+            "requests": 14,
+            "responseBodySize": 98436
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 21,
+            "responseBodySize": 149063
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 102298
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167332,
+          "startedMs": 4242,
+          "finishedMs": 5845
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 173735,
+          "startedMs": 8364,
+          "finishedMs": 8459
+        },
+        {
+          "path": "/17/68627/45914.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 147042,
+          "startedMs": 8893,
+          "finishedMs": 8908
+        },
+        {
+          "path": "/18/137255/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 137212,
+          "startedMs": 9309,
+          "finishedMs": 9321
+        },
+        {
+          "path": "/18/137255/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 115480,
+          "startedMs": 9309,
+          "finishedMs": 9321
+        },
+        {
+          "path": "/18/137254/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 118403,
+          "startedMs": 9309,
+          "finishedMs": 9321
+        },
+        {
+          "path": "/18/137254/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 113174,
+          "startedMs": 9309,
+          "finishedMs": 9321
+        },
+        {
+          "path": "/10/536/358.webp",
+          "phase": "pin",
+          "status": 200,
+          "responseBodySize": 102298,
+          "startedMs": 27014,
+          "finishedMs": 27116
+        }
+      ]
+    },
+    "max-after": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=22&t=2026-12-20T21%3A00%3A00Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 579.3000000119209,
+      "heapBytes": 56800000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 33,
+            "responseBodySize": 1024037
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 67,
+            "responseBodySize": 1788243
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 224624
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 5,
+            "responseBodySize": 740762
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167324,
+          "startedMs": 1876,
+          "finishedMs": 1886
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 173733,
+          "startedMs": 6666,
+          "finishedMs": 6704
+        },
+        {
+          "path": "/17/68627/45914.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 147011,
+          "startedMs": 7019,
+          "finishedMs": 7060
+        },
+        {
+          "path": "/18/137255/91828.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 137211,
+          "startedMs": 7213,
+          "finishedMs": 7252
+        },
+        {
+          "path": "/18/137255/91829.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 115483,
+          "startedMs": 7213,
+          "finishedMs": 8564
+        }
+      ]
+    }
+  },
+  "firstPassCoverage": {
+    "low": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=15.49&t=2026-12-20T14%3A00%3A00.000Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 803.1999999880791,
+      "heapBytes": 68000000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 33,
+            "responseBodySize": 1024169
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 66,
+            "responseBodySize": 1790941
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222721
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 4,
+            "responseBodySize": 638860
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167327,
+          "startedMs": 849,
+          "finishedMs": 1003
+        },
+        {
+          "path": "/15/17157/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 171237,
+          "startedMs": 849,
+          "finishedMs": 1825
+        },
+        {
+          "path": "/15/17156/11479.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 140727,
+          "startedMs": 849,
+          "finishedMs": 1825
+        },
+        {
+          "path": "/15/17157/11479.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 159569,
+          "startedMs": 849,
+          "finishedMs": 1826
+        }
+      ]
+    },
+    "edge": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=15.5&t=2026-12-20T14%3A00%3A00.000Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 447.80000001192093,
+      "heapBytes": 72200000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 33,
+            "responseBodySize": 1024169
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 78,
+            "responseBodySize": 1823648
+          },
+          "tiles.openfreemap.org": {
+            "requests": 10,
+            "responseBodySize": 222745
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 10,
+            "responseBodySize": 1637960
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167174,
+          "startedMs": 833,
+          "finishedMs": 1550
+        },
+        {
+          "path": "/15/17157/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 171269,
+          "startedMs": 833,
+          "finishedMs": 1550
+        },
+        {
+          "path": "/15/17156/11479.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 140884,
+          "startedMs": 833,
+          "finishedMs": 1550
+        },
+        {
+          "path": "/15/17157/11479.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 159574,
+          "startedMs": 833,
+          "finishedMs": 1550
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 173744,
+          "startedMs": 3081,
+          "finishedMs": 3104
+        },
+        {
+          "path": "/16/34314/22957.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 175004,
+          "startedMs": 3081,
+          "finishedMs": 3886
+        },
+        {
+          "path": "/16/34313/22956.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 168376,
+          "startedMs": 3081,
+          "finishedMs": 3657
+        },
+        {
+          "path": "/16/34314/22956.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 176724,
+          "startedMs": 3081,
+          "finishedMs": 3657
+        },
+        {
+          "path": "/16/34313/22958.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 146276,
+          "startedMs": 3082,
+          "finishedMs": 3657
+        },
+        {
+          "path": "/16/34314/22958.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 158935,
+          "startedMs": 3082,
+          "finishedMs": 3657
+        }
+      ]
+    },
+    "weak": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=20&t=2026-12-20T14%3A00%3A00.000Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 472.7999999523163,
+      "heapBytes": 47400000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 28,
+            "responseBodySize": 1008625
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 17,
+            "responseBodySize": 331267
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 224615
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 1,
+            "responseBodySize": 167330
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167330,
+          "startedMs": 944,
+          "finishedMs": 1294
+        }
+      ]
+    },
+    "missing": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=38.8800&lon=-78.4000&z=18&t=2026-12-20T14%3A00%3A00.000Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 664.6999999880791,
+      "heapBytes": 56800000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 33,
+            "responseBodySize": 997068
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 78,
+            "responseBodySize": 1175102
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 100740
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 4,
+            "responseBodySize": 194797
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/9247/12537.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 102146,
+          "startedMs": 1384,
+          "finishedMs": 2583
+        },
+        {
+          "path": "/16/18495/25074.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 92170,
+          "startedMs": 3429,
+          "finishedMs": 3488
+        },
+        {
+          "path": "/17/36991/50149.webp",
+          "phase": "load",
+          "status": 404,
+          "responseBodySize": 245,
+          "startedMs": 3543,
+          "finishedMs": 3582
+        },
+        {
+          "path": "/17/36991/50148.webp",
+          "phase": "load",
+          "status": 404,
+          "responseBodySize": 236,
+          "startedMs": 3543,
+          "finishedMs": 3577
+        }
+      ]
+    },
+    "void": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=-22.9500&lon=-43.2300&z=18&t=2026-12-20T14%3A00%3A00.000Z&clouds=1&rain=1&isobars=0&convlines=0&ascent=0&wind=1&wheight=surface",
+      "presentedMs": 838.4000000357628,
+      "heapBytes": 64000000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 33,
+            "responseBodySize": 998315
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 78,
+            "responseBodySize": 702574
+          },
+          "tiles.openfreemap.org": {
+            "requests": 11,
+            "responseBodySize": 143423
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 4,
+            "responseBodySize": 83406
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/12449/18531.webp",
+          "phase": "load",
+          "status": 404,
+          "responseBodySize": 423,
+          "startedMs": 1317,
+          "finishedMs": 1910
+        },
+        {
+          "path": "/14/6224/9265.webp",
+          "phase": "load",
+          "status": 404,
+          "responseBodySize": 293,
+          "startedMs": 1912,
+          "finishedMs": 2029
+        },
+        {
+          "path": "/13/3112/4632.webp",
+          "phase": "load",
+          "status": 404,
+          "responseBodySize": 273,
+          "startedMs": 2028,
+          "finishedMs": 2128
+        },
+        {
+          "path": "/12/1556/2316.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 82417,
+          "startedMs": 2127,
+          "finishedMs": 2512
+        }
+      ]
+    },
+    "stall": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=19.2&t=2026-12-20T14%3A00%3A00.000Z&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 47400000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021253
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 36,
+            "responseBodySize": 1730455
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 277778
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 2,
+            "responseBodySize": 167327
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167327,
+          "startedMs": 1150,
+          "finishedMs": 1384
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": null,
+          "responseBodySize": null,
+          "startedMs": 1865,
+          "finishedMs": null
+        }
+      ]
+    },
+    "error": {
+      "errors": [],
+      "settings": "model=gfs&ref=agl&lat=47.3491&lon=8.4913&z=19.2&t=2026-12-20T15%3A00%3A00.000Z&field=0&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&wind=1&wstyle=barbs&wheight=surface",
+      "presentedMs": null,
+      "heapBytes": 53500000,
+      "phases": {
+        "load": {
+          "127.0.0.1": {
+            "requests": 32,
+            "responseBodySize": 1021253
+          },
+          "windy-av-api-production.jdorrance.workers.dev": {
+            "requests": 36,
+            "responseBodySize": 1731840
+          },
+          "tiles.openfreemap.org": {
+            "requests": 8,
+            "responseBodySize": 277795
+          },
+          "tiles.mapterhorn.com": {
+            "requests": 2,
+            "responseBodySize": 167329
+          }
+        }
+      },
+      "terrain": [
+        {
+          "path": "/15/17156/11478.webp",
+          "phase": "load",
+          "status": 200,
+          "responseBodySize": 167333,
+          "startedMs": 1383,
+          "finishedMs": 1581
+        },
+        {
+          "path": "/16/34313/22957.webp",
+          "phase": "load",
+          "status": 503,
+          "responseBodySize": -4,
+          "startedMs": 2048,
+          "finishedMs": 2061
+        }
+      ]
+    }
+  },
+  "repeatVisits": [
+    {
+      "width": 320,
+      "cold": true,
+      "stats": {
+        "t": 962.8000000119209,
+        "heap": 47400000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": false,
+          "status": 200,
+          "bytes": 167330
+        }
+      ],
+      "demBytes": 167330,
+      "total": 68,
+      "allBytes": 1570823,
+      "build": "baseline"
+    },
+    {
+      "width": 320,
+      "cold": false,
+      "stats": {
+        "t": 489.30000001192093,
+        "heap": 47400000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        }
+      ],
+      "demBytes": 0,
+      "total": 76,
+      "allBytes": 735214,
+      "build": "baseline"
+    },
+    {
+      "width": 320,
+      "cold": true,
+      "stats": {
+        "t": 1145.800000011921,
+        "heap": 56800000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": false,
+          "status": 200,
+          "bytes": 167328
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 16,
+          "cached": false,
+          "status": 200,
+          "bytes": 173750
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 17,
+          "cached": false,
+          "status": 200,
+          "bytes": 147037
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 137209
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 115486
+        }
+      ],
+      "demBytes": 740810,
+      "total": 102,
+      "allBytes": 3718288,
+      "build": "final"
+    },
+    {
+      "width": 320,
+      "cold": false,
+      "stats": {
+        "t": 322.89999997615814,
+        "heap": 56800000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 16,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 17,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        }
+      ],
+      "demBytes": 0,
+      "total": 102,
+      "allBytes": 64242,
+      "build": "final"
+    },
+    {
+      "width": 1280,
+      "cold": true,
+      "stats": {
+        "t": 527.1999999880791,
+        "heap": 56800000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": false,
+          "status": 200,
+          "bytes": 167343
+        }
+      ],
+      "demBytes": 167343,
+      "total": 94,
+      "allBytes": 3019913,
+      "build": "baseline"
+    },
+    {
+      "width": 1280,
+      "cold": false,
+      "stats": {
+        "t": 660.3999999761581,
+        "heap": 56800000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        }
+      ],
+      "demBytes": 0,
+      "total": 76,
+      "allBytes": 27680,
+      "build": "baseline"
+    },
+    {
+      "width": 1280,
+      "cold": true,
+      "stats": {
+        "t": 663.5,
+        "heap": 64000000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": false,
+          "status": 200,
+          "bytes": 167340
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 16,
+          "cached": false,
+          "status": 200,
+          "bytes": 173740
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 17,
+          "cached": false,
+          "status": 200,
+          "bytes": 147011
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 137218
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 115482
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 118444
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": false,
+          "status": 200,
+          "bytes": 113170
+        }
+      ],
+      "demBytes": 972405,
+      "total": 104,
+      "allBytes": 3950262,
+      "build": "final"
+    },
+    {
+      "width": 1280,
+      "cold": false,
+      "stats": {
+        "t": 569.5,
+        "heap": 64000000,
+        "zoom": "19.2",
+        "online": true
+      },
+      "dem": [
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 15,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 16,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 17,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        },
+        {
+          "host": "tiles.mapterhorn.com",
+          "zoom": 18,
+          "cached": true,
+          "status": 200,
+          "bytes": 0
+        }
+      ],
+      "demBytes": 0,
+      "total": 104,
+      "allBytes": 27678,
+      "build": "final"
+    }
+  ]
+}

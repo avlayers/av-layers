@@ -1,0 +1,198 @@
+{
+ "url": "http://127.0.0.1:4321/?model=gfs&lat=46.5&lon=10&z=6&renderQuality=full",
+ "view": "gfs-alps",
+ "presentedMs": 1263.6000000238419,
+ "settled": true,
+ "settledMs": 32527,
+ "idleDraws": {
+  "ordinaryPerSecond": 521,
+  "instancedPerSecond": 1
+ },
+ "heapBytes": 116000000,
+ "rows": [
+  {
+   "phase": "first-paint",
+   "kind": "metadata",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 241895,
+   "wireBytes": 44236
+  },
+  {
+   "phase": "first-paint",
+   "kind": "frame-descriptor",
+   "requests": 1,
+   "cached": 1,
+   "decodedBytes": 42000,
+   "wireBytes": 7137
+  },
+  {
+   "phase": "first-paint",
+   "kind": "lift",
+   "requests": 13,
+   "cached": 0,
+   "decodedBytes": 774144,
+   "wireBytes": 180878
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-precip-rate",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 49152,
+   "wireBytes": 5214
+  },
+  {
+   "phase": "first-paint",
+   "kind": "overview",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 40960,
+   "wireBytes": 21933
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-overview-terrain-m",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 24576,
+   "wireBytes": 8513
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-bl-w",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 11281
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-star-rating",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 5778
+  },
+  {
+   "phase": "first-paint",
+   "kind": "samples",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 161639,
+   "wireBytes": 7516
+  },
+  {
+   "phase": "settled",
+   "kind": "metadata",
+   "requests": 1,
+   "cached": 2,
+   "decodedBytes": 236434,
+   "wireBytes": 34247
+  },
+  {
+   "phase": "settled",
+   "kind": "samples",
+   "requests": 9,
+   "cached": 0,
+   "decodedBytes": 1210519,
+   "wireBytes": 39202
+  },
+  {
+   "phase": "settled",
+   "kind": "overview",
+   "requests": 32,
+   "cached": 0,
+   "decodedBytes": 327680,
+   "wireBytes": 165330
+  },
+  {
+   "phase": "settled",
+   "kind": "field-precip-rate",
+   "requests": 22,
+   "cached": 0,
+   "decodedBytes": 540672,
+   "wireBytes": 58564
+  },
+  {
+   "phase": "settled",
+   "kind": "lift",
+   "requests": 79,
+   "cached": 0,
+   "decodedBytes": 3926016,
+   "wireBytes": 929430
+  },
+  {
+   "phase": "settled",
+   "kind": "field-wind-gust-10m",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 49152,
+   "wireBytes": 15983
+  },
+  {
+   "phase": "step",
+   "kind": "overview",
+   "requests": 24,
+   "cached": 0,
+   "decodedBytes": 245760,
+   "wireBytes": 129772
+  },
+  {
+   "phase": "step",
+   "kind": "field-overview-terrain-m",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 25494
+  },
+  {
+   "phase": "step",
+   "kind": "field-wind-gust-10m",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 147456,
+   "wireBytes": 48082
+  },
+  {
+   "phase": "step",
+   "kind": "samples",
+   "requests": 7,
+   "cached": 0,
+   "decodedBytes": 1080802,
+   "wireBytes": 35209
+  },
+  {
+   "phase": "step",
+   "kind": "lift",
+   "requests": 22,
+   "cached": 4,
+   "decodedBytes": 1259520,
+   "wireBytes": 224574
+  },
+  {
+   "phase": "pan",
+   "kind": "lift",
+   "requests": 29,
+   "cached": 4,
+   "decodedBytes": 2045952,
+   "wireBytes": 346891
+  },
+  {
+   "phase": "pan",
+   "kind": "overview",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 40960,
+   "wireBytes": 14007
+  },
+  {
+   "phase": "pan",
+   "kind": "samples",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 344942,
+   "wireBytes": 14958
+  }
+ ]
+}
