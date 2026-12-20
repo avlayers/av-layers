@@ -101,6 +101,15 @@ describe('point wiring history', () => {
 
     // Clicking a named launch pushes a new history entry on top of the untouched map entry.
     const show = vi.spyOn(point.marker, 'show'), clear = vi.spyOn(point.marker, 'clear');
+    const bailed = point.open(LAUNCH);
+    expect(show).toHaveBeenCalledOnce();
+    store.writer.forecast({ build: null });
+    await bailed;
+    expect(clear).toHaveBeenCalledOnce();
+    await point.open(LAUNCH);
+    expect(show).toHaveBeenCalledOnce();
+    clear.mockClear();
+    store.writer.forecast({ build });
     const first = point.open({ lat: 45.8, lon: 6.2 });
     const target = { lat: LAUNCH.lat, lon: LAUNCH.lon };
     const opening = point.open(target, 'card');
