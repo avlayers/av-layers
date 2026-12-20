@@ -1,13 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { signal } from '@preact/signals';
+import { createForecastRequestScheduler, createPreparationBudget, WindDataCache, type PinnedBuild } from '@av/client';
+import { STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { STABLE_LOST } from './ridge-rules';
-import type { RidgeJob, RidgeReply } from './ridge.worker';
-
-const protocol = vi.hoisted(() => ({ load: null as null | ((request: { url: string }, controller: AbortController) => Promise<{ data: unknown }>) }));
-vi.mock('maplibre-gl', () => ({ addProtocol: (_: string, load: typeof protocol.load) => { protocol.load = load; } }));
-const { installRidgeField, responseTiles } = await import('./ridge-field');
+import { tileLat } from '../map/mercator';
+import { installRidgeField } from './ridge-field';
+import { RIDGE_BUILD } from './ridge-release';
+import { hatchIndex, RidgeState, STABLE_LOST } from './ridge-rules';
+import { readRidgeManifest, responseTiles } from './ridge-tile';
+import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
 const N10 = 1024, half = N10 * N10 / 8;
 /** A manifest with every tile built and the ones in `stored` stored. */
@@ -16,219 +20,480 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   for (const [x, y] of stored) planes[half + ((y * N10 + x) >> 3)]! |= 1 << (x & 7);
   const body = new Uint8Array(await new Response(new Blob([planes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
   const out = new Uint8Array(32 + body.length);
-  out.set([65, 86, 82, 77, 1]); out.set(body, 32);
+  out.set([65, 86, 82, 77, 1]); out.set([10, 0, 4], 17); out.set(body, 32);
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][], { styleReady = true, workerError = false as boolean | (() => boolean), fieldError = false as boolean | (() => boolean), deferWorker = false } = {}) {
-  const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
-  const frame = signal<string | null>(frames[0]!), active = signal(true), jobs: RidgeJob[] = [];
-  let resolveWind: (value: 'ready') => void = () => {};
-  const windReady = new Promise<'ready'>(resolve => { resolveWind = resolve; });
-  const worker = { postMessage(job: RidgeJob) { jobs.push(job); if (deferWorker) return; queueMicrotask(() => worker.onmessage?.({ data: ((typeof workerError === 'function' ? workerError() : workerError) ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
-  const map = {
-    getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, getCenter: () => ({ lng: 0, lat: 45 }),
-    getSource: () => sources.length ? { setTiles(tiles: string[]) { sources.push(tiles[0]!); } } : undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
-    addLayer() {}, getLayer: () => undefined, removeLayer() {}, removeSource() {}, getStyle: () => ({ layers: [] }),
-    on(event: string, listener: () => void) { if (event === 'style.load') styleLoad = listener; }, off() {}
-  } as unknown as MapLibreMap;
-  const failed: boolean[] = [], sources: string[] = [];
-  let styleLoad = () => {}, loads = 0, windBroken = false;
-  const stop = installRidgeField({
-    map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active,
-    wind: { load: () => windBroken ? Promise.reject(new Error('offline')) : windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
-    field: { load: async () => { loads++; if (typeof fieldError === 'function' ? fieldError() : fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
-    ramp: new Uint8Array(1024), rampTopMps: 5, onFailed: value => failed.push(value),
-    fetch: (async () => new Response(await manifest(stored))) as typeof fetch, spawn: () => worker as unknown as Worker
+type Options = Parameters<typeof installRidgeField>[0];
+type Sent = RidgeJob | RidgeBytes | null;
+type Upload = { image: ImageData; coordinates: [number, number][] };
+const forecast = fixtureBuild(), [a, b, c, d] = forecast.manifest.frames.slice(4).map(f => f.id);
+const lon = (column: number) => column / N10 * 360 - 180;
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.parse(forecast.manifest.createdAt) });
+  vi.stubGlobal('ImageData', class {
+    readonly data: Uint8ClampedArray;
+    constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); }
   });
-  const key = (id: string) => encodeURIComponent(`${build.manifest.buildId}~${id}`);
-  const tile = (z: number, x: number, y: number, id = frame.peek()!) => protocol.load!({ url: `av-ridge://${key(id)}/${z}/${x}/${y}` }, new AbortController());
-  return {
-    frame, active, frames, jobs, tile, failed, stop, sources, loads: () => loads, failWind: () => { windBroken = true; }, healWind: () => { windBroken = false; }, ready: () => resolveWind('ready'),
-    styleLoaded: () => { styleReady = true; styleLoad(); }
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function harness({ zoom = 10, style = true, cloud = STATUS_VALID, thread, fetchTerrain }: {
+  fetchTerrain?: typeof fetch; zoom?: number; style?: boolean; cloud?: number | 'lost' | 'empty' | 'absent'; thread?(data: Sent): void;
+} = {}) {
+  const build = signal<PinnedBuild | null>(forecast), frame = signal<string | null>(b), active = signal(true), hatches = signal(false);
+  const preferred = signal<readonly string[]>([]);
+  // Centre half of the builder's golden terrain tile, at 18Z in daylight.
+  const camera = { column: 100, zoom, half: 0.25, aspect: 1 }, listeners = new Map<string, () => void>();
+  const uploads: Upload[] = [], source = { updateImage: (image: Upload) => uploads.push(image) };
+  let mounted = false;
+  const addLayer = vi.fn(), fire = (event: string) => listeners.get(event)?.();
+  const map = {
+    getZoom: () => camera.zoom,
+    getBounds: () => ({ getWest: () => lon(camera.column + 0.5 - camera.half), getEast: () => lon(camera.column + 0.5 + camera.half),
+      getSouth: () => tileLat(368.5 + camera.half / camera.aspect, N10), getNorth: () => tileLat(368.5 - camera.half / camera.aspect, N10) }),
+    on: (event: string, handler: () => void) => listeners.set(event, handler),
+    off: (event: string, handler: () => void) => { if (listeners.get(event) === handler) listeners.delete(event); },
+    getLayer: (id: string) => id === 'av-ridge' && mounted,
+    getSource: () => mounted ? source : undefined,
+    addSource() { if (!style) throw new Error('Style loading'); mounted = true; },
+    removeSource() { mounted = false; }, addLayer, removeLayer() {}
   };
+  const jobs: RidgeJob[] = [], sent: RidgeBytes[] = [], cancel = vi.fn();
+  const worker = {
+    postMessage(data: Sent) {
+      if (!data) cancel(); else if ('path' in data) sent.push(data); else jobs.push(data);
+      thread?.(data);
+    },
+    onmessage(_event: { data: RidgeReply }) {}, onerror() {}, terminate: vi.fn()
+  };
+  const receive = (data: RidgeReply) => worker.onmessage({ data });
+  const finish = (job = jobs.at(-1)!, partial = false, terrainReady = true) => {
+    const image = { width: job.width, height: job.height, data: new Uint8ClampedArray(job.width * job.height) };
+    image.data[0] = job.id;
+    image.data[1] = hatchIndex(RidgeState.Lee);
+    receive({ id: job.id, image, partial, terrainReady });
+    return job.id;
+  };
+  const budget = createPreparationBudget(128 << 20, { foregroundReserveBytes: 24 << 20 });
+  const fetchImpl = vi.fn<typeof fetch>(fetchTerrain), scheduler = createForecastRequestScheduler({ budget, fetchImpl });
+  const request = vi.fn(scheduler.request), onFailed = vi.fn(), onReady = vi.fn<Options['onReady']>();
+  const release = vi.fn(), dispose = vi.fn(), heights = vi.fn(async () => {});
+  const load = vi.fn<ReturnType<Options['wind']>['load']>(async () => 'ready');
+  const wind = vi.fn<Options['wind']>(() => ({
+    load, loadHeights: heights, dispose, sample: (_lat, _lon, height) => ({ status: 'valid', u: height === 'surface' ? 5 : 8, v: 0 })
+  }));
+  const field = vi.fn<Options['field']['load']>(async ({ build, frame, layer }) => {
+    const stability = layer === 'surface-lcl-msl';
+    if (stability && cloud === 'lost') throw new Error('offline');
+    if (stability && cloud === 'absent') return 'unavailable';
+    const width = stability && cloud === 'empty' ? 0 : 90, height = 46, count = width * height;
+    return { buildId: build.manifest.buildId, frame, layer, scale: 10, offset: 0, stride: 16, originX: 0, originY: 0, width, height,
+      bytes: 3 * count, values: new Uint16Array(count).fill(100), flags: new Uint8Array(count).fill(stability ? Number(cloud) : STATUS_VALID), release };
+  });
+  const ramp = new Uint8Array(1024).fill(255);
+  for (let i = 0; i < 12; i++) ramp[4 * i] = i;
+  const stop = installRidgeField({
+    map: map as unknown as MapLibreMap, build, frame, active, hatches, preferred, wind, field: { load: field }, onReady, onFailed,
+    services: { preparationBudget: budget, mapSource: { baseUrl: 'https://api.test', request, budget, cache: new WindDataCache(), fetchImpl: scheduler.fetch, coalesceSpans: true } },
+    spawn: () => worker as unknown as Worker, ramp, rampTopMps: 5
+  });
+  onTestFinished(() => { stop(); scheduler.dispose(); });
+  return { build, frame, active, hatches, preferred, wind, field, load, heights, release, dispose, onReady, onFailed, budget, fetchImpl, request,
+    camera, fire, listeners, uploads, addLayer, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
+    worker, receive, finish, jobs, sent, cancel, stop };
 }
 
-describe('ridge field', () => {
-  it('sends a z9 tile its 2 × 2 response tiles and the ring the wind blows from', async () => {
-    // Mid-morning in Japan at the fixture's first hour (00Z), so the lattice is in daylight.
-    const test = harness([[896, 404]]);
-    const pending = test.tile(9, 448, 202);
-    test.ready();
-    await pending;
-    const job = test.jobs[0]!;
-    // A westerly (u > 0): the column west of the tile joins; rows stay.
-    expect(job.tiles.map(t => `${t.x}/${t.y}`).sort()).toEqual(['895/404', '895/405', '896/404', '896/405', '897/404', '897/405'].sort());
-    expect(job.tiles.find(t => t.x === 896 && t.y === 404)?.state).toBe('stored');
-    expect(job.tiles.find(t => t.x === 897 && t.y === 405)?.state).toBe('flat');
-    expect(job.base).toBe('https://api.test/v1/terrain/ridge/ridge-v2-test/10');
-    test.stop();
+async function golden(stalled = false) {
+  const index = await manifest(stalled ? [[100, 368], [99, 368]] : [[100, 368]]);
+  const terrain = readFileSync(new URL('../../../../batch/src/ridge/golden.ridge', import.meta.url));
+  const thread = { onmessage: (_event: { data: Sent }) => {}, postMessage: (reply: RidgeReply) => t.receive(reply) };
+  vi.stubGlobal('self', thread);
+  vi.resetModules();
+  await import('./ridge.worker');
+  const t = harness({
+    thread: data => thread.onmessage({ data }),
+    fetchTerrain: async (url, init) => String(url).endsWith('/99/368')
+      ? new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
+      : new Response(String(url).endsWith('/manifest') ? index : terrain)
   });
+  return t;
+}
 
-  it('paints a tile whose hour changed while it loaded with the hour now shown', async () => {
-    const test = harness([]);
-    const pending = test.tile(10, 512, 340);
-    test.frame.value = test.frames[1]!;
-    test.ready();
-    expect((await pending).data).not.toBeInstanceOf(ArrayBuffer);
-    expect(test.jobs).toHaveLength(1);
-    test.stop();
-  });
+it('draws the builder’s terrain through the real worker and scheduler in one georeferenced image', async () => {
+  const t = await golden();
+  expect(t.request.mock.calls[0]![0].url).toMatch(/\/manifest$/);
+  expect(t.jobs).toHaveLength(0);
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  const root = `https://api.test/v1/terrain/ridge/${RIDGE_BUILD}`;
+  expect(t.request.mock.calls.map(([r]) => r.url)).toEqual([`${root}/manifest`, `${root}/10/100/368`]);
+  for (const [spec] of t.request.mock.calls) expect(spec).toMatchObject({ priority: 'foreground', kind: 'raster', maxResponseBytes: 1 << 20 });
+  const { image, coordinates } = t.uploads[0]!;
+  expect(image.data.some(byte => byte === 255)).toBe(true);
+  expect([image.width, image.height]).toEqual([t.jobs[0]!.width, t.jobs[0]!.height]);
+  expect(coordinates[0]![0]).toBeLessThan(lon(100.25));
+  expect(coordinates[2]![1]).toBeLessThan(tileLat(368.75, N10));
+  expect(t.budget.snapshot()['ridge-terrain']).toBeGreaterThan(0);
+  t.active.value = false;
+  expect(t.budget.used).toBe(0);
+  expect(t.addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: 'av-ridge', paint: expect.objectContaining({ 'raster-fade-duration': 0 }) }), undefined);
+});
 
-  it('does not mark failed or draw unknown when Ridge turns off while a worker job is in flight', async () => {
-    const createImageBitmap = vi.fn(async () => ({ close() {} }));
-    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
-    vi.stubGlobal('createImageBitmap', createImageBitmap);
-    try {
-      const test = harness([], { deferWorker: true });
-      test.ready();
-      const pending = test.tile(10, 512, 340);
-      await vi.waitFor(() => expect(test.jobs).toHaveLength(1));
-      test.active.value = false;
-      const { data } = await pending;
-      expect(data).toBeInstanceOf(ArrayBuffer);
-      expect(test.failed).toEqual([]);
-      expect(createImageBitmap).not.toHaveBeenCalled();
-      test.stop();
-    } finally { vi.unstubAllGlobals(); }
+it('keeps climb on known ground when the upwind terrain stalls', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
   });
+  onTestFinished(() => timeout.mockRestore());
+  const t = await golden(true);
+  await vi.waitFor(() => expect(t.sent.some(reply => reply.path.endsWith('/100/368'))).toBe(true));
+  await tick(5_000);
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  expect(t.uploads[0]!.image.data.some((byte, i) => i % 4 === 3 && byte === 255)).toBe(true);
+  expect(t.sent.find(reply => reply.path.endsWith('/99/368'))?.bytes).toBeUndefined();
+});
 
-  it('paints a failed tile unknown and says so until the hour changes', async () => {
-    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
-    vi.stubGlobal('createImageBitmap', async (data: { data: Uint8ClampedArray }) => ({ pixels: data.data, close() {} }));
-    try {
-      const test = harness([], { workerError: true });
-      test.ready();
-      const { data } = await test.tile(10, 512, 340) as { data: { pixels: Uint8ClampedArray } };
-      expect(data.pixels[3]).toBeGreaterThan(data.pixels[4 * 3 + 3]!);
-      expect(test.failed).toEqual([true]);
-      test.frame.value = test.frames[1]!;
-      expect(test.failed).toEqual([true, false]);
-      test.stop();
-    } finally { vi.unstubAllGlobals(); }
-  });
+it('warms in Clock order, one image at a time, and swaps cached hours synchronously without weather or worker work', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a, d];
+  await tick();
+  expect(t.jobs).toHaveLength(1);
+  const selected = t.finish();
+  await tick();
+  expect(t.jobs).toHaveLength(2);
+  t.preferred.value = [...t.preferred.peek()];
+  await tick();
+  expect(t.cancel).not.toHaveBeenCalled();
+  const next = t.finish();
+  await tick();
+  const previous = t.finish();
+  await tick();
+  expect(t.load.mock.calls.map(([r]) => r.frame)).toEqual([b, c, a, d]);
+  expect(t.wind.mock.calls.flat()).toEqual(['foreground', 'background', 'background', 'background']);
+  expect(t.field.mock.calls.map(([r]) => r.priority)).toEqual(['foreground', 'foreground', ...Array(6).fill('background')]);
+  expect(t.uploads).toHaveLength(1);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c, a]), expect.any(Number), b);
+  t.frame.value = c;
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(next);
+  expect(t.cancel).toHaveBeenCalledOnce();
+  t.finish(); // The cancelled d reply cannot paint or enter the cache.
+  t.frame.value = a;
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(previous);
+  t.frame.value = b;
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(selected);
+  t.frame.value = d;
+  expect(t.mounted()).toBe(false);
+  await tick();
+  expect(t.jobs).toHaveLength(5);
+  expect(t.wind).toHaveBeenLastCalledWith('foreground');
+});
 
-  it('says Ridge didn\'t load when the hour\'s gust or stability failed', async () => {
-    const test = harness([], { fieldError: true });
-    test.ready();
-    expect((await test.tile(10, 512, 340)).data).not.toBeInstanceOf(ArrayBuffer);
-    expect(test.jobs[0]!.wind.stable.every(value => value === STABLE_LOST)).toBe(true);
-    expect(test.failed).toEqual([true]);
-    test.stop();
-  });
+it('drops superseded weather, worker images and terrain reads during a fast scrub', async () => {
+  const t = harness();
+  t.frame.value = c;
+  t.frame.value = d;
+  await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.release).toHaveBeenCalledTimes(6);
+  expect(t.dispose).toHaveBeenCalledTimes(3);
+  const stale = t.jobs[0]!;
+  let finishRead!: (value: Response) => void;
+  t.fetchImpl.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+  t.receive({ id: stale.id, read: '10/99/368' });
+  const request = t.request.mock.calls.at(-1)![0];
+  t.frame.value = b;
+  expect(request.init!.signal!.aborted).toBe(true);
+  finishRead(new Response());
+  await tick();
+  t.finish(stale, true);
+  await tick();
+  expect(t.uploads).toHaveLength(0);
+  expect(t.sent).toHaveLength(0);
+  expect(t.onFailed).not.toHaveBeenCalledWith(true);
+  const latest = t.finish();
+  await tick();
+  expect(t.uploads[0]!.image.data[0]).toBe(latest);
+});
 
-  it('asks for the tiles in view again 30 s after a failed load, and reloads the hour once', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    try {
-      let offline = true;
-      const test = harness([], { fieldError: () => offline });
-      test.ready();
-      await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
-      expect(test.loads()).toBe(2);
-      expect(test.sources).toHaveLength(1);
-      offline = false;
-      vi.advanceTimersByTime(29_999);
-      expect(test.sources).toHaveLength(1);
-      vi.advanceTimersByTime(1);
-      // setTiles makes the map ask for every tile in view again.
-      expect(test.sources).toHaveLength(2);
-      expect(test.failed).toEqual([true]);
-      await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
-      expect(test.loads()).toBe(4);
-      expect(test.failed).toEqual([true, false]);
-      test.stop();
-    } finally { vi.useRealTimers(); }
-  });
+it('reports missing terrain on HTTP or scheduler failure and releases the body', async () => {
+  const t = harness();
+  await tick();
+  const id = t.jobs[0]!.id, cancel = vi.fn();
+  t.fetchImpl.mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { status: 503 }));
+  t.receive({ id, read: '10/100/368' });
+  await tick();
+  expect(cancel).toHaveBeenCalledOnce();
+  t.request.mockImplementationOnce(() => { throw new Error('busy'); });
+  t.receive({ id, read: '10/99/368' });
+  await tick();
+  expect(t.sent).toEqual([{ id, path: '10/100/368' }, { id, path: '10/99/368' }]);
+});
 
-  it('keeps saying Ridge didn\'t load while a retry fails again', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const test = harness([], { fieldError: true });
-      test.ready();
-      await test.tile(10, 512, 340);
-      vi.advanceTimersByTime(30_000);
-      await test.tile(10, 512, 340);
-      expect(test.loads()).toBe(4);
-      expect(test.failed).toEqual([true]);
-      test.stop();
-    } finally { vi.useRealTimers(); }
-  });
+it('shows the selected image without using the foreground reserve for cached pixels', async () => {
+  const t = harness();
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit)!;
+  t.preferred.value = [b, c, d];
+  await tick(); t.finish(); await tick();
+  expect(t.uploads).toHaveLength(1);
+  expect(t.jobs).toHaveLength(1);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  held.release();
+});
 
-  it('asks again 30 s after a tile failed, and holds the notice until a retry loads whole', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
-      vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
-      let fail = true;
-      const test = harness([], { fieldError: () => fail });
-      test.ready();
-      await test.tile(10, 512, 340);
-      vi.advanceTimersByTime(30_000);
-      // The retry's load fails outright (the worker is fine; here the wind source rejects).
-      test.failWind();
-      await test.tile(10, 512, 340);
-      expect(test.failed).toEqual([true]);
-      fail = false;
-      vi.advanceTimersByTime(30_000);
-      test.healWind();
-      await test.tile(10, 512, 340);
-      expect(test.failed).toEqual([true, false]);
-      test.stop();
-    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
-  });
+it.each([1, 2])('protects the selected and nearest hours when only %i fits', async count => {
+  const t = harness();
+  t.preferred.value = [b, c, a, d];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - width * height * count)!;
+  for (let i = 0; i < count; i++) { t.finish(); await tick(); }
+  expect(t.jobs).toHaveLength(count);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c].slice(0, count)), count, b);
+  t.frame.value = d;
+  t.frame.value = b;
+  expect(t.mounted()).toBe(true);
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(1);
+  held.release();
+});
 
-  it('keeps the notice for a failed tile when an unrelated load comes back whole', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
-    vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
-    try {
-      let broken = true;
-      const test = harness([], { workerError: () => broken });
-      test.ready();
-      await test.tile(10, 512, 340);
-      vi.advanceTimersByTime(30_000);
-      broken = false;
-      // Japan is outside the loaded box: a whole load of its own.
-      await test.tile(10, 896, 404);
-      expect(test.failed).toEqual([true]);
-      test.stop();
-    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
-  });
+it('stops preparing on terrain eviction or a wind turn outside the decoded footprint', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a];
+  await tick(); t.finish(undefined, false, false); await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  t.frame.value = c;
+  t.preferred.value = [c, a, d];
+  await tick(); t.finish(); await tick();
+  expect(t.jobs[2]!.spare).toBe(64);
+  t.receive({ id: t.jobs[2]!.id, terrainReady: false }); await tick();
+  expect(t.jobs).toHaveLength(3);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c]), 1, c);
+  expect(t.onFailed).not.toHaveBeenCalledWith(true);
+});
 
-  it('drops the retry when the hour changes first', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const test = harness([], { fieldError: true });
-      test.ready();
-      await test.tile(10, 512, 340);
-      test.frame.value = test.frames[1]!;
-      const shown = test.sources.length;
-      vi.advanceTimersByTime(30_000);
-      expect(test.sources).toHaveLength(shown);
-      test.stop();
-    } finally { vi.useRealTimers(); }
-  });
+it('evicts the hour that leaves the axis before retained hours on a reversal', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - width * height * 3)!;
+  for (let i = 0; i < 3; i++) { t.finish(); await tick(); }
+  t.frame.value = c;
+  t.preferred.value = [c, d, b];
+  await tick(); t.finish(); await tick();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c, d]), 3, c);
+  expect(t.jobs).toHaveLength(4);
+  held.release();
+});
 
-  it('adds the source once the style loads when the map refuses it before', () => {
-    const test = harness([], { styleReady: false });
-    expect(test.sources).toHaveLength(0);
-    test.styleLoaded();
-    expect(test.sources).toEqual(['ridge']);
-    test.stop();
-  });
+it('keeps the selected view when a background job fails, then retries it at foreground priority on selection', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a];
+  await tick(); t.finish(); await tick();
+  t.finish(undefined, true); await tick();
+  expect(t.uploads).toHaveLength(1);
+  expect(t.onFailed).not.toHaveBeenCalledWith(true);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), expect.any(Number), b);
+  t.frame.value = c;
+  await tick();
+  expect(t.wind).toHaveBeenLastCalledWith('foreground');
+  expect(t.load.mock.calls.at(-1)![0].frame).toBe(c);
+  expect(t.mounted()).toBe(false);
+});
 
-  it('keeps unwrapped columns across the antimeridian', () => {
-    const index = { built: new Uint8Array(half).fill(255), stored: new Uint8Array(half) };
-    const u = new Float32Array([6]), v = new Float32Array([0]);
-    expect(responseTiles(index, 10, 0, 300, { u, v }).map(t => t.x)).toEqual([-1, 0]);
-  });
+it('recolours hazards without a worker job and invalidates the same hour on a new build', async () => {
+  const t = harness();
+  await tick(); t.finish(); await tick();
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(t.jobs[0]!.width * t.jobs[0]!.height);
+  expect(t.uploads.at(-1)!.image.data[7]).toBe(0);
+  t.hatches.value = true;
+  expect(t.uploads.at(-1)!.image.data[7]).toBeGreaterThan(0);
+  expect(t.jobs).toHaveLength(1);
+  expect(t.load).toHaveBeenCalledOnce();
+  const newer = fixtureBuild({ buildId: forecast.manifest.buildId.slice(0, -1) + '1' });
+  t.frame.value = c;
+  await tick();
+  const old = t.jobs.at(-1)!;
+  t.build.value = newer;
+  await tick();
+  t.finish(old); await tick();
+  expect(t.mounted()).toBe(false);
+  expect(t.uploads).toHaveLength(2);
+  expect(t.load.mock.calls.at(-1)![0].build).toBe(newer);
+  t.hatches.value = false;
+  t.finish(); await tick();
+  expect(t.uploads).toHaveLength(3);
+  expect(t.uploads.at(-1)!.image.data[7]).toBe(0);
+});
 
-  it('adds every side some lattice wind blows from, and none for light wind', () => {
-    const index = { built: new Uint8Array(half).fill(255), stored: new Uint8Array(half) };
-    const ids = (u: number[], v: number[]) => responseTiles(index, 11, 1000, 600, { u: new Float32Array(u), v: new Float32Array(v) }).map(t => `${t.x}/${t.y}`).sort();
-    expect(ids([3], [0])).toEqual(['500/300']);
-    // z11 tile 1000/600 is the north-west quarter of response tile 500/300 at 60° N, where 10 km is 258 px: winds from
-    // west, east and north reach the tiles west, east (2 px past the seam) and north.
-    expect(ids([6, -6], [0, -6])).toEqual(['499/299', '499/300', '500/299', '500/300', '501/299', '501/300'].sort());
-  });
+it('reuses a padded view, pans to a new crop and covers whole source tiles at overzoom', async () => {
+  const t = harness({ zoom: 8.49 });
+  expect(t.load).not.toHaveBeenCalled();
+  t.camera.zoom = 8.5;
+  t.fire('moveend'); await tick();
+  expect(t.jobs[0]!.z).toBe(9);
+  t.finish(); await tick();
+  t.camera.column += 0.005;
+  t.fire('moveend'); await tick();
+  expect(t.jobs).toHaveLength(1);
+  t.camera.column += 6;
+  t.fire('moveend'); await tick();
+  expect(t.mounted()).toBe(false);
+  expect(t.jobs[1]!.tiles[0]!.x).toBe(53);
+  t.camera.zoom = 15;
+  t.fire('moveend'); await tick();
+  expect(t.jobs.at(-1)!.z).toBe(11);
+  expect(t.load.mock.calls.at(-1)![0].bounds).toEqual([lon(106), tileLat(369, N10), lon(107), tileLat(368, N10)]);
+  t.camera.zoom = 8;
+  t.fire('moveend'); await tick();
+  expect(t.worker.terminate).toHaveBeenCalled();
+  expect(t.budget.used).toBe(0);
+});
+
+it('distinguishes a zoomed-out map from a view too large to paint at z9', async () => {
+  const t = harness({ zoom: 8 });
+  t.camera.aspect = 16 / 9;
+  t.camera.half = 12;
+  t.camera.zoom = 9;
+  t.fire('moveend');
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  t.camera.zoom = 8;
+  t.fire('moveend');
+  expect(t.onFailed).toHaveBeenLastCalledWith(false);
+  t.camera.half = 7.5; // 3,840 source pixels before padding
+  t.camera.zoom = 9;
+  t.fire('moveend'); await tick();
+  expect(t.jobs[0]!.width).toBeLessThanOrEqual(4096);
+});
+
+it('shrinks an overzoomed crop and reuses it across the next hour', async () => {
+  const t = harness({ zoom: 11 });
+  await tick(); t.finish(); await tick();
+  t.camera.zoom = 13;
+  t.camera.half /= 4;
+  t.fire('moveend'); await tick();
+  expect(t.jobs[1]!.width).toBeLessThan(t.jobs[0]!.width / 3);
+  t.finish(); await tick();
+  t.frame.value = c; await tick();
+  expect(t.jobs[2]!.width).toBe(t.jobs[1]!.width);
+});
+
+it('remounts the selected pixels after a delayed or replaced style, without a second job', async () => {
+  const t = harness({ style: false });
+  await tick(); const image = t.finish(); await tick();
+  expect(t.uploads).toHaveLength(0);
+  t.restyle(); t.restyle();
+  expect(t.uploads).toHaveLength(2);
+  expect(t.uploads.every(upload => upload.image.data[0] === image)).toBe(true);
+  expect(t.jobs).toHaveLength(1);
+});
+
+it.each([
+  [STATUS_VALID, STABLE_UNKNOWN], [STABLE_STRONG << STABLE_SHIFT, STABLE_STRONG],
+  [STATUS_UNAVAILABLE, STABLE_LOST], ['empty', STABLE_LOST], ['lost', STABLE_LOST], ['absent', STABLE_UNKNOWN]
+] as const)('samples stable-air flags %s alongside 50 m wind and gust', async (cloud, expected) => {
+  const t = harness({ cloud });
+  await tick();
+  const { wind } = t.jobs[0]!.tiles[0]!;
+  expect(wind.stable.every(value => value === expected)).toBe(true);
+  expect(wind.u[0]).toBeCloseTo(5 + 3 * Math.log10(5));
+  expect(wind.gust[0]).toBe(10);
+  expect(wind.night[0]).toBe(0);
+  expect(t.heights).toHaveBeenCalledWith([100], expect.any(AbortSignal));
+  t.finish(); await tick();
+  expect(t.onFailed).toHaveBeenLastCalledWith(cloud === 'lost');
+});
+
+it('retries a failed worker and partial terrain at 30 s, holding the failure until a full image arrives', async () => {
+  const t = harness();
+  await tick(); t.worker.onerror(); await tick();
+  expect(t.worker.terminate).toHaveBeenCalledOnce();
+  const rgba = t.uploads[0]!.image.data;
+  expect(rgba[3]).toBeGreaterThan(rgba[15]!);
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  await tick(29_999);
+  expect(t.jobs).toHaveLength(1);
+  await tick(1);
+  expect(t.jobs).toHaveLength(2);
+  t.finish(undefined, true); await tick();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set(), expect.any(Number), undefined);
+  await tick(30_000);
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  t.finish(); await tick();
+  expect(t.onFailed).toHaveBeenLastCalledWith(false);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), expect.any(Number), b);
+  await tick(30_000);
+  expect(t.jobs).toHaveLength(3);
+});
+
+it('drops a failed hour’s retry when the hour changes and gives unavailable wind no worker job', async () => {
+  const t = harness();
+  await tick(); t.finish(undefined, true); await tick();
+  t.load.mockResolvedValueOnce('unavailable');
+  t.frame.value = c;
+  expect(t.onFailed).toHaveBeenLastCalledWith(false);
+  await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  expect(t.release).toHaveBeenCalledTimes(4);
+  expect(t.dispose).toHaveBeenCalledTimes(2);
+  t.frame.value = d;
+  await tick(30_000);
+  expect(t.load).toHaveBeenCalledTimes(3);
+});
+
+it('ignores expired replies and tears down workers, listeners and cached images on hide and disposal', async () => {
+  const t = harness();
+  await tick();
+  vi.setSystemTime(forecast.expiresAtMs);
+  t.finish(); await tick();
+  expect(t.mounted()).toBe(false);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
+  t.frame.value = c;
+  await tick();
+  expect(t.jobs).toHaveLength(1);
+  vi.setSystemTime(Date.parse(forecast.manifest.createdAt));
+  t.frame.value = b;
+  await tick(); t.finish(); await tick();
+  expect(t.budget.used).toBeGreaterThan(0);
+  t.active.value = false;
+  expect(t.budget.used).toBe(0);
+  expect(t.mounted()).toBe(false);
+  t.preferred.value = [b, a]; t.restyle(); await tick();
+  expect(t.jobs).toHaveLength(2);
+  t.active.value = true;
+  await tick();
+  t.stop();
+  t.finish(); await tick();
+  expect(t.uploads).toHaveLength(1);
+  expect(t.listeners.size).toBe(0);
+  expect(t.budget.used).toBe(0);
+});
+
+it('selects the upwind ring for a z9 tile and respects the manifest', async () => {
+  const index = await readRidgeManifest(new Uint8Array(await manifest([[896, 404]])));
+  const tiles = responseTiles(index, 9, 448, 202, { u: new Float32Array([6]), v: new Float32Array([0]) });
+  expect(tiles.map(t => `${t.x}/${t.y}`).sort()).toEqual(['895/404', '895/405', '896/404', '896/405', '897/404', '897/405'].sort());
+  expect(tiles.find(t => t.x === 896 && t.y === 404)?.state).toBe('stored');
+  expect(tiles.find(t => t.x === 897 && t.y === 405)?.state).toBe('flat');
+});
+
+it('keeps unwrapped columns across the antimeridian', () => {
+  const index = { built: new Uint8Array(half).fill(255), stored: new Uint8Array(half) };
+  const u = new Float32Array([6]), v = new Float32Array([0]);
+  expect(responseTiles(index, 10, 0, 300, { u, v }).map(t => t.x)).toEqual([-1, 0]);
+});
+
+it('adds every side some lattice wind blows from, and none for light wind', () => {
+  const index = { built: new Uint8Array(half).fill(255), stored: new Uint8Array(half) };
+  const ids = (u: number[], v: number[]) => responseTiles(index, 11, 1000, 500, { u: new Float32Array(u), v: new Float32Array(v) }).map(t => `${t.x}/${t.y}`).sort();
+  expect(ids([3], [0])).toEqual(['500/250']);
+  // z11 tile 1000/500 is the north-west quarter of 500/250. At this latitude 8 km reaches past its east edge.
+  expect(ids([6, -6], [0, -6])).toEqual(['499/249', '499/250', '500/249', '500/250', '501/249', '501/250'].sort());
 });

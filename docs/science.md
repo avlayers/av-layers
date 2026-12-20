@@ -153,6 +153,16 @@ reconstructs an environmental profile at each DEM cell from native donors
   ([architecture](architecture.md#build-and-storage)). Legacy lossless-WebP tile
   rendering evaluates 4 quarter-pixel subsamples in Web Mercator.
 
+## Ridge lift
+
+[Client v3](research/ridge-lift.md#method) projects the forecast 50 m AGL wind
+onto the pinned terrain response, averages along a sustained rising face,
+scales by regional ruggedness and subtracts
+straight-flight sink. The [lee sweep](../apps/preview/src/features/ridge/ridge-lee.ts)
+integrates local descent and stops each wake where rising terrain meets it.
+[Field checks](research/ridge-lift.md#client-v3-checks) cover the launch and
+sheltered faces.
+
 ## Boundary-layer convergence
 
 [`convergencePass`](../packages/forecast/src/convergence.ts) publishes four

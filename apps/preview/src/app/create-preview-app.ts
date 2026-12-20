@@ -14,7 +14,6 @@ import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
 import { CLOUD_PLANE_BYTES } from '../features/lift-map/cloud-base-prep';
 import { scalarLayer } from '../layers/registry';
-import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
@@ -336,25 +335,22 @@ export function createPreviewApp(options: {
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
     }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...services.mapSource, cache: services.gustCache })), selected: () => live.point?.site() ?? live.point?.at() ?? null });
     // Ridge loads with its first pick; the painter, decoder and worker stay out of the first forecast.
-    let ridge: MapChannel | 'loading' | null = null;
+    let loading = false;
     const ridgeChannel = {
-      update(next: ChannelView) {
-        if (typeof ridge === 'object' && ridge) ridge.update(next);
-        else if (!ctx.intent().ridge) { if (view.notices.peek().ridgeFailed) writer.notices({ ridgeFailed: false }); }
-        else if (!ridge && RIDGE_BUILD && ctx.intent().ridge) {
-          ridge = 'loading';
+      update() {
+        if (live.ridge) live.ridge.update();
+        else if (!loading && ctx.intent().ridge) {
+          loading = true;
           void import('../features/ridge/ridge-install').then(({ installRidge }) => {
-            if (state.destroyed) return;
-            if (view.notices.peek().ridgeFailed) writer.notices({ ridgeFailed: false });
-            (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek(), onFailed: ridgeFailed => writer.notices({ ridgeFailed }) })).update(ctx.intent());
+            if (loading && !state.destroyed) live.ridge ??= installRidge(ctx, ops.updatePreparation, markForecastVisible);
           }, () => {
-            ridge = null;
-            if (!state.destroyed && ctx.intent().ridge) writer.notices({ ridgeFailed: true });
+            if (loading && !state.destroyed) writer.notices({ ridgeFailed: ctx.intent().ridge });
+            loading = false;
           });
         }
       },
-      clear() {},
-      destroy() { if (typeof ridge === 'object') ridge?.destroy(); }
+      clear() { loading = false; live.ridge?.clear(); },
+      destroy() { live.ridge?.destroy(); }
     } satisfies MapChannel;
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, ridgeChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
@@ -373,6 +369,7 @@ export function createPreviewApp(options: {
       live.wind?.session.preferFrames(intent.frames, intent.near);
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
+      live.ridge?.preferFrames();
       ops.updatePreparation();
     };
     live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {

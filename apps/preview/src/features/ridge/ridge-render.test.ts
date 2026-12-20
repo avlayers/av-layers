@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { STABLE_NONE, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
+import { rgba } from '../../layers/bands';
+import { scalarLayer } from '../../layers/registry';
+import { sampleStops } from '../../themes/palette';
+import { ridgeLegend } from './ridge-key';
+import { RIDGE_STOPS } from './ridge-status';
 import { renderRidgeTile, type RidgeTileAt, type RidgeWind } from './ridge-render';
-import { LATTICE, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { colourRidge, ridgePalette, LATTICE, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeTile } from './ridge-tile';
 
 const uniform = (east: number, rix = 0, relief = 300): RidgeTile => ({ x: 0, y: 0, step: 0.01, east: new Int8Array(512 * 512).fill(east * 100), north: new Int8Array(512 * 512), relief: new Float32Array(128 * 128).fill(relief), rix: new Float32Array(32 * 32).fill(rix) });
@@ -9,7 +14,18 @@ const wind = (u: number, { gust = 0, stable = STABLE_NONE, v = 0, night = 0 } = 
   const n = LATTICE * LATTICE;
   return { u: new Float32Array(n).fill(u), v: new Float32Array(n).fill(v), gust: new Float32Array(n).fill(gust), stable: new Uint8Array(n).fill(stable), night: new Uint8Array(n).fill(night) };
 };
-const ramp = new Uint8Array(1024).map((_, i) => i % 4 === 3 ? 200 : 100);
+const ramp = new Uint8Array(1024);
+for (let i = 0; i < 256; i++) sampleStops(RIDGE_STOPS, i * 5 / 255, ramp, i * 4);
+
+/** Eastward slopes in percent over half-open column ranges, about 57 m per column at z10/500/380. */
+function profile(...slopes: [number, number, number][]): RidgeTile {
+  const tile = uniform(0, 0, 700);
+  for (let row = 0; row < 512; row++) for (const [from, to, grade] of slopes) {
+    tile.east.fill(grade, row * 512 + from, row * 512 + to);
+  }
+  return tile;
+}
+
 const states = (z: number, x: number, y: number, tileAt: RidgeTileAt, w: RidgeWind) => {
   const state = new Uint8Array(TILE_PX * TILE_PX);
   renderRidgeTile(z, x, y, tileAt, w, ramp, 5, state);
@@ -19,10 +35,89 @@ const states = (z: number, x: number, y: number, tileAt: RidgeTileAt, w: RidgeWi
 const centre = (tile: ReturnType<RidgeTileAt>, w: RidgeWind) => states(10, 500, 380, () => tile, w)[256 * TILE_PX + 256];
 
 describe('renderRidgeTile', () => {
-  it('draws net climb = exp(−2 RIX) × w − 1.2 and clears sink', () => {
-    expect(centre(uniform(0.3), wind(6))).toBe(RidgeState.Climb); // 1.8 − 1.2
-    expect(centre(uniform(0.3), wind(3))).toBe(RidgeState.Clear); // 0.9 − 1.2
-    expect(centre(uniform(0.3, 0.3), wind(6))).toBe(RidgeState.Clear); // 0.99 − 1.2
+  it('clips both sides of a tile seam without moving a single hatch or wind sample', () => {
+    const width = 89, height = 53, data = new Uint8ClampedArray(width * height);
+    const image = { width, height, data }, expected = data.slice();
+    const tile = profile([0, 17, 35], [457, 487, -38], [488, 512, 32]), w = wind(7);
+    for (const [x, drawX] of [[500, -471], [501, 41]] as const) {
+      const full = renderRidgeTile(10, x, 380, () => tile, w, ramp, 5);
+      renderRidgeTile(10, x, 380, () => tile, w, ramp, 5, undefined, { image, drawX, drawY: -95 });
+      for (let row = 0; row < height; row++) {
+        const left = Math.max(0, drawX), right = Math.min(width, drawX + 512);
+        const start = (row + 95) * 512 - drawX;
+        expected.set(full.subarray(start + left, start + right), row * width + left);
+      }
+    }
+    expect(expected.some(Boolean)).toBe(true);
+    expect(data).toEqual(expected);
+  });
+
+  it('attenuates by regional ruggedness but flags only the local cliff', () => {
+    expect(centre(uniform(0.3), wind(3))).toBe(RidgeState.Clear);
+    expect(centre(uniform(0.3, 0.3), wind(6))).toBe(RidgeState.Climb);
+    expect(centre(uniform(0.3, 0.66), wind(6))).toBe(RidgeState.Clear);
+    expect(centre(uniform(0.3, 0.66), wind(7))).toBe(RidgeState.Climb);
+    const cliff = uniform(0.7);
+    cliff.north[256 * 512 + 256] = 60;
+    expect(centre(cliff, wind(6))).toBe(RidgeState.Unknown);
+  });
+
+  it('shows light net climb on the key and map, keeping the thermal colours above it', () => {
+    const tile = uniform(0.25), state = new Uint8Array(512 ** 2);
+    const image = colourRidge(renderRidgeTile(10, 500, 380, () => tile, wind(4.4), ramp, 5, state), ridgePalette(ramp, true), new Uint8ClampedArray(state.length * 4));
+    expect(state[0]).toBe(RidgeState.Climb); // 1.1 m/s up, 1 m/s sink
+    expect(image[3]).toBeGreaterThan(0);
+    expect(centre(tile, wind(4.1))).toBe(RidgeState.Clear);
+    const colour = new Uint8Array(4);
+    sampleStops(RIDGE_STOPS, 0.1, colour);
+    expect(ridgeLegend('metric', false).stops[0]!.color).toBe(rgba([...colour]));
+    expect(Math.abs(colour[3]! - image[3]!)).toBeLessThan(6);
+    for (const value of [0.6, 1, 2.5, 5]) {
+      sampleStops(RIDGE_STOPS, value, colour);
+      const thermal = new Uint8Array(4);
+      sampleStops(scalarLayer('thermal-velocity')!.stops.stone, value, thermal);
+      expect(colour).toEqual(thermal);
+    }
+  });
+
+  it('hides hazard ink while keeping exclusions, climb colours and unknown dots', () => {
+    const tile = profile([0, 512, 35], [120, 130, -40]);
+    const w = wind(6);
+    for (let k = 0; k < w.u.length; k++) {
+      if (k % LATTICE === 1) w.gust[k] = 15;
+      if (k % LATTICE === 2) w.stable[k] = STABLE_STRONG;
+      if (k % LATTICE === 3) w.gust[k] = NaN;
+    }
+    const state = new Uint8Array(TILE_PX ** 2);
+    const indices = renderRidgeTile(10, 500, 380, () => tile, w, ramp, 5, state);
+    const on = colourRidge(indices, ridgePalette(ramp, true), new Uint8ClampedArray(indices.length * 4));
+    const off = colourRidge(indices, ridgePalette(ramp, false), new Uint8ClampedArray(indices.length * 4));
+    expect([32, 64, 96, 130, 300].map(i => state[i])).toEqual([RidgeState.TooStrong, RidgeState.Stable, RidgeState.Unknown, RidgeState.Lee, RidgeState.Climb]);
+    for (const i of [32, 64, 130]) {
+      expect(on[i * 4 + 3]).toBeGreaterThan(0);
+      expect(off[i * 4 + 3]).toBe(0);
+    }
+    for (const i of [96, 300]) expect(off.slice(i * 4, i * 4 + 4)).toEqual(on.slice(i * 4, i * 4 + 4));
+    expect(ridgeLegend('metric', false).marks?.map(mark => mark.label)).toEqual(['unknown']);
+  });
+
+  it('averages a rising shoulder at Woodstock and stops before the back slope', () => {
+    // Woodstock, RRFS 2026-12-21 20Z. Launch w/U tapers over a sustained NW face.
+    const tile = uniform(0.3, 0.278), w = wind(4.28, { v: -2.3, gust: 6.5 });
+    const k = 256 * TILE_PX + 256;
+    tile.east[k] = 21; tile.north[k] = -17;
+    tile.east[k - TILE_PX - 1] = 31; tile.north[k - TILE_PX - 1] = -30;
+    tile.east[k + TILE_PX + 1] = -5; tile.north[k + TILE_PX + 1] = 6;
+    const line = states(10, 288, 391, () => tile, w);
+    expect(line[k]).toBe(RidgeState.Climb);
+    expect(line[k + TILE_PX + 1]).toBe(RidgeState.Clear);
+    tile.east[k - TILE_PX - 1] = 90;
+    expect(centre(tile, w)).toBe(RidgeState.Clear);
+  });
+
+  it('keeps an exposed face visible as wind crosses the sweep threshold', () => {
+    const tile = profile([0, 512, 19], [256, 257, 29]);
+    for (const speed of [4.16, 4.17, 4.3, 5]) expect(centre(tile, wind(speed))).toBe(RidgeState.Climb);
   });
 
   it('hatches in order: unknown, too strong, missing gust, lee, stable air, steep', () => {
@@ -41,7 +136,6 @@ describe('renderRidgeTile', () => {
     expect(centre(uniform(0.3), wind(6, { stable: STABLE_LOST }))).toBe(RidgeState.Unknown);
     expect(centre(uniform(0.3), wind(9, { stable: STABLE_LOST }))).toBe(RidgeState.Climb);
     expect(centre(uniform(-0.3), wind(5, { stable: STABLE_LOST }))).toBe(RidgeState.Lee);
-    expect(centre(uniform(0.3, 0.5), wind(6))).toBe(RidgeState.Unknown);
   });
 
   it('leaves sea, flat ground, low relief and night clear, whatever the wind', () => {
@@ -55,22 +149,118 @@ describe('renderRidgeTile', () => {
     expect(states(10, 500, 150, () => null, wind(6))[256 * TILE_PX + 256]).toBe(RidgeState.Unknown);
   });
 
-  it('carries lee downwind five times the relief, the same at every zoom', () => {
-    // Response tile 10/500/380 sinks along its west edge under a 6 m/s westerly; its pixels are about 60 m.
-    const sink = uniform(0, 0, 200);
-    for (let r = 0; r < 512; r++) for (let c = 0; c < 8; c++) sink.east[r * 512 + c] = -30;
-    const tileAt: RidgeTileAt = (x, y) => x === 500 && y === 380 ? sink : 'flat';
-    const z10 = states(10, 500, 380, tileAt, wind(6)), row = 256 * TILE_PX;
-    expect([z10[row + 4], z10[row + 12]]).toEqual([RidgeState.Lee, RidgeState.Lee]);
-    expect(z10[row + 40]).toBe(RidgeState.Clear); // beyond 1 km
-    // The same ground at z11 (pixel 8 there is pixel 4 at z10) reads the same.
-    expect(states(11, 1000, 760, tileAt, wind(6))[row + 8]).toBe(RidgeState.Lee);
+  it('filters canopy steps and confines a 30 m descent inside 700 m regional relief to its face', () => {
+    const tile = profile([8, 10, 14], [20, 26, 14], [30, 32, -27], [70, 76, 30]);
+    const line = states(10, 500, 380, () => tile, wind(9));
+    expect(line[9]).toBe(RidgeState.Clear);
+    expect(line[25]).toBe(RidgeState.Climb);
+    expect(line[31]).toBe(RidgeState.Lee);
+    expect(line[33]).toBe(RidgeState.Clear);
+    expect(line[71]).toBe(RidgeState.Climb);
   });
 
-  it('reads lee seeded in the response tile west of the map tile', () => {
-    const sink = uniform(0, 0, 200);
-    for (let r = 0; r < 512; r++) for (let c = 504; c < 512; c++) sink.east[r * 512 + c] = -30;
-    const tileAt: RidgeTileAt = (x, y) => x === 499 && y === 380 ? sink : 'flat';
-    expect(states(10, 500, 380, tileAt, wind(6))[256 * TILE_PX + 4]).toBe(RidgeState.Lee);
+  it('keeps the lower inner slope in lee until it breaks through, then discards the old wake', () => {
+    // The first face drops ~230 m. The next rises ~46 m per cell as the ceiling falls ~23 m per cell.
+    const tile = profile([40, 50, -40], [50, 62, 40], [62, 68, -16]);
+    const line = states(10, 500, 380, () => tile, wind(6));
+    expect(line[51]).toBe(RidgeState.Lee);
+    expect(line[55]).toBe(RidgeState.Lee);
+    expect(line[57]).toBe(RidgeState.Climb);
+    expect(line[67]).toBe(RidgeState.Clear);
+  });
+
+  it('starts the 1:5 decay at the foot of a shallow lee face and limits a very deep wake', () => {
+    const tile = profile([40, 54, -19], [250, 282, -100]);
+    const line = states(10, 500, 380, () => tile, wind(7));
+    expect(line[61]).toBe(RidgeState.Lee);
+    expect(line[69]).toBe(RidgeState.Clear);
+    expect(line[381]).toBe(RidgeState.Lee);
+    expect(line[393]).toBe(RidgeState.Clear);
+  });
+
+  it('preserves an oblique wake across a response tile seam and all three map zooms', () => {
+    const west = profile([504, 512, -40]), east = profile([6, 18, 30]);
+    const tileAt: RidgeTileAt = x => x === 500 ? west : x === 501 ? east : 'flat';
+    const w = wind(6, { v: 3 });
+    const overview = states(9, 250, 190, tileAt, w), native = states(10, 501, 380, tileAt, w);
+    const detail = states(11, 1002, 760, tileAt, w);
+    expect(native[3]).toBe(RidgeState.Lee);
+    expect(native[17]).toBe(RidgeState.Climb);
+    for (let col = 1; col < 35; col += 2) {
+      const expected = native[129 * 512 + col];
+      expect(overview[64 * 512 + 256 + (col >> 1)]).toBe(expected);
+      expect(detail[258 * 512 + 2 * col]).toBe(expected);
+    }
+  });
+
+  it('keeps the newer wake after a taller one expires', () => {
+    const tile = profile([40, 72, -100], [158, 170, -40], [178, 186, 30]);
+    const line = states(10, 500, 380, () => tile, wind(7));
+    expect(line[179]).toBe(RidgeState.Lee);
+    expect(line[185]).toBe(RidgeState.Climb);
+  });
+
+  it('keeps the same sweep over a turning wind at all three zooms', () => {
+    for (const [u, foot] of [[5, 12], [4.1, 28]] as const) {
+      const tile = profile([foot, 48, 35]);
+      tile.north.fill(-70);
+      for (let i = 0; i < TILE_PX; i++) tile.north.fill(0, i * TILE_PX + foot, i * TILE_PX + 48);
+      const tileAt: RidgeTileAt = x => x === 500 ? tile : 'flat';
+      for (const z of [9, 10, 11]) {
+        const scale = 2 ** (z - 10), w = wind(u), k = foot * scale;
+        // Northward component grows by 1 m/s every 64 terrain pixels.
+        for (let i = 0; i < w.v.length; i++) w.v[i] = 0.5 + Math.min(4, (i % LATTICE) / (2 * scale));
+        expect(states(z, 500 * scale, 380 * scale, tileAt, w)[k * TILE_PX + k]).toBe(RidgeState.Climb);
+      }
+    }
+  });
+
+  it('keeps the lower slope in lee when the wind turns 4° farther downwind', () => {
+    const tile = profile([56, 64, -20], [64, 72, 35]), w = wind(6);
+    tile.north.fill(30);
+    // The wind stays due east through pixel 96. At pixel 128 the turn flattens the projected drop to 0.179.
+    for (let k = 4; k < w.v.length; k += LATTICE) w.v[k] = 6 * Math.tan(4 * Math.PI / 180);
+    expect(states(10, 500, 380, () => tile, w)[64]).toBe(RidgeState.Lee);
+  });
+
+  it('never shows climb in a wake when only the wind farther downwind turns', () => {
+    const tile = profile([56, 64, -20], [64, 72, 35]), w = wind(6);
+    expect(states(10, 500, 380, () => tile, w)[64]).toBe(RidgeState.Lee);
+    // At pixel 96 the wind turns 27°. The wind over the drop is unchanged.
+    for (let k = 3; k < w.u.length; k += LATTICE) { w.u[k] = 5.35; w.v[k] = 2.72; }
+    expect(states(10, 500, 380, () => tile, w)[64]).toBe(RidgeState.Unknown);
+  });
+
+  it('keeps a weak crosswind from wrapping a z9 sweep into the opposite margin', () => {
+    const tile = uniform(0), w = wind(-5, { v: 4 });
+    tile.north.fill(30);
+    for (let k = 0; k < w.u.length; k += LATTICE) {
+      w.u[k] = 0; w.v[k] = 5;
+      w.u[k + 1] = 0.5; w.v[k + 1] = 3.8; // Too light to request terrain to the west.
+    }
+    expect(states(9, 250, 190, x => x === 502 ? 'unknown' : tile, w)[0]).toBe(RidgeState.Climb);
+  });
+
+  it('withholds climb where the wind turns across the shelter calculation', () => {
+    const west = profile([502, 512, -40]), east = profile([0, 8, 30]);
+    const w = wind(0, { v: 6 });
+    for (let i = 0; i < w.u.length; i += LATTICE) { w.u[i] = 6; w.v[i] = 0; }
+    const line = states(10, 500, 380, x => x === 499 ? west : east, w);
+    expect(line[0]).toBe(RidgeState.Unknown);
+  });
+
+  it('withholds climb when a failed upwind tile may hide a wake', () => {
+    const tile = uniform(0.3);
+    const line = states(10, 500, 380, x => x === 499 ? 'unknown' : tile, wind(6));
+    expect(line[1]).toBe(RidgeState.Unknown);
+    expect(line[200]).toBe(RidgeState.Climb);
+  });
+
+  it('still checks shelter beside a gap in the wind lattice', () => {
+    const w = wind(6), tile = profile([8, 16, -40], [16, 24, 30]);
+    w.u[4 * LATTICE + 4] = NaN;
+    const line = states(10, 500, 380, () => tile, w);
+    expect(line[17]).toBe(RidgeState.Lee);
+    expect(line[128 * 512 + 128]).toBe(RidgeState.Unknown);
   });
 });

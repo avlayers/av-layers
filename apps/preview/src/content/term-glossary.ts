@@ -39,7 +39,7 @@ export const TERMS = {
   },
   ridge: {
     label: 'Ridge',
-    plain: 'Wind pushed up a slope, at 50 m after a glider’s sink. A face behind another ridge may overstate lift; steep faces read unknown; hills under 30 m stay blank.',
+    plain: 'Net climb at 50 m above the slope. Shelter can extend past the lee hatch. Cliffs read unknown. Relief under 30 m stays blank.',
     group: 'Lift & sky'
   },
   inversion: {

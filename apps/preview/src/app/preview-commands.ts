@@ -33,6 +33,7 @@ export interface PreviewCommands {
   selectLayer(layer: 'lift' | LayerId): void;
   /** Draws Ridge in place of the chosen Field (a dock Field brings that back). */
   selectRidge(): void;
+  setRidgeHatches(ridgeHatches: boolean): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string, tone?: 'info' | 'warn'): void;
   /** Shows the map-centre reticle as a pan does, so a wind height change reads there at once; a no-op while a point is open. */

@@ -283,6 +283,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       else if (channel === 'convergenceLines') saveMore({ convergenceLines: !cur.convergenceLinesVisible });
       else if (channel !== 'lift') saveOverlays();
     },
+    setRidgeHatches(ridgeHatches) {
+      writer.intent({ ridgeHatches });
+      saveMore({ ridgeHatches });
+      ops.writeUrl('replace');
+    },
     setAscentOnly(ascentOnly) {
       writer.intent({ ascentOnly });
       ops.syncChannels();

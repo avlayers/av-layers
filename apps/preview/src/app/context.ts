@@ -55,6 +55,9 @@ interface LiveParts {
   /** Starts the terrain fallback timer once the first forecast is requested, or reveals terrain at once when none can load. */
   armTerrain?: (now?: boolean) => void;
   packs: PackWiring | null;
+  ridge?: ReturnType<typeof import('../features/ridge/ridge-install').installRidge>;
+  ridgeReady?: Set<string> | null;
+  ridgeTargets?: readonly string[];
   channels: MapChannel[];
 }
 

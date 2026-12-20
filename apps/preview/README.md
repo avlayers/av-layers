@@ -35,7 +35,11 @@ pnpm --filter @av/preview build
 - **Fields and overlays**: the Field dock above the Clock holds the active
   Field (Dry top, Climb, Convergence, or Stars), cloud and rain toggles, and
   Layers (expert Fields, isobars, convergence lines, wind style, airspace). A
-  tap on the active Field opens its key (ramp, opacity, the Field's switches). The wind column (top of lift, a ladder of
+  tap on the active Field opens its key (ramp, opacity, the Field's switches).
+  In **Layers → Ridge**, **Hazard hatching** starts off. Turn it on to see
+  strong wind, lee and inversion patterns. These hazards always suppress climb.
+  Unknown dots and launch warnings stay visible.
+  The wind column (top of lift, a ladder of
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
   holds units, themes, offline areas, Help and About. Sheets load after the
   first forecast. State persists in `av.fields.v1` and URL flags.
