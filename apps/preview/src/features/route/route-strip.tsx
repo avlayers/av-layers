@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
 import { cardHour } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
+import { attachSheetDrag } from '../../shell/sheet-drag';
+import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type SpeedMode, type Turnpoint } from './route-model';
 import { clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
@@ -219,8 +221,27 @@ export function RouteStrip(props: StripProps) {
     return () => { active = false; };
   }, [mode, WaveComp, waveRetry]);
   if (sheet !== 'peek') opened.current = sheet;
+  const stripRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    return attachSheetDrag(el, {
+      handleSelector: '.route-grip, .route-head',
+      enabled: () => !(el.ownerDocument.defaultView?.matchMedia?.('(max-height: 560px) and (orientation: landscape)').matches ?? false),
+      canStepUp: () => HEIGHTS.indexOf(sheetRef.current) < HEIGHTS.length - 1,
+      canStepDown: () => HEIGHTS.indexOf(sheetRef.current) > 0,
+      farPx: SHEET_FAR_PX,
+      onStep: (dir, steps) => {
+        const idx = HEIGHTS.indexOf(sheetRef.current);
+        const next = HEIGHTS[Math.max(0, Math.min(2, idx + (dir === 'up' ? steps : -steps)))]!;
+        if (next !== sheetRef.current) actions.sheet(next);
+      }
+    });
+  }, [actions]);
   return (
-    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet}>
+    <section ref={stripRef} id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet}>
       <Grip sheet={sheet} opened={opened.current} onSheet={actions.sheet} />
       {/* The answer rides the sheet's top edge with Undo and Close; the tools keep to its foot, so none moves as it grows. */}
       <header class="route-head">
@@ -309,36 +330,18 @@ export function RouteStrip(props: StripProps) {
 
 /** The sheet's heights, least first. */
 const HEIGHTS: readonly Sheet[] = ['peek', 'half', 'full'];
-/** A drag on the grip this far steps the sheet one height, and this far two. */
-const GRIP_PX = 24, GRIP_FAR_PX = 160;
 
 /**
- * The sheet's grip, as on the Place sheet: a tap folds the profile away or brings back the height last open, a drag up
- * or down steps one height (a long one two), and the up and down arrow keys step it.
+ * The sheet's grip, as on the Place sheet: a tap folds the profile away or brings back the height last open,
+ * drags run through the shared elastic `sheetDrag` controller on RouteStrip, and up/down arrow keys step it.
  */
 function Grip({ sheet, opened, onSheet }: { sheet: Sheet; opened: Sheet; onSheet(next: Sheet): void }) {
-  const from = useRef<{ y: number; id: number } | null>(null), dragged = useRef(false);
   const step = (by: number) => { const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!; if (next !== sheet) onSheet(next); };
   const tap = () => onSheet(sheet === 'peek' ? opened : 'peek');
   return (
     <button type="button" class="route-grip" aria-label={`Profile height: ${SHEET_WORD[sheet]}`} aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-      onPointerDown={event => {
-        dragged.current = false;
-        if (event.button !== 0) return;
-        from.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture?.(event.pointerId);
-      }}
-      onPointerUp={event => {
-        const start = from.current; from.current = null;
-        if (!start || start.id !== event.pointerId) return;
-        const dy = event.clientY - start.y, far = Math.abs(dy) >= GRIP_FAR_PX ? 2 : 1;
-        if (Math.abs(dy) < GRIP_PX) return;
-        // The click that ends a drag is not a tap.
-        dragged.current = true;
-        step(dy < 0 ? far : -far);
-      }}
-      onPointerCancel={() => { from.current = null; }}
       onKeyDown={event => { if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); } }}
-      onClick={() => { if (dragged.current) dragged.current = false; else tap(); }}>
+      onClick={tap}>
       <i aria-hidden="true" />
     </button>
   );

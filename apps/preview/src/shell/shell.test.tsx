@@ -613,24 +613,41 @@ describe('App', () => {
       expect(html, id).toContain(`id="${id}"`);
   });
 
-  it('switches the Place sheet on a tap of its grip, and takes a drag as a drag', () => {
-    const w = world(), commands = { ...w.commands, pointAction: vi.fn(), collapsePoint: vi.fn(), closePoint: vi.fn(), pointElsewhere: () => null };
-    w.store.writer.point({ open: true });
-    render(<App store={w.store} commands={commands as unknown as PreviewCommands} />, host);
-    const grip = host.querySelector<HTMLButtonElement>('.sh-grip')!;
-    grip.setPointerCapture = () => {};
-    // A tap, and a key press, are the click alone.
-    pointer(grip, 'pointerdown', { clientY: 500 }); pointer(grip, 'pointerup', { clientY: 502 }); grip.click();
-    expect(commands.pointAction).toHaveBeenCalledWith('windgram');
-    grip.click();
-    expect(commands.pointAction).toHaveBeenCalledTimes(2);
-    // A drag down closes the place, and the click a browser sends after it does nothing more.
-    pointer(grip, 'pointerdown', { clientY: 500 }); pointer(grip, 'pointerup', { clientY: 560 }); grip.click();
-    expect(commands.closePoint).toHaveBeenCalledOnce();
-    expect(commands.pointAction).toHaveBeenCalledTimes(2);
-    // Another button's press is not a grab.
-    pointer(grip, 'pointerdown', { clientY: 500, button: 2 }); pointer(grip, 'pointerup', { clientY: 560, button: 2 });
-    expect(commands.closePoint).toHaveBeenCalledOnce();
+  it('switches the Place sheet on a tap of its grip, and resists short brushes while closing on a deliberate pull', async () => {
+    const prevMM = window.matchMedia;
+    window.matchMedia = (q => ({ matches: q.includes('max-width'), media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia;
+    try {
+      const w = world(), commands = { ...w.commands, pointAction: vi.fn(), collapsePoint: vi.fn(), closePoint: vi.fn(), pointElsewhere: () => null };
+      w.store.writer.point({ open: true });
+      render(<App store={w.store} commands={commands as unknown as PreviewCommands} />, host);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const place = host.querySelector<HTMLElement>('.sh-place')!;
+      const grip = host.querySelector<HTMLButtonElement>('.sh-grip')!;
+      place.setPointerCapture = () => {};
+      place.releasePointerCapture = () => {};
+      // A tap, and a key press, are the click alone.
+      pointer(grip, 'pointerdown', { clientY: 500 }); pointer(grip, 'pointerup', { clientY: 502 }); grip.click();
+      expect(commands.pointAction).toHaveBeenCalledWith('windgram');
+      grip.click();
+      expect(commands.pointAction).toHaveBeenCalledTimes(2);
+      // A short 30 px brush down springs back and does NOT lose the place.
+      const fire = (type: string, clientY: number, button = 0) => {
+        const event = new Event(type, { bubbles: true });
+        Object.assign(event, { clientX: 0, clientY, pointerId: 1, isPrimary: true, button });
+        grip.dispatchEvent(event);
+      };
+      fire('pointerdown', 500); fire('pointermove', 530); fire('pointerup', 530);
+      expect(commands.closePoint).not.toHaveBeenCalled();
+      // A deliberate 96 px pull down closes the place.
+      fire('pointerdown', 500); fire('pointermove', 596); fire('pointerup', 596);
+      expect(commands.closePoint).toHaveBeenCalledOnce();
+      expect(commands.pointAction).toHaveBeenCalledTimes(2);
+      // Another button's press is not a grab.
+      fire('pointerdown', 500, 2); fire('pointermove', 596, 2); fire('pointerup', 596, 2);
+      expect(commands.closePoint).toHaveBeenCalledOnce();
+    } finally {
+      window.matchMedia = prevMM;
+    }
   });
 
   it('opens Help from a real button, which the ? key presses', () => {

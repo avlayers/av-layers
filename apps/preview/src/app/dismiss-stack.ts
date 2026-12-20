@@ -14,6 +14,8 @@ export interface DismissStack {
   pressOutside(target: EventTarget | null): boolean;
   /** Puts `el` on the stack until the returned call takes it off; `close` hides it. `modal`: the press that closes it does nothing else. */
   register(el: Element, close: () => void, modal?: boolean): () => void;
+  /** Drops the next synthetic click within `windowMs` (used after a drag or thumb-strip lift). */
+  suppressNextClick(windowMs?: number): void;
   readonly open: readonly HTMLDetailsElement[];
   /** The number of open layers. */
   readonly depth: number;
@@ -31,10 +33,12 @@ let current: DismissStack | null = null;
 
 /** Registers a layer on the app's stack (see `DismissStack.register`); a no-op without one. */
 export const register = (el: Element, close: () => void, modal = false): (() => void) => current?.register(el, close, modal) ?? (() => {});
+/** Drops the next click within `windowMs` via the single capture listener; a no-op without a stack. */
+export const suppressNextClick = (windowMs = 400): void => { current?.suppressNextClick(windowMs); };
 
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal, onDepth?: (depth: number) => void): DismissStack {
   let stack: Layer[] = [];
-  let closedAt = -Infinity, closedPopover = false, reported = 0, pending = false;
+  let closedAt = -Infinity, dropWindowMs = 800, closedPopover = false, reported = 0, pending = false;
   const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
   const depth = () => stack.filter(live).length;
   const changed = () => {
@@ -69,8 +73,9 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     if (popover) popover.open = false;
   }, { signal });
   const consume = (): boolean => {
-    const recent = performance.now() - closedAt < 800;
+    const recent = performance.now() - closedAt < dropWindowMs;
     closedAt = -Infinity;
+    dropWindowMs = 800;
     return recent;
   };
   const take = (layer: Layer) => { stack = stack.filter(item => item !== layer); layer.close(); changed(); };
@@ -89,11 +94,17 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
       stack = stack.filter(live);
       const open = stack.findLast(layer => layer.popover);
       closedPopover = false;
-      if (!open || inside(open, target)) { closedAt = modal ? performance.now() : -Infinity; return false; }
+      if (!open || inside(open, target)) { closedAt = modal ? performance.now() : -Infinity; dropWindowMs = 800; return false; }
       take(open);
       closedAt = performance.now();
+      dropWindowMs = 800;
       closedPopover = !modal;
       return true;
+    },
+    suppressNextClick(windowMs = 400) {
+      closedAt = performance.now();
+      dropWindowMs = windowMs;
+      closedPopover = false;
     },
     register(el, close, modal = false) {
       const layer: Layer = { el, close, modal };

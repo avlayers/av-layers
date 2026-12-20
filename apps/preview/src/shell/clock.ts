@@ -6,6 +6,7 @@ import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeli
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
 import { glyphElement } from '../ui/glyphs';
+import { CLOCK_CANCEL_UP_PX, TAPE_TAP_PX, VELOCITY_ALPHA, VELOCITY_STALE_MS, WEEK_TAP_PX } from './gesture-tokens';
 
 /** Writes that leave an equal value alone: the Clock is told the same thing many times a second while the map loads. Flags go through `toggleAttribute`, which does the same. */
 const text = (node: Element, value: string): void => { if (node.textContent !== value) node.textContent = value; };
@@ -38,13 +39,13 @@ const HALF_STEP_MS = 1.5 * HOUR_MS;
  * night folded to `NIGHT_PX`. About a winter day and a half across a phone; a summer day across one.
  */
 const DAY_PX = 18, NIGHT_PX = 6;
-const TAP_PX = 5;
+const TAP_PX = TAPE_TAP_PX;
 /** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
-const WEEK_TAP_PX = 10;
+const WEEK_TAP = WEEK_TAP_PX;
 /** A day chip this wide carries `Thu 17`; a narrower one `Th`. */
 const WIDE_CHIP_PX = 64;
 /** A touch that slides up this far before it scrubs abandons the press. */
-const CANCEL_UP_PX = 24;
+const CANCEL_UP_PX = CLOCK_CANCEL_UP_PX;
 /** The tape rests this long before the days' frames are asked for. */
 const WARM_REST_MS = 150;
 /** Wheel travel to tape travel: one mouse notch (100 px) is 28 px, about an hour and a half of daylight. */
@@ -549,13 +550,13 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   function move(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return;
     drag.moved = Math.max(drag.moved, Math.abs(event.clientX - drag.x));
-    if (drag.moved < (drag.week ? WEEK_TAP_PX : TAP_PX)) {
+    if (drag.moved < (drag.week ? WEEK_TAP : TAP_PX)) {
       // A finger that slides up off the press takes it back.
       if (event.pointerType === 'touch' && drag.y - event.clientY >= CANCEL_UP_PX) cancel(event);
       return;
     }
     const dt = Math.max(1, event.timeStamp - drag.lastT);
-    drag.v = 0.6 * drag.v + 0.4 * (event.clientX - drag.lastX) / dt;
+    drag.v = (1 - VELOCITY_ALPHA) * drag.v + VELOCITY_ALPHA * (event.clientX - drag.lastX) / dt;
     drag.lastX = event.clientX;
     drag.lastT = event.timeStamp;
     scrubTo(msAt(x(drag.ms) - (event.clientX - drag.x)));
@@ -565,7 +566,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const { moved, week: onWeek, v, lastT, x: pressX } = drag;
     drag = null;
     host.toggleAttribute('data-scrubbing', false);
-    if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
+    if (moved >= (onWeek ? WEEK_TAP : TAP_PX)) { if (event.timeStamp - lastT > VELOCITY_STALE_MS) settle(win.selectedIndex); else coast(v); return; }
     // A tap takes the day it pressed (between two chips, the one under it), not the one a sliding thumb lifts over.
     if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((pressX - at.left - at.start) / at.day)))] ?? null : null); return; }
     // A tap on the tape brings that moment under the needle; one on the outlook's hours past the map's opens that day's Windgram.

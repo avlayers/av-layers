@@ -4,18 +4,26 @@
  * finger slides sideways or reaches the strip, the pick is the strip's segment under it, like a menu. The lift commits
  * through the pill's own button, so every existing handler runs. Mouse and keys keep the pills' plain clicks.
  */
+import { suppressNextClick } from '../app/dismiss-stack';
+import {
+  GHOST_CLICK_MS,
+  STRIP_CANCEL_PX,
+  STRIP_HYSTERESIS_PX,
+  STRIP_LINGER_MS,
+  STRIP_SLIDE_PX
+} from './gesture-tokens';
 import './thumb-switch.css';
 
 /** Sideways travel that turns a tap into a slide; a rolling gloved thumb drifts less. Reaching up onto the strip also does. */
-const SLIDE_PX = 16;
+const SLIDE_PX = STRIP_SLIDE_PX;
 /** Travel past a segment edge before the pick moves, so a shaky thumb doesn't flicker it. */
-const HYSTERESIS_PX = 8;
+const HYSTERESIS_PX = STRIP_HYSTERESIS_PX;
 /** How far above or below the strip and pill the finger may stray before the strip dims to "no change". */
-const CANCEL_PX = 48;
+const CANCEL_PX = STRIP_CANCEL_PX;
 /** How long the strip stays after a lift, showing what was picked (thumb-switch.css holds it 300 ms, then fades it 150 ms). */
-export const LINGER_MS = 450;
+export const LINGER_MS = STRIP_LINGER_MS;
 /** How long after a lift the browser's own click is still dropped. */
-const DROP_MS = 400;
+const DROP_MS = GHOST_CLICK_MS;
 const PAD_PX = 3, GAP_PX = 20, EDGE_PX = 8;
 
 /** The segment under `x` on a strip whose first segment starts at `left`, keeping `hot` until `x` is clearly past its edge. */
@@ -61,7 +69,6 @@ const ALL_BUTTONS = '.wg-views > [data-point-view], .day-views > .day-view';
 export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void {
   const doc = bar.ownerDocument, win = doc.defaultView ?? window;
   let gesture: Gesture | null = null;
-  let dropArmed = false, dropUntil = 0;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
 
   const buttonsOf = (group: HTMLElement): HTMLButtonElement[] =>
@@ -151,9 +158,8 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
     end();
-    // The browser's own click follows the lift: the commit below replaces it.
-    dropArmed = true;
-    dropUntil = performance.now() + DROP_MS;
+    // The browser's own click follows the lift: route suppression through dismiss-stack.ts.
+    suppressNextClick(DROP_MS);
     if (g.dim) { clearStrip(); return; }
     const seg = g.segs[g.hot]!;
     // The bar can be rebuilt while the finger is down: commit through the live button, or not at all.
@@ -175,17 +181,9 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
     clearStrip();
   };
   const onContextMenu = (event: Event): void => { if (gesture) event.preventDefault(); };
-  /** The browser's own click after a touch on a pill: the lift already committed, so it would undo or repeat it. */
-  const onClick = (event: MouseEvent): void => {
-    if (!dropArmed || !event.isTrusted) return;
-    dropArmed = false;
-    if (performance.now() > dropUntil) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
 
   // Moves and the lift are heard on the document: a captured pill that is rebuilt mid-gesture no longer bubbles to the bar.
-  const docListeners = [['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onCancel], ['lostpointercapture', onCancel], ['click', onClick]] as const;
+  const docListeners = [['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onCancel], ['lostpointercapture', onCancel]] as const;
   bar.addEventListener('pointerdown', onDown);
   bar.addEventListener('contextmenu', onContextMenu);
   for (const [type, listener] of docListeners) doc.addEventListener(type, listener as EventListener, true);

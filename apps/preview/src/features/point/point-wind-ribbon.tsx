@@ -5,6 +5,7 @@ import { useMemo, useRef } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { SLOP_PX } from '../../shell/gesture-tokens';
 import type { Swatch } from './tier-colours';
 import { buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindCell } from './point-wind-model';
 
@@ -51,15 +52,17 @@ const ValPill = ({ text, status, hazard, swatch, row }: {
   </span>
 );
 
-export function PointWindRibbon({ store, commands, onClose }: {
+export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
   readonly onClose: () => void;
+  /** When true, mounts as a temporary quick-glance popup even while the Windgram panel is expanded. */
+  readonly quick?: boolean;
 }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const uid = useMemo(() => `pwr-${++nextUid}`, []);
   const colsRef = useRef<HTMLDivElement>(null);
-  const scrubRef = useRef<{ id: number; dirty: boolean; lastId: string | null } | null>(null);
+  const scrubRef = useRef<{ id: number; x0: number; y0: number; locked: boolean; dirty: boolean; lastId: string | null } | null>(null);
 
   const build = point.seriesBuild ?? forecast.build;
   const fallbackMs = forecast.selectedFrame && build
@@ -79,7 +82,7 @@ export function PointWindRibbon({ store, commands, onClose }: {
     site: point.site, units: intent.units, windHeight: intent.windHeight, reference: intent.reference
   }), [seriesModel, forecast.selectedFrame, selectedMs, point.card, point.site, intent.units, intent.windHeight, intent.reference]);
 
-  if (!model || !point.open || point.expanded || point.failed || point.outside) return null;
+  if (!model || !point.open || (!quick && point.expanded) || point.failed || point.outside) return null;
 
   const scrubTo = (clientX: number) => {
     const state = scrubRef.current;
@@ -130,18 +133,28 @@ export function PointWindRibbon({ store, commands, onClose }: {
           aria-valuenow={model.sliderNow} aria-valuetext={model.sliderText}
           onPointerDown={event => {
             if (event.button !== 0 || scrubRef.current) return;
-            scrubRef.current = { id: event.pointerId, dirty: false, lastId: null };
-            let captured = true;
-            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { captured = false; }
-            scrubTo(event.clientX);
-            if (!captured) commitScrub(event.pointerId);
+            scrubRef.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, locked: false, dirty: false, lastId: null };
           }}
           onPointerMove={event => {
-            if (scrubRef.current?.id !== event.pointerId) return;
-            if (!event.currentTarget.hasPointerCapture?.(event.pointerId) && (event.buttons & 1) === 0) { commitScrub(event.pointerId); return; }
+            const state = scrubRef.current;
+            if (!state || state.id !== event.pointerId) return;
+            if (!event.currentTarget.hasPointerCapture?.(event.pointerId) && (event.buttons & 1) === 0 && event.pointerType === 'mouse') { commitScrub(event.pointerId); return; }
+            if (!state.locked) {
+              const dx = event.clientX - state.x0, dy = event.clientY - state.y0;
+              if (Math.hypot(dx, dy) < SLOP_PX) return;
+              // Vertical pull yields to parent Place sheet drag instead of scrubbing hours.
+              if (Math.abs(dy) > Math.abs(dx)) { scrubRef.current = null; return; }
+              state.locked = true;
+              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture optional */ }
+            }
             scrubTo(event.clientX);
           }}
-          onPointerUp={event => { commitScrub(event.pointerId); if (event.pointerType === 'mouse') event.currentTarget.blur(); }}
+          onPointerUp={event => {
+            const state = scrubRef.current;
+            if (state?.id === event.pointerId && !state.locked) scrubTo(event.clientX);
+            commitScrub(event.pointerId);
+            if (event.pointerType === 'mouse') event.currentTarget.blur();
+          }}
           onPointerCancel={event => commitScrub(event.pointerId)}
           onLostPointerCapture={event => commitScrub(event.pointerId)}
           onKeyDown={onTrackKeyDown}>
