@@ -6339,7 +6339,7 @@
                 }
               }
             },
-            "description": "Ridge build manifest: built and stored z10 tile bitmaps"
+            "description": "AVRM 1 built and stored tile bitmaps for ridge-v2 (z10) or ridge-v3 (z11)"
           },
           "304": {
             "description": "Not modified"
@@ -6441,7 +6441,7 @@
                 }
               }
             },
-            "description": "Ridge response tile (AVRG format 2)"
+            "description": "Ridge response tile for ridge-v2 (z10, AVRG 2) or ridge-v3 (z11, AVRG 3)"
           },
           "304": {
             "description": "Not modified"

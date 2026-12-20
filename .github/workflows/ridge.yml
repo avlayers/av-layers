@@ -1,8 +1,14 @@
 name: Ridge tiles
-run-name: Ridge ${{ inputs.environment }} — ${{ inputs.scope }}
+run-name: ${{ inputs.method }} ${{ inputs.environment }} — ${{ inputs.scope }}
 on:
   workflow_dispatch:
     inputs:
+      method:
+        description: Ridge response
+        type: choice
+        options: [ridge-v2, ridge-v3]
+        default: ridge-v2
+        required: true
       environment:
         description: Storage environment
         type: choice
@@ -10,11 +16,14 @@ on:
         default: staging
         required: true
       scope:
-        description: fixtures builds the fixture sites' blocks; global builds all land
+        description: Fixture sites or global coverage
         type: choice
         options: [fixtures, global]
         default: fixtures
         required: true
+      approved_fixture:
+        description: For global v3, enter the production fixture id after API deployment, paired smoke and cost approval
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -22,7 +31,8 @@ concurrency:
   cancel-in-progress: false
 env:
   TARGET_ENV: ${{ inputs.environment }}
-  RIDGE_PY: uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python apps/batch/src/ridge/build.py
+  METHOD: ${{ inputs.method }}
+  RIDGE_PY: uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python apps/batch/src/ridge/${{ inputs.method == 'ridge-v3' && 'detail_build' || 'build' }}.py
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
@@ -34,6 +44,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       build: ${{ steps.inventory.outputs.build }}
+      shards: ${{ steps.inventory.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,10 +56,19 @@ jobs:
       - id: inventory
         env:
           SCOPE: ${{ inputs.scope }}
+          APPROVED_FIXTURE: ${{ inputs.approved_fixture }}
         run: |
-          if [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then echo "::error::fixtures builds go to staging"; exit 1; fi
-          $RIDGE_PY inventory --scope "$SCOPE" --out output/ridge-inventory.json
+          args=()
+          if [ "$METHOD" = ridge-v3 ]; then
+            if [ "$TARGET_ENV" != production ]; then echo "::error::v3 builds require production"; exit 1; fi
+            if [ "$SCOPE" = global ]; then args=(--approved-fixture "$APPROVED_FIXTURE"); fi
+          elif [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then
+            echo "::error::v2 fixtures go to staging"
+            exit 1
+          fi
+          $RIDGE_PY inventory --scope "$SCOPE" --out output/ridge-inventory.json "${args[@]}"
           echo "build=$(jq -r .build output/ridge-inventory.json)" >> "$GITHUB_OUTPUT"
+          echo "shards=$(jq -c '[range(.shards // 16)]' output/ridge-inventory.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ridge-inventory-${{ github.run_id }}
@@ -62,9 +82,10 @@ jobs:
     timeout-minutes: 300
     environment: ${{ inputs.environment }}
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.method == 'ridge-v3' }}
+      max-parallel: 16
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: ${{ fromJSON(needs.inventory.outputs.shards) }}
     env:
       SHARD: ${{ matrix.shard }}
       SHARDS: ${{ strategy.job-total }}
@@ -89,13 +110,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        # A shard with no blocks, or only flat ones, stores nothing.
-        run: if [ -d output/tiles/10 ]; then pnpm ridge upload --build "$BUILD" --dir output/tiles; fi
+        run: |
+          if [ "$METHOD" = ridge-v3 ]; then
+            pnpm ridge upload --build "$BUILD" --dir output/tiles --shard "$SHARD"
+          elif [ -d output/tiles/10 ]; then
+            pnpm ridge upload --build "$BUILD" --dir output/tiles
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ridge-shard-${{ github.run_id }}-${{ matrix.shard }}
           overwrite: true
-          path: output/tiles/shard-${{ matrix.shard }}.json
+          path: output/tiles/*.json
           if-no-files-found: error
           retention-days: 7
   manifest:
@@ -120,7 +145,7 @@ jobs:
           pattern: ridge-*-${{ github.run_id }}*
           path: output
           merge-multiple: true
-      - name: Verify every block and write the manifest
+      - name: Verify coverage and write the manifest
         run: $RIDGE_PY manifest --inventory output/ridge-inventory.json --stats output --out output/manifest/manifest.bin
       - name: Publish the manifest
         env:
