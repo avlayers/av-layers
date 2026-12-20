@@ -58,10 +58,8 @@ async function bootWorker(fetchImpl: typeof fetch, cacheNames: string[] = ['av-s
   }
 
   const swSelf = {
-    __WB_MANIFEST: [
-      { url: '/index.html', revision: 'rev-old' },
-      { url: OLD_CHUNK, revision: null }
-    ],
+    __WB_MANIFEST: [{ url: '/index.html', revision: 'rev-old' }],
+    __WB_ASSETS: [OLD_CHUNK],
     location: new URL(ORIGIN),
     clients: {
       claim: claimSpy,
@@ -140,6 +138,7 @@ describe('service worker shell() precache-first', () => {
       if (!online) throw new TypeError('offline');
       return new Response('site', { status: (input as Request).url.endsWith('/unknown') ? 404 : 200 });
     });
+    expect(precacheSpy).toHaveBeenCalledWith([{ url: '/index.html', revision: 'rev-old' }, { url: OLD_CHUNK, revision: null }]);
     precacheStore.set('/launches.html', 'directory');
     const read = (path: string) => worker.dispatchFetch(navigateRequest(path)).response;
     expect(await (await read('/launches')!).text()).toBe('site');

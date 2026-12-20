@@ -28,7 +28,9 @@ Benchmarks, offline-pack sizing, bundle caps, and render trace marks for
 
 [apps/preview/vite.config.ts](../apps/preview/vite.config.ts) caps gzip JS and
 CSS per chunk group. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints
-measured bytes vs caps (also logged in CI verify summaries). Moving a cap
+measured bytes and caps in the build log and CI summary. The full precache
+includes both shells and all their assets. The worker subtotal counts scripts
+inside that precache. Moving a cap
 requires a dedicated PR that names its reason and the measured bytes.
 
 ## Render quality and trace marks

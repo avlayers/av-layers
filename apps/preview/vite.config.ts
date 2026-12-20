@@ -182,10 +182,20 @@ function serviceWorker(base: string | undefined): Plugin {
       const dist = resolve(config.root, config.build.outDir);
       await launchesBundle(base, config, dist, files);
       const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-      const precache = [...await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
+      const precache = await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised));
+      const assets = [...files].sort().map(file => `/${file}`);
+      if (process.env.AV_BUNDLE_REPORT) {
+        let total = 0, workers = 0;
+        for (const url of [...precache.map(entry => entry.url), ...assets]) {
+          const bytes = gzipSync(await readFile(join(dist, url))).byteLength;
+          total += bytes;
+          if (/[-.]worker-[\w-]+\.js$/.test(url)) workers += bytes;
+        }
+        reportBundle([['Full precache', total], ['Precached workers', workers]]);
+      }
       await build({
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
-        define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
+        define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'self.__WB_ASSETS': JSON.stringify(assets), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
           terserOptions,
