@@ -32,6 +32,10 @@ export interface PublicationEnvironment {
 const wranglerSchema = z.object({ env: z.record(z.string(), z.object({
   name: z.string().optional(), r2_buckets: z.array(z.object({ binding: z.string(), bucket_name: z.string() })).optional() })).optional() });
 const workerDeploymentSchema = z.object({ versions: z.array(z.object({ version_id: z.string().min(1), percentage: z.number() })) });
+const workerVersionSchema = z.object({
+  id: z.string(),
+  resources: z.object({ bindings: z.array(z.object({ type: z.string(), name: z.string().optional(), text: z.string().optional() })) })
+});
 const pagesDeployment = z.object({
   id: z.string().regex(/^[\w-]+$/), environment: z.string(),
   deployment_trigger: z.object({ metadata: z.object({ commit_message: z.string().optional() }) }),
@@ -154,18 +158,21 @@ export async function verifyPagesRevision(options: RetryOptions & {
 /** Wrangler's text for a Worker with no deployment yet, or one not created yet (Cloudflare error 10007). */
 const FIRST_DEPLOY = /has no deployments|\[code: 10007\]|does not exist on your account/;
 
+// The JSON starts a line. A pnpm warning before it can carry braces mid-line.
+function wranglerJson(output: string): unknown {
+  const start = output.search(/^\{/m);
+  try { return start < 0 ? null : JSON.parse(output.slice(start)); }
+  catch { return null; }
+}
+
 /**
  * The live Worker from `wrangler deployments status --json`: the version taking all traffic, a first deploy when the
  * Worker has none or does not exist yet, else unknown (split traffic or unreadable output).
  */
 export function liveWorker(output: string): LiveWorker {
   if (FIRST_DEPLOY.test(output)) return 'first-deploy';
-  // The JSON starts a line; a pnpm warning before it can carry braces mid-line.
-  const start = output.search(/^\{/m);
-  try {
-    const { versions } = workerDeploymentSchema.parse(JSON.parse(output.slice(start < 0 ? output.length : start)));
-    return versions.length === 1 && versions[0]!.percentage === 100 ? { version: versions[0]!.version_id } : 'unknown';
-  } catch { return 'unknown'; }
+  const versions = workerDeploymentSchema.safeParse(wranglerJson(output)).data?.versions;
+  return versions?.length === 1 && versions[0]!.percentage === 100 ? { version: versions[0]!.version_id } : 'unknown';
 }
 
 /** The Worker before a deploy: the version taking all traffic, none yet (a first deploy), or unreadable. */
@@ -266,7 +273,7 @@ interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
   deploy(): Promise<string>;
   pages(): Promise<Pages>;
   revision(): Promise<string>;
-  workerRevision(): Promise<string | undefined>;
+  workerVersion(version: string): Promise<string>;
   compatible(revision: string, local: boolean): Promise<void>;
   promote(): Promise<void>;
   verifyPages(revision: string): Promise<void>;
@@ -361,12 +368,16 @@ export async function deployPair(environment: Environment, revision: string, ste
         await owned(prior.id, worker);
         try { candidate = await steps.deploy(); }
         catch (error) {
-          // Wrangler can lose its version line after promotion. Bind the served marker to a stable single live version.
+          // An edge can still serve our /healthz after a successor takes traffic. Check the version's own marker.
           const live = await steps.live();
           if (sameWorker(worker, live)) throw error;
           if (typeof live !== 'object') throw new Error('Cannot confirm promoted Worker version', { cause: error });
           await retryProbe('Reconcile Worker', async () => {
-            if (await steps.workerRevision() !== revision) throw new Error('Cannot confirm Worker deployment marker', { cause: error });
+            const version = workerVersionSchema.safeParse(wranglerJson(await steps.workerVersion(live.version))).data;
+            const markers = version?.resources.bindings.filter(binding => binding.name === 'AV_DEPLOYMENT_ID');
+            if (version?.id !== live.version || markers?.length !== 1 || markers[0]!.type !== 'plain_text' || markers[0]!.text !== revision) {
+              throw new Error('Cannot confirm Worker deployment marker', { cause: error });
+            }
           }, steps.retry);
           await checkLive(prior.id, live);
           candidate = live.version;
@@ -587,7 +598,7 @@ export async function runOperation(command: string): Promise<void> {
   const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
     pages: () => verifyPagesProduction(cloud),
-    workerRevision: async () => (await apiHealth(new URL(cloud.apiBaseUrl), { retries: 0 })).deploymentId,
+    workerVersion: version => wrangler(['versions', 'view', version, '--json'], true),
     revision: async () => {
       const response = await fetch(pages.url, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
       const marker = /name="build-deployment" content="([^"]+)"/.exec(new TextDecoder().decode(await readResponseBytes(response)))?.[1];
