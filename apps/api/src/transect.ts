@@ -81,18 +81,18 @@ function sampleStations(points: readonly Pt[], count: number): { stations: Stati
   const clean: Pt[] = [points[0]!];
   for (let i = 1; i < points.length; i++) if (distM(clean[clean.length - 1]!, points[i]!) > 0) clean.push(points[i]!);
   if (clean.length < 2) fail(400, 'invalid-query', 'Transect points must span a positive distance');
-  const cum = [0], brg: number[] = [];
-  for (let i = 1; i < clean.length; i++) {
-    cum.push(cum[i - 1]! + distM(clean[i - 1]!, clean[i]!));
-    brg.push(bearingDeg(clean[i - 1]!, clean[i]!));
-  }
+  const cum = [0];
+  for (let i = 1; i < clean.length; i++) cum.push(cum[i - 1]! + distM(clean[i - 1]!, clean[i]!));
   const lengthM = cum[cum.length - 1]!;
   const stations: Station[] = [];
   for (let i = 0, leg = 0; i < count; i++) {
     const d = i === count - 1 ? lengthM : lengthM * i / (count - 1);
     while (leg < clean.length - 2 && d > cum[leg + 1]!) leg++;
-    const seg = cum[leg + 1]! - cum[leg]!, at = slerp(clean[leg]!, clean[leg + 1]!, seg > 0 ? Math.min(1, Math.max(0, (d - cum[leg]!) / seg)) : 0);
-    stations.push({ distanceM: rnd(d, 10), lat: rnd(at.lat, 1e5), lon: rnd(at.lon, 1e5), bearingDeg: rnd(brg[leg] ?? 0, 10) % 360 });
+    const from = clean[leg]!, to = clean[leg + 1]!, end = cum[leg + 1]!;
+    const at = d === end ? to : slerp(from, to, (d - cum[leg]!) / (end - cum[leg]!));
+    // At a turnpoint retain the incoming leg, reversing the bearing back to its start.
+    const tangent = d === end ? (bearingDeg(to, from) + 180) % 360 : bearingDeg(at, to);
+    stations.push({ distanceM: rnd(d, 10), lat: rnd(at.lat, 1e5), lon: rnd(at.lon, 1e5), bearingDeg: rnd(tangent, 10) % 360 });
   }
   return { stations, lengthM: rnd(lengthM, 10) };
 }
