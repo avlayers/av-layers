@@ -337,7 +337,7 @@ export function surfaceReadout(values: PointCardValues, siteObj: NonNullable<Poi
 function ribbonWave(cells: readonly PointWindCell[], surfaceMode: boolean, plotWidth: number, plotHeight: number) {
   return buildDualWave(cells.map(c => ({
     validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
-    hi: surfaceMode ? (c.gustMps ?? c.sfcMps) : c.skyMps, lo: c.sfcMps,
+    hi: surfaceMode ? c.gustMps : c.skyMps, lo: c.sfcMps,
     hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
   })), plotWidth, plotHeight);
 }
@@ -504,7 +504,7 @@ export function buildAmbientHorizonSeries(input: {
     const loaded = byId.get(item.frame.id);
     if (!loaded) return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi: null, lo: null, hiHaz: false, loHaz: false };
     const values = valuesFor(loaded);
-    const lo = values.windMps, hi = values.gustMps ?? lo;
+    const lo = values.windMps, hi = values.gustMps;
     const { sfcHazard: loHaz, gustHazard: hiHaz } = surfaceHazards(lo, values.windFromDeg, hi, values.launchGustKmh, leeSide(siteObj, values.aloft), siteObj);
     return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi, lo, hiHaz, loHaz };
   });

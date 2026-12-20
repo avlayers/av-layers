@@ -156,6 +156,23 @@ describe('buildWindRungs', () => {
 });
 
 describe('day-wind ribbon model', () => {
+  it.each([
+    { gusts: [13, null, 13], segments: 2 },
+    { gusts: [null, null, null], segments: 0 },
+    { gusts: [null, 13, null], segments: 1 }
+  ])('leaves gaps for $gusts without breaking the sustained wind line', ({ gusts, segments }) => {
+    const build = hourlyBuild([13, 14, 15]);
+    const frames = build.manifest.frames.map((f, i) => makeFrame(f.id, f.validTime, { u10: 0, v10: 2, gustMps: gusts[i]! }));
+    const input = { build, series: { layers: [], frames }, dayKey: '2026-07-15', timeZone: 'UTC' };
+    const ribbon = buildPointWindRibbonSeries({ ...input, reference: 'agl', windHeight: 'surface', units: 'metric' })!;
+    const ambient = buildAmbientHorizonSeries(input)!;
+    expect(ribbon.cells.map(cell => cell.gustMps)).toEqual(gusts);
+    expect(ribbon.hiSegments).toHaveLength(segments);
+    expect(ambient.gustSegments).toHaveLength(segments);
+    expect(ribbon.loSegments).toHaveLength(1);
+    expect(ambient.sfcSegments).toHaveLength(1);
+  });
+
   it('locks surface wind over surface gusts across all altitudes and suppresses calm (< 2.5 kt) flow arrows', () => {
     const build = hourlyBuild();
     const frames = build.manifest.frames.map((f, idx) =>
