@@ -32,10 +32,10 @@ pnpm --filter @av/preview build
 
 ## Core interactions
 
-- **Fields and overlays**. The dock above the Clock holds Ridge, Dry climb,
+- **Fields and overlays**. The dock above the Clock holds Dry top, Ridge,
   Convergence, Stars, the cloud and rain toggles, and Layers. Layers holds all
-  Fields, isobars, convergence lines, wind style and airspace. Choose Dry top
-  there or press `L`. Tap the active Field to open its key.
+  Fields, isobars, convergence lines, wind style and airspace. Choose Dry climb
+  there or press `T`. Tap the active Field to open its key.
   Hover and the touch reticle read Ridge net climb from the displayed cell.
   The cell still reads too strong, lee, inversion or unknown even with hatching off.
   In the Ridge key, **Hazard hatching** starts off. Turn it on to see

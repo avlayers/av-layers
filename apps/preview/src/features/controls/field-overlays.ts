@@ -2,15 +2,15 @@ import type { LayerId } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
 
-const DOCK_LAYERS = ['thermal-velocity', 'bl-convergence', 'star-rating'] as const;
+const DOCK_LAYERS = ['bl-convergence', 'star-rating'] as const;
 const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl'] as const;
 /** Ridge keeps the underlying Field's preferences. Dock order is independent of the saved Field. */
-const START_FIELDS = ['lift', ...DOCK_LAYERS] as const;
+const START_FIELDS = ['lift', 'thermal-velocity', ...DOCK_LAYERS] as const;
 type StartField = (typeof START_FIELDS)[number];
 const FIELDS = [...START_FIELDS, ...EXTRA_LAYERS] as const satisfies readonly ('lift' | LayerId)[];
 export type Field = (typeof FIELDS)[number];
-export const ROW_FIELDS = [RIDGE_BUILD ? 'ridge' : 'lift', ...DOCK_LAYERS] as const;
-export const LAYER_FIELDS = RIDGE_BUILD ? [...ROW_FIELDS, ...EXTRA_LAYERS, 'lift'] as const : FIELDS;
+export const ROW_FIELDS = ['lift', RIDGE_BUILD ? 'ridge' : 'thermal-velocity', ...DOCK_LAYERS] as const;
+export const LAYER_FIELDS = RIDGE_BUILD ? [...ROW_FIELDS, 'thermal-velocity', ...EXTRA_LAYERS] as const : FIELDS;
 
 /** The row toggles a Field remembers. */
 export interface OverlaySet {
@@ -74,7 +74,7 @@ export const asStartField = (value: unknown): StartField | null => START_FIELDS.
 export const convergenceLayer = (terrainWave: boolean): LayerId => terrainWave ? ALL_MOTION_LAYER : 'bl-convergence';
 /** Other scalar layers the dock can prepare. Ridge prepares its own terrain on selection. */
 export const otherRowLayers = (shown: Field | null, terrainWave: boolean): LayerId[] =>
-  DOCK_LAYERS.flatMap(field => field === shown ? [] : [field === 'bl-convergence' ? convergenceLayer(terrainWave) : field]);
+  ROW_FIELDS.flatMap(field => field === 'lift' || field === 'ridge' || field === shown ? [] : [field === 'bl-convergence' ? convergenceLayer(terrainWave) : field]);
 
 const flags = <T extends object>(value: unknown, base: T): T => {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};

@@ -50,7 +50,7 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { glyph: 'peek', name: 'Hide Field', keys: 'H', keyed: true },
     channel('clouds'), channel('rain'),
     { glyph: 'field', name: 'Layers' },
-    ...ROW_FIELDS.includes('lift') ? [] : [fieldRow('lift')],
+    ...ROW_FIELDS.includes('thermal-velocity') ? [] : [fieldRow('thermal-velocity')],
     channel('isobars'), channel('convergenceLines'),
     ...AIRSPACE_TAG ? [{ glyph: 'airspace', name: 'Airspace', keys: 'Z' } as const] : [],
     { glyph: 'ascent', name: 'Ascent only', keys: 'S' }

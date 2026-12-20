@@ -6,6 +6,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { createDismissStack } from '../app/dismiss-stack';
 import type { PreviewCommands } from '../app/preview-commands';
 import { createStartup } from '../app/startup';
+import { otherRowLayers } from '../features/controls/field-overlays';
 import { layerOptions } from '../features/forecast/forecast-model';
 import { reticleParts } from '../features/lift-map/map-reticle';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../stores/app-store';
@@ -50,15 +51,24 @@ describe('FieldDock', () => {
     return { onKey, onLayers, field: (id: string) => host.querySelector<HTMLButtonElement>(`[data-field="${id}"]`)! };
   };
 
-  it('puts Ridge first and shows Dry top on Layers until the pilot picks another Field', () => {
-    const w = world(), dock = mount(w);
+  it('keeps Dry top, Ridge and Convergence in thumb reach and warms only the other dock scalars', () => {
+    const w = world(['usable-lift-agl', 'bl-convergence', 'star-rating']), dock = mount(w);
     expect([...host.querySelectorAll<HTMLElement>('#layer-picker button')].map(el => el.dataset.field))
-      .toEqual(['ridge', 'thermal-velocity', 'bl-convergence', 'star-rating']);
-    expect(host.querySelector('#layers-open[aria-pressed="true"]')?.getAttribute('aria-label')).toBe('Layers · Dry top');
+      .toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating']);
+    expect(otherRowLayers('lift', true)).toEqual(['bl-w', 'star-rating']);
+    expect(dock.field('lift').getAttribute('aria-keyshortcuts')).toBe('L');
+    dock.field('lift').click();
+    expect(dock.onKey).toHaveBeenCalledOnce();
     dock.field('ridge').click();
     expect(w.commands.selectRidge).toHaveBeenCalledOnce();
-    dock.field('thermal-velocity').click();
-    expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
+    dock.field('bl-convergence').click();
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('bl-convergence');
+  });
+
+  it('shows a saved Dry climb on Layers', () => {
+    mount(world(undefined, { requestedLayer: 'thermal-velocity', customLayer: 'thermal-velocity' }));
+    expect(host.querySelector('#layers-open[aria-pressed="true"]')?.getAttribute('aria-label')).toBe('Layers · Dry climb');
+    expect(host.querySelector('#layer-picker [aria-pressed="true"]')).toBeNull();
   });
 
   it('opens the Ridge key without also selecting the retained scalar Field', () => {
@@ -103,7 +113,7 @@ describe('FieldDock', () => {
 
   it('names a Field on a long press without choosing it, and the next plain click still chooses', () => {
     vi.useFakeTimers();
-    const w = world(), dock = mount(w), target = dock.field('thermal-velocity');
+    const w = world(undefined, { requestedLayer: 'thermal-velocity' }), dock = mount(w), target = dock.field('lift');
     pointer(target, 'pointerdown');
     vi.advanceTimersByTime(600);
     expect(w.commands.hint).toHaveBeenCalledOnce();
@@ -115,7 +125,7 @@ describe('FieldDock', () => {
     pointer(target, 'pointerup');
     pointer(target, 'pointerdown', { pointerType: 'mouse' });
     target.click();
-    expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('lift');
   });
 
   it('dims a Field the model lacks and says why once it is chosen', () => {
@@ -469,9 +479,8 @@ describe('sheets', () => {
     const w = world(), opener = document.createElement('button'), onClose = vi.fn(() => render(null, host));
     document.body.append(opener); opener.focus();
     render(<HelpSheet onClose={onClose} />, host);
-    await flush();
-    const sheet = host.querySelector<HTMLElement>('#help-sheet, .sh-sheet')!;
-    expect(document.activeElement).toBe(sheet);
+    const sheet = host.querySelector<HTMLElement>('#help-sheet')!;
+    await vi.waitFor(() => expect(document.activeElement).toBe(sheet), { interval: 5 });
     expect(sheet.getAttribute('aria-modal')).toBe('true');
     expect(stack.pressOutside(sheet.querySelector('h2'))).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
@@ -556,8 +565,8 @@ describe('sheets', () => {
     const helpTerms = helpSheet.querySelector<HTMLElement>('.sh-help-terms')!;
     expect(helpTerms.textContent).toContain('Dry top');
     const fields = helpSheet.querySelector('[aria-label="Fields"]')!;
-    expect(fields.querySelector('b')!.textContent).toBe('Ridge');
-    expect([...fields.querySelectorAll('.sh-help-row')].find(row => row.querySelector('b')?.textContent === 'Dry top')?.querySelector('kbd')?.textContent).toBe('L');
+    expect([...fields.querySelectorAll('b')].slice(0, 3).map(b => b.textContent)).toEqual(['Dry top', 'Ridge', 'Convergence']);
+    expect([...fields.querySelectorAll('.sh-help-row')].find(row => row.querySelector('b')?.textContent === 'Dry climb')?.querySelector('kbd')?.textContent).toBe('T');
     helpSwitch.style.display = 'none';
     helpTerms.style.display = 'none';
     expect(tab({ shiftKey: true }).defaultPrevented).toBe(true);
@@ -631,19 +640,19 @@ describe('sheets', () => {
     expect(onHelp).toHaveBeenCalledOnce();
   });
 
-  it('keeps the dock order in Layers and gives Dry top the last tile, L and its key', () => {
+  it('keeps the dock order in Layers and gives Dry climb its tile, T and key', () => {
     const w = world(undefined, { ridge: true }), onKey = vi.fn(), onClose = vi.fn();
     const show = () => render(<LayersSheet store={w.store} commands={w.as} onClose={onClose} onKey={onKey} />, host);
     show();
     const tiles = [...host.querySelectorAll<HTMLButtonElement>('.layers-tile')];
-    expect(tiles.map(tile => tile.dataset.field)).toEqual(['ridge', 'thermal-velocity', 'bl-convergence', 'star-rating', 'cape-jkg', 'surface-lcl-msl', 'lift']);
-    expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[0]]);
-    const dry = tiles.at(-1)!;
-    expect(dry.getAttribute('aria-keyshortcuts')).toBe('L');
+    expect(tiles.map(tile => tile.dataset.field)).toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating', 'thermal-velocity', 'cape-jkg', 'surface-lcl-msl']);
+    expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[1]]);
+    const dry = tiles[4]!;
+    expect(dry.getAttribute('aria-keyshortcuts')).toBe('T');
     dry.click();
-    expect(w.commands.selectLayer).toHaveBeenCalledWith('lift');
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
     expect(onClose).toHaveBeenCalledOnce();
-    w.store.writer.intent({ ridge: false });
+    w.store.writer.intent({ ridge: false, requestedLayer: 'thermal-velocity', customLayer: 'thermal-velocity' });
     show();
     dry.click();
     expect(onKey).toHaveBeenCalledOnce();
