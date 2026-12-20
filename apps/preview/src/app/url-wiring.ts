@@ -16,6 +16,11 @@ import { spotCameraTarget } from '../features/map/spot-camera';
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
   let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
+  function clearPendingSite(): void {
+    state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+  }
+  // Startup uses the same site object for the reserved card and the pending request.
+  const reserved = (site: GeoPoint) => state.pendingSite === site && ctx.store.view.point.peek().at === site;
   function currentView(): PreviewViewState {
     if (packsOpen.peek()) return { kind: 'packs' };
     const glideView = live.glide?.viewState?.();
@@ -31,36 +36,36 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         ...(ctx.store.view.point.value.full ? { full: true } : {})
       };
     }
+    if (state.pendingSite && reserved(state.pendingSite)) return { kind: 'point', at: state.pendingSite, mode: 'card' };
     return { kind: 'map' };
   }
   async function openSite(site: GeoPoint): Promise<void> {
     await live.camera?.zoneReady;
     if (ctx.aborted() || state.pendingSite !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
     const view = state.pendingPointView;
-    state.pendingSite = null;
-    state.pendingPointView = null;
     ops.syncTimeZone(site);
     // A site that lands while downloading is dropped: the download view opens no forecast over itself.
-    if (packsOpen.peek()) { state.arriving = false; return; }
+    if (packsOpen.peek()) { clearPendingSite(); return; }
     const push = state.arriving;
-    if (state.arriving) {
-      state.arriving = false;
-      pinShownHour(ctx);
-    }
+    if (push) pinShownHour(ctx);
+    if (reserved(site) && ctx.store.view.point.peek().failed) writer.point({ busy: true, failed: false });
     await new Promise<void>(resolve => {
       void live.point!.open(site, view?.mode ?? 'card', () => {
+        if (state.pendingSite !== site) return resolve();
+        clearPendingSite();
         if (view?.full) writer.point({ full: true });
         if (view?.windOpen) writer.point({ windOpen: true });
         resolve();
       }, { push }).then(resolve, resolve);
     });
+    if (!ctx.aborted() && reserved(site)) writer.point({ busy: false, failed: true });
   }
   return {
     openPendingSite() {
       const site = state.pendingSite;
-      if (!site) return opening?.promise ?? Promise.resolve();
+      if (!site) return Promise.resolve();
       if (ctx.forecast().expired && ctx.store.view.point.value.open && !live.point?.at()) {
-        state.pendingSite = null; state.pendingPointView = null;
+        clearPendingSite();
         live.point?.close();
         return Promise.resolve();
       }
@@ -154,6 +159,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (targetKind !== 'packs' && packsOpen.peek()) live.packs?.escape();
         if (!targetRoute) live.route?.restore(null, false);
 
+        if (!shownAt && state.pendingSite && live.point?.isOpen()) live.point.close();
         if (targetPoint) {
           if (keepingSamePoint) {
             if (targetPointMode === 'card') live.point?.collapse?.();
@@ -162,7 +168,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
               if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
-            state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+            clearPendingSite();
           } else {
             if (shownAt && !samePoint(shownAt, targetPoint)) live.point?.close();
             state.pendingSite = targetPoint;
@@ -171,7 +177,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           }
         } else {
           if (shownAt && (avView !== null || !outlook || shownSite !== null)) live.point?.close();
-          state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+          clearPendingSite();
         }
 
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });

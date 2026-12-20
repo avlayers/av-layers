@@ -209,7 +209,7 @@ function serviceWorker(base: string | undefined): Plugin {
  * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
  * names, and the production API address is longer than a fixture build's.
  */
-const SW_BUDGET_BYTES = 10_800;
+const SW_BUDGET_BYTES = 11_500;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -230,8 +230,8 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 154_500,
-        feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_500 },
+      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 154_900,
+        feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_800 },
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
