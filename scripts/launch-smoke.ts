@@ -202,6 +202,11 @@ export async function checkLaunches(page: Page, base: string) {
   await cards.click();
   await page.waitForURL('**/launches/mx-jalisco-yelapa-tapita*');
   await forecast(page);
+  const terrain = page.getByLabel('Terrain', { exact: true });
+  await terrain.click();
+  const model = page.locator('#launch-terrain .term-tip-trigger');
+  assert.ok(await model.evaluate(el => el.scrollWidth <= el.clientWidth), 'Model ground overlaps the MSL value');
+  await terrain.click();
   if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await checkLaunchTouch(page);
   await page.goto(`${base}/launches/@20.50000,-105.40000?model=gfs`);
   await forecast(page);

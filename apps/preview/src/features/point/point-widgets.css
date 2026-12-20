@@ -114,8 +114,8 @@
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 0.66rem; line-height: 1.35; }
 
   .ceiling-button { min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-  .ceiling-terrain summary { width: 24px; height: 18px; border-radius: 6px; }
-  .ceiling-terrain[open] summary { color: var(--av-accent-on); background: var(--av-accent); }
+  .ceiling-terrain > summary { width: 24px; height: 18px; border-radius: 6px; }
+  .ceiling-terrain[open] > summary { color: var(--av-accent-on); background: var(--av-accent); }
   .ceiling-levels { top: calc(100% + 6px); left: 0; width: max-content; max-width: calc(100vw - 24px); }
   .ceiling-levels table { border-collapse: collapse; font-size: var(--av-text-lg); font-variant-numeric: tabular-nums; font-weight: 700; }
   .ceiling-levels :is(th, td) { text-align: right; white-space: nowrap; padding: min(6px, 1dvh) 10px; border: 0; }
