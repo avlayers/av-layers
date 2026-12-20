@@ -47,9 +47,10 @@ patched `minimatch` override.
 - **Offline fallback**: [the worker](../../apps/preview/src/sw/held.ts) tries
   discovery online for 3 s with held runs, or 10 s for a download in progress.
   After a short discovery timeout the next request tries online again. A long
-  timeout, a stored terrain tile stall or a network error puts the host on
-  device copies for 30 s. A 429 uses `Retry-After` when available. A 5xx
-  falls back for that request. Missing run data goes to the network.
+  discovery timeout, a stall fetching finer terrain above a stored tile, or a
+  network error triggers a 30 s cooldown for that host. A 429 uses `Retry-After`
+  or defaults to 30 s. A 5xx falls back for that request. Missing run data
+  goes to the network.
 - **Run selection**: each model serves the newest run held by all packs of that
   model (or the run most packs hold), keeping that run beside each pack's newest.
 - **404 & launch pages**: `/404.html` makes Cloudflare Pages return 404 for
