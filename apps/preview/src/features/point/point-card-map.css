@@ -5,7 +5,7 @@
   }
   /* Share the spare width between glyphs, keeping the imperial climb legible. */
   .point-line:has(.point-ridge) { overflow: visible; container-type: inline-size; gap: 3px; }
-  .point-line:has(.point-ridge) .point-line-lead { flex: 0 1000 36px; min-width: 16px; }
+  .point-line:has(.point-ridge, .point-sheared) .point-line-lead { flex: 0 1000 36px; min-width: 16px; }
   .point-line:has(.point-ridge):has(.point-sheared) .tier-pill { font-size: min(0.74rem, 6.25cqi); }
   .point-ridge { position: relative; flex: 0 1000 40px; min-width: 23px; }
   .point-ridge summary { display: grid; place-items: center; cursor: pointer; }
