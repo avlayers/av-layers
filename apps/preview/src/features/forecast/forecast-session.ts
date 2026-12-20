@@ -158,7 +158,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     return api.rollbacks.isWithdrawn(manifest.model, manifest.buildId);
   }
   function withDevice<T>(request: Promise<T>) {
-    const stored = deviceWithdrawals()?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
+    const stored = deviceWithdrawals(() => import('../packs/held-parent'))?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
     return stored ? Promise.all([request, stored]).then(([result]) => result) : request;
   }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */

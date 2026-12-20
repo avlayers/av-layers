@@ -17,8 +17,8 @@ export function withoutPackWorker(): boolean {
 }
 
 /** A pack can retain a withdrawal after the worker loses its catalog. */
-export function deviceWithdrawals() {
-  if (hasPacks() && packsSupported()) return import('./held-parent').then(async ({ openPackStore, deviceDecisions }) => {
+export function deviceWithdrawals(load: () => Promise<Pick<typeof import('./pack-store'), 'deviceDecisions' | 'openPackStore'>>) {
+  if (hasPacks() && packsSupported()) return load().then(async ({ openPackStore, deviceDecisions }) => {
     const db = await openPackStore();
     try { return await deviceDecisions(db); }
     finally { db.close(); }
