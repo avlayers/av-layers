@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDismissStack } from '../app/dismiss-stack';
 import { LINGER_MS, pickAt, placeStrip, thumbSwitches } from './thumb-switch';
 
 describe('pickAt', () => {
@@ -82,7 +83,10 @@ describe('thumbSwitches', () => {
     layer = document.createElement('div');
     sheet.append(bar, layer);
     document.body.replaceChildren(sheet);
+    const controller = new AbortController();
+    createDismissStack(document, controller.signal);
     undo = thumbSwitches(bar, layer);
+    return () => controller.abort();
   });
   afterEach(() => { undo(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -123,6 +127,16 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, METEOGRAM_X);
     pointer('pointerup', document, METEOGRAM_X);
     expect(clicks).toEqual(['Meteogram']);
+  });
+
+  it('commits Windgram on lift and drops the trailing click on Meteogram', () => {
+    press('Windgram').setAttribute('aria-pressed', 'false');
+    press('Meteogram').setAttribute('aria-pressed', 'true');
+    pointer('pointerdown', press('Meteogram'), 290);
+    pointer('pointermove', document, 60, STRIP_Y);
+    pointer('pointerup', document, 60, STRIP_Y);
+    press('Meteogram').click();
+    expect(clicks).toEqual(['Windgram']);
   });
 
   it('leaves the height button a plain tap', () => {

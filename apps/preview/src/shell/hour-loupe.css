@@ -27,10 +27,6 @@
   .hour-loupe[data-at="ribbon"] {
     bottom: calc(var(--av-clock-height) + 150px);
   }
-  .hour-loupe[data-at="chart"] {
-    bottom: auto;
-    top: max(76px, calc(env(safe-area-inset-top) + 64px));
-  }
   .hour-loupe-sky {
     display: grid;
     place-items: center;
