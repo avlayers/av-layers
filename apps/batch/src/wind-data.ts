@@ -502,18 +502,15 @@ function belowWindColumn(column: ReturnType<typeof normalizedWindColumn>, height
   return column.levels[j + 1] != null && a.u === column.surface.u && a.v === column.surface.v;
 }
 
-/** One scratch overview mode: float64 sumU, float64 sumV, uint32 valid, noLift, unavailable, outside counts. */
-const OVERVIEW_SCRATCH_MODE_BYTES = 32;
-const OVERVIEW_SCRATCH_CELL_BYTES = WIND_OVERVIEW_MODES * OVERVIEW_SCRATCH_MODE_BYTES;
-const OVERVIEW_SCRATCH_TILE_BYTES = WIND_OVERVIEW_CELLS * OVERVIEW_SCRATCH_CELL_BYTES;
+/** Per mode and cell: float64 sumU, sumV and uint32 valid, noLift, unavailable, outside counts. */
+const OVERVIEW_SCRATCH_CELL_BYTES = 32;
+const OVERVIEW_SCRATCH_PLANE_BYTES = WIND_OVERVIEW_CELLS * OVERVIEW_SCRATCH_CELL_BYTES;
+const OVERVIEW_SCRATCH_TILE_BYTES = WIND_OVERVIEW_MODES * OVERVIEW_SCRATCH_PLANE_BYTES;
 
-/** The published chunk for `mode` of one scratch overview tile, resolved from exact native-cell counts. */
-function overviewModeChunk(tile: Uint8Array, mode: number): Uint8Array {
-  if (tile.length !== OVERVIEW_SCRATCH_TILE_BYTES || !Number.isInteger(mode) || mode < 0 || mode >= WIND_OVERVIEW_MODES) throw new RangeError('Invalid overview scratch tile');
-  const view = new DataView(tile.buffer, tile.byteOffset, tile.byteLength);
+function overviewModeChunk(view: DataView): Uint8Array {
   const u = new Float32Array(WIND_OVERVIEW_CELLS), v = new Float32Array(WIND_OVERVIEW_CELLS), status = new Uint8Array(WIND_OVERVIEW_CELLS);
   for (let cell = 0; cell < WIND_OVERVIEW_CELLS; cell++) {
-    const pos = cell * OVERVIEW_SCRATCH_CELL_BYTES + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+    const pos = cell * OVERVIEW_SCRATCH_CELL_BYTES;
     const valid = view.getUint32(pos + 16, true), noLift = view.getUint32(pos + 20, true);
     const unavail = view.getUint32(pos + 24, true), outside = view.getUint32(pos + 28, true);
     const covered = valid + noLift + unavail;
@@ -535,7 +532,7 @@ function overviewModeChunk(tile: Uint8Array, mode: number): Uint8Array {
 
 async function encodeOverview(reader: (name: string) => Promise<FileHandle>, stride: number, x0: number, y0: number, frame: NormalizedFrame,
   prepared: WholeDomainPrepared, terrain: WindTerrain, lift: GridField, slotFor: (index: number) => number, signal?: AbortSignal): Promise<Uint8Array> {
-  const size = WIND_OVERVIEW_TILE_SIZE, bytes = new Uint8Array(size * size * OVERVIEW_SCRATCH_CELL_BYTES), view = new DataView(bytes.buffer);
+  const size = WIND_OVERVIEW_TILE_SIZE, bytes = new Uint8Array(OVERVIEW_SCRATCH_TILE_BYTES), view = new DataView(bytes.buffer);
   const { native, fine } = prepared.plan, grid = windOverviewLayout(native, stride);
   const previous = stride > 2 ? windOverviewLayout(native, stride / 2) : undefined;
   const children = new Map<number, DataView>();
@@ -566,7 +563,7 @@ async function encodeOverview(reader: (name: string) => Promise<FileHandle>, str
           const cx = x * 2 + dx, cy = y * 2 + dy;
           if (cx >= previous.width || cy >= previous.height) continue;
           const child = children.get(Math.floor(cy / size) * childCols + Math.floor(cx / size))!;
-          const offset = ((cy % size) * size + cx % size) * OVERVIEW_SCRATCH_CELL_BYTES + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+          const offset = ((cy % size) * size + cx % size) * OVERVIEW_SCRATCH_CELL_BYTES + mode * OVERVIEW_SCRATCH_PLANE_BYTES;
           u += child.getFloat64(offset, true);
           v += child.getFloat64(offset + 8, true);
           validCount += child.getUint32(offset + 16, true);
@@ -574,7 +571,7 @@ async function encodeOverview(reader: (name: string) => Promise<FileHandle>, str
           unavailCount += child.getUint32(offset + 24, true);
           outsideCount += child.getUint32(offset + 28, true);
         }
-        const offset = pos + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+        const offset = pos + mode * OVERVIEW_SCRATCH_PLANE_BYTES;
         view.setFloat64(offset, u, true);
         view.setFloat64(offset + 8, v, true);
         view.setUint32(offset + 16, validCount, true);
@@ -620,7 +617,7 @@ async function encodeOverview(reader: (name: string) => Promise<FileHandle>, str
       }
     }
     for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-      const offset = pos + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+      const offset = pos + mode * OVERVIEW_SCRATCH_PLANE_BYTES;
       view.setFloat64(offset, sumU[mode]!, true);
       view.setFloat64(offset + 8, sumV[mode]!, true);
       view.setUint32(offset + 16, counts[mode]!, true);
@@ -676,7 +673,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     const readChild = (kind: string, tile: number): Promise<DataView | null> => kind === 'fine'
       ? readStored(kind, fineSel, tile, 64 * 64 * WIND_FINE_CELL_BYTES, WIND_FINE_CELL_BYTES)
       : readStored(kind, liftSels.get(Number(kind.slice(5)))!, tile, LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES);
-    /** Writes every tile of one overview level, all modes interleaved, for the next level and the published chunks to read. */
+    /** Parents read whole tiles. Publication reads one contiguous mode plane at a time. */
     const writeOverviewScratch = async (stride: number): Promise<void> => {
       const layout = windOverviewLayout(plan.native, stride), size = WIND_OVERVIEW_TILE_SIZE, width = Math.ceil(layout.width / size);
       const file = await open(resolve(directory, id, `overview-${stride}.scratch`), 'wx');
@@ -687,11 +684,12 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         }
       } finally { await file.close(); }
     };
-    const scratch = new Uint8Array(OVERVIEW_SCRATCH_TILE_BYTES);
+    const scratch = new Uint8Array(OVERVIEW_SCRATCH_PLANE_BYTES), plane = new DataView(scratch.buffer);
     const readOverviewMode = async (stride: number, tiles: number, chunk: number): Promise<Uint8Array> => {
-      const { bytesRead } = await (await reader(`overview-${stride}.scratch`)).read(scratch, 0, scratch.length, (chunk % tiles) * scratch.length);
+      const offset = (chunk % tiles) * OVERVIEW_SCRATCH_TILE_BYTES + Math.floor(chunk / tiles) * OVERVIEW_SCRATCH_PLANE_BYTES;
+      const { bytesRead } = await (await reader(`overview-${stride}.scratch`)).read(scratch, 0, scratch.length, offset);
       if (bytesRead !== scratch.length) throw new Error('Wind overview scratch tile missing');
-      return overviewModeChunk(scratch, Math.floor(chunk / tiles));
+      return overviewModeChunk(plane);
     };
     const writeGrid = async (kind: 'wind' | 'fine' | `overview-${number}` | `lift-${number}`, stride?: number): Promise<WindFrame['wind']> => {
       const liftLayout = kind.startsWith('lift-') ? liftOverviewLayout(plan.fine, stride!, liftSels.get(stride!)!.count) : undefined;
