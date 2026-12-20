@@ -129,6 +129,53 @@ it.each([
 });
 
 it.each([
+  [catalogUrl, { models: [{ ...rollback, available: true }] }],
+  [latestUrl, { pointer, manifest: replacement }]
+] as const)('keeps %s online and retries a withdrawal after storage fills', async (url, body) => {
+  const older = build({ buildId: 'older', cycle: '2026-12-03T06:00:00.000Z' });
+  await db.put('packs', pack([build(), older]));
+  const caches = cacheStorage({ [buildCache(older.buildId)]: {
+    [latestUrl]: JSON.stringify({ pointer: { latestBuildId: older.buildId, retained: [] }, manifest: older })
+  } });
+  const network = vi.fn<typeof fetch>(async () => Response.json(body));
+  const worker = responder(network, caches);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  try {
+    expect(await (await get(worker, url)).json()).toEqual(body);
+    await worker.refresh();
+    expect(worker.handles(new URL(RUN))).toBe(false);
+    expect(await (await get(worker, url)).json()).toEqual(body);
+    expect(network).toHaveBeenCalledTimes(2);
+    network.mockImplementation(offline);
+    expect(await (await get(worker, latestUrl)).json()).toMatchObject({ manifest: { buildId: older.buildId } });
+    expect(await db.get('meta', 'withdrawn')).toBeUndefined();
+  } finally { write.mockRestore(); }
+  await worker.refresh();
+  expect(await db.get('meta', 'withdrawn')).toContain('build-a');
+  const restarted = responder(offline);
+  await restarted.refresh();
+  expect(restarted.handles(new URL(RUN))).toBe(false);
+});
+
+it('respects an abort during a failed write and drops the retry after its held window', async () => {
+  let now = Date.now();
+  const abort = new AbortController();
+  const worker = responder(async () => Response.json({ pointer, manifest: replacement }), cacheStorage(), () => now);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    abort.abort();
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  try {
+    const request = new Request(latestUrl, { signal: abort.signal });
+    await expect(worker.respond(request, new URL(latestUrl))).rejects.toMatchObject({ name: 'AbortError' });
+    expect(worker.handles(new URL(RUN))).toBe(false);
+  } finally { write.mockRestore(); }
+  now += 169 * 3_600_000;
+  await worker.refresh();
+  expect(await db.get('meta', 'withdrawn')).toBeUndefined();
+});
+
+it.each([
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: undefined }] }],
   [latestUrl, { pointer: { ...pointer, rolledBackFrom: undefined }, manifest: replacement }],
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: 'build-a' }] }],
