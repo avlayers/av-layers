@@ -2,7 +2,8 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
 import { formatNumber } from '@av/client';
-import { compositeBasemapStyle } from './basemap';
+import { constrainedNetwork } from '../../platform/connection';
+import { compositeBasemapStyle, DEM_BASE_ZOOM, TERRAIN_SOURCE_ID } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { spotCameraTarget } from './spot-camera';
@@ -52,6 +53,7 @@ export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
  */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
+  if (!options.offlineFixture) map.once('style.load', () => refineTerrain(map));
   const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: MAPLIBRE_CREDIT });
   map.addControl(credits, 'bottom-right');
   controls.set(map, credits);
@@ -81,6 +83,20 @@ export function createMap(options: MapOptions): maplibregl.Map {
   for (const type of inputs) map.once(type, firstClose);
   map.once('remove', () => { clearTimeout(timer); map.off('styledata', settle); });
   return map;
+}
+
+/** Mapterhorn's finest archives reach z18. Step up only over decoded parents so a miss leaves relief on screen. */
+function refineTerrain(map: maplibregl.Map): void {
+  const tiles = map.style.tileManagers[TERRAIN_SOURCE_ID]!, source = tiles.getSource();
+  map.on('movestart', () => { source.maxzoom = DEM_BASE_ZOOM; });
+  map.on('idle', () => {
+    if (source.maxzoom >= Math.min(18, Math.round(map.getZoom())) || !navigator.onLine || constrainedNetwork()) return;
+    const ids = tiles.getIds();
+    if (!ids.length || !ids.every(id => tiles.getTileByID(id)?.dem)) return;
+    source.maxzoom++;
+    // Recompute the visible tiles without reloading the parents.
+    map._update();
+  });
 }
 
 /**

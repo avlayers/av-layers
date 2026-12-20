@@ -40,7 +40,9 @@ export const chart: ThemeRecord<'chart'> = {
       1400, '#e6dccb', 2200, '#dfd0bc', 3200, '#d8c5ae', 4500, '#e2d8ca'
     ],
     baseShadow: '#5b5346', baseHighlight: '#fffdf7', baseAccent: '#695f50', baseExaggeration: 0.48,
-    topShadow: 'rgba(52, 46, 38, 0.44)', topHighlight: 'rgba(255, 252, 244, 0.25)', topAccent: 'rgba(46, 40, 32, 0.36)', topExaggeration: 0.50,
+    topShadow: ['rgba(52, 46, 38, 0.44)', 'rgba(52, 46, 38, 0.57)'],
+    topHighlight: ['rgba(255, 252, 244, 0.25)', 'rgba(255, 252, 244, 0.34)'],
+    topAccent: 'rgba(46, 40, 32, 0.36)', topExaggeration: [0.50, 0.72],
     roadMajor: 'rgba(255, 254, 250, 0.72)', roadMinor: 'rgba(245, 241, 232, 0.50)', roadCase: 'rgba(168, 158, 142, 0.45)',
     railway: 'rgba(124, 114, 100, 0.50)', waterway: '#699bc2',
     borderMajor: 'rgba(92, 76, 108, 0.76)', borderMinor: 'rgba(116, 102, 128, 0.52)',

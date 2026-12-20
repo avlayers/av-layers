@@ -39,7 +39,9 @@ export const classic: ThemeRecord<'classic'> = {
       1700, '#dfd0ae', 2600, '#d4bf9b', 3600, '#cab292', 4800, '#ddd6cc', 6000, '#f2efe9'
     ],
     baseShadow: '#3f443b', baseHighlight: '#fffef9', baseAccent: '#4b5045', baseExaggeration: 0.56,
-    topShadow: 'rgba(34, 38, 30, 0.44)', topHighlight: 'rgba(255, 253, 246, 0.22)', topAccent: 'rgba(30, 34, 26, 0.36)', topExaggeration: 0.48,
+    topShadow: ['rgba(34, 38, 30, 0.44)', 'rgba(34, 38, 30, 0.57)'],
+    topHighlight: ['rgba(255, 253, 246, 0.22)', 'rgba(255, 253, 246, 0.3)'],
+    topAccent: 'rgba(30, 34, 26, 0.36)', topExaggeration: [0.48, 0.7],
     roadMajor: 'hsl(0, 0%, 97%)', roadMinor: 'hsl(0, 0%, 87%)', roadCase: '#dedede',
     railway: 'hsl(34, 12%, 66%)', waterway: 'hsl(205, 56%, 73%)',
     borderMajor: 'hsl(0, 0%, 40%)', borderMinor: 'hsl(0, 0%, 50%)',

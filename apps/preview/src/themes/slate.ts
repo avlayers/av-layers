@@ -51,7 +51,9 @@ export const slate: ThemeRecord<'slate'> = {
       1800, '#2b3644', 2800, '#323f4e', 4000, '#3b4959', 5500, '#465668'
     ],
     baseShadow: '#05080d', baseHighlight: '#506073', baseAccent: '#090e16', baseExaggeration: 0.46,
-    topShadow: 'rgba(4, 7, 12, 0.52)', topHighlight: 'rgba(148, 170, 196, 0.22)', topAccent: 'rgba(5, 9, 15, 0.42)', topExaggeration: 0.48,
+    topShadow: ['rgba(4, 7, 12, 0.52)', 'rgba(4, 7, 12, 0.68)'],
+    topHighlight: ['rgba(148, 170, 196, 0.22)', 'rgba(148, 170, 196, 0.3)'],
+    topAccent: 'rgba(5, 9, 15, 0.42)', topExaggeration: [0.48, 0.7],
     roadMajor: 'rgba(116, 134, 156, 0.34)', roadMinor: 'rgba(92, 108, 128, 0.22)', roadCase: 'rgba(20, 28, 38, 0.42)',
     railway: 'rgba(100, 114, 132, 0.28)', waterway: '#244563',
     borderMajor: 'rgba(148, 163, 184, 0.55)', borderMinor: 'rgba(100, 116, 139, 0.36)',

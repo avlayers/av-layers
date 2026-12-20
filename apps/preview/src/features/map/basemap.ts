@@ -5,11 +5,8 @@ import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { DEM_TILE_SIZE, DEM_TILES } from './dem';
 
-/**
- * The map's finest terrain, 1.7 m pixels at 45°, where Mapterhorn holds laser-scan data; elsewhere its tiles stop at zoom 12
- * and its 404 sends the map to the parent tile. Offline the map climbs to `DEM_PACK_ZOOM` (sw/held.ts).
- */
-const DEM_MAX_ZOOM = 15;
+/** DEM ceiling during gestures and on constrained links. */
+export const DEM_BASE_ZOOM = 15;
 const VECTOR_SOURCE_ID = 'openmaptiles';
 export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -17,34 +14,21 @@ export const SPRITE_URL = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
 const TERRAIN_BG_ID = 'terrain-background';
 const TERRAIN_RELIEF_ID = 'terrain-relief';
 const TERRAIN_HILLSHADE_BASE_ID = 'terrain-hillshade-base';
-const TERRAIN_SOURCE_ID = 'terrain-dem';
+export const TERRAIN_SOURCE_ID = 'terrain-dem';
 const WATER_FILL_ID = 'water';
 
-const HILLSHADE_DIRECTIONS = [315, 270, 355, 30] as const;
-const HILLSHADE_ALTITUDES = [30, 35, 35, 45] as const;
-const TOP_HILLSHADE_Z_LOW = 12;
-const TOP_HILLSHADE_Z_HIGH = 15;
-const TOP_SHADOW_HIGH_SCALE = 1.3;
-const TOP_SHADOW_HIGH_MAX_ALPHA = 0.68;
-const TOP_HIGHLIGHT_HIGH_SCALE = 1.35;
-const TOP_HIGHLIGHT_HIGH_MAX_ALPHA = 0.38;
-const TOP_EXAGGERATION_HIGH_BOOST = 0.22;
-const TOP_EXAGGERATION_MAX = 0.85;
+const HILLSHADE = {
+  'hillshade-method': 'multidirectional' as const,
+  'hillshade-illumination-direction': [315, 270, 355, 30] as never,
+  'hillshade-illumination-altitude': [30, 35, 35, 45] as never
+};
 
-function scaleRgbaAlpha(color: string, scale: number, maxAlpha: number): string {
-  const match = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/.exec(color);
-  if (!match) return color;
-  const alpha = Math.min(maxAlpha, Number((Number(match[4]) * scale).toFixed(2)));
-  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+function hillshadeRamp(low: unknown, high: unknown): unknown[] {
+  return ['interpolate', ['linear'], ['zoom'], 12, low, 15, high];
 }
 
-function multidirectionalColorRamp(color: string, highScale: number, maxAlpha: number): unknown[] {
-  const high = scaleRgbaAlpha(color, highScale, maxAlpha);
-  return [
-    'interpolate', ['linear'], ['zoom'],
-    TOP_HILLSHADE_Z_LOW, ['literal', [color, color, color, color]],
-    TOP_HILLSHADE_Z_HIGH, ['literal', [high, high, high, high]]
-  ];
+function multidirectionalColorRamp([low, high]: readonly [string, string]): unknown[] {
+  return hillshadeRamp(['literal', [low, low, low, low]], ['literal', [high, high, high, high]]);
 }
 
 const NAME_EXPR: ExpressionSpecification = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
@@ -142,18 +126,19 @@ function placeLayer(
   return layer as LayerSpecification;
 }
 
-function terrainLayers(t: BasemapTokens): LayerSpecification[] {
+function basemapLayers(theme: MapTheme, hidden = false): LayerSpecification[] {
+  const t = themeOption(theme).basemap;
+  const layout = hidden ? { visibility: 'none' as const } : undefined;
   return [
     { id: TERRAIN_BG_ID, type: 'background', paint: { 'background-color': t.ocean } },
-    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
+    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, layout, paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
     {
       id: TERRAIN_HILLSHADE_BASE_ID,
       type: 'hillshade',
       source: TERRAIN_SOURCE_ID,
+      layout,
       paint: {
-        'hillshade-method': 'multidirectional',
-        'hillshade-illumination-direction': [...HILLSHADE_DIRECTIONS] as never,
-        'hillshade-illumination-altitude': [...HILLSHADE_ALTITUDES] as never,
+        ...HILLSHADE,
         'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow] as never,
         'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight] as never,
         'hillshade-accent-color': t.baseAccent,
@@ -172,21 +157,17 @@ function terrainLayers(t: BasemapTokens): LayerSpecification[] {
       id: WEATHER_CEILING_ID,
       type: 'hillshade',
       source: TERRAIN_SOURCE_ID,
+      layout,
       paint: {
-        'hillshade-method': 'multidirectional',
-        'hillshade-illumination-direction': [...HILLSHADE_DIRECTIONS] as never,
-        'hillshade-illumination-altitude': [...HILLSHADE_ALTITUDES] as never,
+        ...HILLSHADE,
         'hillshade-illumination-anchor': 'map',
-        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow, TOP_SHADOW_HIGH_SCALE, TOP_SHADOW_HIGH_MAX_ALPHA) as never,
-        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight, TOP_HIGHLIGHT_HIGH_SCALE, TOP_HIGHLIGHT_HIGH_MAX_ALPHA) as never,
+        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow) as never,
+        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight) as never,
         'hillshade-accent-color': t.topAccent,
-        'hillshade-exaggeration': [
-          'interpolate', ['linear'], ['zoom'],
-          TOP_HILLSHADE_Z_LOW, t.topExaggeration,
-          TOP_HILLSHADE_Z_HIGH, Math.min(TOP_EXAGGERATION_MAX, Number((t.topExaggeration + TOP_EXAGGERATION_HIGH_BOOST).toFixed(2)))
-        ]
+        'hillshade-exaggeration': hillshadeRamp(...t.topExaggeration) as never
       }
-    }
+    },
+    ...buildOverlayLayers(t)
   ];
 }
 
@@ -497,19 +478,6 @@ function buildOverlayLayers(t: BasemapTokens): LayerSpecification[] {
   ];
 }
 
-const THEME_PAINT_KEYS = [
-  'background-color',
-  'color-relief-color',
-  'hillshade-shadow-color',
-  'hillshade-highlight-color',
-  'hillshade-accent-color',
-  'hillshade-exaggeration',
-  'fill-color',
-  'line-color',
-  'text-color',
-  'text-halo-color'
-] as const;
-
 /** The basemap's sources, which `map.refreshTiles` reloads once the network returns. */
 const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
 const BASEMAP_HOST = new URL(VECTOR_TILEJSON_URL).origin;
@@ -558,8 +526,6 @@ export function basemapHealth(windowMs = 30_000, threshold = 3): { fail(at: numb
  * `terrainHidden` leaves the DEM layers hidden, so no DEM tile loads until `showTerrain`.
  */
 export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHidden = false): StyleSpecification {
-  const t = themeOption(theme).basemap;
-  const layers = [...terrainLayers(t), ...buildOverlayLayers(t)];
   return {
     version: 8,
     glyphs: GLYPHS_URL,
@@ -569,7 +535,7 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHi
         type: 'raster-dem',
         tiles: DEM_TILES,
         tileSize: DEM_TILE_SIZE,
-        maxzoom: DEM_MAX_ZOOM,
+        maxzoom: DEM_BASE_ZOOM,
         encoding: 'terrarium',
         attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
       },
@@ -578,17 +544,15 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHi
         url: VECTOR_TILEJSON_URL
       }
     },
-    layers: terrainHidden ? layers.map(layer => 'source' in layer && layer.source === TERRAIN_SOURCE_ID ? { ...layer, layout: { ...layer.layout, visibility: 'none' } } as LayerSpecification : layer) : layers
+    layers: basemapLayers(theme, terrainHidden)
   };
 }
 
 /** Shows the DEM layers `compositeBasemapStyle` hid; false while the style has not added them yet. */
 export function showTerrain(map: { getLayer(id: string): unknown; setLayoutProperty(layerId: string, name: string, value: unknown): void }): boolean {
-  let shown = false;
-  for (const layer of terrainLayers(themeOption(DEFAULT_THEME).basemap)) {
-    if ('source' in layer && layer.source === TERRAIN_SOURCE_ID && map.getLayer(layer.id)) { map.setLayoutProperty(layer.id, 'visibility', 'visible'); shown = true; }
-  }
-  return shown;
+  if (!map.getLayer(TERRAIN_RELIEF_ID)) return false;
+  for (const id of [TERRAIN_RELIEF_ID, TERRAIN_HILLSHADE_BASE_ID, WEATHER_CEILING_ID]) map.setLayoutProperty(id, 'visibility', 'visible');
+  return true;
 }
 
 /** Updates terrain, hillshade, water, road, border, and label paint properties in place for `theme`. */
@@ -600,12 +564,11 @@ export function applyBasemapTheme(
   theme: MapTheme
 ): void {
   if (!map) return;
-  const t = themeOption(theme).basemap;
-  for (const layer of [...terrainLayers(t), ...buildOverlayLayers(t)]) {
+  for (const layer of basemapLayers(theme)) {
     if (!map.getLayer(layer.id) || !('paint' in layer) || !layer.paint) continue;
     const paint = layer.paint as Record<string, unknown>;
-    for (const key of THEME_PAINT_KEYS) {
-      if (key in paint) map.setPaintProperty(layer.id, key, paint[key]);
+    for (const key in paint) {
+      if (key.endsWith('-color') || key === 'hillshade-exaggeration') map.setPaintProperty(layer.id, key, paint[key]);
     }
   }
 }
