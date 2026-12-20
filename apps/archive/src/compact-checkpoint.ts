@@ -32,44 +32,43 @@ type CompactionCheckpoint = z.infer<typeof compactionCheckpointSchema>;
 
 // Reverse-ordered revisions give a single-key `LIST limit=1` lookup for the latest checkpoint.
 const prefix = (environment: Environment, model: ModelId) =>
-  `compacted/v1/${environment}/${model}/checkpoints/seq-`;
+  `compacted/v1/${environment}/${model}/checkpoints/`;
 
 const keyFor = (environment: Environment, model: ModelId, revision: number) =>
-  `${prefix(environment, model)}${String(Number.MAX_SAFE_INTEGER - revision).padStart(16, '0')}.json`;
+  `${prefix(environment, model)}seq-${String(Number.MAX_SAFE_INTEGER - revision).padStart(16, '0')}.json`;
 
 function addUtcDays(utcDate: string, days: number): string {
   return new Date(Date.parse(`${utcDate}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/**
- * Plan ordered UTC dates to compact up through `yesterdayUtcDate`.
- * - No checkpoint yet: compact `[yesterdayUtcDate]`.
- * - Checkpoint behind `yesterdayUtcDate`: iterate missed dates strictly after the checkpoint up through `yesterdayUtcDate`, bounded to `maxDays`.
- * - Checkpoint at `yesterdayUtcDate`: re-check `[yesterdayUtcDate]` so same-day late arrivals self-heal idempotently.
- * - Checkpoint ahead of `yesterdayUtcDate`: nothing to compact.
- */
+// Only consulted until the first successful checkpoint. Keep this date distinct from any completed day.
+export async function initialCompactionDate(store: ArchiveWriteStore, environment: Environment, model: ModelId, yesterday: string, signal?: AbortSignal) {
+  const key = `${prefix(environment, model)}first.json`;
+  const first = await store.get(key, undefined, MAX_MANIFEST_BYTES, signal);
+  if (!first) {
+    await putImmutableVerified(store, key, encodeBoundedJson(yesterday, MAX_MANIFEST_BYTES), 'application/json', signal);
+    return yesterday;
+  }
+  if ((await store.head(key, signal))?.metadata?.sha256 !== sha256Hex(first.bytes)) {
+    throw new Error(`Unverified initial compaction date: ${key}`);
+  }
+  return utcDateSchema.parse(parseBoundedJson(first.bytes));
+}
+
+/** Retry the first pending day or catch up from a completed day. Recheck yesterday for late arrivals. */
 export function planCompactionDates(
   lastCompactedDate: string | null,
   yesterdayUtcDate: string,
-  maxDays: number = DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE
+  maxDays: number = DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
+  firstPending = yesterdayUtcDate
 ): string[] {
-  if (!isValidUtcDateString(yesterdayUtcDate)) {
-    throw new Error(`Invalid yesterdayUtcDate (expected valid UTC YYYY-MM-DD): ${yesterdayUtcDate}`);
-  }
+  utcDateSchema.parse(yesterdayUtcDate);
   if (!Number.isSafeInteger(maxDays) || maxDays < 1) {
     throw new RangeError(`Invalid maxCompactDaysPerCycle (expected positive safe integer): ${maxDays}`);
   }
-  if (lastCompactedDate === null || lastCompactedDate === yesterdayUtcDate) {
-    return [yesterdayUtcDate];
-  }
-  if (!isValidUtcDateString(lastCompactedDate)) {
-    throw new Error(`Invalid lastCompactedDate (expected valid UTC YYYY-MM-DD): ${lastCompactedDate}`);
-  }
-  if (lastCompactedDate > yesterdayUtcDate) {
-    return [];
-  }
+  if (lastCompactedDate === yesterdayUtcDate) return [yesterdayUtcDate];
+  let cursor = lastCompactedDate === null ? utcDateSchema.parse(firstPending) : addUtcDays(utcDateSchema.parse(lastCompactedDate), 1);
   const dates: string[] = [];
-  let cursor = addUtcDays(lastCompactedDate, 1);
   while (cursor <= yesterdayUtcDate && dates.length < maxDays) {
     dates.push(cursor);
     cursor = addUtcDays(cursor, 1);
@@ -85,7 +84,7 @@ export async function readCompactionCheckpoint(
 ): Promise<CompactionCheckpoint | null> {
   environmentSchema.parse(environment);
   modelIdSchema.parse(model);
-  const [latest] = await store.list(prefix(environment, model), signal, { limit: 1 });
+  const [latest] = await store.list(`${prefix(environment, model)}seq-`, signal, { limit: 1 });
   if (!latest) return null;
   const { key } = latest;
   const object = await store.get(key, undefined, MAX_MANIFEST_BYTES, signal);

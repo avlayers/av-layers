@@ -56,16 +56,25 @@ point/profile extracts, and regional WRF grid archives to `windy-av-archive` and
 `R2_ARCHIVE_ACCESS_KEY_ID` and `R2_ARCHIVE_SECRET_ACCESS_KEY` (Read Only on live
 bucket, Read & Write on archive bucket).
 
-[forecast-archive.yml](../.github/workflows/forecast-archive.yml) runs
-`run-cycle` at `:35` past each hour (or via `workflow_dispatch`) under
-`forecast-archive-<env>`:
+[forecast-archive.yml](../.github/workflows/forecast-archive.yml) serializes
+`run-cycle` per environment. Production runs hourly at `:35`. After Forecast
+or Forecast maintenance completes on `main`,
+[archive-dispatch.ts](../scripts/archive-dispatch.ts) selects models and
+environments from publication artifacts and rollback receipts with an
+activation or an unconfirmed outcome. Manual dispatch accepts either environment.
 
-1. Drains pointer activation segments and confirmation receipts.
-2. Persists coordinate and attribution rosters (land probes, optional
-   `stations-active.json`, launch catalog).
-3. Archives live unarchived builds (recoverable rolled-off builds first, then
-   `expiresAt` ascending) within a 35-minute soft budget.
-4. At or after `06:00 UTC` (or `compact-date`), compacts the previous UTC date.
+Each cycle drains activation segments and confirmation receipts, persists
+coordinate and attribution rosters, then archives recoverable builds within
+a 35-minute soft budget. Rolled-off builds go first, then earliest expiry.
+
+Scheduled runs compact through yesterday when the archive step starts during
+UTC hour `06` or `18`. Each model resumes from its checkpoint. To recover one
+UTC cycle date without advancing the automatic checkpoint, set `compact-date`.
+
+```sh
+gh workflow run forecast-archive.yml --ref main -f environment=production \
+  -f models=gfs -f compact-date=2026-12-14
+```
 
 ## Publish a forecast
 
