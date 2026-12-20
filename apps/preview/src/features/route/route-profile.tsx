@@ -37,6 +37,7 @@ export interface RouteProfile extends GroundLine {
   readonly stallAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
+  readonly crossedChecksIncomplete?: boolean;
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
   /** The lowest ground there: airspace floors AGL count from it. */

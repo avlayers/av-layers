@@ -1,6 +1,6 @@
 import { isHazard, routePackHazardValues, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import type { RouteForecast } from './route-forecast';
-import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
+import { flightHazards, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight } from './route-hours';
 import { flightMs, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
 import type { ParentReading } from '../point/parent-forecast';
@@ -62,10 +62,10 @@ export function evaluateSensitivity(
       crossed.push(hit.value);
     }
 
-    const values = stripTrailingSnapshotHazards(traversal, flight.samples, flight.values);
-    const hazardSpans = collectHazardSpans(traversal, crossed);
+    const checks = flightHazards(traversal, flight, crossed);
+    const { values, hazardSpans } = checks;
     const parent = byFrame.size ? flight.samples.map(s => (s.frame ? byFrame.get(s.frame) : undefined)) : undefined;
-    const { shown } = flightScore(profile, { ...flight, values, hazardSpans, parent }, speedMps, speedMode);
+    const { shown } = flightScore(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
     const least = crux(profile, flight.samples, values);
     const stalled = flight.stallAtM != null || flight.legSpeedMps.includes(null);
     const arrivalMs = stalled ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);

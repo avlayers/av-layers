@@ -1,4 +1,4 @@
-import { isHazard, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import type { PinnedBuild, RouteSampleValues } from '@av/client';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
@@ -485,30 +485,41 @@ function isTrailingHazard(
   return false;
 }
 
-/**
- * Strips trailing-only snapshot hazards (`rain`/`showers` when `precipTrailing`, `gusts` when `gustTrailing`)
- * from reached profile samples whose frame has a trailing interval, so those hazards come strictly from
- * overlapping trailing intervals in `hazardSpans`.
- */
-export function stripTrailingSnapshotHazards(
-  traversal: Pick<HazardTraversal, 'precipTrailing' | 'gustTrailing' | 'zeroDurationFrames'>,
-  samples: readonly RouteSample[],
-  values: readonly (RouteSampleValues | null)[]
-): (RouteSampleValues | null)[] {
-  if (!traversal.precipTrailing && !traversal.gustTrailing) return [...values];
-  return values.map((value, i) => {
-    const sample = samples[i];
-    if (!value || !sample || !Number.isFinite(sample.etaMs) || !sample.frame) return value;
-    if (traversal.zeroDurationFrames.has(sample.frame)) return value;
-    if (!isTrailingHazard(value.hazard, traversal)) return value;
-    const isRainHazard = traversal.precipTrailing && (value.hazard === 'rain' || value.hazard === 'showers');
-    const isGustHazard = traversal.gustTrailing && value.hazard === 'gusts';
-    const advisories = isRainHazard ? value.advisories.filter(a => a !== 'wet') : value.advisories;
-    const weatherCap = (isRainHazard && value.weatherCap === 'rain') || (isGustHazard && value.weatherCap === 'gusts')
-      ? null
-      : value.weatherCap;
-    return { ...value, hazard: null, advisories, ...(weatherCap !== value.weatherCap ? { weatherCap } : {}) };
+type TimeSupport = 'snapshot' | 'trailing' | 'all';
+
+function supportedHazard(value: RouteSampleValues, traversal: HazardTraversal, support: TimeSupport) {
+  if (!value.hazard) return null;
+  const applies = (h: RouteSampleValues['hazard']) => support === 'all' || isTrailingHazard(h, traversal) === (support === 'trailing');
+  const first = applies(value.hazard) ? value.hazard : null;
+  if (!value.otherHazards) return first;
+  const best = new StrongestHazard();
+  best.add(first, 0);
+  for (const other of value.otherHazards) if (applies(other)) best.add(other, 0);
+  return best.hazard;
+}
+
+/** Apply the same time support to the flown profile, hour chips and cached sensitivity scenarios. */
+export function flightHazards(
+  traversal: HazardTraversal,
+  flight: { samples: readonly RouteSample[]; values: readonly (RouteSampleValues | null)[] },
+  crossed: readonly (RouteSampleValues | null)[]
+) {
+  const values = flight.values.map((value, i) => {
+    const sample = flight.samples[i];
+    if (!value?.hazard || !sample?.frame || !Number.isFinite(sample.etaMs)) return value;
+    const support = traversal.zeroDurationFrames.has(sample.frame) ? 'all' : 'snapshot';
+    const hazard = supportedHazard(value, traversal, support);
+    if (hazard === value.hazard && !value.otherHazards) return value;
+    const { otherHazards: _, ...rest } = value;
+    const removeRain = support === 'snapshot' && traversal.precipTrailing && (value.hazard === 'rain' || value.hazard === 'showers');
+    const removeGust = support === 'snapshot' && traversal.gustTrailing && value.hazard === 'gusts';
+    const advisories = removeRain ? value.advisories.filter(a => a !== 'wet') : value.advisories;
+    const clearCap = (removeRain && value.weatherCap === 'rain') || (removeGust && value.weatherCap === 'gusts');
+    return { ...rest, hazard, advisories, ...(clearCap ? { weatherCap: null } : {}) };
   });
+  const crossedChecksIncomplete = traversal.spans.some(s => crossed[s.sampleIndex]?.hazardChecksIncomplete)
+    || traversal.trailingSpans.some(s => crossed[s.sampleIndex]?.trailingChecksIncomplete);
+  return { values, crossedChecksIncomplete, hazardSpans: collectHazardSpans(traversal, crossed) };
 }
 
 /**
@@ -531,32 +542,20 @@ export function collectHazardSpans(
       out.push({ startM, endM, hazard });
     }
   };
-  for (const span of traversal.spans) {
-    if (span.sampleIndex < 0) {
-      push(span.startM, span.endM, 'hazard-data-missing');
-      continue;
-    }
+  const check = (span: NativeCellSpan, support: TimeSupport) => {
     const value = values[span.sampleIndex];
     if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
       push(span.startM, span.endM, 'hazard-data-missing');
-    } else if (isHazard(value) && (span.keepTrailing || !isTrailingHazard(value.hazard, traversal))) {
-      push(span.startM, span.endM, value.hazard!);
+      return;
     }
-  }
-  for (const span of traversal.trailingSpans) {
-    if (span.sampleIndex < 0) {
-      push(span.startM, span.endM, 'hazard-data-missing');
-      continue;
-    }
-    const value = values[span.sampleIndex];
-    if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
-      push(span.startM, span.endM, 'hazard-data-missing');
-    } else if (isHazard(value) && isTrailingHazard(value.hazard, traversal)) {
-      push(span.startM, span.endM, value.hazard!);
-    } else if (traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
+    const hazard = supportedHazard(value, traversal, support);
+    if (hazard) push(span.startM, span.endM, hazard);
+    else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
       push(span.startM, span.endM, 'rain');
     }
-  }
+  };
+  for (const span of traversal.spans) check(span, span.keepTrailing ? 'all' : 'snapshot');
+  for (const span of traversal.trailingSpans) check(span, 'trailing');
   if (traversal.truncated && traversal.truncatedFromM !== null) {
     push(traversal.truncatedFromM, traversal.reachedEndM, 'hazard-data-missing');
   }

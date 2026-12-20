@@ -1,6 +1,6 @@
 import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type SpeedMode, type Turnpoint } from './route-model';
-import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
+import { flightHazards, traverseRouteHazardCells } from './route-hazards';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import type { RouteProfile } from './route-profile';
 import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type Verdict } from './route-reading';
@@ -101,27 +101,22 @@ export async function readFlight(
   signal.throwIfAborted();
   const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
   const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, held, routePackHazardValues) : [];
-  return {
-    ...flight,
-    values: stripTrailingSnapshotHazards(traversal, flight.samples, flight.values),
-    hazardSpans: collectHazardSpans(traversal, crossed)
-  };
+  return { ...flight, ...flightHazards(traversal, flight, crossed) };
 }
 
 /** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans'> & {
+type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'crossedChecksIncomplete'> & {
   readonly parent?: readonly (NonNullable<RouteProfile['parent']>[number] | undefined)[];
 };
 
 /** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
-export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
+export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
   const along = samples.map(s => s.atM), ground = clearedGround(line, along);
-  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent, speedMode);
+  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent, speedMode, crossedChecksIncomplete);
   const stalled = stallAtM != null || legSpeedMps.includes(null);
-  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
-  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, incompleteChecks) };
+  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, crossedChecksIncomplete) };
 }
 
 /** Worst condition over a quarter of the known distance. Missing samples withhold a favourable rating. */
