@@ -430,6 +430,9 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
 });
 
 describe('paired Worker and Pages release', () => {
+  const versionOutput = (id = 'candidate', marker = 'revision') => JSON.stringify({
+    id, resources: { bindings: [{ name: 'BUCKET', type: 'r2_bucket' }, { name: 'AV_DEPLOYMENT_ID', type: 'plain_text', text: marker }] }
+  });
   const release = (first = false) => {
     let worker: LiveWorker = first ? 'first-deploy' : { version: 'before' };
     let id: string | null = first ? null : 'old', latest: { id: string; status: string; revision: string } | undefined;
@@ -438,6 +441,7 @@ describe('paired Worker and Pages release', () => {
       live: async () => worker, available: async () => new Map(),
       pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
       revision: async () => 'prior',
+      workerVersion: vi.fn(async (_version: string) => versionOutput()),
       deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
       verify: vi.fn(async () => {}),
       compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
@@ -461,6 +465,50 @@ describe('paired Worker and Pages release', () => {
     expect(steps.report.mock.calls).toEqual([
       ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
     ]);
+  });
+  function ambiguousRelease(after?: LiveWorker) {
+    const pair = release();
+    const deploy = pair.steps.deploy;
+    pair.steps.deploy = async () => {
+      await deploy();
+      if (after) pair.replaceWorker(after);
+      throw new Error('Missing Worker version in Wrangler output');
+    };
+    return pair;
+  }
+  it('verifies a promoted Worker with a lost CLI version before promoting Pages', async () => {
+    const { steps, deploy, writes } = ambiguousRelease();
+    await expect(deploy()).resolves.toBe(true);
+    expect(steps.workerVersion).toHaveBeenCalledWith('candidate');
+    expect(steps.verify).toHaveBeenCalledOnce();
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('restores the previous Worker if the reconciled promotion fails both checks', async () => {
+    const { steps, deploy, writes } = ambiguousRelease();
+    steps.verify.mockRejectedValue(new Error('lost model'));
+    await expect(deploy()).rejects.toThrow('lost model');
+    expect(steps.verify).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual(['worker', 'rollback:before']);
+  });
+  it('leaves a successor alone when the edge could still serve our marker', async () => {
+    const { steps, deploy, writes } = ambiguousRelease({ version: 'successor' });
+    steps.workerVersion.mockResolvedValue(versionOutput('successor', 'next-revision'));
+    await expect(deploy()).rejects.toThrow('Cannot confirm Worker deployment marker');
+    expect(steps.workerVersion).toHaveBeenCalledWith('successor');
+    expect(steps.verify).not.toHaveBeenCalled();
+    expect(writes).toEqual(['worker']);
+  });
+  it.each(['unchanged', 'unknown', 'wrong version', 'wrong marker', 'unmarked', 'unreadable', 'takeover'])('leaves an ambiguous Worker alone on %s', async cause => {
+    const after = cause === 'unchanged' ? { version: 'before' } : cause === 'unknown' ? 'unknown' : undefined;
+    const { steps, deploy, writes, replaceWorker } = ambiguousRelease(after);
+    if (cause === 'wrong version') steps.workerVersion.mockResolvedValue(versionOutput('different'));
+    if (cause === 'wrong marker') steps.workerVersion.mockResolvedValue(versionOutput('candidate', 'other'));
+    if (cause === 'unmarked') steps.workerVersion.mockResolvedValue('{"id":"candidate","resources":{"bindings":[]}}');
+    if (cause === 'unreadable') steps.workerVersion.mockResolvedValue('invalid');
+    if (cause === 'takeover') steps.workerVersion.mockImplementation(async () => { replaceWorker(); return versionOutput(); });
+    await expect(deploy()).rejects.toThrow();
+    expect(writes).toEqual(['worker']);
+    expect(steps.verify).not.toHaveBeenCalled();
   });
   it('stops an incompatible new shell before either write', async () => {
     const { steps, deploy, writes } = release();
