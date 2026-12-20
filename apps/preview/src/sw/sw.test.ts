@@ -132,11 +132,14 @@ describe('service worker shell() precache-first', () => {
     await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
   });
 
+  const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>
+    bootWorker(input => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false })) : fetchPage(input as Request));
+
   it('preserves online launch HTML and real 404s, using only the launch shell on disconnect', async () => {
     let online = true;
-    const worker = await bootWorker(async input => {
+    const worker = await launchWorker(async input => {
       if (!online) throw new TypeError('offline');
-      return new Response('site', { status: (input as Request).url.endsWith('/unknown') ? 404 : 200 });
+      return new Response('site', { status: input.url.endsWith('/unknown') ? 404 : 200 });
     });
     expect(precacheSpy).toHaveBeenCalledWith([{ url: '/index.html', revision: 'rev-old' }, { url: OLD_CHUNK, revision: null }]);
     precacheStore.set('/launches.html', 'directory');
@@ -155,7 +158,7 @@ describe('service worker shell() precache-first', () => {
 
   it('falls back to the precached launch shell after 3 s on a stalled fetch, and cleans up late settlements', async () => {
     const pending: Array<{ resolve: (response: Response) => void; reject: (error: unknown) => void }> = [];
-    const worker = await bootWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
+    const worker = await launchWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
     precacheStore.set('/launches.html', 'saved-launch-shell');
 
     const nav = worker.dispatchFetch(navigateRequest('/launches/annecy'));
@@ -196,8 +199,8 @@ describe('service worker shell() precache-first', () => {
       '/launches/missing': async () => new Response('not found', { status: 404 }),
       '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', { status: 200 })), 1_000))
     };
-    const worker = await bootWorker(input => {
-      const path = new URL((input as Request).url).pathname;
+    const worker = await launchWorker(input => {
+      const path = new URL(input.url).pathname;
       return responses[path]!();
     });
     precacheStore.set('/launches.html', 'saved-launch-shell');
@@ -229,8 +232,8 @@ describe('service worker shell() precache-first', () => {
     let offline = false;
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === '/sw-off.json') return Response.json({ off: false });
       if (offline) throw new TypeError('Failed to fetch');
+      if (url === '/sw-off.json') return Response.json({ off: false });
       return new Response(NEW_SHELL, { headers: { 'content-type': 'text/html' } });
     });
 
@@ -240,13 +243,16 @@ describe('service worker shell() precache-first', () => {
     const onlineHtml = await (await onlineNav.response!).text();
     expect(onlineHtml).toBe(OLD_SHELL);
     expect(onlineHtml).not.toContain(NEW_CHUNK);
-    // Network was not called for the navigation document itself.
-    expect(harness.fetchSpy).not.toHaveBeenCalled();
-
-    // killSwitch() still fires via event.waitUntil after KILL_DELAY_MS on a precache hit.
-    await vi.advanceTimersByTimeAsync(2_000);
-    await Promise.all(onlineNav.waitUntil);
-    expect(harness.fetchSpy).toHaveBeenCalledWith('/sw-off.json', { cache: 'no-store' });
+    expect(harness.fetchSpy).toHaveBeenCalledExactlyOnceWith('/sw-off.json', { cache: 'no-store' });
+    const checkGrace = async (waitUntil: Promise<unknown>[]) => {
+      const settled = vi.fn();
+      const done = Promise.all(waitUntil).then(settled);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+    };
+    await checkGrace(onlineNav.waitUntil);
 
     // 2. Cold offline restart after disconnect: network fails, active SW still serves matched precache shell + chunk.
     offline = true;
@@ -259,21 +265,24 @@ describe('service worker shell() precache-first', () => {
     // Precache was never overwritten by the earlier online deploy response.
     expect(precacheStore.get('/index.html')).toBe(OLD_SHELL);
 
-    await vi.advanceTimersByTimeAsync(2_000);
-    await Promise.all(offlineNav.waitUntil);
+    await checkGrace(offlineNav.waitUntil);
   });
 
   it('runs killSwitch on precache hit and unregisters + clears caches when /sw-off.json says off: true', async () => {
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === '/sw-off.json') return Response.json({ off: true });
-      return new Response(NEW_SHELL);
+      if (url !== '/sw-off.json') return new Response(NEW_SHELL);
+      await new Promise(resolve => setTimeout(resolve, 1_400));
+      return Response.json({ off: true });
     });
 
     const nav = harness.dispatchFetch(navigateRequest('/'));
     expect(await (await nav.response!).text()).toBe(OLD_SHELL);
 
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(harness.unregisterSpy).not.toHaveBeenCalled();
+    expect(harness.deletedCaches).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
     await Promise.all(nav.waitUntil);
 
     expect(harness.unregisterSpy).toHaveBeenCalledOnce();
@@ -326,7 +335,7 @@ describe('service worker shell() precache-first', () => {
 
     const nav = harness.dispatchFetch(navigateRequest('/'));
     expect(await (await nav.response!).text()).toBe(NEW_SHELL);
-    expect(harness.fetchSpy).toHaveBeenCalledTimes(1);
+    expect(harness.fetchSpy).toHaveBeenCalledTimes(2);
     // Network fallback does not overwrite precache.
     expect(precacheStore.has('/index.html')).toBe(false);
 
