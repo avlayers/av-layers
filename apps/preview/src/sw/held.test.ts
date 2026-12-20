@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
+import { deferred } from '~tests/client-fetch';
 import { fixturePointSample } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
@@ -107,6 +108,7 @@ it.each([
   [latestUrl, { pointer: { ...pointer, rolledBackFrom: undefined }, manifest: replacement }],
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: 'build-a' }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, model: 'icon-eu' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, model: 'bad_model', rolledBackFrom: ['begun'] }] }],
   [catalogUrl, { models: [{ ...rollback, available: false }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, latestBuildId: 'bad/id' }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: ['build-a', '..'] }] }],
@@ -131,6 +133,40 @@ it.each([true, false])('blocks a sync racing a rollback before worker refresh (r
   await worker.refresh();
   expect(worker.handles(new URL(latestUrl))).toBe(false);
   expect((await heldBuilds(db)).latest.size).toBe(0);
+});
+
+it('remembers a catalog withdrawal for a newly registered model before the worker refreshes', async () => {
+  const pending = build({ model: 'icon-eu', buildId: 'begun', held: false });
+  const worker = responder(async () => Response.json({ models: [
+    { ...rollback, model: pending.model, available: true, rolledBackFrom: [pending.buildId] }
+  ] }));
+  await worker.refresh();
+  await db.put('packs', pack([build(), pending]));
+  await get(worker, catalogUrl);
+  await worker.refresh();
+  expect((await heldBuilds(db)).latest.has(pending.model)).toBe(false);
+  expect(worker.handles(new URL(RUN))).toBe(true);
+});
+
+it('keeps a replacement and its assets when a rollback arrives during refresh', async () => {
+  const caches = cacheStorage(), catalog = deferred<Response>(), requested = deferred(), keys = deferred<Request[]>();
+  const worker = responder(async () => { requested.resolve(); return catalog.promise; }, caches);
+  await worker.refresh();
+  const response = get(worker, catalogUrl);
+  await requested.promise;
+  await db.put('packs', pack([build(), build(replacement)]));
+  const cache = await caches.open('assets');
+  cache.keys = () => keys.promise;
+  caches.open = async () => cache;
+  const refresh = worker.refresh();
+  catalog.resolve(Response.json({ models: [{ ...rollback, available: true }] }));
+  await response;
+  const asset = new Request('https://tiles.test/map');
+  keys.resolve([asset]);
+  await refresh;
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(RUN.replace('build-a', 'build-b')))).toBe(true);
+  expect(worker.holdsAsset(asset.url)).toBe(true);
 });
 
 it('drops a begun run before it can replace the active one, even if the pack is written back', async () => {

@@ -1,4 +1,4 @@
-import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS } from '@av/contracts/format';
+import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS, MODEL_ID_PATTERN } from '@av/contracts/format';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
@@ -43,7 +43,7 @@ function target(url: URL): Target | null {
 }
 
 /** Reads `response` as UTF-8 text, cancelling the stream if `signal` aborts before it finishes. */
-async function readText(response: Response, signal: AbortSignal): Promise<string> {
+function readText(response: Response, signal: AbortSignal): Promise<string> {
   let bytes = 0;
   const bounded = new TransformStream<Uint8Array, Uint8Array>({
     transform(value, controller) {
@@ -87,24 +87,28 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
+  // A refresh may already have read the registry when discovery withdraws a run.
+  let blocked: Set<string>;
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
-  let loads = 0, assets: Map<string, string> | null = null;
+  let assets: Map<string, string> | null = null;
   const expiryOf = (build: PackBuild): number => build.held ? keptUntil(build) : build.throughMs;
   const track = (state: NonNullable<typeof held>): NonNullable<typeof held> => {
+    if (blocked.size) state = selectHeldBuilds(state.packs, now(), blocked);
     held = state; nextExpiry = Math.min(...Array.from(state.latest.values(), expiryOf));
     return state;
   };
   const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(selectHeldBuilds(held.packs, at)) : held);
   // The latest call wins, whichever read finishes first.
   const load = async () => {
-    const turn = ++loads, db = await deps.store(), [next, keys] = await Promise.all([heldBuilds(db, now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    const turn = blocked = new Set<string>();
+    const db = await deps.store(), [next, keys] = await Promise.all([heldBuilds(db, now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
     // The map is held apart from the forecasts: an area whose runs have all expired still draws what it stored of its map.
-    if (turn === loads) { track(next); assets = new Map(next.packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []); }
+    if (turn === blocked) { track(next); assets = new Map(next.packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
   let loading: Promise<unknown> = load().catch(() => { track(selectHeldBuilds([])); assets = new Map(); });
 
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
-  const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at = now()): PackBuild | undefined => {
+  const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at: number): PackBuild | undefined => {
     const build = state.builds.get(item.buildId);
     return build?.model === item.model && expiryOf(build) > at ? build : undefined;
   };
@@ -121,13 +125,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const ids = rows.flatMap(row => {
       const list = row?.rolledBackFrom;
       if (!Array.isArray(list) || list.length > MAX_RETAINED_BUILDS || (!model && row.available !== true)
-        || !held!.latest.has(row.model) || !valid(row.latestBuildId) || list.includes(row.latestBuildId) || !list.every(valid)) return [];
+        || typeof row.model !== 'string' || !MODEL_ID_PATTERN.test(row.model)
+        || !valid(row.latestBuildId) || list.includes(row.latestBuildId) || !list.every(valid)) return [];
       // A sync may still be planning a displaced run, or have registered it before its refresh arrives.
       return list.filter(id => !held!.packs.some(p => p.builds.some(b => b.buildId === id && b.model !== row.model)));
     });
     if (!ids.length) return;
-    ++loads;
-    track(selectHeldBuilds(held!.packs, now(), new Set(ids)));
+    for (const id of ids) blocked.add(id);
+    track(held!);
     await withdrawHeld(await deps.store(), now(), ids);
   }
 
@@ -162,7 +167,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         if (discovery && response.ok) {
           const text = await readText(response, signal);
           const parsed: unknown = JSON.parse(text);
-          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new SyntaxError();
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
           await discover(parsed, 'model' in discovery ? discovery.model : undefined);
           const headers = new Headers(response.headers);
           headers.delete('content-encoding');

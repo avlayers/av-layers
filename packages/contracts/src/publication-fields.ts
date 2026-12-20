@@ -1,7 +1,7 @@
 import * as z from './zod.ts';
-import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS } from './format.js';
+import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS, MODEL_ID_PATTERN } from './format.js';
 
-export const modelIdSchema = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
+export const modelIdSchema = z.string().check(z.regex(MODEL_ID_PATTERN));
 export type ModelId = z.infer<typeof modelIdSchema>;
 
 export const timestamp = z.iso.datetime();
