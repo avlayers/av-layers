@@ -50,7 +50,7 @@ function rollback() {
   current.retained = [{ buildId: 'run06', cycle: forcing, manifestKey: 'run06', expiresAt: '2099-01-01T00:00:00Z' }];
   const row = { model: 'rrfs', available: true, latestBuildId: 'run00', rolledBackFrom: ['run06'] };
   const api = Object.assign(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async () => Response.json({ models: [row] }) }), test.api);
-  return { ...test, api, request: { ...test.request, api } };
+  return { ...test, api, row, request: { ...test.request, api } };
 }
 
 describe('nested parent check', () => {
@@ -103,7 +103,7 @@ describe('nested parent check', () => {
   });
 
   it('replaces a cached clear check on a catalog rollback and ignores a lagging retained list', async () => {
-    const { request, api, child, current, sample, latest, run } = rollback();
+    const { request, api, child, current, sample, latest, run, row } = rollback();
     sample.mockResolvedValueOnce({ frames: [clear] });
     expect(await compareParent(request, signal)).toBeNull();
     const invalidate = vi.fn(), active = new AbortController();
@@ -112,13 +112,16 @@ describe('nested parent check', () => {
     expect(sample).toHaveBeenCalledOnce();
     await api.catalog();
     expect(invalidate).toHaveBeenCalledWith([expect.objectContaining({ state: 'unknown', assessment: null })]);
-    active.abort();
     vi.stubGlobal('navigator', { onLine: false });
     expect((await compareParent(request, signal))?.reading.state).toBe('unknown');
     vi.stubGlobal('navigator', { onLine: true });
     expect((await compareParent(request, signal))?.reading.state).toBe('warning');
     expect(sample).toHaveBeenLastCalledWith(current, expect.anything());
-    expect((await readParent(api, child, [point], signal))[0]?.state).toBe('warning');
+    expect((await readParent(api, child, [point], active.signal, invalidate))[0]?.state).toBe('warning');
+    row.rolledBackFrom = ['unrelated'];
+    await api.catalog();
+    expect(invalidate).toHaveBeenCalledOnce();
+    active.abort();
     expect(sample).toHaveBeenCalledTimes(2);
     expect(run).toHaveBeenCalledOnce();
   });
