@@ -8,6 +8,7 @@ import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
@@ -21,7 +22,7 @@ const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
 /** A press this long on an icon action names it. */
-const PRESS_MS = 400;
+const PRESS_MS = LONG_PRESS_MS;
 
 /** Shared star toggle for the point card and Windgram heads. A pack status draws the download on the card's star. */
 export function SaveStar({ saved, className = '', id, onToggle, pack, onRetry }: { readonly saved: boolean; readonly className?: string; readonly id?: string; readonly onToggle: () => void; readonly pack?: PackState | null; readonly onRetry?: () => void }) {

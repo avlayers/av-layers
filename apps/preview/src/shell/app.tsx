@@ -16,7 +16,9 @@ import { SiteSearch } from '../features/sites/site-search-box';
 import { constrainedNetwork } from '../platform/connection';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
+import { register } from '../app/dismiss-stack';
 import { ClockRamp, FieldDock } from './field-dock';
+import { HOVER_PEEK_MS } from './gesture-tokens';
 import { WindColumn } from './wind-column';
 import './shell.css';
 
@@ -43,8 +45,6 @@ function Bottom({ store, children }: { store: PreviewStore; children: ComponentC
 }
 
 type SheetId = 'layers' | 'key' | 'clouds' | 'rain' | 'settings' | 'help';
-/** A drag on the Place sheet's grip this far switches between the glance and the charts. */
-const GRIP_PX = 24;
 /** How long after the first forecast draws the sheets' code is fetched. */
 const WARM_MS = 1500;
 
@@ -123,6 +123,20 @@ async function importWithStyles<T>(importer: () => Promise<T>): Promise<T> {
 }
 
 type WindRibbonView = typeof import('../features/point/point-wind-ribbon').PointWindRibbon;
+type HourLoupeView = typeof import('./hour-loupe').HourLoupe;
+
+function useHourLoupe(pointOpen: boolean): HourLoupeView | null {
+  const [Loupe, setLoupe] = useState<HourLoupeView | null>(null);
+  useEffect(() => {
+    if (!pointOpen || Loupe) return;
+    let live = true;
+    void importWithStyles(async () => (await import('./hour-loupe')).HourLoupe)
+      .then(comp => { if (live) setLoupe(() => comp); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [pointOpen, Loupe]);
+  return Loupe;
+}
 
 function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => void): WindRibbonView | null {
   const [Ribbon, setRibbon] = useState<WindRibbonView | null>(null);
@@ -145,59 +159,89 @@ function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => v
 }
 
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
-function PlaceSheet({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void }) {
   const point = store.view.point.value, intent = store.view.intent.value;
-  const grip = useRef<{ y: number; id: number } | null>(null), dragged = useRef(false);
+  const sheetRef = useRef<HTMLElement>(null);
+  const [quickWind, setQuickWind] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => { if (!point.expanded) setQuickWind(false); }, [point.expanded]);
   const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
   const ribbonWanted = Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
+  const quickRibbonWanted = Boolean(point.open && point.expanded && quickWind && !point.failed && !point.outside);
   const onRibbonFail = useCallback(() => {
     commands.togglePointWind?.(false);
     commands.hint("Couldn't load: try again");
   }, [commands]);
-  const Ribbon = usePointWindRibbon(point.open, ribbonWanted, onRibbonFail);
+  const Ribbon = usePointWindRibbon(point.open, ribbonWanted || quickRibbonWanted, onRibbonFail);
+  const Loupe = useHourLoupe(point.open);
   const ribbonMounted = Boolean(Ribbon && ribbonWanted);
-  const bar = useRef<HTMLDivElement>(null), thumbLayer = useRef<HTMLDivElement>(null);
-  // The thumb strip loads apart from the entry, at mount; the pills are plain taps until it lands.
+  const quickRibbonMounted = Boolean(Ribbon && quickRibbonWanted);
+  const quickRef = useRef<HTMLDivElement>(null);
+  const quickClosedAt = useRef(0);
   useEffect(() => {
-    let undo: (() => void) | undefined, live = true;
+    if (!quickRibbonMounted || !quickRef.current) return;
+    return register(quickRef.current, () => { quickClosedAt.current = performance.now(); setQuickWind(false); });
+  }, [quickRibbonMounted]);
+  const bar = useRef<HTMLDivElement>(null), thumbLayer = useRef<HTMLDivElement>(null);
+  // Keep latest state in a ref so the lazy-loaded sheetDrag closure never goes stale.
+  const stateRef = useRef({ expanded: point.expanded, ribbonWanted });
+  stateRef.current = { expanded: point.expanded, ribbonWanted };
+  // Load thumb-switch and elastic sheetDrag apart from the entry bundle so firstForecast caps stay flat.
+  useEffect(() => {
+    let undoThumb: (() => void) | undefined, undoDrag: (() => void) | undefined, live = true;
     void import('./thumb-switch').then(({ thumbSwitches }) => {
-      if (live && bar.current && thumbLayer.current) undo = thumbSwitches(bar.current, thumbLayer.current);
+      if (live && bar.current && thumbLayer.current) undoThumb = thumbSwitches(bar.current, thumbLayer.current);
     }).catch(() => { /* no strip: the pills stay plain taps */ });
-    return () => { live = false; undo?.(); };
-  }, []);
-  return (
-    <section class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
-      <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
-        onPointerDown={event => {
-          dragged.current = false;
-          if (event.button !== 0) return;
-          grip.current = { y: event.clientY, id: event.pointerId };
-          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* no capture: the press is still a tap */ }
-        }}
-        onPointerUp={event => {
-          const start = grip.current; grip.current = null;
-          if (!start || start.id !== event.pointerId) return;
-          const dy = event.clientY - start.y;
-          if (Math.abs(dy) < GRIP_PX) return;
-          // A drag up opens the charts; a drag down returns to the glance, steps out of day wind, and from the glance closes the place.
-          dragged.current = true;
-          if (dy < 0) { if (!point.expanded) commands.pointAction('windgram'); }
-          else if (point.expanded) commands.collapsePoint?.();
-          else if (ribbonWanted && commands.togglePointWind) commands.togglePointWind(false);
+    void import('./sheet-drag').then(({ attachSheetDrag }) => {
+      if (!live || !sheetRef.current) return;
+      undoDrag = attachSheetDrag(sheetRef.current, {
+        handleSelector: '.sh-grip, .point-summary-head, .wg-head',
+        scrollSelector: '.av-windgram-compare, .av-windgram-meteogram, .wg-sounding-chart',
+        enabled: () => !(window.matchMedia('(min-width: 761px)').matches && !stateRef.current.expanded),
+        canStepUp: () => !stateRef.current.expanded,
+        canStepDown: () => true,
+        requiresDeepPull: () => !stateRef.current.expanded && !stateRef.current.ribbonWanted,
+        onStep: dir => {
+          const cur = stateRef.current;
+          if (dir === 'up') { if (!cur.expanded) commands.pointAction('windgram'); }
+          else if (cur.expanded) commands.collapsePoint?.();
+          else if (cur.ribbonWanted && commands.togglePointWind) commands.togglePointWind(false);
           else commands.closePoint();
-        }}
-        onPointerCancel={() => { grip.current = null; }}
-        onClick={() => { if (dragged.current) dragged.current = false; else toggle(); }}>
+        }
+      });
+    }).catch(() => { /* grip stays a tap fallback */ });
+    return () => { live = false; undoThumb?.(); undoDrag?.(); clearTimeout(hoverTimer.current); };
+  }, [commands]);
+  return (
+    <section ref={sheetRef} class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
+      <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded} onClick={toggle}>
         <i aria-hidden="true" />
       </button>
       <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} />
       {ribbonMounted && Ribbon ? <Ribbon store={store} commands={commands} onClose={() => commands.togglePointWind?.(false)} /> : null}
+      {quickRibbonMounted && Ribbon ? (
+        <div ref={quickRef} class="sh-quick-wind" role="region" aria-label="Hourly wind quick glance">
+          <Ribbon store={store} commands={commands} quick onClose={() => setQuickWind(false)} />
+        </div>
+      ) : null}
       <PointPanel store={store} commands={commands} />
       <div class="sh-place-bar" ref={bar} hidden={!point.expanded}>
+        <button type="button" class="sh-quick-btn" aria-pressed={quickWind} aria-label="Hourly wind" title="Hourly wind"
+          onPointerEnter={event => {
+            if (event.pointerType === 'mouse') { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setQuickWind(true), HOVER_PEEK_MS); }
+          }}
+          onPointerLeave={event => { if (event.pointerType === 'mouse') clearTimeout(hoverTimer.current); }}
+          onClick={() => { if (performance.now() - quickClosedAt.current < 250) return; setQuickWind(on => !on); }}>
+          <Glyph id="wind" width={15} height={15} />
+        </button>
         <div id="windgram-bar" class="windgram-bar" />
         <DayViewSwitch mode={intent.pointViewMode} hidden={!point.expanded} onMode={commands.setPointViewMode} />
+        <button type="button" class="sh-quick-btn sh-quick-layers" aria-label="Layers" title="Layers" onClick={onLayers}>
+          <Glyph id="field" width={15} height={15} />
+        </button>
       </div>
       <div class="thumb-layer" ref={thumbLayer} aria-hidden="true" />
+      {Loupe ? <Loupe store={store} /> : null}
     </section>
   );
 }
@@ -263,7 +307,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
         </div>
         <div id="map-dock" class="sh-stack">
           {dock}
-          <PlaceSheet store={store} commands={commands} />
+          <PlaceSheet store={store} commands={commands} onLayers={() => setSheet('layers')} />
           <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
           <FrameStatus store={store} />
         </div>

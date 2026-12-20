@@ -8,6 +8,7 @@ import { WEATHER_CHANNELS } from '../layers/channels';
 import { isLiftLayer, liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
+import { SLOP_PX } from './gesture-tokens';
 
 /**
  * AGL or MSL, in the column above the wind switch: the ladder's rungs and the Dry top Field read in it. It names the reference in use
@@ -32,7 +33,7 @@ function Reference({ store, commands }: { store: PreviewStore; commands: Preview
 }
 
 /** A press on the ladder that travels this far is a drag: no click follows it on touch. */
-const DRAG_PX = 10;
+const DRAG_PX = SLOP_PX;
 
 /**
  * The wind's own control, at the right thumb: TOL (top of lift), the height ladder with the model's stops, SFC (the ground), the
@@ -106,6 +107,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     if (typeof next === 'number' && isBelow(next)) next = lowestAbove ?? 'lift';
     if (next === held.at) return;
     held.at = next;
+    try { navigator.vibrate?.(12); } catch { /* haptics optional */ }
     set(next, true);
   };
   const ladder: readonly WindHeight[] = ['surface', ...stops, 'lift'];

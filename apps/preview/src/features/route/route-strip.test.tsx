@@ -174,9 +174,15 @@ it('steps the profile height from the grip: tap folds and restores, a drag steps
     return host.querySelector<HTMLElement>('.route-grip')!;
   };
   const drag = (grip: HTMLElement, dy: number) => {
-    const fire = (type: string, clientY: number) => { const event = new win.Event(type, { bubbles: true }); Object.assign(event, { clientY, pointerId: 1, button: 0 }); grip.dispatchEvent(event as unknown as Event); };
-    // As a browser does: the click follows every release, a drag's too.
-    fire('pointerdown', 400); fire('pointerup', 400 + dy); fire('click', 400 + dy);
+    const strip = host.querySelector<HTMLElement>('#route-strip')!;
+    strip.setPointerCapture = () => {};
+    strip.releasePointerCapture = () => {};
+    const fire = (type: string, clientY: number) => { const event = new win.Event(type, { bubbles: true }); Object.assign(event, { clientX: 0, clientY, pointerId: 1, isPrimary: true, button: 0 }); grip.dispatchEvent(event as unknown as Event); };
+    // Simulate a live drag with pointermove when past slop, then release (and click only if tap).
+    fire('pointerdown', 400);
+    if (Math.abs(dy) >= 8) fire('pointermove', 400 + dy);
+    fire('pointerup', 400 + dy);
+    if (Math.abs(dy) < 8) fire('click', 400 + dy);
   };
   const key = (grip: HTMLElement, name: string) => { const event = new win.Event('keydown', { bubbles: true }); Object.assign(event, { key: name }); grip.dispatchEvent(event as unknown as Event); };
   try {

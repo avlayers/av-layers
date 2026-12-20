@@ -6,15 +6,34 @@
     background: var(--av-surface-popover); color: var(--av-text); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge);
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
-  .sh-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); animation: sh-fade var(--av-fast) var(--av-ease); }
+  .sh-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); opacity: calc(1 - var(--sh-drag-progress, 0) * 0.85); animation: sh-fade var(--av-fast) var(--av-ease); }
   /* The Key's opacity and the Layers' switches are judged against the map: no dimming under them. */
   .sh-scrim[data-clear] { background: none; animation: none; }
   /* A notice raised from a sheet shows over it. */
   .app:has(> .sh-sheet) .toasts { z-index: calc(var(--av-z-open) + 1); }
-  .sh-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px 0 20px; }
+  .sh-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 48px; padding: 0 8px 0 20px; touch-action: pan-y; }
+  .sh-sheet > .sh-grip { margin-top: 2px; }
+  @media (min-width: 761px) { .sh-sheet[data-rail] > .sh-grip { display: none; } }
   .sh-sheet-head h2 { margin: 0; font-size: var(--av-type-4); font-weight: 750; }
   .sh-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
   .sh-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+  /* Option A: Windy-style 2-column visual field palette with live spectrum ramps. */
+  .layers-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px 0 4px; }
+  .layers-tile {
+    display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+    min-height: 48px; padding: 8px 10px; border: 0; border-radius: 14px;
+    background: var(--av-surface-subtle); color: var(--av-text-strong); text-align: left; cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--av-border-subtle);
+    transition: background var(--av-fast) var(--av-ease), color var(--av-fast) var(--av-ease);
+  }
+  @media (hover: hover) { .layers-tile:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
+  .layers-tile[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: none; }
+  .layers-tile[data-elsewhere]:not([aria-pressed="true"]) { opacity: .5; }
+  .layers-tile[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .layers-tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .layers-tile-title { font-size: var(--av-type-2); font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .layers-tile-ramp { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--swatch-bg, var(--av-surface-track)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
+  .layers-tile[aria-pressed="true"] .layers-tile-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
   .sh-key { display: flex; flex-direction: column; padding: 0 8px; }
   .sh-help h3 { margin: 14px 8px 4px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
   .sh-help section:first-child h3 { margin-top: 0; }

@@ -1,5 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { attachSheetDrag } from './sheet-drag';
+import { MODAL_CLOSE_PX } from './gesture-tokens';
 import type { LayerId } from '@av/contracts/layers';
 import { register } from '../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
@@ -9,12 +11,13 @@ import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, ROW_FIELDS } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
-import { controlsDisabled } from '../features/forecast/forecast-model';
+import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { packsSupported } from '../features/packs/pack-flag';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
+import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
@@ -35,12 +38,22 @@ const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,su
  * or drops beside the right rail (`rail`).
  */
 function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
-  const sheet = useRef<HTMLElement>(null);
+  const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
     const off = register(el, onClose, true);
+    const offDrag = attachSheetDrag(el, {
+      handleSelector: '.sh-grip, .sh-sheet-head',
+      scrollSelector: '.sh-sheet-body',
+      enabled: () => !(rail && window.matchMedia('(min-width: 761px)').matches),
+      canStepUp: () => false,
+      canStepDown: () => true,
+      deepPullPx: MODAL_CLOSE_PX,
+      onProgress: p => { if (scrim.current) scrim.current.style.setProperty('--sh-drag-progress', String(p)); },
+      onStep: dir => { if (dir === 'down') onClose(); }
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
@@ -63,15 +76,17 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
     // Focus returns to the opener unless what the sheet started (Offline areas) has taken it.
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      offDrag();
       off();
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
     };
-  }, [onClose]);
+  }, [onClose, rail]);
   return (
     <>
-      <div class="sh-scrim" data-clear={clear ? '' : undefined} aria-hidden="true" onClick={onClose} />
+      <div ref={scrim} class="sh-scrim" data-clear={clear ? '' : undefined} aria-hidden="true" onClick={onClose} />
       <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+        <button type="button" class="sh-grip" tabIndex={-1} aria-hidden="true" onClick={onClose}><i aria-hidden="true" /></button>
         <header class="sh-sheet-head">
           <h2>{title}</h2>
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
@@ -93,34 +108,42 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
-  const shown = fieldOf(intent.requestedLayer ?? null), available = (field: LayerId) => forecast.layers.some(option => option.id === field);
-  const expert = FIELDS.filter(field => !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId[];
+  const shown = fieldOf(intent.requestedLayer ?? null), available = (field: LayerId | 'lift') => forecast.layers.some(option => option.id === field);
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
   const ridgeNote = ridgeStatus(store);
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
-      {expert.map(field => {
-        const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field);
-        const legend = has && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
-        return (
-          <button key={field} type="button" class="more-row more-field" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
-            aria-description={selected && !has ? notes.field : undefined} title={record.detail(forecast.build)} disabled={disabled}
-            onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
-            onClick={() => { if (selected) onKey(); else { commands.selectLayer(field); onClose(); } }}>
-            <Glyph id={record.glyph!} width={20} height={20} /><span class="more-row-label">{record.title}</span>
-            {legend ? <span class="more-field-ramp" style={{ '--swatch-bg': spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
+      <div class="layers-grid" role="group" aria-label="Forecast fields">
+        {FIELDS.map(field => {
+          const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field);
+          const drawn = field === 'lift' ? liftLayerFor(intent.reference) : fieldOf(field) === 'bl-convergence' && forecast.build ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
+          const legend = has && forecast.build ? legendModel(forecast.build, drawn, intent.units, intent.theme) : null;
+          return (
+            <button key={field} type="button" class="layers-tile more-field" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
+              aria-description={selected && !has ? notes.field : undefined} title={record.detail(forecast.build)} disabled={disabled}
+              onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
+              onClick={() => { if (selected) onKey(); else { commands.selectLayer(field); onClose(); } }}>
+              <span class="layers-tile-head">
+                <Glyph id={field === 'star-rating' ? 'star' : record.glyph!} width={18} height={18} />
+                <span class="layers-tile-title">{record.title}</span>
+              </span>
+              <span class="layers-tile-ramp" style={legend ? { '--swatch-bg': spectrumGradientCss(legend.stops) } : undefined} aria-hidden="true" />
+            </button>
+          );
+        })}
+        {RIDGE_BUILD ? (
+          <button type="button" class="layers-tile" data-field="ridge" aria-pressed={intent.ridge} title="Ridge" disabled={disabled}
+            data-elsewhere={ridgeNote ? '' : undefined} aria-description={ridgeNote ?? undefined}
+            onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); if (ridgeNote) commands.hint(ridgeNote); onClose(); } }}>
+            <span class="layers-tile-head">
+              <Glyph id="terrain" width={18} height={18} />
+              <span class="layers-tile-title">Ridge</span>
+            </span>
+            <span class="layers-tile-ramp" style={{ '--swatch-bg': climbGradient }} aria-hidden="true" />
           </button>
-        );
-      })}
-      {RIDGE_BUILD ? (
-        <button type="button" class="more-row more-field" data-field="ridge" aria-pressed={intent.ridge} title="Ridge" disabled={disabled}
-          data-elsewhere={ridgeNote ? '' : undefined} aria-description={ridgeNote ?? undefined}
-          onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); if (ridgeNote) commands.hint(ridgeNote); onClose(); } }}>
-          <Glyph id="terrain" width={20} height={20} /><span class="more-row-label">Ridge</span>
-          <span class="more-field-ramp" style={{ '--swatch-bg': climbGradient }} aria-hidden="true" />
-        </button>
-      ) : null}
+        ) : null}
+      </div>
       <div class="more-divider" role="separator" />
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}

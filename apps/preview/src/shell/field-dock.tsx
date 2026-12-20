@@ -10,10 +10,11 @@ import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
+import { LONG_PRESS_MS } from './gesture-tokens';
 
 type Choice = 'lift' | LayerId;
 /** A press this long on a Field names it instead of choosing it. */
-const PRESS_MS = 400;
+const PRESS_MS = LONG_PRESS_MS;
 
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
 function fieldRamp(store: PreviewStore, field: Choice): string | null {
