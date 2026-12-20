@@ -193,8 +193,8 @@ describe('wind wiring horizon readiness and protected bytes', () => {
   it('keeps bounded intent protection on 4G and re-evaluates readiness when connection toggles', async () => {
     const connection = stubConnection({ saveData: false, effectiveType: '4g' });
     const { wiring, frames, raster } = harness();
-    const intent = frameIntent(frames, frames[0]!, 1, [frames[12]!, frames[24]!], false);
-    const expectedCount = intent.frames.length;
+    const intent = frameIntent(frames, frames[0]!, 1, [frames[12]!, frames[24]!], false, true);
+    const expectedCount = intent.near;
     wiring.session.preferFrames(intent.frames, intent.near);
 
     // Hold frames beyond the first two in-flight so we can inspect intermediate 4G protection and toggle to Save-Data.
