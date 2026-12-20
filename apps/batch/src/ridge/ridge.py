@@ -87,33 +87,42 @@ def _taper(size, ramp):
     edge = np.ones(size)
     t = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
     edge[:ramp], edge[size - ramp:] = t, t[::-1]
-    return np.outer(edge, edge)
+    return edge
 
 
-def spectrum(h, cell, halo):
+def spectrum(h, cell, halo, single=False):
     """Spectrum of window h with the regional background removed and the edges tapered, and its wavenumbers."""
     size = h.shape[0]
     coarse = h.reshape(size // BLOCK, BLOCK, size // BLOCK, BLOCK).mean(axis=(1, 3))
     background = zoom(gaussian_filter(coarse, BACKGROUND_SIGMA_M / cell / BLOCK, mode="nearest"), BLOCK, order=1,
                       grid_mode=True, mode="nearest")
-    d = (h - background) * _taper(size, min(math.ceil(TAPER_M / cell), halo))
+    edge = _taper(size, min(math.ceil(TAPER_M / cell), halo))
+    if single:
+        d = h - background
+        d *= edge
+        d *= edge[:, None]
+    else:
+        d = (h - background) * np.outer(edge, edge)
+    del background
     m = sfft.next_fast_len(size, real=True)
     spec = sfft.rfft2(d, s=(m, m), workers=WORKERS)
     ky = (2 * np.pi * sfft.fftfreq(m, cell))[:, None]
     kx = (2 * np.pi * sfft.rfftfreq(m, cell))[None, :]
+    if single:
+        kx, ky = kx.astype(np.float32), ky.astype(np.float32)
     return spec, kx, -ky, m  # wavenumbers toward east and toward north (rows run south)
 
 
-def response(h, cell, halo, heights=HEIGHTS_M):
-    """Float w/U planes (E then N per height) for the centre SIZE² of window h."""
-    spec, ke, kn, m = spectrum(h, cell, halo)
+def response(h, cell, halo, heights=HEIGHTS_M, *, single=False):
+    """Float w/U planes (E then N per height) inside the padded window h."""
+    spec, ke, kn, m = spectrum(h, cell, halo, single)
     k = np.hypot(ke, kn)
-    crop = slice(halo, halo + SIZE)
+    crop = slice(halo, len(h) - halo)
     planes = []
     for z in heights:
         decay = spec * np.exp(-k * z)
         for kd in (ke, kn):
-            planes.append(sfft.irfft2(1j * kd * decay, s=(m, m), workers=WORKERS)[crop, crop])
+            planes.append(sfft.irfft2(1j * kd * decay, s=(m, m), workers=WORKERS)[crop, crop].copy())
     return planes
 
 
@@ -183,7 +192,11 @@ def encode_tile(z, x, y, pin, planes, relief_m, rix_share):
              for p, side in zip(planes, PLANE_SIDES[:2])]
     coded.append(encode_relief(shrink(relief_m, PLANE_SIDES[2])).view(np.int8))
     coded.append(encode_rix(shrink(rix_share, PLANE_SIDES[3])).view(np.int8))
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return compress(header, coded)
+
+
+def compress(header, coded, level=9):
+    c = zlib.compressobj(level, zlib.DEFLATED, -15)
     return header + c.compress(b"".join(_predict(p).tobytes() for p in coded)) + c.flush()
 
 
@@ -236,8 +249,12 @@ def build_tile(fetch, z, x, y, pin):
     return data, {**stats, "state": "stored", "bytes": len(data), "saturated_share": sat, "max_rix": float(steep.max())}
 
 
-def terrarium(data):
-    rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB")).astype(np.float32)
+def terrarium(data, *, strict=False):
+    image = Image.open(io.BytesIO(data))
+    if strict and (image.size != (SIZE, SIZE) or image.mode not in ("RGB", "RGBA") or
+                   ("A" in image.getbands() and image.getchannel("A").getextrema()[0] != 255)):
+        raise ValueError("Invalid or transparent terrain image")
+    rgb = np.asarray(image.convert("RGB")).astype(np.float32)
     return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
 
 
@@ -246,8 +263,10 @@ class Mapterhorn:
 
     URL = "https://download.mapterhorn.com/planet.pmtiles"
 
-    def __init__(self, etag=None, tiles=64):
+    def __init__(self, etag=None, tiles=64, decode=terrarium):
         from pmtiles.reader import Reader
+        self.input_bytes = self.ranges = 0
+        self.decode = decode
         self.etag = etag or self._head()
         self.pin = self.etag.strip('"').split("-")[0][:8]
         self._get = lru_cache(maxsize=256)(self._range)
@@ -272,6 +291,8 @@ class Mapterhorn:
                     body = r.read(length + 1) if r.status == 206 else None
                 if body is None or len(body) != length:
                     raise RuntimeError(f"Terrain range read at {offset} returned no exact 206 body")
+                self.input_bytes += len(body)
+                self.ranges += 1
                 return body
             except urllib.error.HTTPError as e:
                 if e.code == 412:
@@ -285,7 +306,7 @@ class Mapterhorn:
 
     def _tile(self, z, x, y):
         data = self.reader.get(z, x, y)
-        return None if data is None else terrarium(data)
+        return None if data is None else self.decode(data)
 
 
 def tile_of(lat, lon, z=ZOOM):

@@ -372,6 +372,27 @@ describe('read-only worker', () => {
     for (const bad of ['11/1/1', '10/1024/0', '10/01/0', '10/-1/0', '10/1/x']) expect((await call(`/v1/terrain/ridge/${build}/${bad}`)).status, bad).toBe(400);
   });
 
+  it('serves the pinned z11 release within one read per miss and the same 1 MiB limit', async () => {
+    const build = 'ridge-v3-fa356a37-20261220T123456Z', path = `/v1/terrain/ridge/${build}`, prefix = `terrain/ridge/${build}`;
+    for (const bad of ['10/1/1', '11/2048/1', '11/1/2048', '11/01/1', '11/1/-1']) expect((await call(`${path}/${bad}`)).status, bad).toBe(400);
+    for (const bad of ['00000000-20261220T123456Z', 'fa356a37-20261220T1234Z', 'fa356a37-20260229T123456Z', 'fa356a37-20261220T246080Z']) {
+      expect((await call(`/v1/terrain/ridge/ridge-v3-${bad}/manifest`)).status, bad).toBe(404);
+    }
+    expect(bucket.reads).toHaveLength(0);
+    const manifest = new Uint8Array([65, 86, 82, 77, 1]), tile = new Uint8Array(1 << 20);
+    bucket.objects.set(`${prefix}/manifest.bin`, manifest);
+    bucket.objects.set(`${prefix}/11/2047/0.ridge`, tile);
+    const response = await call(`${path}/11/2047/0`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('immutable');
+    expect((await response.arrayBuffer()).byteLength).toBe(tile.length);
+    expect(new Uint8Array(await (await call(`${path}/manifest`)).arrayBuffer())).toEqual(manifest);
+    expect(bucket.reads.map(read => read.key)).toEqual([`${prefix}/11/2047/0.ridge`, `${prefix}/manifest.bin`]);
+    expect((await call(`${path}/11/1/1`)).status).toBe(404);
+    bucket.objects.set(`${prefix}/11/1/2.ridge`, new Uint8Array(tile.length + 1));
+    expect((await call(`${path}/11/1/2`)).status).toBe(503);
+  });
+
   it('links verified provenance from latest and build metadata without changing stored manifests', async () => {
     const pub = publication(primary), receipt = installedSidecar(pub), url = `https://api.example${provenancePath()}`;
     const latest = await (await call('/v1/models/gfs/latest?expand=manifest')).json();

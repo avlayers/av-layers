@@ -1,7 +1,7 @@
 # Ridge response tiles
 
 Builds the terrain half of the ridge lift Field: rising air per 1 m/s of wind at 50 m above the ground,
-one file per z10 tile, from Mapterhorn terrain pinned by its `planet.pmtiles` ETag. The client multiplies by the
+one file per z10 tile plus optional z11 responses, from Mapterhorn terrain pinned by its `planet.pmtiles` ETag. The client multiplies by the
 hour's wind; nothing here depends on weather. Method, bars and decisions:
 [ridge lift research](../../../../docs/research/ridge-lift.md).
 
@@ -36,6 +36,27 @@ with `pnpm ridge upload` ([cli.ts](cli.ts)) and the manifest goes up last. Stora
 **Manifest** (`manifest.bin`): a 32-byte header (`build.MANIFEST`: `AVRM`, format 1, method, pin, zoom, side 1024,
 built and stored counts), then one deflate-raw stream of two 1024² bitmaps, built then stored, row-major with tile
 (x, y) at bit `x & 7` of byte `(y·1024 + x) >> 3`. Built but not stored is flat or sea; not built reads not modelled.
+
+## Close-up response
+
+[detail.py](detail.py) computes four z11 tiles per stored z10 parent from one
+padded window. Format 3 stores only the two 512² wind responses. Each child
+keeps the parent’s relief and RIX on the client. Missing or excluded terrain
+leaves the view at z10. [detail_build.py](detail_build.py) pins the parent
+manifest and archive, checks each shard against its upload receipt, then seals
+the inventory. Both z11 bitmaps have side 2048. Built records attempts,
+stored records available children. [detail.ridge](detail.ridge) exercises
+the format across languages.
+
+1. Deploy the API to staging and production. Run the Ridge tiles workflow
+   from main with `ridge-v3`, `staging`, `fixtures`. Check the staged manifest
+   and sample tile reads alongside the production parent.
+2. Check coverage, slowest shard, RSS, range reads, CPU, uploaded bytes and
+   storage for retained releases against the approved budget. Pass the staged
+   id as `approved_fixture` with `production`, `global`.
+3. Check the production manifest digest, stored mask and sample tiles through
+   the API before pinning the release. Revert the preview pin to roll back.
+   A failed upload leaves an unreferenced prefix. Start a fresh run.
 
 ## Physics check (Perdigão)
 

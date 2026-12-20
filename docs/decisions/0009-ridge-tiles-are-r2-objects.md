@@ -28,6 +28,12 @@ binary archive would need a second reader.
 - The preview will pin one build per deployment; Ridge stays hidden until a
   build is pinned.
 
+## Close-up response
+
+[Format 3](../../apps/batch/src/ridge/README.md#close-up-response) keeps the same
+object and cache policy under a separate build id and zoom. Keep both releases
+through rollback. The z10 release supplies the safety inputs for both scales.
+
 ## Consequences
 
 - A global build is about 181k PUTs (about $0.80 once) and $0.35/month of

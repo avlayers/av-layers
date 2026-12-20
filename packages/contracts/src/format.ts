@@ -23,3 +23,13 @@ export const isTransientStatus = (status: number): boolean => status === 502 || 
 export const DEFAULT_PROBE_TIMEOUT_MS = 30_000;
 
 export const PAGED_SPARSE_ROOT_LIMIT = 2 * 1024 * 1024;
+
+/** The sole zoom under a ridge build prefix. Detail shares the pinned base terrain. */
+export function ridgeZoom(build: string): 10 | 11 | undefined {
+  if (/^ridge-v2-[0-9a-f]{8}-\d{8}T\d{4}Z$/.test(build)) return 10;
+  const match = /^ridge-v3-fa356a37-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(build);
+  if (!match || match[1] === '0000') return;
+  const [, year, month, day, hour, minute, second] = match;
+  const stamp = `${year}-${month}-${day}T${hour}:${minute}:${second}.000Z`, time = Date.parse(stamp);
+  if (Number.isFinite(time) && new Date(time).toISOString() === stamp) return 11;
+}
