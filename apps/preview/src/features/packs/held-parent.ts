@@ -2,9 +2,13 @@ import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } fr
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '../point/parent-forecast';
-import { buildCache, hasPoint, heldBuilds, keptUntil, openPackStore, readPoint } from './pack-store';
+import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, openPackStore, readPoint } from './pack-store';
 
-export { deviceDecisions, openPackStore } from './pack-store';
+export async function readWithdrawals() {
+  const db = await openPackStore();
+  try { return await deviceDecisions(db); }
+  finally { db.close(); }
+}
 
 /** Read exact records only from the parent's served pack. Keep misses unknown and never fall through to the network. */
 export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) {

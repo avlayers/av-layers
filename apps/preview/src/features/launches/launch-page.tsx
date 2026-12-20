@@ -363,7 +363,7 @@ export function LaunchPage({
     point: () => live.current.point,
     defaultTime: nowMs => (live.current.point ? firstVisitTime(live.current.point.lat, live.current.point.lon, live.current.timeZone, nowMs) : null),
     fallbackAuto: resolvePointHorizonBuild,
-    readWithdrawals: () => deviceWithdrawals(() => import('../packs/launch-offline')),
+    readWithdrawals: () => deviceWithdrawals(() => import('../packs/launch-offline').then(m => m.readWithdrawals())),
     prepareBuild
   });
 

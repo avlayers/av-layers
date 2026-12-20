@@ -159,7 +159,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   // Another tab can commit a newer rollback while the network or Auto probe is pending.
   function readDevice() {
-    return deviceWithdrawals(() => import('../packs/held-parent'))?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
+    return deviceWithdrawals(() => import('../packs/held-parent').then(m => m.readWithdrawals()))?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
   }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
   function cacheBuild(fetched: PinnedBuild, expectedBuildId?: string): void {
