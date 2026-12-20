@@ -269,6 +269,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     if (chosen) chosenRequest = request;
+    const prepare = handoff?.prepare;
+    let descriptor: Promise<void> | undefined;
+    let preparing: PinnedBuild | undefined, preparedFrame: string | undefined;
     const raw = options.center();
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
@@ -283,7 +286,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       catalog: reqOptions => autoCatalog(reqOptions).then(models => { resolvedCatalog = models; return models; }, failedRequest),
       latest: (model, reqOptions) => (fresh ? api.latest(model, reqOptions) : latestForAuto(model, resolvedCatalog, reqOptions))
         .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
-      sample: (targetBuild, reqOptions) => api.sample(targetBuild, reqOptions)
+      sample: (targetBuild, reqOptions) => {
+        const frame = reqOptions.frames?.[0];
+        if (prepare && !descriptor && frame && !targetBuild.fromDevice && numericAvailable()) {
+          preparing = targetBuild; preparedFrame = frame;
+          descriptor = prepare(targetBuild, frame, request.signal);
+        }
+        return api.sample(targetBuild, reqOptions);
+      }
     };
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
@@ -296,6 +306,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
+      if (next && next.build === preparing && next.frame.id === preparedFrame) preparing = undefined;
       if (next) {
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
@@ -344,7 +355,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return true;
     } finally {
       if (chosenRequest === request) chosenRequest = null;
-      if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); }
+      if (preparing) request.abort();
+      if (autoAbort === request) {
+        // Keep a winning read cancellable through suspend or a pan until the map takes over.
+        if (descriptor && !request.signal.aborted) void descriptor.then(() => { if (autoAbort === request) autoAbort = null; });
+        else autoAbort = null;
+        writer.forecast({ resolving: false });
+      }
     }
   }
 
