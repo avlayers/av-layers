@@ -161,8 +161,10 @@ export class SkyComposite implements MapChannel {
     const wantRain = this.supported && (channel ? channel === 'rain' : this.rainVisible);
 
     if (!channel) {
+      const wasAhead = this.ahead;
       this.ahead = build !== this.build || frame !== this.frame;
       if (this.ahead) this.sampler.pauseWarming(build === this.build ? frame : undefined);
+      else if (wasAhead) this.scheduleHorizonWarm();
     }
     if ((wantClouds || wantIso) && !this.sampler.findCached(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso })) {
       void this.sampler.load(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso });

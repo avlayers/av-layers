@@ -437,7 +437,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!room) break;
       if (frame === s.selectedFrame || narrowPlans.size && narrowPlans.has(planToken(frame))) continue;
       kept.add(frame);
-      if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
+      const job = jobs.get(frame);
+      if (job?.status === 'loading' || !job && !failures.has(frame)) room--;
     }
     if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
   }

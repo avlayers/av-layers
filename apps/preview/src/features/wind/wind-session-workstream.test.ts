@@ -367,6 +367,29 @@ it.each([true, false])('frees the background slot on a round trip when the selec
   expect(loads(hours[1]!)).toBe(1);
 });
 
+it('counts a loading retry against the single background slot on return', async () => {
+  vi.stubGlobal('navigator', {});
+  wind.deferred = true;
+  const f = harness(), current = f.frames[0]!, next = f.frames[1]!, previous = f.frames[2]!;
+  f.session.preferFrames([current, next, previous]);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  wind.sources[1]!.resolve!('unavailable');
+  await run(30_001);
+  const stalled = wind.sources[2]!;
+  expect(stalled.frame).toBe(previous);
+  f.state.selectedFrame = next;
+  f.session.update();
+  const retry = wind.sources[3]!;
+  expect(retry.frame).toBe(next);
+  f.state.selectedFrame = current;
+  f.session.update();
+  f.session.preferFrames([current, next, previous]);
+  expect(retry.request!.signal.aborted).toBe(false);
+  expect(stalled.request!.signal.aborted).toBe(true);
+});
+
 it('skips a narrow plan and prunes the next wind load only when the Clock settles off Wi-Fi', async () => {
   vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
   wind.deferred = true;

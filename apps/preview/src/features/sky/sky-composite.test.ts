@@ -527,8 +527,24 @@ describe('SkyComposite selection identity', () => {
   });
 });
 
-describe('SkyComposite rain warming', () => {
+describe('SkyComposite warming', () => {
   afterEach(() => { vi.useRealTimers(); });
+
+  it('resumes sky warming when the wheel returns before the next animation frame', () => {
+    vi.useFakeTimers();
+    const warm = vi.spyOn(sampler, 'warmHorizon');
+    const { sky } = create(), current = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    sky.select(current, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenCalledOnce();
+    sky.prepare(current, 'f8');
+    sky.prepare(current, 'f0');
+    // The Clock skips selection when the displayed hour never changed.
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenCalledTimes(2);
+    expect(warm).toHaveBeenLastCalledWith(current, 'f0', expect.anything(), expect.anything());
+  });
 
   it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', async () => {
     vi.useFakeTimers();
