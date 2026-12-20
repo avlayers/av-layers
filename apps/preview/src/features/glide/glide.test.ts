@@ -255,7 +255,7 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     const controls = root.querySelector('#map-controls')!;
     controls.getBoundingClientRect = () => ({ top: 700, bottom: 760, left: 0, right: 1200, width: 1200, height: 60 } as DOMRect);
     const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // 8000 m plateau -> 0 m plain => > 24 km still-air glide at the default 5.7:1, expanding 12 km -> 24 km -> 48 km.
+    // The drop gives enough reach to expand twice, from 12 to 24 to 48 km.
     const at = { name: 'Peak', lat: 0, lon: -0.0002 };
     const highTile = new Int16Array(TILE * TILE).fill(8000);
     const lowTile = new Int16Array(TILE * TILE).fill(0);
@@ -314,9 +314,9 @@ it('shrinks the glide grid back down when reach drops well below half the expand
     const root = document.createElement('div');
     root.innerHTML = '<div id="map-controls"></div>';
     const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // 4000 m plateau -> 1000 m plain => ~17 km at the default 5.7:1 (expands to 24 km), ~9 km at 4:1 (< 0.4 * 24 km => shrinks to 12 km).
+    // A 2 km drop gives about 16 km at 8:1 and 8 km at 4:1, below the 9.6 km shrink threshold.
     const at = { name: 'Ridge', lat: 0, lon: -0.0002 };
-    const highTile = new Int16Array(TILE * TILE).fill(4000);
+    const highTile = new Int16Array(TILE * TILE).fill(3000);
     const lowTile = new Int16Array(TILE * TILE).fill(1000);
     const groundTile = vi.fn(async (key: string) => {
       const [z, x] = key.split('/').map(Number);
@@ -353,7 +353,7 @@ it('shrinks the glide grid back down when reach drops well below half the expand
   }
 });
 
-it('opens with the safe defaults and marks the launch hazards with no pin', async () => {
+it('opens with zero extra sink and marks the launch hazards with no pin', async () => {
   const win = new Window(), controller = new AbortController();
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', win.document);
@@ -375,7 +375,12 @@ it('opens with the safe defaults and marks the launch hazards with no pin', asyn
       source, series, forecast: vi.fn(), close: vi.fn()
     }, at);
     glide.open(at);
-    expect(root.querySelector('.glide-adjust .glide-row')?.textContent).toContain('8:1 ↓0.5 m/s≥ 50 m');
+    const wing = root.querySelector<HTMLButtonElement>('[aria-label="Wing settings"]')!;
+    expect(wing.textContent).toContain('8:1≥ 50 m');
+    wing.click();
+    await Promise.resolve();
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')?.value).toBe('0');
+    expect(root.querySelector('.glide-details')?.textContent).toContain('Sink 1.25 m/s');
     const cell = root.querySelector<HTMLElement>('.ck-cell')!;
     await vi.waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
     expect(cell.title).toBe('Gusts');
