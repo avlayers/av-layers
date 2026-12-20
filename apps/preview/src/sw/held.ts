@@ -101,9 +101,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(held.packs, at) : held);
   // A full device can still reach the API. Keep withdrawals until their transaction commits.
   const pending = new Map<string, number>();
-  async function persist() {
-    if (!pending.size) return;
-    const ids = [...pending.keys()];
+  async function persist(withdrawals?: readonly string[]) {
+    const ids = [...updateWithdrawals(pending, now(), withdrawals).keys()];
+    if (!ids.length) return;
     try {
       if (await withdrawHeld(await deps.store(), now(), ids)) deps.channel?.postMessage('changed');
       for (const id of ids) pending.delete(id);
@@ -141,13 +141,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       // A sync may still be planning a displaced run, or have registered it before its refresh arrives.
       return list.filter(id => !held!.packs.some(p => p.builds.some(b => b.buildId === id && b.model !== row.model)));
     });
-    const at = now();
-    updateWithdrawals(pending, at, ids);
     if (ids.length) {
-      updateWithdrawals(blocked, at, ids);
-      track(held!.packs, at);
+      updateWithdrawals(blocked, now(), ids);
+      track(held!.packs);
     }
-    await persist();
+    await persist(ids);
   }
 
   /**
@@ -246,9 +244,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     handles(url) {
       const at = now(), state = current(at), item = target(url);
       if (!state || !item) return !!item;
-      if (item.type === 'catalog') return state.latest.size > 0;
-      if (item.type === 'latest') return state.latest.has(item.model);
-      return activeBuild(state, item, at) !== undefined;
+      if ('buildId' in item) return activeBuild(state, item, at) !== undefined;
+      return pending.size > 0 || (item.model ? state.latest.has(item.model) : state.latest.size > 0);
     },
     async respond(request, url) {
       await loading;
@@ -264,7 +261,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         }, { wait: build.held ? undefined : BEGUN_WAIT_MS, discovery: item });
       }
       const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
-      if (!build || !item) return deps.fetch(request);
+      // After the last run is withdrawn, discovery still retries its outstanding write.
+      if (!build || !item) { await persist(); return deps.fetch(request); }
       // A stored copy that cannot be read is a miss: the network answers.
       try {
         if (item.type === 'tiles') {

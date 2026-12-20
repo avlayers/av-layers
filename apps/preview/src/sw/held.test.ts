@@ -89,6 +89,10 @@ const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest
 const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
 const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
 const pointer = { ...rollback, retained: [replacement] };
+const withdrawals = [
+  [catalogUrl, { models: [{ ...rollback, available: true }] }],
+  [latestUrl, { pointer, manifest: replacement }]
+] as const;
 
 it('clears downloaded status in open and reopened pack lists without a sync', async () => {
   const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
@@ -114,10 +118,7 @@ it('clears downloaded status in open and reopened pack lists without a sync', as
   } finally { channel.close(); packs.dispose(); }
 });
 
-it.each([
-  [catalogUrl, { models: [{ ...rollback, available: true }] }],
-  [latestUrl, { pointer, manifest: replacement }]
-] as const)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
+it.each(withdrawals)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
   const online = responder(async () => Response.json(body));
   expect(await (await get(online, url)).json()).toEqual(body);
   expect(await db.get('meta', 'withdrawn')).toContain('build-a');
@@ -128,10 +129,7 @@ it.each([
   }
 });
 
-it.each([
-  [catalogUrl, { models: [{ ...rollback, available: true }] }],
-  [latestUrl, { pointer, manifest: replacement }]
-] as const)('keeps %s online and retries a withdrawal after storage fills', async (url, body) => {
+it.each(withdrawals)('keeps %s online and retries a withdrawal after storage fills', async (url, body) => {
   const older = build({ buildId: 'older', cycle: '2026-12-03T06:00:00.000Z' });
   await db.put('packs', pack([build(), older]));
   const caches = cacheStorage({ [buildCache(older.buildId)]: {
@@ -155,6 +153,27 @@ it.each([
   const restarted = responder(offline);
   await restarted.refresh();
   expect(restarted.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(withdrawals)('retries on %s after the only held run is withdrawn, without a refresh', async (url, body) => {
+  const network = vi.fn<typeof fetch>(async () => Response.json(body));
+  const worker = responder(network);
+  const put = IDBObjectStore.prototype.put;
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore, value, key) {
+    const request = put.call(this, value, key);
+    this.transaction.abort();
+    return request;
+  });
+  try { expect(await (await get(worker, url)).json()).toEqual(body); }
+  finally { write.mockRestore(); }
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(url))).toBe(true);
+  // The rollback may have left the pointer by the time storage recovers.
+  const plain = Response.json({ ok: true });
+  network.mockResolvedValueOnce(plain);
+  expect(await get(worker, url)).toBe(plain);
+  expect(worker.handles(new URL(url))).toBe(false);
+  expect((await heldBuilds(db)).latest.size).toBe(0);
 });
 
 it('respects an abort during a failed write and drops the retry after its held window', async () => {

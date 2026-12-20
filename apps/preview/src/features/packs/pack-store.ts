@@ -355,11 +355,12 @@ function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly st
 /** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */
 export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<boolean> {
   const tx = db.transaction('meta', 'readwrite');
-  const text = await tx.store.get('withdrawn'), blocked = updateWithdrawals(withdrawn(text), now, ids);
-  const next = JSON.stringify([...blocked]);
-  if (next !== text) await tx.store.put(next, 'withdrawn');
-  await tx.done;
-  return next !== text;
+  try {
+    const text = await tx.store.get('withdrawn'), blocked = updateWithdrawals(withdrawn(text), now, ids);
+    const next = JSON.stringify([...blocked]);
+    if (next !== text) await tx.store.put(next, 'withdrawn');
+    return next !== text;
+  } finally { await tx.done; }
 }
 
 /** Record withdrawals atomically with removing held and begun runs from every pack. */
