@@ -56,8 +56,11 @@ export function AirspaceInspector({
   const [scale, setScale] = useState<AirspaceScaleId>(() => defaultAirspaceScale(elevationM));
   const [azimuth, setAzimuth] = useState(90);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [slice, setSlice] = useState<AirspaceSliceData | null>(null);
-  const [ground, setGround] = useState<Float32Array | null>(null);
+  const request = useMemo(() => ({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, levels, elevationM, loadGround, loadSlice }),
+    [at.lat, at.lon, azimuth, levels, elevationM, loadGround, loadSlice]);
+  const [section, setSection] = useState<{ request: typeof request; slice: AirspaceSliceData; ground: Float32Array }>();
+  const current = section?.request === request ? section : null;
+  const slice = current?.slice, ground = current?.ground ?? null;
 
   useLayoutEffect(() => {
     const el = dialogRef.current;
@@ -68,29 +71,27 @@ export function AirspaceInspector({
   useEffect(() => {
     scalePinnedRef.current = false;
     setScale(defaultAirspaceScale(elevationM));
-    setSelectedKey(null);
   }, [at.lat, at.lon, elevationM]);
 
   useEffect(() => {
     const ac = new AbortController();
-    let active = true;
-    const pts = sliceSamplePoints(at.lat, at.lon, azimuth, DEFAULT_SLICE_RADIUS_M, SLICE_SAMPLE_COUNT);
+    setSelectedKey(null);
+    const { lat, lon, azimuthDeg, levels, elevationM, loadGround, loadSlice } = request;
+    const radiusM = DEFAULT_SLICE_RADIUS_M;
+    const pts = sliceSamplePoints(lat, lon, azimuthDeg, radiusM, SLICE_SAMPLE_COUNT);
     const readGround = loadGround ? loadGround(pts, ac.signal) : import('../route/route-ground').then(m => m.groundAlong(pts, ac.signal));
-    void readGround
-      .catch(() => new Float32Array(pts.length).fill(NaN))
-      .then(async groundM => {
-        if (!active) return;
-        setGround(groundM);
-        const maxM = terrainMaxM(groundM, elevationM);
-        if (!scalePinnedRef.current && maxM !== null && defaultAirspaceScale(maxM) === 'fl250') setScale('fl250');
-        return (loadSlice ?? airspaceSlice)({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, radiusM: DEFAULT_SLICE_RADIUS_M, groundM, levels });
-      })
-      .then(next => { if (active && next) setSlice(next); })
-      .catch(() => {
-        if (active) setSlice({ radiusM: DEFAULT_SLICE_RADIUS_M, azimuthDeg: azimuth, shelves: [], footprints: [], tileFailed: true });
-      });
-    return () => { active = false; ac.abort(); };
-  }, [at.lat, at.lon, azimuth, levels, elevationM, loadGround, loadSlice]);
+    void readGround.catch(() => new Float32Array(pts.length).fill(NaN)).then(async ground => {
+      if (ac.signal.aborted) return;
+      let slice: AirspaceSliceData;
+      try { slice = await (loadSlice ?? airspaceSlice)({ lat, lon, azimuthDeg, radiusM, groundM: ground, levels }); }
+      catch { slice = { radiusM, azimuthDeg, shelves: [], footprints: [], tileFailed: true }; }
+      if (ac.signal.aborted) return;
+      const maxM = terrainMaxM(ground, elevationM);
+      if (!scalePinnedRef.current && maxM !== null && defaultAirspaceScale(maxM) === 'fl250') setScale('fl250');
+      setSection({ request, slice, ground });
+    });
+    return () => ac.abort();
+  }, [request]);
 
   const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? DEFAULT_SLICE_RADIUS_M;
   const { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
@@ -156,7 +157,7 @@ export function AirspaceInspector({
       </header>
 
       <div class="as-row as-stage">
-        <svg class="as-svg" data-loading={ground ? undefined : ''} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
+        <svg class="as-svg" data-loading={current ? undefined : ''} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
           <defs>
             <pattern id="as-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--av-text-muted)" stroke-width="1.5" opacity="0.55" />
