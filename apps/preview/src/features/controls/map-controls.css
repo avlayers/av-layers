@@ -29,4 +29,13 @@
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  @container (max-width: 480px) {
+    .day-view {
+      padding: 0 4px;
+      & > * { display: none; }
+      &::after { content: attr(data-short); }
+      &:first-child::before { left: -12px; }
+      &:last-child::before { right: -12px; }
+    }
+  }
 }

@@ -194,6 +194,18 @@
     .wg-models-btn::before, .av-windgram-key-btn::before { left: -3px; }
   }
 
+  /* Fit the chart controls beside the day switch on a narrow bar. */
+  @container (max-width: 380px) {
+    .av-windgram-bar .wg-chip span { display: none; }
+    .av-windgram-bar .wg-view-btn { width: 28px; }
+  }
+  @container (max-width: 360px) {
+    .av-windgram-bar[data-day-views] {
+      gap: 3px;
+      :is(button, .av-windgram-key-btn) { width: calc(8cqw - 1px); padding-inline: 0; justify-content: center; }
+    }
+  }
+
   /* The key: a host popover (details.pop > .pop-body); this places it over the chart. */
   .av-windgram-key-pop {
     position: static;
