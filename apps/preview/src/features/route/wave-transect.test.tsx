@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as transects from '@av/client/transect';
 import type { PinnedBuild } from '@av/client';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectResponse } from '@av/contracts/transect';
@@ -72,6 +73,20 @@ function mount(): HTMLElement {
   hosts.push(el);
   return el;
 }
+
+function mountWaveStrip() {
+  const host = mount(), build = pinnedBuild(true), actions = stubActions();
+  const points = [{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }];
+  const draw = (sheet: 'half' | 'peek', frameId = 'h001', route = points) => render(
+    <RouteStrip points={route} profile={null} verdict={null}
+      current={false} taskBlocked={false} loading={false} speedKmh={25} units="metric" theme="paper"
+      airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet={sheet}
+      hours={{ day: null, days: [], hours: [] }} selectedFrame={frameId} hourConditions={null} hoursStale={false}
+      mode="wave" waveAvailable wave={{ build, frameId, baseUrl: '' }} actions={actions} />, host
+  );
+  return { host, draw, scrub: actions.scrub };
+}
+
 async function showWave(payload: TransectResponse) {
   const host = mount(), scrub = vi.fn();
   render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }]} frameId="h001"
@@ -376,6 +391,59 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     expect(buttons[1]!.getAttribute('aria-pressed')).toBe('false');
     buttons[1]!.click();
     expect(mode).toHaveBeenCalledWith('wave');
+  });
+
+  it('reopens a completed Wave without a network read and clears the scrub on collapse', async () => {
+    const { host, draw, scrub } = mountWaveStrip();
+    const fetch = vi.spyOn(transects, 'fetchTransect').mockResolvedValueOnce(waveTransectFixture(true))
+      .mockImplementation(() => new Promise(() => {}));
+    draw('half');
+    await vi.waitFor(() => expect(host.querySelector('.wave-svg')).not.toBeNull());
+    for (let i = 0; i < 2; i++) {
+      const svg = host.querySelector('.wave-svg')!;
+      vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
+      svg.dispatchEvent(new PointerEvent('pointermove', { clientX: 110, clientY: 90 }));
+      await Promise.resolve();
+      expect(scrub).toHaveBeenLastCalledWith(expect.any(Number));
+      expect(svg.querySelector('text[y="13"]')?.textContent).toContain('km');
+      draw('peek');
+      expect(scrub).toHaveBeenLastCalledWith(null);
+      draw('half');
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(host.querySelector('.wave-svg text[y="13"]')?.textContent).toBe('Rotor');
+    }
+    draw('peek');
+    draw('peek', 'h002');
+    expect(fetch).toHaveBeenCalledOnce();
+    draw('half', 'h002');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.wave-svg')).toBeNull();
+    expect(host.querySelector('.route-profile[aria-busy="true"]')).not.toBeNull();
+  });
+
+  it('aborts a collapsed Wave and reopens only at the current route and hour', async () => {
+    const { host, draw } = mountWaveStrip();
+    let late!: (data: TransectResponse) => void;
+    const fetch = vi.spyOn(transects, 'fetchTransect')
+      .mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+      .mockImplementation(() => new Promise(() => {}));
+    draw('half');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    draw('peek');
+    expect(fetch.mock.calls[0]![2].signal?.aborted).toBe(true);
+    draw('half');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    late(waveTransectFixture(true));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(host.querySelector('.wave-svg')).toBeNull();
+    draw('peek');
+    draw('peek', 'h002');
+    const changed = [{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.1 }];
+    draw('peek', 'h003', changed);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    draw('half', 'h003', changed);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[2]![2]).toMatchObject({ frame: 'h003', points: changed });
   });
 
   it('aborts in-flight fetch on frame/route change and unmount, and clears stale data on failed reload with retry', async () => {

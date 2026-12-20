@@ -14,7 +14,8 @@ const ROTOR_AGL_MAX_M = 1600;
 const VIEW_W = 640, VIEW_H = 216, PAD_L = 44, PAD_R = 10, PAD_T = 22, PAD_B = 22;
 const PLOT_W = VIEW_W - PAD_L - PAD_R, PLOT_H = VIEW_H - PAD_T - PAD_B;
 
-export interface WaveTransectProps {
+interface WaveTransectProps {
+  readonly active?: boolean;
   readonly build: PinnedBuild | null;
   readonly points: readonly Turnpoint[];
   readonly frameId: string | null;
@@ -187,7 +188,7 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
   return bands;
 }
 
-export function WaveTransect({ build, points, frameId, baseUrl, units, theme, onScrub, fetchImpl }: WaveTransectProps) {
+export function WaveTransect({ active = true, build, points, frameId, baseUrl, units, theme, onScrub, fetchImpl }: WaveTransectProps) {
   const [retry, setRetry] = useState(0);
   const request = useMemo(() => build && frameId && points.length >= 2 ? { build, frameId, points, baseUrl, fetchImpl, retry } : null,
     [baseUrl, build, fetchImpl, frameId, points, retry]);
@@ -198,8 +199,7 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
   const activeScrub = useRef<typeof onScrub | null>(null);
 
   useLayoutEffect(() => {
-    if (!request) return;
-    setHover(null);
+    if (!active || !request || data !== undefined) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       ctrl.abort();
@@ -214,10 +214,16 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
     return () => {
       clearTimeout(timer);
       ctrl.abort();
+    };
+  }, [active, request, data]);
+
+  useLayoutEffect(() => {
+    setHover(null);
+    return () => {
       activeScrub.current?.(null);
       activeScrub.current = null;
     };
-  }, [request]);
+  }, [active, request]);
 
   const scene = useMemo(() => {
     if (!data) return null;
@@ -273,6 +279,7 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
     return { minZ, maxZ, sx, sy, wCells, clouds, rotors, isentropes, terrainPath, altTicks };
   }, [data]);
 
+  if (!active) return null;
   if (data === null) {
     return (
       <div class="route-profile wave-empty" data-empty role="status">
