@@ -13,7 +13,7 @@ import { CONDITION_COLOUR, groundArrivalRangeMs, roughArrival, unforecastM, type
 import type { SensitivityId, SensitivityScenario } from './route-sensitivity';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
-import type { WaveTransectProps } from './wave-transect';
+import type { WaveTransect } from './wave-transect';
 import { verdictBadge } from './route-verdict';
 
 /** Route cross-section mode: XC thermal/flight profile or fixed-hour Wave transect. */
@@ -209,7 +209,7 @@ export function RouteStrip(props: StripProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
   const showWave = mode === 'wave' && sheet !== 'peek';
-  const [WaveComp, setWaveComp] = useState<((p: WaveTransectProps) => ReturnType<typeof RouteProfileChart>) | null>(null);
+  const [WaveComp, setWaveComp] = useState<typeof WaveTransect | null>(null);
   const [waveLoadFailed, setWaveLoadFailed] = useState(false);
   const [waveRetry, setWaveRetry] = useState(0);
   useEffect(() => {
@@ -269,8 +269,8 @@ export function RouteStrip(props: StripProps) {
       </header>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {mode === 'wave' && props.wave ? (
-          !showWave ? null : WaveComp ? <WaveComp build={props.wave.build} points={props.points} frameId={props.wave.frameId} baseUrl={props.wave.baseUrl} units={units} theme={props.theme} onScrub={actions.scrub} />
-            : waveLoadFailed ? (
+          WaveComp ? <WaveComp active={showWave} {...props.wave} points={props.points} units={units} theme={props.theme} onScrub={actions.scrub} />
+            : !showWave ? null : waveLoadFailed ? (
               <div class="route-profile wave-empty" data-empty role="status">
                 <button type="button" class="route-ooh-action" aria-label="Retry wave view" onClick={() => setWaveRetry(r => r + 1)}>↻</button>
               </div>
