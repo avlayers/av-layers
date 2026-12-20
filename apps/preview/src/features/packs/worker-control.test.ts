@@ -16,7 +16,7 @@ function page(packs = true) {
   const doc = Object.assign(new EventTarget(), { hidden: false });
   const reload = vi.fn();
   vi.stubGlobal('document', doc);
-  vi.stubGlobal('window', { location: { reload } });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { reload } }));
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   vi.stubGlobal('navigator', { serviceWorker: service });
   const show = (visible: boolean) => {
@@ -75,6 +75,19 @@ it('keeps a foreground map on its current release when an update finishes', asyn
   expect(worker.postMessage).not.toHaveBeenCalled();
   show(false);
   expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting');
+});
+
+it.each([false, true])('only a restorable page activates on exit (persisted %s)', async persisted => {
+  const { registration, worker, service, show, reload } = page();
+  const { watchController } = await import('./worker-control');
+  await watchController();
+  registration.waiting = worker;
+  window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+  show(false);
+  expect(worker.postMessage).toHaveBeenCalledTimes(persisted ? 1 : 0);
+  service.dispatchEvent(new Event('controllerchange'));
+  show(true);
+  expect(reload).toHaveBeenCalledTimes(persisted ? 1 : 0);
 });
 
 it('stops observing new installs when packs are switched off', async () => {

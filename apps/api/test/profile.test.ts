@@ -8,7 +8,7 @@ import {
 } from '@av/contracts';
 import {
   FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
-  WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, toBytePlanes, windLayout
+  WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout
 } from '@av/contracts/wind-data';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
 import { nativeColumnCloudDiagnostics, nativeColumnHumidityAtHeight } from '@av/soaring';
@@ -551,29 +551,7 @@ describe('native profile API', () => {
     assertReleased(legacy);
   });
 
-  it('computes per-point belowGroundBridgeExceeded from fine companion DEM tiles without reading fine coverage, omits it on retained builds and outside fine DEM, and bypasses profile-v6 cache', async () => {
-    // 1. Retained builds without mapData omit belowGroundBridgeExceeded.
-    const retainedFixture = fixture();
-    const retained = await read(await retainedFixture.request(path(retainedFixture, 'lat=8.8&lon=-115.3125&frame=all')));
-    for (const frame of retained.frames) expect(frame.derived.belowGroundBridgeExceeded).toBeUndefined();
-    assertReleased(retainedFixture);
-
-    // 2. Build with mapData fine companion tiles: donor modelTerrainM = 2000 m at every native cell,
-    //    while fine DEM varies per point across the same build & frame:
-    //    - valley (fine cell 6,8): 999 m -> 2000 - 999 = 1001 > 1000 -> true
-    //    - boundary (fine cell 8,8): 1000 m -> 2000 - 1000 = 1000 <= 1000 -> false
-    //    - summit (fine cell 10,8): 2600 m -> 2000 - 2600 = -600 <= 1000 -> false
-    //    - ocean / outside fine DEM (fine cell 12,8): packed=STATUS_OUTSIDE (no output bit) -> omitted (undefined)
-    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), {
-      levels: 2,
-      profile: () => ({
-        modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
-        levels: [
-          { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
-          { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
-        ]
-      })
-    });
+  function attachTerrain(f: Fixture) {
     const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
     const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
     const prefix = `builds/gfs/${f.buildId}/map-data`;
@@ -616,24 +594,20 @@ describe('native profile API', () => {
     const windLayoutInfo = windLayout(native.grid.width, native.grid.height, windTileSize, 2);
     const dummyWind = new Uint8Array(windLayoutInfo.count * windLayoutInfo.chunkBytes);
     const dummyWindIdx = new Uint8Array(windLayoutInfo.count * 32);
-    const liftStride = 2;
-    const liftTiles = Math.ceil(Math.ceil(fine.grid.width / liftStride) / LIFT_OVERVIEW_TILE_SIZE) * Math.ceil(Math.ceil(fine.grid.height / liftStride) / LIFT_OVERVIEW_TILE_SIZE);
-    const liftChunkBytes = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
-    const dummyLift = new Uint8Array(liftTiles * liftChunkBytes);
-    const dummyLiftIdx = new Uint8Array(liftTiles * 32);
-
+    const lift = liftOverviewStrides(fine.grid).map(stride => {
+      const { total, chunkBytes } = liftOverviewLayout(fine.grid, stride);
+      return { stride, shards: [{ bytes: total * chunkBytes, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64), count: total }] };
+    });
     const frameRefs = f.manifest.frames.map(frame => {
       const fineBinRef = putObj(`${prefix}/${frame.id}/fine-0.bin`, fineBin);
       const fineIdxRef = putObj(`${prefix}/${frame.id}/fine-0.idx`, fineIdx);
       const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
       const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
-      const liftBinRef = putObj(`${prefix}/${frame.id}/lift-0.bin`, dummyLift);
-      const liftIdxRef = putObj(`${prefix}/${frame.id}/lift-0.idx`, dummyLiftIdx);
       const descBytes = new TextEncoder().encode(JSON.stringify({
         version: 5, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
         wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
         fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: fineLayout.count }],
-        lift: [{ stride: liftStride, shards: [{ ...liftBinRef, indexSha256: liftIdxRef.sha256, count: liftTiles }] }]
+        lift
       }));
       const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
       return { id: frame.id, ...descRef };
@@ -646,6 +620,95 @@ describe('native profile API', () => {
       const pt = fineGeom.gridToGeographic(cell.c, cell.r)!;
       return `lat=${pt.lat}&lon=${pt.lon}&frame=h001,h002`;
     };
+
+    return { prefix, atCell, valleyCell, boundaryCell, summitCell, oceanCell };
+  }
+
+  function coldProfile() {
+    const grid = { ...column, width: 64, dx: 360 / 64 };
+    const frameHours = Array.from({ length: 24 }, (_, i) => i + 1);
+    const f = attachNativeProfiles(createV5Fixture({ grid, nativeLayers: layers, nativeValue, frameHours }), { groupSize: 1 });
+    const { prefix } = attachTerrain(f);
+    // Halfway between fine columns 63 and 64.
+    return { f, prefix, url: path(f, 'lat=8.8&lon=-1.40625&frame=all') };
+  }
+
+  it('shares the eight reads across profiles, scalars and two fine tiles', async () => {
+    const { f, url } = coldProfile(), hold = holdRanges(f);
+    const pending = f.request(url);
+    try { await vi.waitFor(() => expect(hold.active).toBeGreaterThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST)); }
+    finally { hold.release(); }
+    expect((await read(await pending)).frames).toHaveLength(24);
+    expect(ranges(f).filter(([key]) => key.endsWith('fine-0.bin'))).toHaveLength(2);
+    expect(hold.peak).toBe(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
+    assertReleased(f);
+  });
+
+  it('starts no more donor ranges after terrain fails with donor reads in flight', async () => {
+    const { f, prefix, url } = coldProfile();
+    f.objects.delete(prefix + '/h001/fine-0.bin');
+    const hold = holdRanges(f, key => !key.includes('/map-data/')), owners = waitContext();
+    const res = await f.app.fetch(apiRequest(url), workerEnv(f.bucket), owners.ctx);
+    const calls = hold.calls;
+    hold.release();
+    expect(res.status).toBe(503);
+    expect(calls).toBeGreaterThan(0);
+    await res.arrayBuffer();
+    await owners.settle();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(hold.calls).toBe(calls);
+    assertReleased(f);
+  });
+
+  it('skips terrain storage after donor failure during a shared metadata cache miss', async () => {
+    const { f, prefix, url } = coldProfile(), hold = gate(), owners = waitContext();
+    const key = prefix + '.json';
+    const match = async (request: Request) => {
+      if (decodeURIComponent(request.url).includes('wind:' + key)) { hold.open(); await hold.released; }
+    };
+    vi.stubGlobal('caches', { default: { match, put: async () => {} } });
+    const get = f.get.getMockImplementation()!;
+    f.get.mockImplementation(async (name, options) => {
+      if (name.includes('/profiles/')) { await hold.opened; return null; }
+      return get(name, options);
+    });
+    try {
+      const res = await f.app.fetch(apiRequest(url), workerEnv(f.bucket), owners.ctx);
+      await res.arrayBuffer();
+      expect(res.status).toBe(503);
+    } finally {
+      hold.release();
+      await owners.settle();
+      vi.unstubAllGlobals();
+    }
+    expect(f.get.mock.calls.some(([name]) => name === key)).toBe(false);
+    assertReleased(f);
+  });
+
+  it('computes per-point belowGroundBridgeExceeded from fine companion DEM tiles without reading fine coverage, omits it on retained builds and outside fine DEM, and bypasses profile-v6 cache', async () => {
+    // 1. Retained builds without mapData omit belowGroundBridgeExceeded.
+    const retainedFixture = fixture();
+    const retained = await read(await retainedFixture.request(path(retainedFixture, 'lat=8.8&lon=-115.3125&frame=all')));
+    for (const frame of retained.frames) expect(frame.derived.belowGroundBridgeExceeded).toBeUndefined();
+    assertReleased(retainedFixture);
+
+    // 2. Build with mapData fine companion tiles: donor modelTerrainM = 2000 m at every native cell,
+    //    while fine DEM varies per point across the same build & frame:
+    //    - valley (fine cell 6,8): 999 m -> 2000 - 999 = 1001 > 1000 -> true
+    //    - boundary (fine cell 8,8): 1000 m -> 2000 - 1000 = 1000 <= 1000 -> false
+    //    - summit (fine cell 10,8): 2600 m -> 2000 - 2600 = -600 <= 1000 -> false
+    //    - ocean / outside fine DEM (fine cell 12,8): packed=STATUS_OUTSIDE (no output bit) -> omitted (undefined)
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), {
+      levels: 2,
+      profile: () => ({
+        modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
+        levels: [
+          { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+          { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
+        ]
+      })
+    });
+    const { atCell, valleyCell, boundaryCell, summitCell, oceanCell } = attachTerrain(f);
 
     // Seed a stale profile-v6 cache entry for the valley point to verify bump to profile-v7 bypasses it.
     const valleyQuery = atCell(valleyCell);

@@ -1,13 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
 import * as z from 'zod';
 import { canonicalGridJson, gridSchema, sameGrid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import { terrainReference, type TerrainReference } from '@av/forecast';
 import { STAR_RATING_PARAMETERS as P } from '@av/soaring';
 import { writeImmutable } from '../immutable-upload.js';
 import { localPath, readLocalFile, sha256 } from '../local-file.js';
-import type { ObjectStorage } from '../storage.js';
+import { validateStoredTerrain } from './stage-assets.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, terrainAssetSchema, type TerrainAsset, type TerrainStorage } from './contract.js';
 import { readSparsePreparedTerrain, sparseTerrainRefSchema, type SparseTerrainRef } from './sparse.js';
 import { TERRAIN_CHECKPOINT_CELLS as WINDOW_POINTS } from './checkpoint.js';
@@ -219,6 +216,7 @@ interface PrepareTerrainReferenceOptions extends TerrainReferenceTarget {
   fineCoverage: SparseCoverage;
   fineCoverageDescriptor: Uint8Array;
   cacheOnly?: boolean;
+  stageDir?: string;
   signal?: AbortSignal;
   /** Optional local fine terrain reader so callers with staged terrain avoid re-downloading from storage. */
   readFineTerrain?: () => Promise<{ elevationM: Float32Array; valid: Uint8Array }>;
@@ -244,12 +242,7 @@ export async function prepareTerrainReference(options: PrepareTerrainReferenceOp
       sha256: sha256(existing.bytes),
       arrayBytes: target.arrayBytes
     });
-    await validateTerrainReference(ref, async asset => {
-      if (asset.key === target.manifestKey) return existing.bytes;
-      const result = await options.storage.get(asset.key, undefined, asset.bytes, options.signal);
-      if (!result) throw new Error(`Terrain reference asset missing: ${asset.key}`);
-      return result.bytes;
-    }, options, options.signal);
+    await validateStoredTerrainReference({ ...options, ref, out: options.stageDir, manifest: existing.bytes });
     return ref;
   }
   if (options.cacheOnly) return undefined;
@@ -268,7 +261,9 @@ export async function prepareTerrainReference(options: PrepareTerrainReferenceOp
         options.signal
       );
   const computed = terrainReference(options.plan, options.fineCoverage, fineTerrain.elevationM, fineTerrain.valid, options.activeIndices, options.signal);
-  return writeTerrainReference({ storage: options.storage, target, plan: options.plan, reference: computed, signal: options.signal });
+  const ref = await writeTerrainReference({ storage: options.storage, target, plan: options.plan, reference: computed, signal: options.signal });
+  if (options.stageDir !== undefined) await validateStoredTerrainReference({ ...options, ref, out: options.stageDir });
+  return ref;
 }
 
 export async function writeTerrainReference(options: {
@@ -322,31 +317,13 @@ export async function writeTerrainReference(options: {
   });
 }
 
-export async function stageTerrainReference(options: TerrainReferenceTarget & {
-  ref: TerrainReferenceRef;
-  storage: Pick<ObjectStorage, 'get'>;
-  out: string;
-  signal?: AbortSignal;
-}): Promise<void> {
-  const pending: Array<{ key: string; path: string; temporary: string }> = [];
-  try {
-    await validateTerrainReference(options.ref, async asset => {
-      const result = await options.storage.get(asset.key, undefined, asset.bytes, options.signal);
-      if (!result) throw new Error(`Terrain reference asset missing: ${asset.key}`);
-      const path = localPath(options.out, asset.key), temporary = `${path}.${randomUUID()}.tmp`;
-      await mkdir(dirname(path), { recursive: true });
-      pending.push({ key: asset.key, path, temporary });
-      await writeFile(temporary, result.bytes, { flag: 'wx' });
-      return result.bytes;
-    }, options, options.signal);
-    pending.sort((a, b) => Number(a.key === options.ref.key) - Number(b.key === options.ref.key));
-    for (const item of pending) {
-      options.signal?.throwIfAborted();
-      await rename(item.temporary, item.path);
-    }
-  } finally {
-    await Promise.all(pending.map(item => rm(item.temporary, { force: true })));
-  }
+export async function validateStoredTerrainReference(options: TerrainReferenceTarget & {
+  ref: TerrainReferenceRef; storage: Pick<TerrainStorage, 'get'>; out?: string; signal?: AbortSignal; manifest?: Uint8Array;
+}) {
+  return validateStoredTerrain(options, 'Terrain reference', async read => {
+    const { descriptor } = await validateTerrainReference(options.ref, read, options, options.signal);
+    return descriptor;
+  });
 }
 
 export async function loadTerrainReference(options: TerrainReferenceTarget & {

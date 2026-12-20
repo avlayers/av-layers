@@ -15,9 +15,9 @@ import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from './source.js';
 import { validateSampleGroup } from './validate.js';
 import { failureReason } from './failure.js';
-import { parseSparsePreparedTerrainManifest, sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
-import { parseTerrainReferenceManifest, stageTerrainReference, terrainReferenceRefSchema, validateTerrainReference } from './terrain/reference.js';
-import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
+import { parseSparsePreparedTerrainManifest, sparseTerrainRefSchema, validateSparsePreparedTerrain, validateStoredSparseTerrain } from './terrain/sparse.js';
+import { parseTerrainReferenceManifest, terrainReferenceRefSchema, validateTerrainReference, validateStoredTerrainReference } from './terrain/reference.js';
+import { loadSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
 import { admitWholeDomain, forecastShardGroups, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
 import { buildWholeDomainFrames, type WholeDomainSurfaceResult } from './whole-domain/frames.js';
@@ -237,41 +237,24 @@ async function readManifestBytes(root: string, store: ObjectStorage, asset: { ke
 async function stagePlanTerrainOnce(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, scope: StageTerrainScope, signal?: AbortSignal): Promise<void> {
   if (!plan.dependencies) throw new Error('Forecast plan lacks dependency receipts');
   await verifyObjectReceipts(store, plan.dependencies, signal);
-  if (scope.needFineTerrain) {
-    await stageSparsePreparedTerrain({ ref: whole.terrain, storage: store, out: root, grid: whole.plan.fine,
-      coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal });
-  }
-  const refTarget = { plan: whole.plan, fineGridHash: whole.fine.descriptor.gridHash, terrain: whole.terrain, activeIndices: whole.acquisitionActive };
-  if (scope.needTerrainReference && whole.terrainReference) {
-    await stageTerrainReference({ ref: whole.terrainReference, storage: store, out: root, ...refTarget, signal });
-  }
   const expected = new Map<string, { bytes: number; sha256: string }>();
   for (const coverage of [whole.native, whole.fine]) {
     for (const reference of await coverageDependencies(coverage)) expected.set(reference.key, reference);
   }
-  if (scope.needFineTerrain) {
-    await validateSparsePreparedTerrain(whole.terrain, async asset => {
-      expected.set(asset.key, asset);
-      return readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-    }, whole.plan.fine, whole.fine.mask.coverage, whole.fine.bytes, signal);
-  } else {
-    const manifestBytes = await readManifestBytes(root, store, whole.terrain, signal);
-    const descriptor = parseSparsePreparedTerrainManifest(whole.terrain, manifestBytes, whole.plan.fine, whole.fine.mask.coverage, whole.fine.bytes);
-    expected.set(whole.terrain.key, whole.terrain);
-    for (const asset of [...descriptor.files.elevationM, ...descriptor.files.valid]) expected.set(asset.key, asset);
-  }
-  if (whole.terrainReference) {
-    if (scope.needTerrainReference) {
-      await validateTerrainReference(whole.terrainReference, async asset => {
-        expected.set(asset.key, asset);
-        return readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-      }, refTarget, signal);
-    } else {
-      const manifestBytes = await readManifestBytes(root, store, whole.terrainReference, signal);
-      const descriptor = parseTerrainReferenceManifest(whole.terrainReference, manifestBytes, refTarget);
-      expected.set(whole.terrainReference.key, whole.terrainReference);
-      for (const asset of [...descriptor.files.ridgeM, ...descriptor.files.floorM]) expected.set(asset.key, asset);
-    }
+  const { terrain, terrainReference, fine, plan: grid } = whole;
+  const sparse = scope.needFineTerrain
+    ? await validateStoredSparseTerrain({ ref: terrain, storage: store, out: root, grid: grid.fine,
+        coverage: fine.mask.coverage, coverageDescriptor: fine.bytes, signal })
+    : parseSparsePreparedTerrainManifest(terrain, await readManifestBytes(root, store, terrain, signal), grid.fine, fine.mask.coverage, fine.bytes);
+  expected.set(terrain.key, terrain);
+  for (const asset of [...sparse.files.elevationM, ...sparse.files.valid]) expected.set(asset.key, asset);
+  if (terrainReference) {
+    const target = { plan: grid, fineGridHash: fine.descriptor.gridHash, terrain, activeIndices: whole.acquisitionActive };
+    const descriptor = scope.needTerrainReference
+      ? await validateStoredTerrainReference({ ref: terrainReference, storage: store, out: root, ...target, signal })
+      : parseTerrainReferenceManifest(terrainReference, await readManifestBytes(root, store, terrainReference, signal), target);
+    expected.set(terrainReference.key, terrainReference);
+    for (const asset of [...descriptor.files.ridgeM, ...descriptor.files.floorM]) expected.set(asset.key, asset);
   }
   if (plan.dependencies.length !== expected.size || plan.dependencies.some(item => {
     const asset = expected.get(item.key);

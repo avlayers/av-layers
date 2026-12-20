@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { WITHDRAWAL_TTL_MS } from '@av/contracts/format';
 import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
@@ -347,9 +348,8 @@ export function updateWithdrawals(blocked: Map<string, number>, now: number, ids
   return blocked;
 }
 
-// Runs missing from a tab's registry may still be arriving elsewhere. Reserve seven days plus the held hour.
 function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly string[]) {
-  for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+  for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + WITHDRAWAL_TTL_MS);
 }
 
 /** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */

@@ -224,7 +224,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     host.changed(edited);
   }
 
-  let scrubAt: number | null = null, scrubFrame = 0;
+  let scrubAt: number | null = null, scenarioFrame: string | null | undefined, scrubFrame = 0;
   const actions: RouteActions = {
     undo() { const last = undo.pop(); canUndo.value = undo.length > 0; if (last) { points.value = last; host.changed(); } },
     add() {
@@ -266,9 +266,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       writeStored(SPEED_MODE_KEY, mode);
       host.changed();
     },
-    scrub(atM: number | null) {
+    scrub(atM, selected) {
       // One map update per frame however fast the finger moves.
-      scrubAt = atM;
+      scrubAt = atM; scenarioFrame = selected;
       if (scrubFrame) return;
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
@@ -276,7 +276,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         if (mode.peek() === 'wave') return;
         // The app's time follows the pilot along the route.
-        const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
+        let at = scenarioFrame;
+        if (scrubAt === null || !ready) return;
+        if (at === undefined) {
+          const eta = etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM);
+          at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
+        }
         if (at && at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
       });
     },
@@ -491,7 +496,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const times = new globalThis.Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
     const points = made.samples.map(({ lat, lon, frame, etaMs }) =>
       ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
-    const parent = await readParent(host.api, build, points, signal);
+    const parent = await readParent(host.api, build, points, signal, remaining => {
+      showParents(made, remaining, signal);
+      void readWarnings(made, build, signal).catch(() => {});
+    });
+    showParents(made, parent, signal);
+  }
+
+  function showParents(made: RouteProfile, parent: NonNullable<RouteProfile['parent']>, signal: AbortSignal) {
     const current = profile.peek();
     if (!signal.aborted && current?.samples === made.samples && parent.length) {
       const updated = { ...current, parent };

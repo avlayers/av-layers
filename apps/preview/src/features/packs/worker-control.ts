@@ -20,6 +20,8 @@ function keepCurrent(registration: ServiceWorkerRegistration): void {
     // A suspended page can learn of the new worker just after it is shown.
     if (replaced && !document.hidden && performance.now() - shown < SHOWN_MS) reload();
   }, { signal });
+  // On reload, the incoming tab must attach its controllerchange listener before takeover.
+  window.addEventListener('pagehide', event => { if (!event.persisted) watch?.abort(); }, { signal });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) activate();
     else if (replaced) reload();

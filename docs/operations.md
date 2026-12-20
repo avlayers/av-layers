@@ -68,8 +68,9 @@ coordinate and attribution rosters, then archives recoverable builds within
 a 35-minute soft budget. Rolled-off builds go first, then earliest expiry.
 
 Scheduled runs compact through yesterday when the archive step starts during
-UTC hour `06` or `18`. Each model resumes from its checkpoint. To recover one
-UTC cycle date without advancing the automatic checkpoint, set `compact-date`.
+UTC hour `06` or `18`. Each model retries an unfinished check for late rows
+before advancing its [checkpoint](../apps/archive/src/compact-checkpoint.ts).
+To recover one UTC cycle date without advancing the checkpoint, set `compact-date`.
 
 ```sh
 gh workflow run forecast-archive.yml --ref main -f environment=production \

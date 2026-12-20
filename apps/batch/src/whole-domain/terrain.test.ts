@@ -1,6 +1,6 @@
 import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProductDefinition, type RegularLatLonGrid } from '@av/contracts';
 import { describeSparseCoverage } from '../coverage.js';
@@ -77,19 +77,28 @@ describe('whole-domain terrain cache integration', () => {
     }));
   });
 
-  it.each(['missing', 'corrupt'] as const)('rejects a %s cached chunk before staging or resampling', async defect => {
+  it.each(['missing', 'corrupt', 'cancelled'] as const)('discards temporary files after a %s cache read', async defect => {
     const input = await fixture(), ref = await ensureWholeDomainTerrain(input);
-    const key = ref.key.replace('manifest.json', 'elevation-0.f32');
+    const key = ref.key.replace('manifest.json', 'valid-0.u8');
+    const controller = new AbortController();
     if (defect === 'missing') input.storage.objects.delete(key);
-    else input.storage.bytes(key)![0] ^= 1;
+    else if (defect === 'corrupt') input.storage.bytes(key)![0] ^= 1;
+    else {
+      const get = input.storage.get.bind(input.storage);
+      vi.spyOn(input.storage, 'get').mockImplementation(async (...args) => {
+        const result = await get(...args);
+        if (args[0] === key) controller.abort(new Error('cancelled cache read'));
+        return result;
+      });
+    }
     vi.mocked(createTerrainReader).mockClear();
     const writes = vi.spyOn(input.storage, 'put');
-    await expect(prepareWholeDomain({ ...input, maxLevels: 3,
+    await expect(prepareWholeDomain({ ...input, maxLevels: 3, signal: controller.signal,
       wholeDomain: { catalogRef: input.catalogRef, storage: input.storage, fine: input.fine, cacheOnly: true }
-    })).rejects.toThrow(defect === 'missing' ? 'Sparse terrain asset missing' : 'integrity mismatch');
+    })).rejects.toThrow({ missing: 'Sparse terrain asset missing', corrupt: 'integrity mismatch', cancelled: 'cancelled cache read' }[defect]);
     expect(createTerrainReader).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
-    await expect(readFile(join(input.out, ref.key))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readdir(dirname(join(input.out, ref.key)))).toEqual([]);
   });
 
   it('reuses published arrays for a higher tile zoom and stages them through unchanged cache-only planning', async () => {

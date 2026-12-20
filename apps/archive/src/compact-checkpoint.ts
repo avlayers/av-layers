@@ -28,7 +28,7 @@ const compactionCheckpointSchema = z.strictObject({
   updatedAt: z.string().datetime()
 });
 
-type CompactionCheckpoint = z.infer<typeof compactionCheckpointSchema>;
+type CompactionCheckpoint = z.infer<typeof compactionCheckpointSchema> & { retry?: true };
 
 // Reverse-ordered revisions give a single-key `LIST limit=1` lookup for the latest checkpoint.
 const prefix = (environment: Environment, model: ModelId) =>
@@ -36,6 +36,15 @@ const prefix = (environment: Environment, model: ModelId) =>
 
 const keyFor = (environment: Environment, model: ModelId, revision: number) =>
   `${prefix(environment, model)}seq-${String(Number.MAX_SAFE_INTEGER - revision).padStart(16, '0')}.json`;
+
+// The next successful revision retires this retry even when the partition was already compacted.
+const retryKey = ({ environment, model, revision }: CompactionCheckpoint) =>
+  `${prefix(environment, model)}retry-${revision}.json`;
+
+export async function deferCompactionRecheck(store: ArchiveWriteStore, checkpoint: CompactionCheckpoint, signal?: AbortSignal) {
+  const bytes = encodeBoundedJson(checkpoint.lastCompactedDate, MAX_MANIFEST_BYTES);
+  await putImmutableVerified(store, retryKey(checkpoint), bytes, 'application/json', signal);
+}
 
 function addUtcDays(utcDate: string, days: number): string {
   return new Date(Date.parse(`${utcDate}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
@@ -95,7 +104,14 @@ export async function readCompactionCheckpoint(
   if (state.environment !== environment || state.model !== model || keyFor(environment, model, state.revision) !== key) {
     throw new Error(`Invalid compaction checkpoint: ${key}`);
   }
-  return state;
+  const marker = retryKey(state);
+  const retry = await store.get(marker, undefined, MAX_MANIFEST_BYTES, signal);
+  if (!retry) return state;
+  if (parseBoundedJson(retry.bytes) !== state.lastCompactedDate
+    || (await store.head(marker, signal))?.metadata?.sha256 !== sha256Hex(retry.bytes)) {
+    throw new Error(`Invalid compaction retry: ${marker}`);
+  }
+  return { ...state, retry: true };
 }
 
 export async function advanceCompactionCheckpoint(
@@ -114,20 +130,17 @@ export async function advanceCompactionCheckpoint(
 
   let base = current === undefined ? await readCompactionCheckpoint(store, environment, model, signal) : current;
   for (let attempt = 0; attempt < MAX_CHECKPOINT_RETRIES; attempt++) {
-    if (
-      base
-      && (base.lastCompactedDate > lastCompactedDate
-        || (base.lastCompactedDate === lastCompactedDate && (base.status === status || base.status === 'compacted')))
-    ) {
-      return base;
-    }
+    if (base && base.lastCompactedDate > lastCompactedDate) return base;
+    const sameDay = base?.lastCompactedDate === lastCompactedDate ? base : null;
+    const nextStatus = sameDay?.status === 'compacted' ? sameDay.status : status;
+    if (sameDay && !sameDay.retry && sameDay.status === nextStatus) return sameDay;
     const next: CompactionCheckpoint = {
       version: 1,
       revision: (base?.revision ?? 0) + 1,
       environment,
       model,
       lastCompactedDate,
-      status,
+      status: nextStatus,
       updatedAt
     };
     const key = keyFor(environment, model, next.revision);

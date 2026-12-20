@@ -2,7 +2,7 @@ import { isHazard, routePackHazardValues, type PinnedBuild, type RouteSampleValu
 import type { RouteForecast } from './route-forecast';
 import { flightHazards, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight } from './route-hours';
-import { flightMs, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
+import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
 import type { ParentReading } from '../point/parent-forecast';
 import type { RouteProfile } from './route-profile';
 import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './route-reading';
@@ -18,6 +18,7 @@ export type SensitivityScenario =
     readonly startMs: number;
     readonly arrivalMs: number;
     readonly focusAtM: number | null;
+    readonly focusFrame: string | null;
     readonly limitingLeg: number | null;
     readonly unforecastM: number;
     readonly stalled: boolean;
@@ -71,12 +72,15 @@ export function evaluateSensitivity(
     const arrivalMs = stalled ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps, parent);
+    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.stallAtM);
+    const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
+    const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
       ? shown.leg
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
 
     return {
-      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
+      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusFrame, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
       ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
     };
   });
@@ -97,9 +101,6 @@ function focusAtM(
     const a = profile.cumulative[shown.leg] ?? 0, b = profile.cumulative[shown.leg + 1] ?? a;
     return stallAtM != null && stallAtM >= a && stallAtM <= b ? stallAtM : (a + b) / 2;
   }
-  if (stallAtM != null) return stallAtM;
-  const stalledLeg = legSpeedMps.indexOf(null);
-  if (stalledLeg >= 0) return profile.cumulative[stalledLeg] ?? 0;
   if (shown.kind === 'hazard') {
     const matchSpan = hazardSpans.find(h => h.hazard === shown.factor)?.startM;
     const matchSample = samples.find((s, i) => Number.isFinite(s.etaMs) && values[i]?.hazard === shown.factor)?.atM;
@@ -118,6 +119,9 @@ function focusAtM(
     });
     if (any) return any.atM;
   }
+  if (stallAtM != null) return stallAtM;
+  const stalledLeg = legSpeedMps.indexOf(null);
+  if (stalledLeg >= 0) return profile.cumulative[stalledLeg] ?? 0;
   if (shown.kind === 'nolift') {
     const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && (values[i]?.noLift || values[i]?.night));
     if (hit) return hit.atM;

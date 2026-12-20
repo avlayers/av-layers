@@ -338,11 +338,18 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(!(await windgramExpanded(page)), 'Windgram opened before its action was chosen');
       // The fixture's point series carries no 10 m wind, so the rose may read unavailable; it must still render.
       await page.waitForFunction(() => !!document.querySelector('#point-summary :is(.point-rose-btn, .point-rose)')?.getAttribute('aria-label'), undefined, { timeout: timeoutMs });
-      // A second map click moves the point: one marker, card still open. It stays near the centre, inside every model's grid.
-      await page.mouse.click(map.x + map.width / 2 + 80, map.y + map.height / 2 + 40);
+      // The wind rose can cover the canvas to the right of the marker.
+      const first = await page.evaluate(() => history.state.avView.at as { lat: number; lon: number });
+      const canvas = page.locator('#map canvas.maplibregl-canvas');
+      await canvas.click({ position: { x: map.width / 2 - 80, y: map.height / 2 + 40 }, timeout: timeoutMs });
+      await page.waitForFunction(before => {
+        const at = history.state?.avView?.at;
+        return at && Number.isFinite(at.lat) && Number.isFinite(at.lon) && (at.lat !== before.lat || at.lon !== before.lon);
+      }, first, { timeout: timeoutMs });
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
       assert(await marker.count() === 1 && await marker.isVisible(), 'Moving the point did not keep exactly one marker');
 
+      const opening = await page.evaluate(() => performance.now());
       await summary.locator('.point-actions button').first().click();
       await page.waitForFunction(() => { const card = document.querySelector('#point-card') as HTMLElement | null; return !!card && !card.hidden && !card.hasAttribute('data-collapsed'); }, undefined, { timeout: timeoutMs });
       assert(await page.locator('#point-card').isVisible(), 'Windgram is not visible after its action');
@@ -372,7 +379,11 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
 
       // Opening the bottom-docked Windgram above pans the selected point into the upper band;
       // click there so reopening stays inside the fixture domain without panning south again.
-      await page.mouse.click(map.x + map.width / 2, map.y + map.height * 0.25);
+      await page.waitForFunction(start => {
+        const settled = performance.getEntriesByName('av:settled').at(-1)?.startTime;
+        return settled !== undefined && settled >= start && performance.now() - settled >= 150;
+      }, opening, { timeout: timeoutMs });
+      await canvas.click({ position: { x: map.width / 2, y: map.height * 0.25 }, timeout: timeoutMs });
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
       await summary.press('Enter');
       await page.waitForFunction(() => !document.querySelector('#point-card')?.hasAttribute('data-collapsed'), undefined, { timeout: timeoutMs });
