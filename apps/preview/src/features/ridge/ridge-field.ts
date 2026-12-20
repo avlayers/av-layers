@@ -242,9 +242,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       }
     } catch (error) {
       if (signal.aborted) throw error;
+      if (!options.active.peek() || !shownKey || handler !== mine) return null;
       // A failed tile reads unknown, never as clear air.
       mark(tile, true);
-      if (shownKey) armRetry(shownKey);
+      armRetry(shownKey);
       return unknownTile();
     }
   };

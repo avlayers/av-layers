@@ -309,7 +309,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   useEffect(() => {
     if (!ridge || overlay) return;
     let live = true;
-    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units)); });
+    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units)); }).catch(() => {});
     return () => { live = false; };
   }, [ridge, units, overlay]);
   return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;

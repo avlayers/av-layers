@@ -340,11 +340,17 @@ export function createPreviewApp(options: {
     const ridgeChannel = {
       update(next: ChannelView) {
         if (typeof ridge === 'object' && ridge) ridge.update(next);
+        else if (!ctx.intent().ridge) { if (view.notices.peek().ridgeFailed) writer.notices({ ridgeFailed: false }); }
         else if (!ridge && RIDGE_BUILD && ctx.intent().ridge) {
           ridge = 'loading';
           void import('../features/ridge/ridge-install').then(({ installRidge }) => {
-            if (!state.destroyed) (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek(), onFailed: ridgeFailed => writer.notices({ ridgeFailed }) })).update(ctx.intent());
-          }, () => { ridge = null; });
+            if (state.destroyed) return;
+            if (view.notices.peek().ridgeFailed) writer.notices({ ridgeFailed: false });
+            (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek(), onFailed: ridgeFailed => writer.notices({ ridgeFailed }) })).update(ctx.intent());
+          }, () => {
+            ridge = null;
+            if (!state.destroyed && ctx.intent().ridge) writer.notices({ ridgeFailed: true });
+          });
         }
       },
       clear() {},

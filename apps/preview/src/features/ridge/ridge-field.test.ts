@@ -20,12 +20,12 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][], { styleReady = true, workerError = false as boolean | (() => boolean), fieldError = false as boolean | (() => boolean) } = {}) {
+function harness(stored: readonly [number, number][], { styleReady = true, workerError = false as boolean | (() => boolean), fieldError = false as boolean | (() => boolean), deferWorker = false } = {}) {
   const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
-  const frame = signal<string | null>(frames[0]!), jobs: RidgeJob[] = [];
+  const frame = signal<string | null>(frames[0]!), active = signal(true), jobs: RidgeJob[] = [];
   let resolveWind: (value: 'ready') => void = () => {};
   const windReady = new Promise<'ready'>(resolve => { resolveWind = resolve; });
-  const worker = { postMessage(job: RidgeJob) { jobs.push(job); queueMicrotask(() => worker.onmessage?.({ data: ((typeof workerError === 'function' ? workerError() : workerError) ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
+  const worker = { postMessage(job: RidgeJob) { jobs.push(job); if (deferWorker) return; queueMicrotask(() => worker.onmessage?.({ data: ((typeof workerError === 'function' ? workerError() : workerError) ? { id: job.id, error: 'boom' } : { id: job.id, image: { close() {} } as unknown as ImageBitmap }) satisfies RidgeReply } as MessageEvent)); }, onmessage: null as null | ((event: MessageEvent) => void), terminate() {} };
   const map = {
     getBounds: () => ({ getWest: () => -10, getSouth: () => 40, getEast: () => 10, getNorth: () => 50 }), getZoom: () => 10, getCenter: () => ({ lng: 0, lat: 45 }),
     getSource: () => sources.length ? { setTiles(tiles: string[]) { sources.push(tiles[0]!); } } : undefined, addSource() { if (!styleReady) throw new Error('Style is not done loading'); sources.push('ridge'); },
@@ -35,7 +35,7 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
   const failed: boolean[] = [], sources: string[] = [];
   let styleLoad = () => {}, loads = 0, windBroken = false;
   const stop = installRidgeField({
-    map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active: signal(true),
+    map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active,
     wind: { load: () => windBroken ? Promise.reject(new Error('offline')) : windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
     field: { load: async () => { loads++; if (typeof fieldError === 'function' ? fieldError() : fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
     ramp: new Uint8Array(1024), rampTopMps: 5, onFailed: value => failed.push(value),
@@ -44,7 +44,7 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
   const key = (id: string) => encodeURIComponent(`${build.manifest.buildId}~${id}`);
   const tile = (z: number, x: number, y: number, id = frame.peek()!) => protocol.load!({ url: `av-ridge://${key(id)}/${z}/${x}/${y}` }, new AbortController());
   return {
-    frame, frames, jobs, tile, failed, stop, sources, loads: () => loads, failWind: () => { windBroken = true; }, healWind: () => { windBroken = false; }, ready: () => resolveWind('ready'),
+    frame, active, frames, jobs, tile, failed, stop, sources, loads: () => loads, failWind: () => { windBroken = true; }, healWind: () => { windBroken = false; }, ready: () => resolveWind('ready'),
     styleLoaded: () => { styleReady = true; styleLoad(); }
   };
 }
@@ -73,6 +73,24 @@ describe('ridge field', () => {
     expect((await pending).data).not.toBeInstanceOf(ArrayBuffer);
     expect(test.jobs).toHaveLength(1);
     test.stop();
+  });
+
+  it('does not mark failed or draw unknown when Ridge turns off while a worker job is in flight', async () => {
+    const createImageBitmap = vi.fn(async () => ({ close() {} }));
+    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray) {} });
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    try {
+      const test = harness([], { deferWorker: true });
+      test.ready();
+      const pending = test.tile(10, 512, 340);
+      await vi.waitFor(() => expect(test.jobs).toHaveLength(1));
+      test.active.value = false;
+      const { data } = await pending;
+      expect(data).toBeInstanceOf(ArrayBuffer);
+      expect(test.failed).toEqual([]);
+      expect(createImageBitmap).not.toHaveBeenCalled();
+      test.stop();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('paints a failed tile unknown and says so until the hour changes', async () => {
