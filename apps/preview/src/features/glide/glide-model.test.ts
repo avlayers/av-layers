@@ -200,14 +200,14 @@ describe('terrain clearance', () => {
     }
   });
 
-  it('keeps a fan from a 30 % slope at the default wing and margin, but not from 20 %', () => {
+  it('keeps a fan at 20 % and blocks it at 17 % with the default wing and margin', () => {
     const slope = (grade: number) => new Float32Array(61 * 61).map((_, i) => 2000 - (i % 61) * 40 * grade);
-    const defaults = { size: 61, stepM: 40, ratio: 8, speedKmh: 36, extraSinkMs: 0.5, minArrival: 50, eastMs: 0, northMs: 0 };
+    const defaults = { size: 61, stepM: 40, ratio: 8, speedKmh: 36, minArrival: 50, eastMs: 0, northMs: 0 };
     for (const extraM of [0, 10]) {
-      const steep = solveGlide({ ...defaults, extraM, ground: slope(0.3) }).arrival;
+      const steep = solveGlide({ ...defaults, extraM, ground: slope(0.2) }).arrival;
       expect(steep[(61 * 61 >> 1) + 25]).toBeGreaterThan(defaults.minArrival);
     }
-    const gentle = solveGlide({ ...defaults, extraM: 10, ground: slope(0.2) }).arrival;
+    const gentle = solveGlide({ ...defaults, extraM: 10, ground: slope(0.17) }).arrival;
     expect(gentle.filter(m => m >= defaults.minArrival)).toHaveLength(0);
   });
 
