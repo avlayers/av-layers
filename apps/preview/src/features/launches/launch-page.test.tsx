@@ -3221,6 +3221,18 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
   });
 
+  it('fetches the launch altitude for a named coordinate while the forecast is pending', async () => {
+    mocks.latest.mockReturnValueOnce(deferred<PinnedBuild>().promise);
+    const catalog = makeCatalog();
+    const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
+    Object.assign(catalog, { worldLoaded: false, loadWorld, at: () => catalog.worldLoaded ? SITE : { ...SITE, altitude: undefined } });
+    mount({ catalog, route: makeRoute({ slug: '@45.806,6.246', spot: { lat: SITE.lat, lon: SITE.lon } }) });
+    await flushEffects();
+    expect(mocks.latest).toHaveBeenCalledOnce();
+    expect(loadWorld).toHaveBeenCalledOnce();
+    expect(host.querySelector('.launch-sub')?.textContent).toMatch(/1.?260 m/);
+  });
+
   it.each(['ready', 'failed', 'stalled'] as const)('waits for weather before Nearby on a %s launch forecast', async outcome => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000011', BASE_TIME_MS + 300_000);
     const pending = deferred<PinnedBuild>();
