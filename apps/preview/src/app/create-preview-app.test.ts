@@ -1020,6 +1020,17 @@ it('opens the site picked while the linked site import fails', async () => {
   expect(app.store.view.point.value.failed).toBe(false);
 });
 
+it('keeps a failing site available for retry when a map tap only collapses the Windgram', async () => {
+  const { app, location } = await failSharedSite(app => {
+    app.commands.pointAction('windgram');
+    map.fire('click', { lngLat: { lat: 45, lng: 7 } });
+  });
+  expect(app.store.view.point.value).toMatchObject({ open: true, expanded: false, busy: false, failed: true });
+  expect(new URLSearchParams(location.search).get('site')).toBe('42.50010,-98.25020');
+  window.dispatchEvent(new Event('online'));
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+});
+
 it('drops the reservation when a map tap shares the failed import', async () => {
   const { app, location } = await failSharedSite(() => map.fire('click', { lngLat: { lat: 45, lng: 7 } }));
   expect(app.store.view.point.value).toMatchObject({ open: false, busy: false });

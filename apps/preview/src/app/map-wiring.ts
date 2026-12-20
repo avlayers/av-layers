@@ -69,8 +69,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     // While planning or downloading, map clicks belong to that view: one opens no forecast over it.
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
     history.cancelRestore();
-    state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
+    state.pendingSite = null; state.arriving = false;
     if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
     const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
