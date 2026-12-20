@@ -275,6 +275,16 @@ describe('bounded request lifecycle', () => {
     await client.catalog();
     expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
   });
+  it.each([true, false])('retains an overlapping block when the legacy decision expires first: %s', legacyFirst => {
+    const { rollbacks } = apiWith(vi.fn());
+    rollbacks.merge([['b', legacyFirst ? 5000 : 1000, 'rrfs', [1, 2], 'a'], ['b', legacyFirst ? 1000 : 5000]], 100);
+    rollbacks.merge([], 1200);
+    expect(rollbacks.isWithdrawn('rrfs', 'b')).toBe(true);
+    expect(rollbacks.withdrawn.has('b')).toBe(true);
+    rollbacks.merge([], 5000);
+    expect(rollbacks.withdrawn.has('b')).toBe(false);
+  });
+
   it('uses the newer network rollback for each build and strips old worker provenance', async () => {
     const latest = latestPayload(), b = latest.pointer.latestBuildId;
     const row = { model: 'gfs', latestBuildId: 'a', rolledBackFrom: [b], available: true, activation: [1, 10] };

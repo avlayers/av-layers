@@ -58,36 +58,39 @@ export class RollbackHistory {
   private readonly decisions: Decisions = new Map();
   readonly withdrawn = new Map<string, string | undefined>();
   revision = 0;
-  private readonly listeners = new Set<(model: string) => void>();
+  private readonly listeners = new Set<(model: string | undefined) => void>();
 
   isWithdrawn(model: string, id: string) {
     const d = this.decisions.get(id) ?? this.decisions.get(model + '/' + id);
     return !!d && d[4] !== id;
   }
 
-  onWithdrawal(listener: (model: string) => void) {
+  onWithdrawal(listener: (model: string | undefined) => void) {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
 
   merge(entries: Iterable<Decision>, now: number) {
-    for (const [key, d] of this.decisions) if (d[1] <= now) {
-      this.decisions.delete(key);
-      if (this.withdrawn.delete(d[0])) this.revision++;
-    }
+    const size = this.decisions.size;
+    expireDecisions(this.decisions, now);
+    let changed = size !== this.decisions.size;
+    const notify = new Set<string | undefined>();
     for (const d of entries) {
       const [id, until, model, , target] = d;
-      const known = model ? this.isWithdrawn(model, id) : this.withdrawn.has(id);
-      if (until <= now || !mergeDecision(this.decisions, d, model ? model + '/' + id : id)) continue;
-      if (target === id) { if (!this.decisions.has(id) && this.withdrawn.delete(id)) this.revision++; }
-      else {
-        this.withdrawn.set(id, target);
-        if (!known) {
-          this.revision++;
-          if (model) for (const listener of this.listeners) listener(model);
-        }
-      }
+      const key = model ? model + '/' + id : id;
+      const prior = this.decisions.get(key);
+      if (until <= now || !mergeDecision(this.decisions, d, key)) continue;
+      changed = true;
+      if (target !== id && (!prior || prior[4] === id)) notify.add(model);
     }
+    if (!changed) return;
+    // Model-specific and legacy withdrawals of the same ID can expire in either order.
+    this.withdrawn.clear();
+    for (const [id, , , , target] of this.decisions.values()) {
+      if (target !== id) this.withdrawn.set(id, target);
+    }
+    this.revision++;
+    for (const model of notify) for (const listener of this.listeners) listener(model);
   }
 
   observe(row: Rollback, now: number) {

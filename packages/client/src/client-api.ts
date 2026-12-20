@@ -251,7 +251,8 @@ export class ForecastClient {
     return this.rollbacks.isWithdrawn(model, buildId);
   }
 
-  onWithdrawal(listener: (model: ModelId) => void): () => void {
+  /** Legacy device withdrawals can omit the model. */
+  onWithdrawal(listener: (model: ModelId | undefined) => void): () => void {
     return this.rollbacks.onWithdrawal(listener);
   }
 

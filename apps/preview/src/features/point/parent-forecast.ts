@@ -97,7 +97,7 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
     for (const [index, reading] of readings.entries()) if (stale(reading)) readings[index] = unknown;
     if (invalidate && api.onWithdrawal && readings.some(r => r.buildId)) {
       const stop = api.onWithdrawal(model => {
-        if (model !== parent.modelId || !readings.some(stale)) return;
+        if ((model && model !== parent.modelId) || !readings.some(stale)) return;
         stop();
         invalidate(readings.map(r => stale(r) ? unknown : r));
       });
