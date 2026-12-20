@@ -65,7 +65,7 @@ export class WindDataCache {
   private rev = 0;
   private spanFailures = 0;
   /** Cooldown end per failed URL. */
-  private readonly failures = new Map<string, number>();
+  private readonly failures = new Map<string, { until: number; server: number }>();
   private readonly availability = new Set<() => void>();
   /** Called when a retain count reaches zero; capacity owners may re-plan. */
   onRelease: (() => void) | null = null;
@@ -211,21 +211,26 @@ export class WindDataCache {
   }
 
   failureRemaining(url: string, now = Date.now()): number {
-    const until = this.failures.get(url);
+    const until = this.failures.get(url)?.until;
     if (until === undefined) return 0;
     if (until <= now) { this.failures.delete(url); return 0; }
     return until - now;
   }
 
-  recordFailure(url: string, now = Date.now(), delayMs = 30_000): void {
-    if ((this.failures.get(url) ?? 0) >= now + delayMs) return;
-    if (this.failures.size >= 256) this.failures.clear();
-    this.failures.set(url, now + delayMs);
+  recordFailure(url: string, now = Date.now(), retryAfterMs?: number): void {
+    const previous = this.failures.get(url);
+    const server = Math.max(previous?.server ?? 0, retryAfterMs ? now + retryAfterMs : 0);
+    if (!previous && this.failures.size >= 256) this.failures.delete(this.failures.keys().next().value!);
+    this.failures.set(url, { until: Math.max(previous?.until ?? 0, server, retryAfterMs ? 0 : now + 30_000), server });
   }
 
-  clearFailure(url: string): void { this.failures.delete(url); }
-  /** Lifts every cooldown, once the network is back. */
-  clearFailures(): void { this.failures.clear(); }
+  /** Recovery can lift local backoff while the server's Retry-After stays in force. */
+  clearFailure(url: string): void {
+    const entry = this.failures.get(url);
+    if (entry && entry.server > Date.now()) entry.until = entry.server;
+    else this.failures.delete(url);
+  }
+  clearFailures(): void { for (const url of this.failures.keys()) this.clearFailure(url); }
   /** Lifts cooldowns for one build's `frame` (descriptor and chunks), leaving other frames and builds untouched. */
   clearFailuresFor(buildId: string, frame: string): void {
     const marker = `/runs/${encodeURIComponent(buildId)}/data/${encodeURIComponent(frame)}`;
@@ -233,7 +238,7 @@ export class WindDataCache {
       const at = url.indexOf(marker);
       if (at >= 0) {
         const next = url.charCodeAt(at + marker.length);
-        if (Number.isNaN(next) || next === 47) this.failures.delete(url);
+        if (Number.isNaN(next) || next === 47) this.clearFailure(url);
       }
     }
   }

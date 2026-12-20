@@ -160,7 +160,11 @@ it('keeps a numeric server deadline beyond the normal cooldown with retries exha
   const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 429, headers: { 'Retry-After': '120' } }));
   const source = new WindTransport(cache, undefined, { fetchImpl, retries: 0 });
   await expect(source.fetchChunks(root, later(), [fine(1)], new AbortController().signal, decode)).rejects.toThrow('429');
-  expect(cache.failureRemaining(root + '/fine/1')).toBeGreaterThan(110_000);
+  for (const reset of [() => cache.clearFailuresFor('b', 'f001'), () => cache.clearFailures()]) {
+    reset();
+    expect(cache.failureRemaining(root + '/fine/1')).toBeGreaterThan(110_000);
+    await expect(source.fetchChunks(root, later(), [fine(1)], new AbortController().signal, decode)).rejects.toThrow('cooling');
+  }
   expect(fetchImpl).toHaveBeenCalledOnce();
 });
 
