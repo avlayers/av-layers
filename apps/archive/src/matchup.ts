@@ -98,6 +98,14 @@ function validValue(row: PointSampleRow, layer: string): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Archive reads and direct matchups select the same correction regardless of input order. */
+export function compareObservationRevision(a: ObservationRecord, b: ObservationRecord): number {
+  const order = a.revision - b.revision || Date.parse(a.receivedAt) - Date.parse(b.receivedAt);
+  if (order) return order;
+  const left = JSON.stringify(a), right = JSON.stringify(b);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function selectObservation(
   observations: readonly ObservationRecord[],
   stationId: string,
@@ -114,7 +122,7 @@ function selectObservation(
     const observedMs = Date.parse(obs.observedAt);
     if (Date.parse(obs.receivedAt) > truthCutoffMs || observedMs > truthCutoffMs) continue;
     const prev = latestByTime.get(observedMs);
-    if (!prev || obs.revision > prev.revision) latestByTime.set(observedMs, obs);
+    if (!prev || compareObservationRevision(obs, prev) > 0) latestByTime.set(observedMs, obs);
   }
   let best: ObservationRecord | null = null;
   let bestMs = Number.POSITIVE_INFINITY;

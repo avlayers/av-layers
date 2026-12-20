@@ -249,6 +249,10 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
     expect(readRecords).toHaveLength(1);
     expect(readRecords[0]).toMatchObject({ stationId: 'KDEN', epochId: 'ep1' });
 
+    await main(['read-station-obs', '--archive', archiveDir, '--env', 'production', '--dates', '2026-12-15',
+      '--truth-cutoff', '2026-12-15T18:04:00Z']);
+    expect(JSON.parse(logs.at(-1)!)).toEqual([]);
+
     await main(['gust-study', '--input', studyInputPath, '--candidates', '5.0,6.0,7.71', '--out', studyOutPath]);
     const report = JSON.parse(await readFile(studyOutPath, 'utf8')) as { recommendedCoeff: number; holdoutCount: number };
     expect(report.recommendedCoeff).toBe(5.0);
