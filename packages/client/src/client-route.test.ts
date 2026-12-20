@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, shownStars, starReasonCode } from '@av/soaring';
-import { starHour } from '~tests/hour-fixture';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, shownStars, starReasonCode } from '@av/soaring';
+import { reasonCode, starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { outlookPointBuild } from '~tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -79,6 +79,23 @@ it('reads storm-level from v2 packs and stays compatible with retained v2 packs 
     native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array([400, 300]), flags: new Uint8Array(2) }
   }));
   expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, withoutStorm]]))).toMatchObject({ covered: true, liftMslM: 2000, hazard: null });
+});
+
+it('preserves simultaneous wind and gust warnings in both v2 readers', () => {
+  const build = fixtureBuild({ model: 'icon-eu', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m'] });
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;
+  const frame = build.manifest.frames[0]!.id, { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const code = reasonCode('wind-low', 0, STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS);
+  const pack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [1, 1, 1],
+      values: Int16Array.of(0, code, 0), flags: Uint8Array.of(1, 0, 0) }
+  }));
+  const byKey = new Map([[packs[0]!.key, pack]]);
+  for (const read of [routePackValues, routePackHazardValues]) {
+    expect(read(build, reads[0]!, byKey)).toMatchObject({ covered: true, hazard: 'wind-low', otherHazards: ['gusts'] });
+  }
 });
 
 it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack', version => {

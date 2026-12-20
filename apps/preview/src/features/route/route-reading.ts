@@ -591,7 +591,8 @@ export function verdict(
   least: Crux | null,
   hazardSpans?: readonly RouteHazardSpan[],
   parent?: readonly (Pick<ParentReading, 'model' | 'state' | 'assessment'> | undefined)[],
-  speedMode: SpeedMode = 'air'
+  speedMode: SpeedMode = 'air',
+  crossedChecksIncomplete = false
 ): Verdict {
   const best = new StrongestHazard();
   samples.forEach((sample, i) => {
@@ -664,8 +665,7 @@ export function verdict(
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
     if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
-  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
-  if (incompleteChecks) return { kind: 'unchecked', m: lowest?.m ?? null };
+  if (crossedChecksIncomplete || samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete)) return { kind: 'unchecked', m: lowest?.m ?? null };
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 

@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, checkedHour, type Advisory } from './client-assessment.ts';
+import { assessHour, completeHourChecks, type Advisory, type Hazard } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -43,12 +43,16 @@ export interface RouteSampleValues {
    * when its reason is unreadable), `hazard-data-missing` without a complete rating, or null.
    */
   readonly hazard: StarFactor | 'unknown' | null;
+  /** Further warnings at the same hour, before the route applies each warning's time support. */
+  readonly otherHazards?: readonly StarFactor[];
   /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
   readonly advisories: readonly Advisory[];
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
-  /** True when `checkedHour` is not `'clear'` on a non-hazard sample (e.g. packed inputs omitting gust/CAPE, missing storm-level, or pre-v8 wind checks). */
+  /** The snapshot or its trailing weather could not be fully checked. */
   readonly hazardChecksIncomplete?: boolean;
+  /** A missing check can affect the trailing rain or gust interval even outside the snapshot. */
+  readonly trailingChecksIncomplete?: boolean;
   /** True when the 15 km hazard neighbourhood clipped a grid edge or missing donor (`HourAssessment.boundaryIncomplete`). */
   readonly boundaryIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
@@ -59,17 +63,25 @@ export interface RouteSampleValues {
   readonly precipMmHr: number | null;
 }
 
+const routeHazard = ({ id }: Hazard): StarFactor => id === 'storm-ring' ? 'storm-nearby' : id;
+
 export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: PinnedBuild | null = null): RouteSampleValues {
   const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
   const msl = frame.layers['usable-lift-msl'], wStar = read('thermal-velocity'), thermal = frame.layers['thermal-velocity'];
   const support = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift' ? thermal.support : 0;
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const hour = assessHour(frame, build), first = hour.hazards[0]?.id;
-  const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
+  const hour = assessHour(frame, build), first = hour.hazards[0];
+  const hazard = first ? routeHazard(first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
-  const hazardChecksIncomplete = hazard === null && checkedHour(hour) !== 'clear';
+  // The rating shares one missing-input bit for gust, rain and CAPE. A pack cannot disambiguate it.
+  const unresolved = hour.hazardInputs === 'missing';
+  const missing = (state: 'missing' | 'unread' | 'value') => state === 'missing' || (state === 'unread' && hour.hazardInputs === 'unknown');
+  const trailingChecksIncomplete = unresolved
+    || (build?.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum' && missing(hour.gust.state))
+    || (build?.manifest.descriptors.layers['precip-rate']?.timeSupport === 'interval-mean' && missing(hour.rain.state));
+  const hazardChecksIncomplete = hazard !== 'hazard-data-missing' && !completeHourChecks(hour);
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');
@@ -92,6 +104,8 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hour.hazards.length > 1 ? { otherHazards: hour.hazards.slice(1).map(routeHazard) } : {}),
+    ...(trailingChecksIncomplete ? { trailingChecksIncomplete: true } : {}),
     ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
     ...(hour.boundaryIncomplete ? { boundaryIncomplete: true } : {}),
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
@@ -236,7 +250,8 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
   if (legacy) {
-    return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
+    const { otherHazards: _, ...rest } = value;
+    return { ...rest, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
   }
   return value;
 }

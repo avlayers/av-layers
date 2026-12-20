@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { RouteSampleValues } from '@av/client';
+import { routeSampleValues, type RouteSampleValues } from '@av/client';
+import { STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_WET } from '@av/soaring';
+import { starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { RouteForecast } from './route-forecast';
 import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
@@ -58,6 +60,66 @@ function hourlyBuild(model: 'gfs' | 'icon-eu', hours: readonly number[]) {
 }
 
 describe('route-hazards (#863)', () => {
+  it.each([0, 5])('scores overlapping ICON-EU hazards and gaps departing at 13:0%i', async minute => {
+    const { build, routeFrames, cycleMs } = hourlyBuild('icon-eu', [12, 13, 14, 15]);
+    const route = [{ lat: 46.5, lon: 8 }, { lat: 46.56, lon: 8 }], cumulative = cumulativeM(route);
+    const length = cumulative.at(-1)!, speed = 20 / 3.6;
+    const line = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+    const plan = planFlight(build, route, routeFrames, cycleMs + 13 * HOUR + minute * 60_000, speed);
+    const clearLayers = {
+      'usable-lift-msl': 2500, 'usable-lift-agl': 2000, 'thermal-velocity': 3, 'storm-level': 0,
+      'bl-mean-wind-u': 0, 'bl-mean-wind-v': 0, 'precip-rate': 0
+    };
+    const at = (factor: 'climb' | 'wind-low' | 'rain', checks = 0) => routeSampleValues(starHour(
+      factor === 'climb' ? 2 : 'hazard', factor, factor === 'rain' ? STAR_FLAG_WET : 0,
+      { ...clearLayers, 'precip-rate': factor === 'rain' ? 2 : 0 }, checks), build);
+    const clear = at('climb');
+    const check = async (current: RouteSampleValues, next: RouteSampleValues, crossed = current) => {
+      const forecast = new RouteForecast({ routePack: vi.fn() });
+      vi.spyOn(forecast, 'read').mockImplementation(async (_, samples, _signal, _priority, _progress, _lost, _held, reader) =>
+        samples.map(s => s.frame === 'f013' ? reader ? crossed : current : next));
+      const flight = await readFlight(forecast, build, route, plan, new AbortController().signal, new Set());
+      const columns = applyHazardSpans(flight.samples, flight.values, length, flight.hazardSpans);
+      return { ...flightScore(line, flight, speed), columns: [...new Set(columns.map(v => v?.hazard))] };
+    };
+    // Dropping an expired warning must preserve the missing snapshot checks.
+    for (const value of [
+      routeSampleValues(starHour('hazard', 'gusts', 0, { ...clearLayers, 'storm-level': null }, STAR_CHECK_GUSTS), build),
+      routeSampleValues(starHour(2, null, 0, { ...clearLayers, 'precip-rate': 2 }), build)
+    ]) {
+      const result = await check(value, clear);
+      if (minute === 0) expect(result.shown.kind).toBe('hazard');
+      else expect(result).toMatchObject({ shown: { kind: 'unchecked' }, chip: { condition: 'none', hazard: false } });
+    }
+    const combined = at('wind-low', STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS);
+    expect(await check(clear, combined)).toMatchObject({
+      shown: { kind: 'hazard', factor: 'gusts' }, chip: { condition: 'hazard', hazard: true }, columns: ['gusts']
+    });
+    expect(await check(at('rain', STAR_CHECK_WIND_LOW), clear)).toMatchObject({
+      shown: { kind: 'hazard', factor: 'wind-low' }, chip: { condition: 'hazard' }, columns: ['wind-low']
+    });
+    expect(await check(clear, at('climb', STAR_CHECK_HAZARD_INPUT_MISSING))).toMatchObject({
+      shown: { kind: 'unchecked' }, chip: { condition: 'none', hazard: false }
+    });
+    expect(await check(clear, at('wind-low', STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_HAZARD_INPUT_MISSING)))
+      .toMatchObject({ shown: { kind: 'hazard', factor: 'gusts' }, chip: { condition: 'hazard' } });
+    expect((await check(clear, clear, at('climb', STAR_CHECK_WIND_PROFILE_MISSING))).shown.kind).toBe('unchecked');
+    // Only the gust/rain interval of 14:00 is occupied. Its instantaneous wind profile is irrelevant.
+    expect((await check(clear, at('climb', STAR_CHECK_WIND_PROFILE_MISSING))).chip.condition).toBe('good');
+  });
+
+  it('keeps the departure unrated when a headwind hides a missing crossed interval', async () => {
+    const { build, routeFrames, cycleMs } = hourlyBuild('icon-eu', [12, 13, 14, 15]);
+    const route = [{ lat: 46.5, lon: 8 }, { lat: 46.52, lon: 8 }], cumulative = cumulativeM(route);
+    const speed = 20 / 3.6, line = { groundAt: cumulative, ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+    const plan = planFlight(build, route, routeFrames, cycleMs + 13 * HOUR + 5 * 60_000, speed);
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(forecast, 'read').mockImplementation(async (_, samples) =>
+      samples.map(s => s.frame === 'f014' ? null : sampleValue({ windMps: 3 })));
+    const flight = await readFlight(forecast, build, route, plan, new AbortController().signal, new Set());
+    expect(flightScore(line, flight, speed)).toMatchObject({ shown: { kind: 'headwind' }, chip: { condition: 'none' } });
+  });
+
   it('intersects trailing rain intervals on a 20-minute flight from f013, keeping an interval ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
