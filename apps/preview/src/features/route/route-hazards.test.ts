@@ -108,6 +108,18 @@ describe('route-hazards (#863)', () => {
     expect((await check(clear, at('climb', STAR_CHECK_WIND_PROFILE_MISSING))).chip.condition).toBe('good');
   });
 
+  it('keeps the departure unrated when a headwind hides a missing crossed interval', async () => {
+    const { build, routeFrames, cycleMs } = hourlyBuild('icon-eu', [12, 13, 14, 15]);
+    const route = [{ lat: 46.5, lon: 8 }, { lat: 46.52, lon: 8 }], cumulative = cumulativeM(route);
+    const speed = 20 / 3.6, line = { groundAt: cumulative, ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+    const plan = planFlight(build, route, routeFrames, cycleMs + 13 * HOUR + 5 * 60_000, speed);
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(forecast, 'read').mockImplementation(async (_, samples) =>
+      samples.map(s => s.frame === 'f014' ? null : sampleValue({ windMps: 3 })));
+    const flight = await readFlight(forecast, build, route, plan, new AbortController().signal, new Set());
+    expect(flightScore(line, flight, speed)).toMatchObject({ shown: { kind: 'headwind' }, chip: { condition: 'none' } });
+  });
+
   it('intersects trailing rain intervals on a 20-minute flight from f013, keeping an interval ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;

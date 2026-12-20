@@ -517,9 +517,11 @@ export function flightHazards(
     const clearCap = (removeRain && value.weatherCap === 'rain') || (removeGust && value.weatherCap === 'gusts');
     return { ...rest, hazard, advisories, ...(clearCap ? { weatherCap: null } : {}) };
   });
-  const crossedChecksIncomplete = traversal.spans.some(s => crossed[s.sampleIndex]?.hazardChecksIncomplete)
+  const hazardSpans = collectHazardSpans(traversal, crossed);
+  const crossedChecksIncomplete = hazardSpans.some(s => s.hazard === 'hazard-data-missing')
+    || traversal.spans.some(s => crossed[s.sampleIndex]?.hazardChecksIncomplete)
     || traversal.trailingSpans.some(s => crossed[s.sampleIndex]?.trailingChecksIncomplete);
-  return { values, crossedChecksIncomplete, hazardSpans: collectHazardSpans(traversal, crossed) };
+  return { values, crossedChecksIncomplete, hazardSpans };
 }
 
 /**
