@@ -1,13 +1,15 @@
 /** Ridge prepares whole hours for a settled view. Only the selected image reaches MapLibre. */
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
-import { fieldValue, mosaicTexelAt, type FieldMapSource, type FieldMosaic, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
+import { fieldValue, mosaicTexelAt, type FieldMapSource, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
 import type { WindDataSource, WindSampleGrid } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
 import { solarPosition } from '@av/solar';
 import type { Services } from '../../app/services';
+import { constrainedNetwork } from '../../platform/connection';
+import { online } from '../../platform/network';
 import { SelectionTrace } from '../../platform/trace';
 import { lonNear, MAX_LAT, tileLat } from '../map/mercator';
 import { onSettle } from '../map/settle';
@@ -15,14 +17,17 @@ import { contains, viewBounds } from '../raster/overview-geometry';
 import { BudgetedBitmapCache } from '../sky/bitmap-cache';
 import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
-import type { RidgeWind } from './ridge-render';
 import { indexAt, pixel, type RidgeDisplay } from './ridge-readout';
-import { RIDGE_BUILD, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
+import { RIDGE_BUILD, RIDGE_DETAIL_BUILD, RIDGE_MAX_TILES, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
 import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
 const ID = 'av-ridge', EARTH_M = 40_075_016.686;
+const timeout = (parent: AbortSignal, ms: number) => AbortSignal.any([parent, AbortSignal.timeout(ms)]);
 const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
+const blend = (a: number | null, b: number | null) => a === null || b === null ? NaN : a + (b - a) * WIND_50M_T;
+const cells = LATTICE ** 2, plane = () => new Float32Array(cells).fill(NaN);
+const offsets = Array.from({ length: LATTICE }, (_, i) => i / (LATTICE - 1));
 type Wind = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample' | 'overviewStride' | 'dispose'>;
 interface RidgeFieldOptions {
   readonly map: MapLibreMap;
@@ -44,82 +49,77 @@ interface RidgeFieldOptions {
   readonly spawn?: () => Worker;
 }
 
-interface Hour {
-  readonly validMs: number; readonly wind: Wind;
-  readonly gust: FieldMosaic | null;
-  readonly cloud: FieldMosaic | null | 'lost';
-  readonly grid: Parameters<typeof prepareGridGeometry>[0] | undefined;
-  readonly geometry: ReturnType<typeof prepareGridGeometry> | undefined;
-}
-
-/** Blend model surface wind with wind 100 m above fine terrain on a log profile to estimate 50 m wind. */
-function lattice(current: Hour, { latitudes, longitudes }: WindSampleGrid): RidgeWind {
-  const n = LATTICE * LATTICE, u = new Float32Array(n).fill(NaN), v = new Float32Array(n).fill(NaN), gust = new Float32Array(n).fill(NaN);
-  const stable = new Uint8Array(n).fill(current.cloud ? STABLE_LOST : 0), night = new Uint8Array(n), { grid, geometry } = current;
-  for (let j = 0; j < LATTICE; j++) for (let i = 0; i < LATTICE; i++) {
-    const lat = latitudes[j]!, lon = longitudes[i]!, k = j * LATTICE + i;
-    night[k] = solarPosition(lat, lon, current.validMs).isDaylight ? 0 : 1;
-    const low = current.wind.sample(lat, lon, 'surface'), high = current.wind.sample(lat, lon, 100);
-    if (low.status === 'valid' && high.status === 'valid' && low.u !== null && low.v !== null && high.u !== null && high.v !== null) {
-      u[k] = low.u + (high.u - low.u) * WIND_50M_T; v[k] = low.v + (high.v - low.v) * WIND_50M_T;
-    }
-    if (!grid || !geometry) continue;
-    if (current.gust) { const texel = mosaicTexelAt(current.gust, grid, geometry, lat, lon); const g = texel >= 0 ? fieldValue(current.gust, texel) : null; if (g !== null) gust[k] = g; }
-    if (current.cloud && current.cloud !== 'lost') {
-      const texel = mosaicTexelAt(current.cloud, grid, geometry, lat, lon), flags = texel >= 0 ? current.cloud.flags[texel]! : 0;
-      if (texel >= 0 && (flags & STATUS_MASK) === STATUS_VALID) stable[k] = (flags & STABLE_MASK) >> STABLE_SHIFT;
-    }
-  }
-  return { u, v, gust, stable, night };
-}
-
-type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'> & { mapStride?: number | null };
+type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'> & { stride?: number | null };
 
 /** Clip the same terrain and weather calculation to one pixel when no prepared image holds its reading. */
-function pointCrop(at: GeoPoint, zoom: number, mapStride?: number | null): Crop {
+function pointCrop(at: GeoPoint, zoom: number, stride?: number | null): Crop {
   const worldSize = TILE_PX * 2 ** zoom;
   const { x: left, y: top } = pixel(at, worldSize);
   const x = Math.floor(left / TILE_PX), y = Math.floor(top / TILE_PX);
-  return { zoom, worldSize, left, top, mapStride, width: 1, height: 1,
+  return { zoom, worldSize, left, top, stride, width: 1, height: 1,
     tiles: [{ x, y, z: zoom, canonicalX: x, drawX: x * TILE_PX - left, drawY: y * TILE_PX - top }] };
 }
 
 /** The lattice includes both edges of every source tile, even at deep overzoom. */
 async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: string, crop: Crop, priority: RequestPriority, signal: AbortSignal) {
-  const { zoom, tiles } = crop, n = 2 ** zoom, first = tiles[0]!, last = tiles.at(-1)!;
-  const lon = (x: number) => lonNear(x / n * 360 - 180, 0);
-  const bounds: GeographicBounds = [lon(first.x), tileLat(last.y + 1, n), lon(last.x + 1), tileLat(first.y, n)];
-  const grids = tiles.map(({ canonicalX, y }) => ({
-    latitudes: Array.from({ length: LATTICE }, (_, i) => tileLat(y + i / (LATTICE - 1), n)),
-    longitudes: Array.from({ length: LATTICE }, (_, i) => (canonicalX + i / (LATTICE - 1)) / n * 360 - 180)
+  const { zoom, tiles, stride: mapStride } = crop, n = 2 ** zoom;
+  const grids: WindSampleGrid[] = tiles.map(({ canonicalX, y }) => ({
+    latitudes: offsets.map(t => tileLat(y + t, n)),
+    longitudes: offsets.map(t => (canonicalX + t) / n * 360 - 180)
   }));
+  const first = grids[0]!, last = grids.at(-1)!;
+  const bounds: GeographicBounds = [lonNear(first.longitudes[0]!, 0), last.latitudes.at(-1)!, lonNear(last.longitudes.at(-1)!, 0), first.latitudes[0]!];
   const request = { build, frame, bounds, priority, signal, metresPerPixel: EARTH_M / crop.worldSize };
-  const field = (layer: string) => options.field.load({ ...request, layer }).then(value => value === 'unavailable' ? null : value, () => 'lost' as const);
+  const field = (layer: string) => options.field.load({ ...request, layer }).then(value => value === 'unavailable' ? null : value, () => undefined);
   const wind = options.wind(priority);
   // A one-pixel crop can fit more detail than the map that supplied its colour.
-  const overview = zoom < RIDGE_MAX_ZOOM || crop.mapStride != null;
-  const [gust, cloud, ready] = await Promise.all([
+  const overview = zoom < RIDGE_MAX_ZOOM || mapStride != null;
+  const [gustField, cloud, ready] = await Promise.all([
     field('wind-gust-10m'), field('surface-lcl-msl'),
     wind.load({ ...request, overview, detailGrids: overview ? undefined : grids }).then(async result => {
-      if (result !== 'ready' || (crop.mapStride !== undefined && wind.overviewStride !== crop.mapStride)) return false;
+      if (result !== 'ready' || (mapStride !== undefined && wind.overviewStride !== mapStride)) return false;
       await wind.loadHeights([100], signal);
       return true;
     }).catch(() => false)
   ]);
   try {
-    signal.throwIfAborted();
-    if (!ready) throw new Error();
+    if (!ready || signal.aborted) return;
     const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
     const validMs = Date.parse(build.manifest.frames.find(f => f.id === frame)!.validTime);
-    const hour = { validMs, wind, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid && prepareGridGeometry(grid) };
+    const geometry = grid && prepareGridGeometry(grid);
+
+    // Estimate 50 m wind from surface and 100 m wind on a log profile.
+    const sampled = tiles.map((tile, i) => {
+      const positions = grids[i]!;
+      const u = plane(), v = plane(), gust = plane();
+      const stable = new Uint8Array(cells).fill(cloud === null ? 0 : STABLE_LOST), night = new Uint8Array(cells);
+      let k = -1;
+      for (const lat of positions.latitudes) for (const lon of positions.longitudes) {
+        k++;
+        night[k] = solarPosition(lat, lon, validMs).isDaylight ? 0 : 1;
+        const low = wind.sample(lat, lon, 'surface'), high = wind.sample(lat, lon, 100);
+        if (low.status === 'valid' && high.status === 'valid') {
+          u[k] = blend(low.u, high.u); v[k] = blend(low.v, high.v);
+        }
+        if (!grid || !geometry) continue;
+        if (gustField) {
+          const texel = mosaicTexelAt(gustField, grid, geometry, lat, lon);
+          if (texel >= 0) gust[k] = fieldValue(gustField, texel) ?? NaN;
+        }
+        const flags = cloud?.flags[mosaicTexelAt(cloud, grid, geometry, lat, lon)];
+        if (flags !== undefined && (flags & STATUS_MASK) === STATUS_VALID) stable[k] = (flags & STABLE_MASK) >> STABLE_SHIFT;
+      }
+      return { ...tile, x: tile.canonicalX, wind: { u, v, gust, stable, night } };
+    });
+
     return {
-      stride: wind.overviewStride, partial: gust === 'lost' || cloud === 'lost',
-      tiles: tiles.map(({ canonicalX: x, y, drawX, drawY }, i) => ({ x, y, drawX, drawY, wind: lattice(hour, grids[i]!) }))
+      stride: wind.overviewStride, partial: gustField === undefined || cloud === undefined,
+      tiles: sampled
     };
   } finally {
     wind.dispose();
-    if (gust !== 'lost') gust?.release();
-    if (cloud !== 'lost') cloud?.release();
+    gustField?.release();
+    cloud?.release();
   }
 }
 
@@ -127,9 +127,8 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
 function viewport(map: MapLibreMap, previous: RasterCrop | null | undefined) {
   const bounds = viewBounds(map), zoom = Math.min(RIDGE_MAX_ZOOM, Math.round(map.getZoom()));
   if (zoom < RIDGE_MIN_ZOOM) return undefined;
-  for (let z = zoom; z >= RIDGE_MIN_ZOOM; z--) {
-    const crop = planRasterCrop(bounds, z, { tileSize: TILE_PX, marginFractionPerEdge: 0.05 })
-      ?? planRasterCrop(bounds, z, { tileSize: TILE_PX, marginFractionPerEdge: 0 });
+  for (let z = zoom; z >= RIDGE_MIN_ZOOM; z--) for (const marginFractionPerEdge of [0.05, 0]) {
+    const crop = planRasterCrop(bounds, z, { tileSize: TILE_PX, marginFractionPerEdge });
     if (!crop) continue;
     // Above z11 the source zoom stays put while the visible area shrinks.
     return previous?.zoom === z && previous.bytes <= crop.bytes * 2 && contains(previous, bounds) ? previous : crop;
@@ -143,92 +142,87 @@ function overlaps(a: RasterCrop, b: RasterCrop) {
 }
 
 export function installRidgeField(options: RidgeFieldOptions): () => void {
-  const { map, ramp, rampTopMps, services: { preparationBudget, mapSource } } = options;
-  const trace = new SelectionTrace(), crop = signal<RasterCrop | null | undefined>(undefined);
-  const settle = () => { crop.value = viewport(map, crop.peek()); };
-  const idle = () => trace.idle();
-  let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null;
+  const { map, active, point, frame: hour, onPoint, onFailed, onDisplay, onReady, ramp, rampTopMps, services: { preparationBudget, mapSource } } = options;
+  const trace = new SelectionTrace(), crop = signal<RasterCrop | null | undefined>();
+  const presented = signal(false);
+  const defer = () => { presented.value = false; };
+  const idle = () => { trace.idle(); presented.value = true; };
+  let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null, index: PreparationLease | null = null;
   // Charge the worker for up to 64 decoded tiles. Each slot holds two byte planes and two float planes.
-  const maxTiles = 64, slotBytes = TILE_PX ** 2 * 2 + 4 * (128 ** 2 + 32 ** 2);
+  const slotBytes = TILE_PX ** 2 * 2 + 4 * (128 ** 2 + 32 ** 2);
   const spareBytes = () => preparationBudget.backgroundLimit - preparationBudget.used;
-  const capacity = () => {
-    terrain ??= preparationBudget.reserve('ridge-terrain', 0, 'background');
-    if (!terrain) return 0;
-    if (terrain.bytes < maxTiles * slotBytes) terrain.resize(terrain.bytes + slotBytes);
+  const reserve = (bytes: number) => preparationBudget.reserve('ridge-terrain', bytes, 'background');
+  const capacity = (hold: number) => {
+    if (!(terrain ??= reserve(0))) return 0;
+    if (terrain.bytes < RIDGE_MAX_TILES * slotBytes && spareBytes() >= hold + slotBytes) terrain.resize(terrain.bytes + slotBytes);
     return terrain.bytes / slotBytes;
   };
-  const endWorker = () => { worker?.terminate(); worker = undefined; terrain?.release(); terrain = null; };
-  const read = async (path: string, priority: RequestPriority, signal: AbortSignal) => {
-    const url = `${mapSource.baseUrl}/v1/terrain/ridge/${RIDGE_BUILD}/${path}`;
-    try {
-      const response = await mapSource.request({ url, priority, init: { signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]) }, kind: 'raster', maxResponseBytes: 1 << 20 }).response;
-      if (response.ok) return await response.arrayBuffer();
-      await response.body?.cancel();
-    } catch { /* unknown terrain */ }
-    return undefined;
-  };
-  const paint = async (build: PinnedBuild, frame: string, view: Crop, priority: RequestPriority, parent: AbortSignal) => {
-    const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
+  const endWorker = () => { worker?.terminate(); worker = undefined; terrain?.release(); index?.release(); terrain = index = null; };
+  const paint = async (build: PinnedBuild, frame: string, view: Crop, priority: RequestPriority, parent: AbortSignal, detail?: boolean, refine?: RidgeJob['tiles']) => {
+    const signal = timeout(parent, 20_000);
     // A stalled neighbour must leave time to draw the tiles that arrived.
-    const terrainSignal = AbortSignal.any([signal, AbortSignal.timeout(16_000)]);
-    // Overlap the cold terrain index with the two wind heights and hazard fields.
-    const manifest = worker ? undefined : read('manifest', priority, terrainSignal);
-    const { tiles, partial, stride } = await weather(options, build, frame, view, priority, signal);
-    signal.throwIfAborted();
-    const id = ++nextId, { zoom: z, width, height } = view;
-    const target = worker ??= options.spawn?.() ?? new Worker(new URL('./ridge.worker.ts', import.meta.url), { type: 'module' });
-    let cancel: () => void;
+    const terrainSignal = timeout(signal, 16_000);
+    const read = async (path: string, detail?: boolean) => {
+      const url = `${mapSource.baseUrl}/v1/terrain/ridge/${detail ? RIDGE_DETAIL_BUILD : RIDGE_BUILD}/${path}`;
+      try {
+        const response = await mapSource.request({ url, priority, init: { signal: timeout(terrainSignal, 5_000) }, kind: 'raster', maxResponseBytes: 1 << 20 }).response;
+        if (response.ok) return await response.arrayBuffer();
+        await response.body?.cancel();
+      } catch { /* unknown terrain */ }
+    };
     try {
+      // Overlap the cold terrain index with the two wind heights and hazard fields.
+      const manifest = !worker && read('manifest');
+      const { tiles, stride, partial } = refine ? { tiles: refine } : await weather(options, build, frame, view, priority, signal) ?? {};
+      if (!tiles || signal.aborted) return;
+      const id = ++nextId, { zoom: z, width, height } = view, size = width * height;
+      const target = worker ??= options.spawn?.() ?? new Worker(new URL('./ridge.worker.ts', import.meta.url), { type: 'module' });
       const result = await new Promise<RidgeReply>((resolve, reject) => {
-        cancel = () => { target.postMessage(null); reject(signal.reason); };
-        signal.addEventListener('abort', cancel, { once: true });
+        signal.onabort = () => { target.postMessage(null); reject(); };
         target.onerror = target.onmessageerror = () => { if (worker === target) endWorker(); reject(); };
         target.onmessage = async ({ data }: MessageEvent<RidgeReply>) => {
           if (data.id !== id || signal.aborted) return;
           const path = data.read;
-          if (!path) { resolve(data); return; }
-          const bytes = await (path === 'manifest' && manifest ? manifest : read(path, priority, terrainSignal));
+          if (!path) return resolve(data);
+          const bytes = await (path === 'manifest' && manifest ? manifest : read(path, data.detail));
           if (signal.aborted || worker !== target) return;
-          const keep = bytes && path !== 'manifest' ? capacity() : undefined;
+          const keep = bytes && path !== 'manifest' ? capacity(detail ? size : 0) : undefined;
           target.postMessage({ id, path, bytes, keep } satisfies RidgeBytes, bytes ? [bytes] : []);
         };
-        const sampleIndex = indexAt(view, options.point.peek());
-        const spare = priority === 'background' && width * height > 1
-          ? Math.min(maxTiles - (terrain?.bytes ?? 0) / slotBytes, Math.floor((spareBytes() - width * height) / slotBytes)) : undefined;
-        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare, sampleIndex } satisfies RidgeJob);
+        const spare = priority === 'background' && size > 1
+          ? Math.floor((spareBytes() - size) / slotBytes) : undefined;
+        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare, sampleIndex: indexAt(view, point.value), detail } satisfies RidgeJob);
       });
-      if (!result.image) throw new Error();
-      return { image: result.image, stride, partial: partial || result.partial, terrainReady: result.terrainReady };
-    } finally { signal.removeEventListener('abort', cancel!); }
+      if (result.image) return { ...result, image: result.image, stride, partial: partial || result.partial, refine: result.refine ? tiles : undefined };
+    } catch { /* failed or superseded */ }
+    finally { signal.onabort = null; }
   };
 
   const sampling = signal(false);
-  type Prepared = { image: RidgeImage; stride: number | null; partial?: boolean; terrainReady?: boolean };
+  type Prepared = { image: Pick<RidgeImage, 'data' | 'sample'>; stride?: number | null; partial?: boolean; terrainReady?: boolean; detail?: boolean; refine?: RidgeJob['tiles'] };
   type Selected = Prepared & { frame: string };
   function followPoint(build: PinnedBuild, view?: RasterCrop, current?: ReadonlySignal<Selected | null>) {
     return effect(() => {
-      const at = options.point.value, frame = options.frame.value;
-      options.onPoint(null);
+      const at = point.value, frame = hour.value;
+      onPoint(null);
       if (!at || !frame || options.pointFrame.value !== frame || Math.abs(at.lat) >= MAX_LAT || build.expiresAtMs <= Date.now()) return;
-      let mapStride: number | null | undefined;
-      if (view && current) {
-        const shown = current.value;
-        if (shown?.frame !== frame) return;
-        const i = indexAt(view, at);
-        if (i !== undefined) {
-          mapStride = shown.stride;
-          const { data, sample } = shown.image;
-          if (sample?.index === i) { options.onPoint(sample.mps); return; }
-          if (!data[i] || data[i]! > CLIMB_COLOURS) return;
-        }
+      let source = current?.value;
+      if (current && (source?.frame !== frame || source.partial)) return;
+      const i = view && indexAt(view, at);
+      if (i === undefined) source = null;
+      else if (source) {
+        const { data, sample } = source.image;
+        if (sample?.index === i) { onPoint(sample.mps); return; }
+        if (!data[i] || data[i]! > CLIMB_COLOURS) return;
       }
       // One worker. The selected map goes first, the pin goes next, then warm hours.
       sampling.value = true;
-      const abort = new AbortController();
-      const timer = setTimeout(() => {
-        void paint(build, frame, pointCrop(at, view?.zoom ?? RIDGE_MAX_ZOOM, mapStride), 'background', abort.signal).then(({ image, partial }) => {
-          if (!partial && !abort.signal.aborted && build.expiresAtMs > Date.now()) options.onPoint(image.sample?.mps ?? null);
-        }).catch(() => {}).finally(() => { if (!abort.signal.aborted) sampling.value = false; });
+      const abort = new AbortController(), { signal } = abort;
+      const timer = setTimeout(async () => {
+        const result = await paint(build, frame, pointCrop(at, view?.zoom ?? RIDGE_MAX_ZOOM, source?.stride), 'background', signal, source?.detail);
+        if (signal.aborted) return;
+        if (result && !result.partial && build.expiresAtMs > Date.now()) onPoint(result.image.sample?.mps ?? null);
+        sampling.value = false;
       }, 120);
       return () => { clearTimeout(timer); abort.abort(); sampling.value = false; };
     });
@@ -244,133 +238,144 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   };
 
   const stopView = effect(() => {
-    if (!options.active.value) return;
+    if (!active.value) return;
+    const settle = () => { crop.value = viewport(map, crop.peek()); };
     settle();
     return onSettle(map, settle);
   });
   const preferred = computed(() => options.preferred.value.join());
-  const pinned = computed(() => !!options.point.value);
+  const pinned = computed(() => !!point.value);
   const stop = effect(() => {
     const view = crop.value, build = options.build.value;
-    if (!options.active.value || !view || !build) {
+    if (!active.value || !view || !build) {
       hide();
-      const failed = options.active.value && build && view === null;
-      if (failed) untracked(() => options.onFailed(true));
+      const failed = active.value && build && view === null;
+      if (failed) untracked(() => onFailed(true));
       const stopPoint = build && pinned.value ? followPoint(build) : null;
       if (!stopPoint) endWorker();
       return () => {
-        if (stopPoint) { stopPoint(); options.onPoint(null); endWorker(); }
-        if (failed) options.onFailed(false);
+        if (stopPoint) { stopPoint(); onPoint(null); endWorker(); }
+        if (failed) onFailed(false);
       };
     }
     const expired = () => build.expiresAtMs <= Date.now();
     const bytes = Math.min(32 << 20, preparationBudget.backgroundLimit / 5);
-    const size = view.width * view.height, limit = Math.min(32, Math.floor(bytes / size));
+    // Pending refinements reuse the exact wind, gust, stability and daylight samples of this hour.
+    const grids = view.zoom === RIDGE_MAX_ZOOM ? view.tiles.length * cells * 14 : 0;
+    const { width, height, coordinates } = view;
+    const size = width * height, limit = Math.min(32, Math.floor(bytes / (size + grids)));
     const cache = new BudgetedBitmapCache<Prepared>(limit, 'ridge-bitmap', preparationBudget);
-    const slots = () => Math.min(limit, [...cache.keys()].length + Math.floor(spareBytes() / size));
-    const ready = signal<string | null>(null);
+    const retain = (frame: string, result: Prepared) => cache.set(frame, result, hour.peek()!, result.refine ? grids : 0);
+    const slots = (extra = 0) => Math.min(limit, [...cache.keys()].length + Math.floor((spareBytes() - extra) / size));
     const current = signal<Selected | null>(null);
+    const shown = computed(() => current.value?.partial ? undefined : current.value?.frame);
     let image = painted?.image;
-    const show = () => {
-      const selected = current.peek();
-      if (!selected || !image || expired()) return;
-      const { frame } = selected, { coordinates } = view;
-      try {
-        if (!map.getSource(ID)) {
-          map.addSource(ID, { type: 'image', coordinates });
-          map.addLayer({ id: ID, type: 'raster', source: ID, minzoom: RIDGE_VISIBLE_ZOOM, paint: { 'raster-fade-duration': 0 } }, ridgeBeforeId(map));
-        }
-        map.getSource<ImageSource>(ID)!.updateImage({ image, coordinates });
-        trace.mark('av:uploaded', { build, frame, layer: 'ridge' });
-      } catch { options.onDisplay(null); return; } // style.load retries
-      options.onDisplay({ build, frame, view, pixels: selected.image.data });
-    };
-    map.on('style.load', show);
     const draw = effect(() => {
       const selected = current.value;
       if (!selected) {
-        if (painted && (painted.build !== build || painted.frame !== options.frame.value || painted.colours !== palette.value
+        if (painted && (painted.build !== build || painted.frame !== hour.value || painted.colours !== palette.value
           || expired() || !overlaps(painted.view, view))) hide();
         return;
       }
-      const colours = palette.value;
-      if (image?.width !== view.width || image.height !== view.height) image = new ImageData(view.width, view.height);
-      colourRidge(selected.image.data, colours, image.data);
-      painted = { build, frame: selected.frame, view, colours, image };
+      const colours = palette.value, { frame, image: { data: pixels }, detail } = selected;
+      if (image?.width !== width || image.height !== height) image = new ImageData(width, height);
+      colourRidge(pixels, colours, image.data);
+      painted = { build, frame, view, colours, image };
+      const show = () => {
+        if (expired()) return;
+        try {
+          if (!map.getSource(ID)) {
+            map.addSource(ID, { type: 'image', coordinates });
+            map.addLayer({ id: ID, type: 'raster', source: ID, minzoom: RIDGE_VISIBLE_ZOOM, paint: { 'raster-fade-duration': 0 } }, ridgeBeforeId(map));
+          }
+          map.setPaintProperty(ID, 'raster-resampling', detail ? 'nearest' : 'linear');
+          map.getSource<ImageSource>(ID)!.updateImage({ image: image!, coordinates });
+          trace.mark('av:uploaded', { build, frame, layer: 'ridge' });
+        } catch { onDisplay(null); return; } // style.load retries
+        onDisplay({ build, frame, view, pixels });
+      };
+      map.on('style.load', show);
       show();
-      return () => options.onDisplay(null);
+      return () => { map.off('style.load', show); onDisplay(null); };
     });
     const report = (capacity = 1) => untracked(() => {
-      const frames = new Set(cache.keys()), shown = ready.peek();
-      if (shown) frames.add(shown);
-      options.onReady(frames, capacity, shown ?? undefined);
+      const frames = new Set(cache.keys()), frame = shown.peek();
+      if (frame) frames.add(frame);
+      onReady(frames, capacity, frame);
     });
     const select = effect(() => {
-      const frame = options.frame.value;
+      const frame = hour.value;
       if (!frame || expired()) { current.value = null; return; }
       const abort = new AbortController(), { signal } = abort;
       let retry: ReturnType<typeof setTimeout> | undefined;
-      const commit = (result: Prepared) => {
+      const hit = cache.get(frame);
+      const load = async () => {
+        let result = hit ?? await paint(build, frame, view, 'foreground', signal);
         if (signal.aborted || expired()) return;
-        current.value = { frame, ...result };
-        options.onFailed(!!result.partial);
+        result ??= { image: unknown(width, height), partial: true };
+        if (!hit && !result.partial) retain(frame, result);
+        if (result.refine) defer();
+        current.value = { frame, ...result, refine: undefined };
+        onFailed(!!result.partial);
         if (result.partial) retry = setTimeout(load, 30_000);
-        else ready.value = frame;
         report();
       };
-      const load = async () => {
-        try {
-          const result = await paint(build, frame, view, 'foreground', signal);
-          if (!signal.aborted && !expired() && !result.partial) cache.set(frame, result, frame);
-          commit(result);
-        } catch {
-          if (!signal.aborted) commit({ image: unknown(view), stride: null, partial: true });
-        }
-      };
-      const hit = cache.get(frame);
-      if (hit) untracked(() => commit(hit));
-      else { current.value = null; report(); void load(); }
+      if (!hit) { current.value = null; report(); }
+      void untracked(load);
       return () => {
-        clearTimeout(retry); abort.abort(); ready.value = null;
-        if (retry !== undefined) options.onFailed(false);
+        clearTimeout(retry); abort.abort();
+        if (retry !== undefined) onFailed(false);
       };
     });
-    const stopPoint = followPoint(build, view, computed(() => ready.value ? current.value : null));
+    const stopPoint = followPoint(build, view, current);
     const warm = effect(() => {
-      const selected = ready.value;
-      if (!selected || sampling.value || !preferred.value || options.preferred.peek()[0] !== selected || !cache.get(selected)?.terrainReady) return;
+      const selected = shown.value, frames = preferred.value ? options.preferred.peek() : [];
+      if (!selected || sampling.value || constrainedNetwork() || expired()) return;
+      const base = cache.get(selected);
+      if (!base?.terrainReady) return;
+      const refine = base.refine && online.value && !build.fromDevice;
+      if (refine && !presented.value) return;
       const abort = new AbortController(), { signal } = abort;
-      // Evict off-axis hours first, then the far end of the new axis under pressure.
-      const frames = options.preferred.peek();
-      for (let j = Math.min(frames.length, slots()) - 1; j > 0; j--) cache.get(frames[j]!);
       let i = 1;
       void (async () => {
+        if (refine && spareBytes() >= size + (index ? 0 : 1 << 20) && (index ??= reserve(1 << 20))) {
+          const result = await paint(build, selected, view, 'background', signal, true, base.refine);
+          if (signal.aborted || expired()) return;
+          base.refine = undefined;
+          if (result?.detail && spareBytes() >= size) {
+            base.image = result.image;
+            base.detail = true;
+            current.value = { ...base, frame: selected };
+          }
+          retain(selected, base);
+        }
+        if (frames[0] !== selected) return;
+        // Evict off-axis hours first, then the far end of the new axis under pressure.
+        for (let j = Math.min(frames.length, slots()) - 1; j > 0; j--) cache.get(frames[j]!);
         for (; i < frames.length && i < slots(); i++) {
           const frame = frames[i]!;
           if (cache.get(frame)) continue;
           if (expired()) return;
           report(slots());
           const result = await paint(build, frame, view, 'background', signal);
-          if (signal.aborted || expired() || result.partial || i >= slots() || !cache.set(frame, result, selected)) break;
+          if (!result || signal.aborted || expired() || result.partial || i >= slots(result.refine ? grids : 0) || !retain(frame, result)) break;
         }
-      })().catch(() => {}).then(() => { if (!signal.aborted) report(i); });
+      })().then(() => { if (!signal.aborted) report(i); });
       return () => abort.abort();
     });
     return () => {
-      map.off('style.load', show);
-      if (current.peek() && !ready.peek()) hide();
-      warm(); stopPoint(); options.onPoint(null); select(); draw(); cache.clear(); trace.clear(); options.onFailed(false); options.onReady(null);
+      if (current.peek()?.partial) hide();
+      warm(); stopPoint(); onPoint(null); select(); draw(); cache.clear(); trace.clear(); onFailed(false); onReady(null);
     };
   });
-  map.on('idle', idle);
-  return () => { stopView(); stop(); hide(); endWorker(); map.off('idle', idle); };
+  map.on('idle', idle); map.on('movestart', defer);
+  return () => { stopView(); stop(); hide(); endWorker(); map.off('idle', idle); map.off('movestart', defer); };
 }
 
-function unknown({ width, height }: RasterCrop) {
-  const data = new Uint8ClampedArray(width * height), index = hatchIndex(RidgeState.Unknown);
-  data.fill(index);
-  for (let y = 0; y < height; y += 6) for (let x = 0; x < width; x += 6) {
-    for (let row = y; row < y + 2; row++) data.fill(index + 1, row * width + x, row * width + Math.min(x + 2, width));
+function unknown(width: number, height: number) {
+  const index = hatchIndex(RidgeState.Unknown), data = new Uint8ClampedArray(width * height).fill(index);
+  for (let y = 0; y < height; y++) if (y % 6 < 2) {
+    for (let x = 0; x < width; x += 6) data.fill(index + 1, y * width + x, y * width + Math.min(x + 2, width));
   }
-  return { width, height, data };
+  return { data };
 }

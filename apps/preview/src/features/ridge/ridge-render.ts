@@ -7,7 +7,7 @@ import {
   CLIFF_SLOPE, FACE_AVERAGE_M, FACE_SLOPE, CLIMB_COLOURS, hatchIndex, HIGHLIGHT, type RidgeImage, LATTICE, LEE_MIN_MPS, RELIEF_MIN_M, RidgeState, RIX_K, SINK_MPS,
   STABLE_LOST, STABLE_MAX_MPS, TILE_PX, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS
 } from './ridge-rules';
-import { ridgeMetres, RIDGE_SIZE, RIDGE_ZOOM, type RidgeTile } from './ridge-tile';
+import { ridgeMetres, RIDGE_SIZE, RIDGE_ZOOM, type RidgeDetail, type RidgeTile } from './ridge-tile';
 
 /** The hour's wind over a map tile: `LATTICE`² points from its north-west corner to its south-east one, row-major. */
 export interface RidgeWind {
@@ -37,7 +37,8 @@ const UNBUILT_CLEAR_LAT = 70;
  * so wind, shelter and hatch phase are identical for every crop.
  */
 export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTileAt, wind: RidgeWind, ramp: Uint8Array, rampTopMps: number, state?: Uint8Array,
-  target?: { image: RidgeImage; drawX: number; drawY: number }) {
+  target?: { image: RidgeImage; drawX: number; drawY: number; detail?: RidgeDetail }) {
+  const detail = z === RIDGE_ZOOM + 1 ? target?.detail : undefined;
   const { drawX, drawY } = target ?? { drawX: 0, drawY: 0 };
   const width = target?.image.width ?? TILE_PX, height = target?.image.height ?? TILE_PX;
   const pixels = target?.image.data ?? new Uint8ClampedArray(TILE_PX * TILE_PX);
@@ -89,17 +90,23 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
         else if (stable === STABLE_LOST && speed <= STABLE_MAX_MPS[STABLE_MAX_MPS.length - 1]!) s = RidgeState.Unknown;
         else {
           const t = tile as RidgeTile, k = ly * RIDGE_SIZE + lx, east = t.east[k]!, north = t.north[k]!;
-          let lift = (u * east + v * north) * t.step;
-          if ((east * east + north * north) * t.step * t.step > CLIFF_SLOPE * CLIFF_SLOPE) s = RidgeState.Unknown;
-          // Reject shallow responses without sustained rise before looking up ruggedness.
-          else if (lift <= FACE_SLOPE * speed && (shelter !== RidgeState.Climb || lift <= SINK_MPS)) s = RidgeState.Clear;
+          const base = (u * east + v * north) * t.step, threshold = FACE_SLOPE * speed;
+          let lift = base, cliff = (east * east + north * north) * t.step * t.step > CLIFF_SLOPE * CLIFF_SLOPE;
+          if (detail) {
+            const j = py * RIDGE_SIZE + px, e = detail.east[j]!, n = detail.north[j]!;
+            lift = (u * e + v * n) * detail.step;
+            cliff ||= (e * e + n * n) * detail.step * detail.step > CLIFF_SLOPE * CLIFF_SLOPE;
+          }
+          const weaker = Math.min(base, lift);
+          if (cliff) s = RidgeState.Unknown;
+          else if (weaker <= threshold && (shelter !== RidgeState.Climb || weaker <= SINK_MPS)) s = RidgeState.Clear;
           else {
             const rix = t.rix[(ly >> 4) * 32 + (lx >> 4)]!;
             if (rix !== lastRix) { factor = Math.exp(-RIX_K * rix); lastRix = rix; }
-            if (shelter === RidgeState.Climb && lift > FACE_SLOPE * speed) {
+            if (shelter === RidgeState.Climb && weaker > threshold) {
               const ax = lx + upX, ay = ly + upY;
               const up = (ax | ay) >>> 9 ? tileAt((gx + upX) >> 9, (gy + upY) >> 9) : t;
-              if (up && typeof up === 'object') lift = faceMean(lift, speed, weight, up, (ay & 511) * RIDGE_SIZE + (ax & 511), u, v);
+              if (up && typeof up === 'object') lift += faceCorrection(base, speed, weight, up, (ay & 511) * RIDGE_SIZE + (ax & 511), u, v);
             }
             const net = factor * lift - SINK_MPS;
             const index = Math.min(255, (net / rampTopMps * 255 + 0.5) | 0);
@@ -119,12 +126,12 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
 }
 
 // Average strengthening and weakening responses only along the same steep, rising face.
-function faceMean(lift: number, speed: number, weight: number, up: RidgeTile, j: number, u: number, v: number): number {
+function faceCorrection(lift: number, speed: number, weight: number, up: RidgeTile, j: number, u: number, v: number): number {
   const east = up.east[j]!, north = up.north[j]!, prior = (u * east + v * north) * up.step;
-  if (prior <= FACE_SLOPE * speed || (east * east + north * north) * up.step * up.step > CLIFF_SLOPE * CLIFF_SLOPE) return lift;
+  if (prior <= FACE_SLOPE * speed || (east * east + north * north) * up.step * up.step > CLIFF_SLOPE * CLIFF_SLOPE) return 0;
   // As the sweep starts, limit the correction to the response above its wind threshold.
   const limit = lift * (1 - LEE_MIN_MPS / speed);
-  return lift + Math.max(-limit, Math.min(limit, weight * (prior - lift)));
+  return Math.max(-limit, Math.min(limit, weight * (prior - lift)));
 }
 
 /**

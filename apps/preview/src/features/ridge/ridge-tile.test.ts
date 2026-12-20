@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { decodeRidgeTile, readRidgeManifest } from './ridge-tile';
+import { decodeDetail, decodeRidgeTile, hasDetail, readRidgeManifest } from './ridge-tile';
 
 const dir = new URL('../../../../batch/src/ridge/', import.meta.url);
 const golden = JSON.parse(readFileSync(new URL('golden.json', dir), 'utf8')) as { x: number; y: number; samples: Record<string, [number, number, number, number]> };
@@ -38,10 +38,11 @@ it('rejects zero steps and an unrepresentable relief knee', async () => {
 
 const header = new Uint8Array(32);
 header.set([65, 86, 82, 77, 1]);
+header.set(bytes.subarray(5, 17), 5);
 header.set([10, 0, 4], 17);
 
 it('rejects a manifest for another zoom or side', async () => {
-  for (const offset of [17, 19]) {
+  for (const offset of [5, 13, 17, 19]) {
     const bad = header.slice();
     bad[offset] = 0;
     await expect(readRidgeManifest(bad)).rejects.toThrow('Not a ridge manifest');
@@ -60,5 +61,43 @@ it('bounds inflated terrain planes and manifest bitmaps to their exact sizes', a
     const error = delta < 0 ? 'Truncated' : 'Oversized';
     await expect(decodeRidgeTile(await packed(bytes.subarray(0, 64), tileBytes + delta))).rejects.toThrow(error);
     await expect(readRidgeManifest(await packed(header, manifestBytes + delta))).rejects.toThrow(error);
+  }
+});
+
+const child = new Uint8Array(readFileSync(new URL('detail.ridge', dir)));
+const address = { x: 576, y: 784 };
+
+it('reads the two independent 50 m responses and rejects another pin, plane layout or address', async () => {
+  const { east, north, step } = await decodeDetail(child, address);
+  expect([step, east[200 * 512 + 270], north[200 * 512 + 270], east[230 * 512 + 300], north[230 * 512 + 300]]).toEqual([0.01, 45, -22, -26, 27]);
+  await expect(decodeDetail(child, { ...address, y: 785 })).rejects.toThrow('address');
+  await expect(decodeRidgeTile(child)).rejects.toThrow();
+  const other = bytes.slice();
+  other[13] = 0;
+  await expect(decodeRidgeTile(other)).rejects.toThrow();
+  await expect(decodeDetail(bytes, address)).rejects.toThrow();
+  for (const offset of [0, 4, 12, 13, 17, 19, 21, 22, 23, 25, 63]) {
+    const bad = child.slice();
+    bad[offset] = bad[offset]! ^ 1;
+    await expect(decodeDetail(bad, address)).rejects.toThrow();
+  }
+  await expect(decodeDetail(child.slice(0, -1), address)).rejects.toThrow();
+});
+
+it('requires matching built and stored bits in the pinned z11 inventory', async () => {
+  const half = 2048 ** 2 / 8, raw = new Uint8Array(half * 2);
+  raw[half - 1] = 0b11000000;
+  raw[2 * half - 1] = 0b10100000;
+  const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const packed = new Uint8Array([...header, ...new Uint8Array(await new Response(stream).arrayBuffer())]);
+  packed.set(child.subarray(5, 18), 5);
+  packed[19] = 8;
+  const index = await readRidgeManifest(packed, true);
+  expect([2045, 2046, 2047, 2048].map(x => hasDetail(index, x, 2047))).toEqual([false, false, true, false]);
+  await expect(readRidgeManifest(packed)).rejects.toThrow();
+  for (const offset of [5, 16, 17, 19]) {
+    const bad = packed.slice();
+    bad[offset] = bad[offset]! ^ 1;
+    await expect(readRidgeManifest(bad, true)).rejects.toThrow();
   }
 });

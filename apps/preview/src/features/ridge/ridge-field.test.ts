@@ -3,24 +3,32 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, signal } from '@preact/signals';
 import { createForecastRequestScheduler, createPreparationBudget, WindDataCache, type PinnedBuild } from '@av/client';
 import { STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
+import { STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { tileLat } from '../map/mercator';
 import { installRidgeField } from './ridge-field';
-import { RIDGE_BUILD } from './ridge-release';
+import { RIDGE_BUILD, RIDGE_DETAIL_BUILD } from './ridge-release';
 import { hatchIndex, RidgeState, STABLE_LOST } from './ridge-rules';
 import { readRidgeManifest, responseTiles } from './ridge-tile';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
+vi.mock('./ridge-release', async original => ({
+  ...await original<typeof import('./ridge-release')>(), RIDGE_DETAIL_BUILD: 'ridge-v3-fa356a37-20261220T000000Z'
+}));
+
 const N10 = 1024, half = N10 * N10 / 8;
 /** A manifest with every tile built and the ones in `stored` stored. */
-async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffer> {
+async function manifest(stored: readonly [number, number][], detail = false): Promise<ArrayBuffer> {
+  const side = detail ? 2048 : N10, half = side * side / 8;
   const planes = new Uint8Array(2 * half).fill(255, 0, half);
-  for (const [x, y] of stored) planes[half + ((y * N10 + x) >> 3)]! |= 1 << (x & 7);
+  for (const [x, y] of stored) planes[half + ((y * side + x) >> 3)]! |= 1 << (x & 7);
   const body = new Uint8Array(await new Response(new Blob([planes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
   const out = new Uint8Array(32 + body.length);
-  out.set([65, 86, 82, 77, 1]); out.set([10, 0, 4], 17); out.set(body, 32);
+  out.set([65, 86, 82, 77, 1]);
+  out.set(new TextEncoder().encode(detail ? 'ridge-v3' : 'ridge-v2'), 5);
+  out.set([0xfa, 0x35, 0x6a, 0x37, detail ? 11 : 10, 0, side >> 8], 13);
+  out.set(body, 32);
   return out.buffer;
 }
 
@@ -40,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain }: {
+function harness({ strides = [], zoom = 10, style = true, cloud = STABLE_NONE << STABLE_SHIFT, layer = true, thread, fetchTerrain }: {
   layer?: boolean; strides?: (number | null)[];
   fetchTerrain?: typeof fetch; zoom?: number; style?: boolean; cloud?: number | 'lost' | 'empty' | 'absent'; thread?(data: Sent): void;
 } = {}) {
@@ -54,7 +62,7 @@ function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, 
   let mounted = false;
   const addLayer = vi.fn(), fire = (event: string) => listeners.get(event)?.();
   const map = {
-    getZoom: () => camera.zoom,
+    getZoom: () => camera.zoom, setPaintProperty: vi.fn(),
     getBounds: () => ({ getWest: () => lon(camera.column + 0.5 - camera.half), getEast: () => lon(camera.column + 0.5 + camera.half),
       getSouth: () => tileLat(368.5 + camera.half / camera.aspect, N10), getNorth: () => tileLat(368.5 - camera.half / camera.aspect, N10) }),
     on: (event: string, handler: () => void) => listeners.set(event, handler),
@@ -73,11 +81,11 @@ function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, 
     onmessage(_event: { data: RidgeReply }) {}, onerror() {}, terminate: vi.fn()
   };
   const receive = (data: RidgeReply) => worker.onmessage({ data });
-  const finish = (job = jobs.at(-1)!, partial = false, terrainReady = true) => {
+  const finish = (job = jobs.at(-1)!, partial = false, terrainReady = true, fields: Partial<RidgeReply> = {}) => {
     const image = { width: job.width, height: job.height, data: new Uint8ClampedArray(job.width * job.height) };
     image.data[0] = job.id;
     image.data[1] = hatchIndex(RidgeState.Lee);
-    receive({ id: job.id, image, partial, terrainReady });
+    receive({ id: job.id, image, partial, terrainReady, ...fields });
     return job.id;
   };
   const budget = createPreparationBudget(128 << 20, { foregroundReserveBytes: 24 << 20 });
@@ -106,22 +114,31 @@ function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, 
   });
   onTestFinished(() => { stop(); scheduler.dispose(); });
   return { build, frame, active, hatches, preferred, wind, field, load, heights, release, dispose, onReady, onFailed, budget, fetchImpl, request, point, onPoint,
-    camera, fire, listeners, uploads, addLayer, onDisplay, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
+    camera, fire, listeners, uploads, addLayer, resampling: map.setPaintProperty, onDisplay, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
     matching, worker, receive, finish, jobs, sent, cancel, stop };
 }
 
-async function golden({ stalled = false, layer = true } = {}) {
+async function golden({ stalled = false, layer = true, detail = false } = {}) {
   const index = await manifest(stalled ? [[100, 368], [99, 368]] : [[100, 368]]);
   const terrain = readFileSync(new URL('../../../../batch/src/ridge/golden.ridge', import.meta.url));
+  const children = detail ? await manifest([[200, 736], [201, 736], [200, 737], [201, 737]], true) : null;
+  const child = readFileSync(new URL('../../../../batch/src/ridge/detail.ridge', import.meta.url));
   const thread = { onmessage: (_event: { data: Sent }) => {}, postMessage: (reply: RidgeReply) => t.receive(reply) };
   vi.stubGlobal('self', thread);
   vi.resetModules();
   await import('./ridge.worker');
   const t = harness({
-    layer, thread: data => thread.onmessage({ data }),
-    fetchTerrain: async (url, init) => String(url).endsWith('/99/368')
-      ? new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
-      : new Response(String(url).endsWith('/manifest') ? index : terrain)
+    layer, zoom: detail ? 11 : 10, thread: data => thread.onmessage({ data }),
+    fetchTerrain: async (url, init) => {
+      const path = String(url);
+      if (path.endsWith('/99/368')) return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+      if (!path.includes(RIDGE_DETAIL_BUILD)) return new Response(path.endsWith('/manifest') ? index : terrain);
+      if (path.endsWith('/manifest')) return new Response(children);
+      // Exercise the real decoder at all four addresses around the pin.
+      const bytes = Buffer.from(child), [x, y] = path.split('/').slice(-2).map(Number);
+      bytes.writeUInt16LE(x, 18); bytes.writeUInt16LE(y, 20);
+      return new Response(bytes);
+    }
   });
   return t;
 }
@@ -370,6 +387,22 @@ it.each([1, 2])('protects the selected and nearest hours when only %i fits', asy
   held.release();
 });
 
+it('preserves a selected night when the warmed day fits only without its weather', async () => {
+  const t = harness({ zoom: 11 });
+  t.preferred.value = [b, c];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - 2 * width * height)!;
+  t.finish(); await tick();
+  baseWithDetail(t); await tick();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  t.frame.value = c;
+  t.frame.value = b;
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(1);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(width * height);
+  held.release();
+});
+
 it('stops preparing on terrain eviction or a wind turn outside the decoded footprint', async () => {
   const t = harness();
   t.preferred.value = [b, c, a];
@@ -379,7 +412,8 @@ it('stops preparing on terrain eviction or a wind turn outside the decoded footp
   t.frame.value = c;
   t.preferred.value = [c, a, d];
   await tick(); t.finish(); await tick();
-  expect(t.jobs[2]!.spare).toBe(64);
+  const { width, height, spare } = t.jobs[2]!;
+  expect(spare).toBe(Math.floor((t.budget.backgroundLimit - t.budget.used - width * height) / 593_920));
   t.receive({ id: t.jobs[2]!.id, terrainReady: false }); await tick();
   expect(t.jobs).toHaveLength(3);
   expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c]), 1, c);
@@ -668,4 +702,188 @@ it('adds every side some lattice wind blows from, and none for light wind', () =
   expect(ids([3], [0])).toEqual(['500/250']);
   // z11 tile 1000/500 is the north-west quarter of 500/250. At this latitude 8 km reaches past its east edge.
   expect(ids([6, -6], [0, -6])).toEqual(['499/249', '499/250', '500/249', '500/250', '501/249', '501/250'].sort());
+});
+
+function baseWithDetail(t: ReturnType<typeof harness>) {
+  const job = t.jobs.at(-1)!;
+  const { width, height } = job;
+  t.finish(job, false, true, { refine: true, image: { width, height, data: new Uint8ClampedArray(width * height).fill(30) } });
+  return job;
+}
+
+it('shows the selected map before detail, then warms hours and remembers the refined image and pin', async () => {
+  const t = harness({ zoom: 11, strides: [2, 2, null, 2] });
+  t.preferred.value = [b, c];
+  await tick();
+  const base = baseWithDetail(t);
+  await tick();
+  expect(t.jobs).toHaveLength(1);
+  const { width, height } = base;
+  expect(t.onReady).toHaveBeenCalledWith(new Set([b]), 1, b);
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(30);
+  t.fire('idle'); await tick();
+  expect(t.jobs[1]!.detail).toBe(true);
+  expect(t.jobs[1]!.tiles).toBe(base.tiles);
+  expect(t.load).toHaveBeenCalledOnce();
+  t.point.value = pin;
+  expect(t.cancel).toHaveBeenCalledOnce();
+  t.finish(t.jobs[1], false, true, { detail: true });
+  await tick(120);
+  expect(t.uploads).toHaveLength(1);
+  const point = t.jobs[2]!;
+  expect(point).toMatchObject({ width: 1, height: 1 });
+  t.finish(point, false, true, { image: { width: 1, height: 1, data: Uint8ClampedArray.of(30), sample: { index: 0, mps: 0.3 } } });
+  await tick();
+  const detail = t.jobs[3]!;
+  expect(detail).toMatchObject({ detail: true, sampleIndex: expect.any(Number) });
+  expect(detail.tiles).toBe(base.tiles);
+  expect(t.onPoint).toHaveBeenLastCalledWith(0.3);
+  t.hatches.value = true;
+  expect(t.jobs).toHaveLength(4);
+  t.finish(detail, false, true, { detail: true, image: { width, height, data: new Uint8ClampedArray(width * height).fill(60), sample: { index: detail.sampleIndex!, mps: 0.9 } } });
+  await tick();
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(60);
+  expect(t.onPoint).toHaveBeenLastCalledWith(0.9);
+  expect(t.resampling).toHaveBeenLastCalledWith('av-ridge', 'raster-resampling', 'nearest');
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(width * height);
+  expect(t.load.mock.calls.map(([r]) => r.frame)).toEqual([b, b, c]);
+  t.finish(); await tick();
+  t.frame.value = c;
+  expect(t.resampling).toHaveBeenLastCalledWith('av-ridge', 'raster-resampling', 'linear');
+  t.frame.value = b;
+  expect(t.onPoint).toHaveBeenLastCalledWith(0.9);
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(60);
+  t.point.value = { ...pin, lon: lon(100.45) };
+  await tick(120);
+  expect(t.jobs.at(-1)).toMatchObject({ width: 1, detail: true });
+  expect(t.load.mock.lastCall![0].overview).toBe(true);
+  t.receive({ id: t.jobs.at(-1)!.id }); await tick();
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+});
+
+it('reserves the detail index once and keeps the replacement image clear of new terrain', async () => {
+  const t = harness({ zoom: 11, fetchTerrain: async () => new Response() });
+  await tick(); const { width, height } = baseWithDetail(t); await tick();
+  const size = width * height, index = 1 << 20;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - t.budget.used - size - index + 1)!;
+  t.fire('idle'); await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.request).toHaveBeenCalledOnce();
+  // One more slot fits only if it borrows bytes from the incoming image.
+  held.resize(held.bytes - 1 - 300_000);
+  t.fire('movestart'); t.fire('idle'); await tick();
+  expect(t.jobs[1]).toMatchObject({ detail: true, spare: 0 });
+  expect(t.budget.snapshot()['ridge-terrain']).toBe(index);
+  t.receive({ id: t.jobs[1]!.id, read: '11/200/736', detail: true });
+  await tick();
+  expect(t.sent.at(-1)?.keep).toBe(0);
+  t.finish(t.jobs[1], false, true, { detail: true });
+  await tick();
+  expect(t.uploads).toHaveLength(2);
+  t.stop(); held.release();
+  expect(t.budget.used).toBe(0);
+});
+
+it('aborts detail when dragging and resumes the same crop on release without reloading weather', async () => {
+  const t = harness({ zoom: 11, fetchTerrain: async () => new Response() });
+  await tick(); const base = baseWithDetail(t); await tick(); t.fire('idle'); await tick();
+  const first = t.jobs[1]!;
+  t.fetchImpl.mockReturnValueOnce(new Promise(() => {}));
+  t.receive({ id: first.id, read: 'manifest', detail: true });
+  const read = t.request.mock.lastCall![0];
+  expect(read).toMatchObject({ priority: 'background', url: `https://api.test/v1/terrain/ridge/${RIDGE_DETAIL_BUILD}/manifest`, maxResponseBytes: 1 << 20 });
+  t.fire('movestart');
+  expect(read.init!.signal!.aborted).toBe(true);
+  t.finish(first, false, true, { detail: true });
+  await tick(2_000);
+  expect(t.jobs).toHaveLength(2);
+  expect(t.uploads).toHaveLength(1);
+  t.camera.column += 0.005;
+  t.fire('moveend'); t.fire('idle'); await tick();
+  expect(t.jobs[2]!.tiles).toBe(base.tiles);
+  t.finish(t.jobs[2], false, true, { detail: true });
+  await tick();
+  expect(t.load).toHaveBeenCalledOnce();
+  expect(t.uploads).toHaveLength(2);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(base.width * base.height);
+});
+
+it.each(['expire', 'pressure', 'missing', 'scrub', 'build', 'zoom', 'hide'] as const)('drops incomplete or stale detail on %s', async cause => {
+  const t = harness({ zoom: 10.5 });
+  await tick(); baseWithDetail(t); await tick(); t.fire('idle'); await tick();
+  const detail = t.jobs[1]!;
+  if (cause === 'expire') vi.setSystemTime(forecast.expiresAtMs);
+  if (cause === 'scrub') t.frame.value = c;
+  if (cause === 'build') t.build.value = { ...forecast };
+  if (cause === 'pressure') t.budget.reserve('other fields', t.budget.backgroundLimit - t.budget.used);
+  if (cause === 'zoom') { t.camera.zoom = 10.49; t.fire('moveend'); }
+  if (cause === 'hide') t.active.value = false;
+  if (cause === 'missing') t.receive({ id: detail.id });
+  else t.finish(detail, false, true, { detail: true });
+  await tick(30_000);
+  expect(t.uploads).toHaveLength(1);
+  expect(t.onFailed).not.toHaveBeenCalledWith(true);
+  expect(t.jobs.filter(job => job.detail)).toHaveLength(1);
+  if (cause === 'missing' || cause === 'pressure') expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(30);
+});
+
+it('renders a complete four-child upgrade through the scheduler without a second weather fetch', async () => {
+  const t = await golden({ detail: true });
+  t.point.value = pin;
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  const base = t.onDisplay.mock.lastCall![0]!;
+  expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5));
+  expect(t.request).toHaveBeenCalledTimes(2);
+  t.fire('idle');
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(2));
+  const fine = t.onDisplay.mock.lastCall![0]!;
+  expect(fine.pixels.some((cell, i) => cell !== base.pixels[i])).toBe(true);
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  expect(t.load).toHaveBeenCalledOnce();
+  expect(t.field).toHaveBeenCalledTimes(2);
+  expect(t.request.mock.calls.slice(2).map(([r]) => r.url.split(RIDGE_DETAIL_BUILD)[1])).toEqual([
+    '/manifest', '/11/200/736', '/11/201/736', '/11/200/737', '/11/201/737'
+  ]);
+  t.frame.value = c;
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(3));
+  expect(t.resampling).toHaveBeenLastCalledWith('av-ridge', 'raster-resampling', 'nearest');
+  expect(t.request).toHaveBeenCalledTimes(7);
+});
+
+it.each([{ saveData: true }, { effectiveType: 'slow-2g' }, { effectiveType: '2g' }])('suspends detail and warm jobs on %o', async connection => {
+  vi.stubGlobal('navigator', { connection });
+  const t = harness({ zoom: 11 });
+  await tick(); baseWithDetail(t); await tick();
+  t.fire('idle'); await tick();
+  expect(t.jobs).toHaveLength(1);
+  vi.stubGlobal('navigator', { connection: { effectiveType: '4g' } });
+  t.preferred.value = [b, c];
+  await tick();
+  expect(t.jobs[1]?.detail).toBe(true);
+});
+
+it('keeps the right weather after reversing through a warm hour and releases it on completion', async () => {
+  const t = harness({ zoom: 11 });
+  t.preferred.value = [b, c];
+  await tick();
+  t.finish(); await tick();
+  const warm = baseWithDetail(t);
+  await tick();
+  const pixels = warm.width * warm.height;
+  const bytes = warm.tiles.reduce((n, { wind }) => n + Object.values(wind).reduce((sum, p) => sum + p.byteLength, 0), 0);
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(2 * pixels + bytes);
+  t.frame.value = c;
+  t.fire('idle'); await tick();
+  const first = t.jobs.at(-1)!;
+  expect(first.detail).toBe(true);
+  expect(first.tiles).toBe(warm.tiles);
+  t.frame.value = b;
+  t.frame.value = c;
+  t.fire('idle'); await tick();
+  const second = t.jobs.at(-1)!;
+  expect(second.id).not.toBe(first.id);
+  expect(second.tiles).toBe(warm.tiles);
+  t.finish(second, false, true, { detail: true }); await tick();
+  expect(t.budget.snapshot()['ridge-bitmap']).toBe(2 * pixels);
+  expect(t.load).toHaveBeenCalledTimes(2);
 });

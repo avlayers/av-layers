@@ -31,17 +31,17 @@ export class BudgetedBitmapCache<T extends { readonly image: Pick<ImageData, 'da
   }
 
   /**
-   * Retains `value` under `key`, leasing its pixel bytes against `budget` at background priority.
+   * Retains `value` under `key`, leasing its pixels and retained inputs against `budget` at background priority.
    * Evicts oldest offscreen entries first (then `protectedKey` if still needed) under pressure.
    */
-  set(key: string, value: T, protectedKey: string): boolean {
+  set(key: string, value: T, protectedKey: string, extraBytes = 0): boolean {
     const existing = this.entries.get(key);
     if (existing) {
       existing.lease?.release();
       this.entries.delete(key);
     }
 
-    const bytes = value.image ? value.image.data.byteLength : 0;
+    const bytes = (value.image?.data.byteLength ?? 0) + extraBytes;
     if (this.entries.size >= this.maxEntries) {
       this.evictOldest(protectedKey, false);
     }

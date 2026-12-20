@@ -270,3 +270,55 @@ describe('renderRidgeTile', () => {
     expect(line[128 * 512 + 128]).toBe(RidgeState.Unknown);
   });
 });
+
+describe('close-up Ridge', () => {
+  function crop(base: RidgeTile, detail: RidgeTile, w: RidgeWind, x = 1000, y = 760) {
+    const state = new Uint8Array(4), sample = { index: 1, mps: null };
+    const image = { width: 2, height: 2, data: new Uint8ClampedArray(4), sample };
+    renderRidgeTile(11, x, y, () => base, w, ramp, 5, state, { image, drawX: -130, drawY: -242, detail });
+    return { state: [...state], pixels: [...image.data], mps: sample.mps };
+  }
+
+  it('samples four distinct pixels at the same clipped offset in each quadrant', () => {
+    const base = uniform(0.3), detail = uniform(0);
+    detail.east.set([25, 35], 242 * 512 + 130);
+    detail.east.set([45, 55], 243 * 512 + 130);
+    for (const x of [1000, 1001]) for (const y of [760, 761]) {
+      const { state, pixels, mps } = crop(base, detail, wind(6), x, y);
+      expect(state).toEqual(Array(4).fill(RidgeState.Climb));
+      expect(new Set(pixels).size).toBe(4);
+      expect(mps).toBeCloseTo(1.1);
+    }
+  });
+
+  it('keeps the 50 m face adjustment on the original grid', () => {
+    const base = uniform(0.3);
+    base.east[121 * 512 + 64] = 50;
+    const coarse = crop(base, uniform(0.3), wind(6));
+    expect(coarse.mps).toBeGreaterThan(0.8);
+    expect(crop(base, uniform(0.35), wind(6)).mps).toBeCloseTo(Number(coarse.mps) + 0.3);
+  });
+
+  it('keeps the coarser hazard gates and checks both slopes for cliffs and isolated rise', () => {
+    const strong = uniform(0.35), cliff = uniform(0.95);
+    const isolated = uniform(0);
+    isolated.east[121 * 512 + 65] = 12;
+    for (const [base, fine, w, expected] of [
+      [strong, strong, wind(6, { gust: 15 }), RidgeState.TooStrong],
+      [strong, strong, wind(6, { gust: NaN }), RidgeState.Unknown],
+      [strong, strong, wind(6, { stable: STABLE_STRONG }), RidgeState.Stable],
+      [strong, strong, wind(6, { night: 1 }), RidgeState.Clear],
+      [uniform(-0.3), strong, wind(6), RidgeState.Lee],
+      [strong, uniform(-0.3), wind(6), RidgeState.Clear],
+      [cliff, strong, wind(6), RidgeState.Unknown],
+      [strong, cliff, wind(6), RidgeState.Unknown],
+      [uniform(0.3, 0, 20), strong, wind(6), RidgeState.Clear],
+      [isolated, uniform(0.21), wind(8), RidgeState.Clear],
+      [strong, uniform(0.12), wind(8), RidgeState.Clear]
+    ] as const) {
+      const { state, mps } = crop(base, fine, w);
+      expect(state).toEqual(Array(4).fill(expected));
+      expect(mps).toBeNull();
+    }
+  });
+});

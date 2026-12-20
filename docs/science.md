@@ -155,13 +155,14 @@ reconstructs an environmental profile at each DEM cell from native donors
 
 ## Ridge lift
 
-[Client v4](research/ridge-lift.md#method) projects the forecast 50 m AGL wind
+[Ridge](research/ridge-lift.md#method) projects the forecast 50 m AGL wind
 onto the pinned terrain response, averages along a sustained rising face,
 scales by regional ruggedness and subtracts
 straight-flight sink. The [lee sweep](../apps/preview/src/features/ridge/ridge-lee.ts)
 integrates local descent and stops each wake where rising terrain meets it.
 [Field checks](research/ridge-lift.md#client-v3-checks) cover the launch and
-sheltered faces.
+sheltered faces. [Client v5](research/ridge-lift.md#client-v5-check) doubles
+close-up response resolution and keeps the original sweep.
 
 ## Boundary-layer convergence
 
