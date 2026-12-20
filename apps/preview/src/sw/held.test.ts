@@ -376,6 +376,8 @@ it('answers latest and the catalog from the network, and from the device when it
   await vi.waitFor(() => expect(slow).toHaveBeenCalled());
   await vi.advanceTimersByTimeAsync(3_000);
   expect(await (await pending).json()).toEqual(heldLatest);
+  slow.mockResolvedValueOnce(Response.json({ live: true }));
+  expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
 });
 
 it('serves the run most packs hold, so a refresh that reached one pack leaves the others drawing', async () => {

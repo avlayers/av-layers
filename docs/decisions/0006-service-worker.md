@@ -44,11 +44,12 @@ patched `minimatch` override.
 - **Held builds & assets**: the worker serves API requests for held runs
   ([held.ts](../../apps/preview/src/sw/held.ts)) and basemap, terrain, font, and
   launch requests for URLs stored by a pack. Downloads bypass the worker.
-- **Stale / offline fallback**: `/v1/catalog` and `latest` try network first and
-  fall back to device storage on failure or > 3 s. Stored terrain tiles fall
-  back after 3 s or 5xx (holding stored terrain for 30 s on slow links). A
-  failed or stalled host is marked down for 30 s. Requests missing from a held
-  run go to network untimed (404 when offline).
+- **Offline fallback**: [the worker](../../apps/preview/src/sw/held.ts) tries
+  discovery online for 3 s with held runs, or 10 s for a download in progress.
+  After a short discovery timeout the next request tries online again. A long
+  timeout, a stored terrain tile stall or a network error puts the host on
+  device copies for 30 s. A 429 uses `Retry-After` when available. A 5xx
+  falls back for that request. Missing run data goes to the network.
 - **Run selection**: each model serves the newest run held by all packs of that
   model (or the run most packs hold), keeping that run beside each pack's newest.
 - **404 & launch pages**: `/404.html` makes Cloudflare Pages return 404 for
