@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { FieldMapSource, WindDataCache, type FieldMosaic, type FieldViewRequest, type LiftMapSource, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
+import { createForecastRequestScheduler, FieldMapSource, prefetchWindFrame, WindDataCache, type FieldMosaic, type FieldViewRequest, type LiftMapSource, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
@@ -110,6 +111,23 @@ it('displays only the last of overlapping selections and releases the superseded
   expect(f.state().displayed?.frame).toBe(frames[2]);
   expect(f.last()?.mosaic).toBe(c);
   expect(a.released).toBe(1); expect(b.released).toBe(1); expect(c.released).toBe(0);
+});
+
+it('keeps the restarted preview on a fast reversal when the first request returns late', async () => {
+  const f = fixture({}, true), frame = frames[0]!;
+  f.overlay.select(build, 'usable-lift-msl', frame);
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.overlay.select(build, 'usable-lift-agl', frame);
+  expect(f.coarse.map(item => item.request.signal.aborted)).toEqual([true, true, false]);
+  const stale = mosaic(frame, 4), fresh = mosaic(frame, 4);
+  f.coarse[0]!.resolve(stale); await f.settle();
+  expect(stale.released).toBe(1);
+  expect(f.last()).toBeNull();
+  f.coarse[2]!.resolve(fresh); await f.settle(); await f.draw();
+  expect(f.last()?.mosaic).toBe(fresh);
+  expect(f.state()).toMatchObject({ displayed: { layer: 'usable-lift-agl', frame }, quality: 'overview' });
+  f.of(frame).resolve(mosaic(frame)); await f.settle(); await f.draw();
+  expect(f.state()).toMatchObject({ displayed: { layer: 'usable-lift-agl', frame }, quality: 'detail' });
 });
 
 it('calls beforeReveal before the displayed frame changes and marks pending until drawn', async () => {
@@ -749,10 +767,13 @@ it('shows a coarse picture of a new view first when it lands before detail', asy
   const detail = mosaic(frames[0]!);
   f.pending[0]!.resolve(detail); await f.settle(); await f.draw();
   expect(f.state().quality).toBe('detail');
-  // A coarse picture that lands after detail stays a preview.
+  // Detail wins the race on the next hour.
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.pending.at(-1)!.resolve(mosaic(frames[1]!)); await f.settle(); await f.draw();
-  f.coarse.at(-1)!.resolve(mosaic(frames[1]!, 4)); await f.settle();
+  expect(f.coarse.at(-1)!.request.signal.aborted).toBe(true);
+  const late = mosaic(frames[1]!, 4);
+  f.coarse.at(-1)!.resolve(late); await f.settle();
+  expect(late.released).toBe(1);
   expect(f.state()).toMatchObject({ displayed: { frame: frames[1] }, quality: 'detail' });
 });
 
@@ -766,15 +787,13 @@ it('keeps the sharper old-view picture of the same hour instead of a coarse one 
   expect(f.state().quality).toBe('detail');
 });
 
-it('fills distant frames beside the coarse-first load', async () => {
+it('frees the foreground preview slot for distant frames when detail wins', async () => {
   const f = fixture({}, true);
   f.overlay.preferPreviewFrames(frames, 1);
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
   expect(f.pending.slice(1, 3).map(item => item.request)).toMatchObject([{ frame: frames[1], priority: 'background', coarsen: 4 }, { frame: frames[2], coarsen: 4 }]);
-  // Four coarse loads in flight, the coarse-first one among them; the next starts as one lands.
-  expect(f.source.load).toHaveBeenCalledTimes(4);
-  f.coarse[0]!.resolve(mosaic(frames[0]!, 4)); await f.settle();
+  expect(f.source.load).toHaveBeenCalledTimes(5);
   f.of(frames[1]).resolve(mosaic(frames[1]!, 4)); await f.settle();
   expect(f.source.load).toHaveBeenCalledTimes(6);
   expect(f.state().previewReadyFrames).toEqual([frames[0], frames[1]]);
@@ -805,6 +824,9 @@ it('shows an hour\'s coarse picture when it is selected while the fill is loadin
   f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
   const filling = f.of(frames[2]);
   expect(filling.request.coarsen).toBe(4);
+  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  expect(filling.request.signal.aborted).toBe(false);
   f.overlay.select(build, 'usable-lift-msl', frames[2]!);
   const coarse = mosaic(frames[2]!, 4);
   filling.resolve(coarse); await f.settle();
@@ -1052,7 +1074,7 @@ it('warms no other Field while hidden or on a constrained network, nor while the
   } finally { vi.unstubAllGlobals(); }
 });
 
-it('switches to a warmed Field with no new request for the hour, and hour steps fetch only the Field on screen', async () => {
+function fieldRequests() {
   // Real field source and chunk cache over a 128 × 64 one-degree grid, with thermal and star fields.
   const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
   const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };
@@ -1086,11 +1108,43 @@ it('switches to a warmed Field with no new request for the hour, and hour steps 
     getBounds: () => ({ getWest: () => 20, getEast: () => 50, getSouth: () => 20, getNorth: () => 40 }),
     getZoom: () => 4, getCenter: () => ({ lng: 35, lat: 30 }), isMoving: () => false
   };
+  return { map: map as unknown as Map, requests, fetchImpl };
+}
+
+it('drops superseded chunks behind a shared descriptor and in the scheduler queue', async () => {
+  const { map, requests, fetchImpl } = fieldRequests(), gate = deferred();
+  const late = frames[0]!, queued = frames[1]!, selected = frames[2]!;
+  const scheduler = createForecastRequestScheduler({ maxActive: 1, fetchImpl: async (input, init) => {
+    const response = fetchImpl(input, init);
+    if (String(input).endsWith('/data/' + late)) await gate.promise;
+    return response;
+  } });
+  const options = { baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: scheduler.fetch, request: scheduler.request, coalesceSpans: true };
+  const source = new FieldMapSource(options), reader = new AbortController().signal;
+  const overlay = new LiftMapOverlay(map, [fieldKind(source)], () => {}, { host: { show: () => true, destroy() {} } });
+  await prefetchWindFrame(options, build, queued, reader);
+  const shared = prefetchWindFrame(options, build, late, reader);
+  overlay.select(build, 'thermal-velocity', late);
+  await vi.waitFor(() => expect(scheduler.stats().active).toBe(1));
+  overlay.select(build, 'thermal-velocity', queued);
+  await vi.waitFor(() => expect(scheduler.stats().queued).toBeGreaterThan(0));
+  overlay.select(build, 'thermal-velocity', selected);
+  gate.resolve();
+  await shared;
+  await vi.waitFor(() => expect(overlay.isPrepared(build, 'thermal-velocity', selected)).toBe(true));
+  expect(requests.filter(path => path.includes('/data/' + late + '/') || path.includes('/data/' + queued + '/'))).toEqual([]);
+  await prefetchWindFrame(options, build, late, reader);
+  expect(requests.filter(path => path.endsWith('/data/' + late))).toHaveLength(1);
+  overlay.destroy(); scheduler.dispose();
+});
+
+it('switches to a warmed Field with no new request for the hour, and hour steps fetch only the Field on screen', async () => {
+  const { map, requests, fetchImpl } = fieldRequests();
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   const host = { show: (props: Parameters<LiftLayerHost['show']>[0]) => { shown.push(props); return true; }, destroy: vi.fn() } satisfies LiftLayerHost;
   const source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl, coalesceSpans: true });
   const states: OverlayState[] = [];
-  const overlay = new LiftMapOverlay(map as unknown as Map, [fieldKind(source)], state => states.push(state), { host, otherLayers: () => ['thermal-velocity', 'star-rating'].filter(layer => layer !== states.at(-1)?.requested?.layer) as never });
+  const overlay = new LiftMapOverlay(map, [fieldKind(source)], state => states.push(state), { host, otherLayers: () => ['thermal-velocity', 'star-rating'].filter(layer => layer !== states.at(-1)?.requested?.layer) as never });
   const idle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
   const draw = async () => { await idle(); const props = shown.at(-1); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await idle(); };
   const chunks = (layer: string, frame: string) => requests.filter(path => path.includes(`/data/${frame}/`) && path.includes(`field-${layer}`));

@@ -614,10 +614,10 @@ export class LiftMapOverlay implements LiftSurface {
     const controller = this.selectedLoad = new AbortController(), { build, frame } = selection;
     this.selectedFor = `${build.manifest.buildId}|${family.group}|${frame}|${view.key}`;
     this.emit();
-    if (this.visible && (widened || !this.drawnFrame(build, frame)) && !this.previews.has(frame) && this.canAdmitPreview() && !constrainedNetwork()) this.loadCoarseFirst(selection, view, family);
+    if (this.visible && (widened || !this.drawnFrame(build, frame)) && !this.previews.has(frame) && this.canAdmitPreview() && !constrainedNetwork()) this.loadCoarseFirst(selection, view, family, controller.signal);
     family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
-      this.selectedLoad = null;
+      this.cancel('selected');
       // A frame this view cannot draw (missing, past the byte cap); `unavailable` says when the whole build is.
       if (result === 'unavailable') {
         this.replacementFailed = true; this.failure = 'frame'; this.failed.add(frame);
@@ -630,7 +630,7 @@ export class LiftMapOverlay implements LiftSurface {
       this.reveal(this.requested ?? selection, result);
     }, (error: unknown) => {
       if (this.selectedLoad !== controller || controller.signal.aborted) return;
-      this.selectedLoad = null;
+      this.cancel('selected');
       // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
       const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
       // Offscreen sky bitmaps and parked views give way to the hour on screen.
@@ -648,21 +648,22 @@ export class LiftMapOverlay implements LiftSurface {
    * Loads the selected frame's preview level beside its detail load, about a sixteenth of the
    * cells, and shows it as `overview` if it lands while detail is still loading.
    */
-  private loadCoarseFirst(selection: RasterSelection, view: LiftView, family: Family): void {
-    const { build, frame } = selection, key = this.selectedFor;
+  private loadCoarseFirst(selection: RasterSelection, view: LiftView, family: Family, detail: AbortSignal): void {
+    const { build, frame } = selection;
     if (this.previewLoads.has(frame)) return;
     const controller = new AbortController();
     this.previewLoads.set(frame, controller);
+    const forget = () => this.previewLoads.get(frame) === controller && this.previewLoads.delete(frame);
+    detail.addEventListener('abort', () => { if (forget()) controller.abort(); }, { once: true });
     void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
-      if (this.previewLoads.get(frame) === controller) this.previewLoads.delete(frame);
-      if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
+      if (!forget() || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result !== 'unavailable') {
         this.retainPreview(frame, result);
-        if (this.selectedLoad && this.selectedFor === key && this.requested?.build === build && this.requested.frame === frame) this.reveal(this.requested, result, true);
+        if (this.selectedLoad?.signal === detail && this.requested?.build === build && this.requested.frame === frame) this.reveal(this.requested, result, true);
         this.options.onPreviewsChanged?.(); this.emit();
       }
       this.continueChain();
-    }, () => { if (this.previewLoads.get(frame) === controller) { this.previewLoads.delete(frame); this.continueChain(); } });
+    }, () => { if (forget()) this.continueChain(); });
   }
 
   private reveal(selection: RasterSelection, mosaic: MosaicBox, coarse = false): void {
