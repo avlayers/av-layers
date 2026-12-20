@@ -155,7 +155,7 @@ reconstructs an environmental profile at each DEM cell from native donors
 
 ## Ridge lift
 
-[Client v3](research/ridge-lift.md#method) projects the forecast 50 m AGL wind
+[Client v4](research/ridge-lift.md#method) projects the forecast 50 m AGL wind
 onto the pinned terrain response, averages along a sustained rising face,
 scales by regional ruggedness and subtracts
 straight-flight sink. The [lee sweep](../apps/preview/src/features/ridge/ridge-lee.ts)

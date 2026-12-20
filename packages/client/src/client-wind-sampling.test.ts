@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
-import { tileCellsForBounds, tilesForBounds, validFineCell, validateChunk } from './client-wind-sampling.ts';
+import { prepareGridGeometry } from '@av/contracts/geometry';
+import { tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk } from './client-wind-sampling.ts';
 
 const liftTile = () => {
   const bytes = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
@@ -44,4 +45,14 @@ it('returns logical tiles with their storage slots for masked grids and honours 
   // Views wider than 180° list every stored tile.
   expect(tileCellsForBounds(grid, [-170, -80, 170, 80], 64, 2, mask)?.map(cell => cell.logical)).toEqual([1, 2, 5, 6]);
   expect(tileCellsForBounds(grid, [-170, -80, 170, 80], 64, 2, mask, 3)).toBeNull();
+});
+
+it('keeps all four projected donors across a tile corner and maps sparse slots once', () => {
+  const grid = { kind: 'lambert-conformal' as const, width: 32, height: 32, earthRadiusM: 6370000, centralMeridianDeg: -120,
+    latitudeOfOriginDeg: 47, standardParallel1Deg: 45, standardParallel2Deg: 49, x0M: 0, y0M: 0, dxM: 3000, dyM: 3000, wrapLongitude: false as const };
+  const { lat, lon } = prepareGridGeometry(grid).gridToGeographic(15.9, 15.1)!;
+  const samples = [{ latitudes: [lat], longitudes: [lon] }];
+  expect(tilesForSamples(grid, samples, 16)).toEqual([0, 1, 2, 3]);
+  const mask = decodeTileMask(encodeTileMask(Uint8Array.of(0b1010), 4), 4)!;
+  expect(tilesForSamples(grid, samples, 16, mask)).toEqual([0, 1]);
 });

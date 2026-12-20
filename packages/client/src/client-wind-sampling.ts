@@ -68,6 +68,30 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift', referenc
   return { value: value + height, status: STATUS_VALID };
 }
 
+export interface WindSampleGrid {
+  readonly latitudes: readonly number[];
+  readonly longitudes: readonly number[];
+}
+
+export function windSlot(grid: Grid, size: number, mask: TileMask | undefined, item: SamplePlan['contributors'][number]): number {
+  const tile = Math.floor(item.row / size) * Math.ceil(grid.width / size) + Math.floor(item.column / size);
+  return mask ? mask.slot(tile) : tile;
+}
+
+/** Exact bilinear donors for fixed samples. Consume each scratch plan before projecting the next point. */
+export function tilesForSamples(grid: Grid, samples: readonly WindSampleGrid[], size: number, mask?: TileMask): number[] | null {
+  const geometry = prepareGridGeometry(grid), slots = new Set<number>();
+  for (const { latitudes, longitudes } of samples) for (const lat of latitudes) for (const lon of longitudes) {
+    const plan = samplingPlan(grid, geometry, lat, lon, 0);
+    if (!plan) continue;
+    for (const item of plan.contributors) {
+      const slot = windSlot(grid, size, mask, item);
+      if (slot >= 0 && slots.add(slot).size > MAX_CHUNKS) return null;
+    }
+  }
+  return [...slots].sort((a, b) => a - b);
+}
+
 export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask): number[] | null {
   return tileCellsForBounds(grid, bounds, size, padding, mask)?.map(cell => cell.slot) ?? null;
 }

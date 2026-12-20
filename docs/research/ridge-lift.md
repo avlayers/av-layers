@@ -94,9 +94,18 @@ cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
 fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
-**Wind (client).** The 50 m wind is the model's 10 m and 100 m AGL wind,
-on a log profile between them (z0 cancels), on a 17 × 17 lattice per map tile (the approach wind
-linear theory wants). The 10 m gust and the stable-air class come from their
+**Client v4 wind** ([#1256](https://github.com/avlayers/av-layers/issues/1256)).
+Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log
+profile between model surface wind (10 m) and wind 100 m above fine terrain.
+At source z11 and for a standalone pin, the [wind loader](../../packages/client/src/client-wind.ts)
+samples native columns at the local terrain height plus 100 m. It loads only
+the wind and terrain chunks that contribute to the lattice. Source z9–10
+and views that exceed detail coverage or capacity use the overview, which
+averages vectors sampled above fine terrain at native nodes. A missing
+wind leaves the adjacent lattice squares unknown. A pin on a cached image
+requires the same wind resolution for its unrounded reading.
+
+The 10 m gust and the stable-air class come from their
 map fields on the same lattice. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
 decodes response tiles and paints the visible part of each 512 px tile at z9–11.
 [Ridge](../../apps/preview/src/features/ridge/ridge-field.ts) prepares one hour
@@ -105,7 +114,7 @@ A single indexed image holds the climb and hazard
 pattern for a view. The selected hour and hatch switch choose the colours.
 A new build or crop drops the prepared hours.
 
-**Client v3** ([#1191](https://github.com/avlayers/av-layers/issues/1191)).
+**Terrain and hazard rules since client v3** ([#1191](https://github.com/avlayers/av-layers/issues/1191)).
 [Ridge rules](../../apps/preview/src/features/ridge/ridge-rules.ts) own the thresholds.
 The terrain planes approximate the gradient of the smoothed, background-removed
 surface. Integrating their mean over each 2 × 2 pixel cell along the wind gives
@@ -333,6 +342,13 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
   confirm it (tse04 at −1,424 m, the upwind crest).
+
+## Client v4 check
+
+Green Mountain, RRFS 2026-12-20 06Z f014, z12.02, 47.5172° N 121.6626° W.
+The overview gave 35.7 km/h at 50 m. Its next cell east lacked 100 m
+wind at all four native nodes. Detail gives 43.7 km/h and flags both sides
+of the former climb / unknown boundary as too strong on phone and desktop.
 
 ## Client v3 checks
 

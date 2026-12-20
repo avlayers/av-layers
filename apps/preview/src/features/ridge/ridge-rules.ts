@@ -3,7 +3,7 @@
  * Evidence: docs/research/ridge-lift.md ("Client Field" and "Stability").
  */
 export const TILE_PX = 512, LATTICE = 17;
-/** Ridge client v3: straight-flight sink. */
+/** Straight-flight sink. */
 export const SINK_MPS = 1;
 /** Ground with less local relief reads clear (owner decision 5; `RELIEF_MIN_M` in apps/batch/src/ridge/ridge.py). */
 export const RELIEF_MIN_M = 30;
