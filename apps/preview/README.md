@@ -57,8 +57,10 @@ pnpm --filter @av/preview build
   run-to-run shifts (`↑`/`↓` via [previous-stars.ts](src/app/previous-stars.ts)
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
 - **Point card and Windgram**: click the map or a launch to open a point card
-  with wind rose, wind/gust, ceiling, climb, stars/hazards, save star, external map links, and Windgram/Sounding views. The
-  Windgram pre-renders at idle behind the card; on touch, a center reticle reads
+  with wind rose, wind/gust, ceiling, climb, stars/hazards, save star, external map links, and Windgram/Sounding views.
+  An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
+  Tap, hover or focus it for net climb, even with the Ridge field off.
+  The Windgram pre-renders at idle behind the card. On touch, a center reticle reads
   the active Field and wind while panning.
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
   long-press/right-click to append, double-click/Delete to remove, draw in one

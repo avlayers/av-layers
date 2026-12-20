@@ -1,7 +1,7 @@
 /** Ridge prepares whole hours for a settled view. Only the selected image reaches MapLibre. */
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
-import { fieldValue, mosaicTexelAt, type FieldMapSource, type FieldMosaic, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
+import { fieldValue, mosaicTexelAt, type FieldMapSource, type FieldMosaic, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
@@ -9,7 +9,7 @@ import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
 import { solarPosition } from '@av/solar';
 import type { Services } from '../../app/services';
 import { SelectionTrace } from '../../platform/trace';
-import { lonNear, tileLat } from '../map/mercator';
+import { lonNear, MAX_LAT, tileLat, worldY } from '../map/mercator';
 import { onSettle } from '../map/settle';
 import { contains, viewBounds } from '../raster/overview-geometry';
 import { BudgetedBitmapCache } from '../sky/bitmap-cache';
@@ -17,7 +17,7 @@ import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
 import type { RidgeWind } from './ridge-render';
 import { RIDGE_BUILD, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM } from './ridge-release';
-import { colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
 const ID = 'av-ridge', MIN = RIDGE_MIN_ZOOM - 0.5, EARTH_M = 40_075_016.686;
@@ -28,6 +28,9 @@ interface RidgeFieldOptions {
   readonly services: Pick<Services, 'mapSource' | 'preparationBudget'>;
   readonly build: ReadonlySignal<PinnedBuild | null>;
   readonly frame: ReadonlySignal<string | null>;
+  readonly point: ReadonlySignal<GeoPoint | null>;
+  readonly pointFrame: ReadonlySignal<string | null>;
+  readonly onPoint: (mps: number | null) => void;
   readonly active: ReadonlySignal<boolean>;
   readonly hatches: ReadonlySignal<boolean>;
   readonly preferred: ReadonlySignal<readonly string[]>;
@@ -68,8 +71,30 @@ function lattice(current: Hour, z: number, x: number, y: number): RidgeWind {
   return { u, v, gust, stable, night };
 }
 
+type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'>;
+
+function pixel(at: GeoPoint, world: number) {
+  return { x: Math.floor((lonNear(at.lon, 0) + 180) / 360 * world), y: Math.floor(worldY(at.lat, world)) };
+}
+
+function indexAt(view: Crop, at: GeoPoint | null) {
+  if (!at) return;
+  const { x, y } = pixel(at, view.worldSize);
+  const col = (x - view.left + view.worldSize) % view.worldSize, row = y - view.top;
+  if (col < view.width && row >= 0 && row < view.height) return row * view.width + col;
+}
+
+/** Clip the same terrain and weather calculation to one pixel when no prepared image holds its reading. */
+function pointCrop(at: GeoPoint, zoom: number): Crop {
+  const worldSize = TILE_PX * 2 ** zoom;
+  const { x: left, y: top } = pixel(at, worldSize);
+  const x = Math.floor(left / TILE_PX), y = Math.floor(top / TILE_PX);
+  return { zoom, worldSize, left, top, width: 1, height: 1,
+    tiles: [{ x, y, z: zoom, canonicalX: x, drawX: x * TILE_PX - left, drawY: y * TILE_PX - top }] };
+}
+
 /** The lattice includes both edges of every source tile, even at deep overzoom. */
-async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: string, crop: RasterCrop, priority: RequestPriority, signal: AbortSignal) {
+async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: string, crop: Crop, priority: RequestPriority, signal: AbortSignal) {
   const { zoom, tiles } = crop, n = 2 ** zoom, first = tiles[0]!, last = tiles.at(-1)!;
   const lon = (x: number) => lonNear(x / n * 360 - 180, 0);
   const bounds: GeographicBounds = [lon(first.x), tileLat(last.y + 1, n), lon(last.x + 1), tileLat(first.y, n)];
@@ -145,7 +170,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     } catch { /* unknown terrain */ }
     return undefined;
   };
-  const paint = async (build: PinnedBuild, frame: string, view: RasterCrop, priority: RequestPriority, parent: AbortSignal) => {
+  const paint = async (build: PinnedBuild, frame: string, view: Crop, priority: RequestPriority, parent: AbortSignal) => {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
     // A stalled neighbour must leave time to draw the tiles that arrived.
     const terrainSignal = AbortSignal.any([signal, AbortSignal.timeout(16_000)]);
@@ -170,14 +195,44 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           const keep = bytes && path !== 'manifest' ? capacity() : undefined;
           target.postMessage({ id, path, bytes, keep } satisfies RidgeBytes, bytes ? [bytes] : []);
         };
-        const spare = priority === 'background'
+        const sampleIndex = indexAt(view, options.point.peek());
+        const spare = priority === 'background' && width * height > 1
           ? Math.min(maxTiles - (terrain?.bytes ?? 0) / slotBytes, Math.floor((spareBytes() - width * height) / slotBytes)) : undefined;
-        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare } satisfies RidgeJob);
+        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare, sampleIndex } satisfies RidgeJob);
       });
       if (!result.image) throw new Error();
       return { image: result.image, partial: partial || result.partial, terrainReady: result.terrainReady };
     } finally { signal.removeEventListener('abort', cancel!); }
   };
+
+  const sampling = signal(false);
+  type Selected = { frame: string; image: RidgeImage };
+  function followPoint(build: PinnedBuild, view?: RasterCrop, current?: ReadonlySignal<Selected | null>) {
+    return effect(() => {
+      const at = options.point.value, frame = options.frame.value;
+      options.onPoint(null);
+      if (!at || !frame || options.pointFrame.value !== frame || Math.abs(at.lat) >= MAX_LAT || build.expiresAtMs <= Date.now()) return;
+      if (view && current) {
+        const shown = current.value;
+        if (shown?.frame !== frame) return;
+        const i = indexAt(view, at);
+        if (i !== undefined) {
+          const { data, sample } = shown.image;
+          if (sample?.index === i) { options.onPoint(sample.mps); return; }
+          if (!data[i] || data[i]! > CLIMB_COLOURS) return;
+        }
+      }
+      // One worker. The selected map goes first, the pin goes next, then warm hours.
+      sampling.value = true;
+      const abort = new AbortController();
+      const timer = setTimeout(() => {
+        void paint(build, frame, pointCrop(at, view?.zoom ?? RIDGE_MAX_ZOOM), 'background', abort.signal).then(({ image, partial }) => {
+          if (!partial && !abort.signal.aborted && build.expiresAtMs > Date.now()) options.onPoint(image.sample?.mps ?? null);
+        }).catch(() => {}).finally(() => { if (!abort.signal.aborted) sampling.value = false; });
+      }, 120);
+      return () => { clearTimeout(timer); abort.abort(); sampling.value = false; };
+    });
+  }
 
   // The georeferenced display can outlive a crop. Its cache and readiness cannot.
   const palette = computed(() => ridgePalette(ramp, options.hatches.value));
@@ -206,15 +261,19 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     return onSettle(map, settle);
   });
   const preferred = computed(() => options.preferred.value.join());
+  const pinned = computed(() => !!options.point.value);
   const stop = effect(() => {
     const view = crop.value, build = options.build.value;
     if (!options.active.value || !view || !build) {
-      hide(); endWorker();
-      if (options.active.value && build && view === null) {
-        untracked(() => options.onFailed(true));
-        return () => options.onFailed(false);
-      }
-      return;
+      hide();
+      const failed = options.active.value && build && view === null;
+      if (failed) untracked(() => options.onFailed(true));
+      const stopPoint = build && pinned.value ? followPoint(build) : null;
+      if (!stopPoint) endWorker();
+      return () => {
+        if (stopPoint) { stopPoint(); options.onPoint(null); endWorker(); }
+        if (failed) options.onFailed(false);
+      };
     }
     const expired = () => build.expiresAtMs <= Date.now();
     const bytes = Math.min(32 << 20, preparationBudget.backgroundLimit / 5);
@@ -222,7 +281,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     const cache = new BudgetedBitmapCache<{ image: RidgeImage; terrainReady?: boolean }>(limit, 'ridge-bitmap', preparationBudget);
     const slots = () => Math.min(limit, [...cache.keys()].length + Math.floor(spareBytes() / size));
     const ready = signal<string | null>(null);
-    const current = signal<{ frame: string; image: RidgeImage } | null>(null);
+    const current = signal<Selected | null>(null);
     let image = painted?.image;
     const draw = effect(() => {
       const selected = current.value;
@@ -272,9 +331,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
         if (retry !== undefined) options.onFailed(false);
       };
     });
+    const stopPoint = followPoint(build, view, computed(() => ready.value ? current.value : null));
     const warm = effect(() => {
       const selected = ready.value;
-      if (!selected || !preferred.value || options.preferred.peek()[0] !== selected || !cache.get(selected)?.terrainReady) return;
+      if (!selected || sampling.value || !preferred.value || options.preferred.peek()[0] !== selected || !cache.get(selected)?.terrainReady) return;
       const abort = new AbortController(), { signal } = abort;
       // Evict off-axis hours first, then the far end of the new axis under pressure.
       const frames = options.preferred.peek();
@@ -294,7 +354,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     });
     return () => {
       if (current.peek() && !ready.peek()) hide();
-      warm(); select(); draw(); cache.clear(); trace.clear(); options.onFailed(false); options.onReady(null);
+      warm(); stopPoint(); options.onPoint(null); select(); draw(); cache.clear(); trace.clear(); options.onFailed(false); options.onReady(null);
     };
   });
   map.on('style.load', show);

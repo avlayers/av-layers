@@ -219,6 +219,50 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
 
 const lines = (html: string) => html.match(/class="point-line[ "]/g)!.length;
 
+it('shows only positive Ridge climb alongside the thermal reading and leaves warnings in place', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div'), store = createPreviewStore(createStartup('', null).initial);
+  document.body.appendChild(host);
+  const show = (mps: number | null) => {
+    store.writer.ridgeMps(mps);
+    render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+    return host.querySelector<HTMLDetailsElement>('.point-ridge');
+  };
+  try {
+    store.writer.intent({ units: 'metric' });
+    store.writer.point({ open: true, card: { ...values, climbMps: 1.2, sheared: true, stars: stars({ flags: STAR_FLAG_STORM }) } });
+    const ridge = show(0.6)!, trigger = ridge.querySelector('summary')!;
+    expect(ridge.open).toBe(false);
+    expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
+    expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
+    expect(ridge.parentElement?.querySelector('.point-sheared')?.textContent).toBe('Sheared');
+    expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
+    expect(host.querySelector('[aria-label="Storm nearby"]')).not.toBeNull();
+    expect(lines(host.innerHTML)).toBe(3);
+    ridge.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }) as unknown as Event);
+    expect(ridge.open).toBe(true);
+    ridge.dispatchEvent(new win.PointerEvent('pointerleave', { pointerType: 'mouse' }) as unknown as Event);
+    expect(ridge.open).toBe(false);
+    trigger.focus();
+    expect(ridge.open).toBe(true);
+    trigger.blur();
+    expect(ridge.open).toBe(false);
+    trigger.click();
+    expect(ridge.open).toBe(true);
+    expect(show(0.0495)?.querySelector('.pop-body')?.textContent).toBe('Ridge +0.05 m/s');
+    store.writer.intent({ units: 'imperial' });
+    store.writer.point({ card: { ...values, noLift: true, climbMps: null, stars: stars({ factor: 'no-thermals', stars: 0 }) } });
+    expect(show(0.6)?.querySelector('.pop-body')?.textContent).toBe('Ridge +120 ft/min');
+    expect(host.querySelector('.point-stars')).toBeNull();
+    for (const mps of [null, 0, -0.5]) expect(show(mps)).toBeNull();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
 it('heads a named launch with catalogue MSL and keeps three lines, the clearance signed and the dry top in the cloud\'s title', () => {
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },

@@ -115,16 +115,12 @@
   /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
   .point-summary .point-line > .ceiling-terrain { order: -1; }
   .point-summary .point-line > :is(.tol-badge, .point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
-  .point-summary .point-line:has(.point-sheared) { gap: 5px; }
-  .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
   .point-summary .point-stars { min-width: 36px; }
   .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
-  .point-line:has(.point-sheared) { gap: 3px; }
-  .point-line:has(.point-sheared) .point-line-lead { width: 16px; }
   .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
   .point-line > .term-tip:has(.point-sheared) { flex: 0 1 auto; min-width: 0; }
   /* The Windgram inspection tile's lift badge. */
@@ -146,6 +142,10 @@
   .point-action-icons { grid-template-columns: 1fr 1fr; }
   .point-action-icons > .point-action { justify-content: center; padding: 0; -webkit-touch-callout: none; }
   .point-action-icons > .point-action::before { inset: -2px -2px -9px; }
+  @media (min-width: 761px) {
+    .point-summary-body { gap: 4px; container-type: inline-size; }
+    .point-summary .point-actions > .point-action { padding: 0 4px; font-size: min(0.75rem, 4cqi); }
+  }
   .point-action[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   .point-body {
     flex: 1 1 auto;

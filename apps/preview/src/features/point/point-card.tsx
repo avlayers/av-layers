@@ -156,6 +156,8 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const approx = modelGround(point), mslOnly = modelGround(point, true);
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
   const { units, reference, theme } = intent;
+  const ridgeMps = store.view.ridgeMps.value;
+  const ridge = ridgeMps !== null && ridgeMps > 0 ? `Ridge +${formatClimbRate(ridgeMps, units, ridgeMps < 0.05 ? 2 : 1)}` : null;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
   const destination = !!back && point.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon;
@@ -362,6 +364,16 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
               {values?.sheared ? <TermTip term="sheared" class="point-sheared" ariaLabel="Explain Sheared">Sheared</TermTip> : null}
+              {ridge && (
+                <details class="pop point-ridge"
+                  onPointerEnter={e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; }}
+                  onPointerLeave={e => { if (e.pointerType === 'mouse') e.currentTarget.open = false; }}
+                  onFocusIn={e => { if (e.currentTarget.querySelector(':focus-visible')) e.currentTarget.open = true; }}
+                  onFocusOut={e => { e.currentTarget.open = false; }}>
+                  <summary aria-label={ridge}><Glyph id="ridge" width={23} height={18} /></summary>
+                  <span class="pop-body">{ridge}</span>
+                </details>
+              )}
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>

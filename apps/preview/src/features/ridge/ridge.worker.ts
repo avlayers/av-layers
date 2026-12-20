@@ -10,6 +10,7 @@ export interface RidgeJob {
   readonly id: number; readonly z: number; readonly tiles: readonly Tile[];
   readonly width: number; readonly height: number;
   readonly ramp: Uint8Array; readonly rampTopMps: number;
+  readonly sampleIndex?: number;
   /** Extra terrain slots for a warm hour. Foreground hours may evict old terrain. */
   readonly spare?: number;
 }
@@ -62,7 +63,8 @@ async function paint(job: RidgeJob) {
     let remaining = job.spare;
     for (const key of required) if (!decoded.has(key) && --remaining < 0) return skip();
   }
-  const image = { width, height, data: new Uint8ClampedArray(width * height) };
+  const sample = job.sampleIndex === undefined ? undefined : { index: job.sampleIndex, mps: null };
+  const image = { width, height, data: new Uint8ClampedArray(width * height), sample };
   const failed = new Set<number>();
   for (let i = 0; i < plans.length;) {
     const reads = new Map<number, ReturnType<typeof load>>();

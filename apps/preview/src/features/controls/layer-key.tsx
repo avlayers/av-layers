@@ -304,12 +304,11 @@ function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clo
 
 /** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
 export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
-  // Ridge's key comes with its drawing code, which is loaded while Ridge is picked.
   const { ridge, ridgeHatches, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
   useEffect(() => {
     if (!ridge || overlay) return;
     let live = true;
-    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units, ridgeHatches)); }).catch(() => {});
+    void import('../ridge/ridge-key').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units, ridgeHatches)); }).catch(() => {});
     return () => { live = false; };
   }, [ridge, ridgeHatches, units, overlay]);
   return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;

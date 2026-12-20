@@ -41,6 +41,7 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
   const { drawX, drawY } = target ?? { drawX: 0, drawY: 0 };
   const width = target?.image.width ?? TILE_PX, height = target?.image.height ?? TILE_PX;
   const pixels = target?.image.data ?? new Uint8ClampedArray(TILE_PX * TILE_PX);
+  const sample = target?.image.sample;
   const left = Math.max(0, -drawX), right = Math.min(TILE_PX, width - drawX);
   const scale = 2 ** (RIDGE_ZOOM - z), grid = TILE_PX * scale / 2;
   const lee = leeMask(x * grid, y * grid, grid, tileAt, wind);
@@ -103,7 +104,10 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
             const net = factor * lift - SINK_MPS;
             const index = Math.min(255, (net / rampTopMps * 255 + 0.5) | 0);
             s = net > 0 && ramp[index * 4 + 3] ? RidgeState.Climb : RidgeState.Clear;
-            if (s === RidgeState.Climb) pixels[i] = Math.round(index * CLIMB_COLOURS / 255);
+            if (s === RidgeState.Climb) {
+              pixels[i] = Math.round(index * CLIMB_COLOURS / 255);
+              if (sample?.index === i) sample.mps = net;
+            }
           }
         }
         if (state) state[i] = s;

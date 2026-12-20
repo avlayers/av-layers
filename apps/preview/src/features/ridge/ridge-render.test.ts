@@ -93,6 +93,12 @@ describe('renderRidgeTile', () => {
     const on = colourRidge(indices, ridgePalette(ramp, true), new Uint8ClampedArray(indices.length * 4));
     const off = colourRidge(indices, ridgePalette(ramp, false), new Uint8ClampedArray(indices.length * 4));
     expect([32, 64, 96, 130, 300].map(i => state[i])).toEqual([RidgeState.TooStrong, RidgeState.Stable, RidgeState.Unknown, RidgeState.Lee, RidgeState.Climb]);
+    for (const x of [32, 64, 96, 130, 300]) {
+      const image = { width: 1, height: 1, data: new Uint8ClampedArray(1), sample: { index: 0, mps: null } };
+      renderRidgeTile(10, 500, 380, () => tile, w, ramp, 5, undefined, { image, drawX: -x, drawY: 0 });
+      expect(image.data[0]).toBe(indices[x]);
+      expect(image.sample.mps).toEqual(x === 300 ? expect.closeTo(1.1) : null);
+    }
     for (const i of [32, 64, 130]) {
       expect(on[i * 4 + 3]).toBeGreaterThan(0);
       expect(off[i * 4 + 3]).toBe(0);
