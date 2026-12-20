@@ -200,8 +200,8 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
  * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
- * beside a good one counts as at least possible, since a launch takes wind up to 45° across its slope, even where the
- * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
+ * beside a good one counts as at least possible, except when the source table already names at least one possible sector
+ * (so a sector explicitly left unsuitable beside a good one stays excluded).
  */
 export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
   if (closedLaunch(site.name, site.tags) || disciplineExcludedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
@@ -211,7 +211,8 @@ export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tag
   const table = COMPASS.map((_, i) => level(i));
   let levels: number[] = table.some(Boolean) ? table : COMPASS.map((_, i) => written >> i & 1 ? 2 : 0), estimated = false;
   if (!levels.some(Boolean) && terrain?.wind) { levels = COMPASS.map((_, i) => terrain.wind >> (2 * i) & 3); estimated = true; }
-  const code = widenSectors(levels.reduce<number>((raw, value, i) => raw | value << (2 * i), 0));
+  const raw = levels.reduce<number>((mask, value, i) => mask | value << (2 * i), 0);
+  const code = table.includes(1) ? raw : widenSectors(raw);
   return { code, estimated: estimated && code !== 0 };
 }
 
