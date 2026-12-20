@@ -471,6 +471,8 @@ Decided by the owner on 2026-12-17:
 6. **Spend.** Approved 2026-12-17: "cost is fine", for the static tile job and
    storage (about $1 a month) and the optional WRF calibration nest. If the
    measured estimate exceeds twice that, it goes back to the owner.
+   On 2026-12-20 the owner approved a production-only [z11 release](https://github.com/avlayers/av-layers/pull/1308)
+   up to $100 for the build and $5/month in additional storage.
 7. **Lift strength.** Decided 2026-12-18 after Perdigão read the model at
    about twice the lift: "why dont we fix it so its not over stated?", then
    "is this the best way to do it?". The original client used
