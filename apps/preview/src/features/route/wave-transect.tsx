@@ -1,9 +1,10 @@
 /** Lazy-loaded fixed-hour mountain-wave cross-section for Route Planner Wave mode. */
 import { formatAltitude, formatClimbRate, type PinnedBuild, type UnitSystem } from '@av/client';
 import { fetchTransect } from '@av/client/transect';
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectColumn, TransectResponse } from '@av/contracts/transect';
 import type { WindgramTheme } from '@av/windgram';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { distanceText, type Turnpoint } from './route-model';
 
 const W_MASK_MPS = 0.5;
@@ -183,22 +184,36 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
 }
 
 export function WaveTransect({ build, points, frameId, baseUrl, units, theme, onScrub, fetchImpl }: WaveTransectProps) {
-  const [data, setData] = useState<TransectResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [hover, setHover] = useState<{ col: number; zM: number } | null>(null);
   const [retry, setRetry] = useState(0);
+  const request = useMemo(() => build && frameId && points.length >= 2 ? { build, frameId, points, baseUrl, fetchImpl, retry } : null,
+    [baseUrl, build, fetchImpl, frameId, points, retry]);
+  const [result, setResult] = useState<{ request: typeof request; data: TransectResponse | null }>();
+  const data = result?.request === request ? result.data : undefined;
+  const [hover, setHover] = useState<{ col: number; zM: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const activeScrub = useRef<typeof onScrub | null>(null);
 
-  useEffect(() => {
-    if (!build || !frameId || points.length < 2) { setData(null); setLoading(false); setFailed(false); return; }
+  useLayoutEffect(() => {
+    if (!request) return;
+    setHover(null);
     const ctrl = new AbortController();
-    setLoading(true); setFailed(false);
-    void fetchTransect({ baseUrl, fetchImpl }, build, { points, frame: frameId, signal: ctrl.signal })
-      .then(res => { if (!ctrl.signal.aborted) { setData(res); setLoading(false); } })
-      .catch(() => { if (!ctrl.signal.aborted) { setData(null); setFailed(true); setLoading(false); } });
-    return () => ctrl.abort();
-  }, [baseUrl, build, fetchImpl, frameId, points, retry]);
+    const timer = setTimeout(() => {
+      ctrl.abort();
+      setResult({ request, data: null });
+    }, DEFAULT_REQUEST_TIMEOUT_MS);
+    void fetchTransect(request, request.build, { points: request.points, frame: request.frameId, signal: ctrl.signal })
+      .catch(() => null)
+      .then(data => {
+        clearTimeout(timer);
+        if (!ctrl.signal.aborted) setResult({ request, data });
+      });
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+      activeScrub.current?.(null);
+      activeScrub.current = null;
+    };
+  }, [request]);
 
   const scene = useMemo(() => {
     if (!data) return null;
@@ -251,14 +266,14 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
     return { minZ, maxZ, sx, sy, wCells, clouds, rotors, isentropes, terrainPath, altTicks };
   }, [data]);
 
-  if (failed) {
+  if (data === null) {
     return (
       <div class="route-profile wave-empty" data-empty role="status">
         <button type="button" class="route-ooh-action" aria-label="Retry transect" onClick={() => setRetry(r => r + 1)}>↻</button>
       </div>
     );
   }
-  if (loading && !data) return <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>;
+  if (request && !data) return <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>;
   if (!data || !scene) return <div class="route-profile" data-empty />;
 
   const dark = theme === 'navy' || theme === 'window';
@@ -281,6 +296,7 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
     const colIdx = Math.min(data.columns.length - 1, Math.round(fx * (data.columns.length - 1)));
     const zM = scene.minZ + fy * (scene.maxZ - scene.minZ);
     setHover({ col: colIdx, zM });
+    activeScrub.current = onScrub;
     onScrub(data.columns[colIdx]!.distanceM);
   };
 
@@ -291,9 +307,8 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
 
   return (
     <div class="route-profile wave-profile" data-wave-capable={waveCapable ? 'true' : 'false'}>
-      {loading ? <span class="route-progress" data-run /> : null}
       <svg ref={svgRef} class="wave-svg" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="img" aria-label="Wave cross-section"
-        onPointerMove={onPointerMove} onPointerLeave={() => { setHover(null); onScrub(null); }}>
+        onPointerMove={onPointerMove} onPointerLeave={() => { setHover(null); activeScrub.current = null; onScrub(null); }}>
         <defs>
           <pattern id="wave-rotor-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="6" stroke={dark ? '#f59e0b' : '#b45309'} stroke-width="1.5" stroke-opacity="0.85" />
