@@ -20,9 +20,8 @@ forecast decides whether a ridge is on and the Field inherits its error.
   0.4), in 0.1 s of terrain math.
 - **Where it runs.** The terrain half (how each slope turns a 1 m/s wind into
   lift) never changes, so it is computed once as static terrain tiles
-  ([Constraint 4](../roadmap.md#constraints)). The weather half is one
-  multiply-add per pixel on the client: hour scrubbing stays instant and values
-  never depend on the view. Per-view terrain math on a phone costs 2 to 9 s; a
+  ([Constraint 4](../roadmap.md#constraints)). The client projects the response onto the hour’s
+  wind and checks shelter along the flow. Per-view terrain math on a phone costs 2 to 9 s; a
   global product per model run costs tens of GB per run.
 - **WRF.** 1.5 to 3 km grids cannot resolve the 200 m to 3 km ridges pilots
   soar. WRF helps as a better wind where it runs, and possibly as one small
@@ -87,10 +86,7 @@ plane (max − min over a 6 km square) and a steepness plane (area RIX: the
 share of ground within 3.5 km steeper than 0.3, at 1 km pixels) ship beside
 it, in one deflate file per tile; flat tiles are not stored. Latitudes beyond 70° read
 unknown. The response is linear in wind only for neutral air with locally
-uniform wind; that approximation is what validation tests. Slope saturation
-(cliffs) and EVVE's upwind sheltering stay only if validation shows they help.
-One `ridge` method version covers tiles and client rules; any change bumps it,
-with before and after renders on the fixtures.
+uniform wind; that approximation is what validation tests. The client rules evolve independently of the [terrain build](../../apps/preview/src/features/ridge/ridge-release.ts).
 
 **Terrain caveats.** Copernicus GLO-30 is a surface model, so forest edges and
 buildings count as terrain. The 50 m plane damps features under about 300 m,
@@ -101,20 +97,40 @@ shift slightly at those borders.
 **Wind (client).** The 50 m wind is the model's 10 m and 100 m AGL wind,
 on a log profile between them (z0 cancels), on a 17 × 17 lattice per map tile (the approach wind
 linear theory wants). The 10 m gust and the stable-air class come from their
-map fields on the same lattice. A worker fetches and decodes response tiles
-and paints 512 px map tiles at z9–11
-([ridge-field.ts](../../apps/preview/src/features/ridge/ridge-field.ts)).
+map fields on the same lattice. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
+decodes response tiles and paints the visible part of each 512 px tile at z9–11.
+[Ridge](../../apps/preview/src/features/ridge/ridge-field.ts) prepares one hour
+at a time in Clock order. A single indexed image holds the climb and hazard
+pattern for a view. The selected hour and hatch switch choose the colours.
+A new build or crop drops the prepared hours.
 
-**What the Field draws.**
+**Client v3** ([#1191](https://github.com/avlayers/av-layers/issues/1191)).
+[Ridge rules](../../apps/preview/src/features/ridge/ridge-rules.ts) own the thresholds.
+The terrain planes approximate the gradient of the smoothed, background-removed
+surface. Integrating their mean over each 2 × 2 pixel cell along the wind gives
+a local height change. The [worker sweep](../../apps/preview/src/features/ridge/ridge-lee.ts)
+uses world-aligned lines and reads up to 8 km upwind. It subdivides turns
+down to 32 cells across at every zoom. Where shelter applies, a local
+direction more than 10° from the sweep reads unknown.
 
-- **Net ridge climb** at 50 m: rising air × f(RIX) (steepness, owner
-  decision 7) minus 1.2 m/s (`sinkRateMps`, the lift method's sink), on the
-  Climb Field's bands, clear at or below 0, in
-  0.5 m/s steps. A colour means the same as on Climb. The 150 and 300 m planes
-  are not drawn or read (Perdigão could not confirm them).
-- **Lee:** a hatch, no number, where the 50 m plane sinks at least 0.15 × the
-  wind and that wind is at least 15 km/h, extended downwind 5 × the local
-  relief (capped at 10 km, read across tile seams). It draws by day like the rest of the Field.
+- **Net ridge climb** at 50 m is `exp(−RIX) × w − 1 m/s`, with
+  `w = u E + v N` before averaging.
+  The sink represents straight flight near minimum sink
+  ([example polar](https://www.flybgd.com/en/paragliders/wasp--paraglider-2021-1179-0.html)).
+  Shallow responses (`w/U ≤ 0.18`) need 25 m of continuous rise to reject
+  canopy edges. The ramp starts at 0.05 m/s and shares Climb's colours
+  from 0.6 m/s. Gradient magnitude above 0.85 marks a local cliff as unknown.
+- **Windward face.** On a sustained rise, the sweep averages the last 50 m
+  of the response along the wind, up to one neighbouring cell. Both samples
+  must rise faster than 0.18 m/m and pass the cliff check. The correction
+  grows from zero at the sweep's minimum wind. This working assumption
+  smooths both the peak and the upper shoulder. It ends before the descent.
+- **Lee** starts at 15 km/h. A slope with `w/U ≤ −0.18` enters lee after 25 m
+  of descent. A continuous drop of 45 m or more over the last 2 km that
+  includes such a slope casts a wake. From the foot, the ceiling falls
+  one metre per five downwind until the terrain reaches it or 6 km elapse.
+  Overlapping wakes expire independently. A failed upwind tile leaves
+  shelter unknown until it passes out of reach.
 - **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
   hazard) or the model's 10 m gust at or above 44 km/h (the stars' gust
   hazard).
@@ -131,8 +147,11 @@ and paints 512 px map tiles at z9–11
   stable air, a steep face and colour;
   four hatch patterns (crossed two-tone, one diagonal, level lines, dots),
   checked at 320 px, zoom 9 to 10 and in glare.
+- **Hazard hatching** starts off. The switch controls strong wind, lee and
+  inversion patterns. Their exclusions, unknown dots and launch warnings
+  remain active. The key follows the switch.
 - **Key:** the ramp, the hatch swatches labelled `too strong ≥ 36 km/h · gust 44`,
-  `lee`, `inversion` and `unknown`, and `50 m AGL · sink 1.2 m/s`, in the
+  `lee`, `inversion` and `unknown`, and `50 m AGL · sink 1 m/s`, in the
   pilot's units; `Ridge` and `inversion` open their `ⓘ` terms, following the [UI text](../../AGENTS.md#ui-text)
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
@@ -173,7 +192,7 @@ asset kind.
 
 | Option | Cost | Verdict |
 |---|---|---|
-| **Static response tiles + client wind multiply** | One-off job of about 130 one-core hours; 28 GB for all land below 70° (measured, below), $0.42 a month ($0.52 from 2027); client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
+| **Static response tiles + client sweep** | One-off job of about 130 one-core hours; 28 GB for all land below 70° (measured, below), $0.42 a month ($0.52 from 2027) | Chosen for local hour changes and reusable terrain |
 | Client computes terrain response per view | 2 to 9 s per view on a phone (0.3 s per 1024² JS FFT measured in a cloud container, about 7 per view); values shift with the view's edges | No |
 | Server computes per model run, global | Tens of GB per run | No |
 | WRF nest at 100 to 300 m | One or two ridges for a few case days | Calibration only |
@@ -274,8 +293,7 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   6 m/s, and the data cannot yet tell whether the lift grows with wind as the
   model's does (slope 0.07 ± 0.2 per m/s against 0.30). If the linear crest speed-up is too
   large, the model is up to 4 times too strong. Unstable air is too noisy to
-  say. At 25 km/h, if lift is half the model's, +0.9 m/s net climb becomes
-  −0.16. One site,   −0.16. The client scales rising air by steepness (owner decision 7); with
+  say. The client scales rising air by steepness (owner decision 7); with
   one site and 11 days, pilot truth retunes that factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
   the 0.1 m/s it asks for.
@@ -294,22 +312,46 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   ridge can read too kind.
 - **Lee:** observed sink matches or exceeds the model in neutral and stable
   bins (−0.18 ± 0.23 against −0.12 at 50 to 150 m, neutral); unstable bins
-  are too noisy. The hatch is a sign, never a number; its 0.15 × wind
-  threshold was set on the 150 m plane and is re-checked on the six fixtures
-  in step 2's plan.
+  are too noisy. The Field hatches the wake without assigning a sink rate.
 - **Lidar bias check.** Straight over the crest, where linear theory gives
   little w, the lidar agrees within one error bar in neutral air (0.12 ± 0.06
   against 0.08 at 50 to 150 m, 0.16 ± 0.10 against 0.07 at 150 to 300 m);
   unstable air reads 1.6 bars high at 50 to 150 m. A small upward lidar
   offset is not ruled out, and would make the windward overstatement larger.
 - **Shipped planes against the float response** (format 2's 50 m planes,
-  read bilinearly as the client will): mean absolute difference 0.03 to
+  sampled bilinearly in this comparison): mean absolute difference 0.03 to
   0.06 m/s on the faces, up to 0.2 m/s straight over the crest, where w
   changes sign within a cell.
 - The dataset report says both lidars sat on ridge tops; the files' own
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
   confirm it (tse04 at −1,424 m, the upwind crest).
+
+## Client v3 checks
+
+On production terrain `ridge-v2-fa356a37-20261219T0000Z`, with a uniform
+7 m/s southerly wind, daylight and neutral air, the 4 km square around Daniels
+(38.3105, −78.512) went from 0% to 18.2% visible climb and 69.9% to 19.5% lee.
+The [Sorriso fixture](../../apps/batch/src/ridge/report.py) remained clear
+at 9.9 m/s. These comparisons isolate the client rules.
+
+At Woodstock launch (38.8706, −78.4500), RRFS 2026-12-20 06Z +38 h
+gave 4.86 m/s from 298° at 50 m. The local response gave −0.02 m/s net.
+The windward average gives +0.11 m/s at launch and +0.49 m/s about 120 m
+northwest. The descent stays blank. This checks placement on one forecast.
+
+On the [Perdigão lidar transect](https://www.pa.op.dlr.de/PERDIGAO2017/index.html),
+decay from the crest intersected the ground before the valley floor.
+With 7 m/s from 236°, decay from the foot keeps the lower inner slope
+hatched to about 200 m southwest of lidar 1. Recirculation length varies
+with wind and stability ([Menke et al.](https://acp.copernicus.org/articles/19/2713/2019/)).
+The factor of five and the drop thresholds are working assumptions.
+
+At Perdigão's RIX of 0.31, the neutral mean above gives 0.22 after scaling,
+up from 0.16 with the original coefficient. The observed mean was 0.16 ± 0.07.
+The stronger response risks overstating lift on rugged faces.
+[Flight tracks](https://github.com/avlayers/av-layers/issues/1149) remain
+the calibration check for lift and the warning thresholds.
 
 ## Validation before it ships
 
@@ -377,25 +419,13 @@ Decided by the owner on 2026-12-17:
    measured estimate exceeds twice that, it goes back to the owner.
 7. **Lift strength.** Decided 2026-12-18 after Perdigão read the model at
    about twice the lift: "why dont we fix it so its not over stated?", then
-   "is this the best way to do it?". A flat ×0.5 would halve gentle hills
-   where the model is likely close, so the client scales rising air by
-   f = exp(−2 × RIX), RIX being the share of ground within 3.5 km steeper
-   than 0.3 (an area form of the wind-energy ruggedness index), stored as a
-   tile plane. f is about 1 on gentle hills (Dunstable 0.02, Pilat 0.01,
-   Askervein 0.03, Torrey 0.06, Massanutten 0.13) and 0.53 at Perdigão's
-   face (0.31); above RIX 0.45 the Field reads not modelled (Forclaz 0.64,
-   Monte Grappa 0.58; Planfait 0.41 and Blencathra 0.38 still draw). k = 2
-   rests on one site (its error bars allow 0.8 to 3.8) and pilot truth
-   retunes it without a rebuild. Gentle terrain therefore draws stronger than the flat ×0.5 would,
-   with no w measured there. Step 2 plan:
-   /mnt/project-files/ridge-lift/step2/plan.md (5 review rounds).
+   "is this the best way to do it?". The original client used
+   `exp(−2 × RIX)` and blanked RIX above 0.45. The one-site error bars
+   allow coefficients of 0.8 to 3.8. [Client v3 checks](#client-v3-checks)
+   cover the change to a gentler penalty and a local cliff test.
 
-**Accepted risks**: the lee hatch is a hazard flag with no number; Perdigão
-found real lee sink stronger than modelled, so it errs long and never switches
-off. A face close behind another ridge can read too kind (Perdigão's inner
-slope). On Perdigão's windward face the model read at least about twice the
-lift the lidar saw; the client scales it by steepness (owner decision 7),
-one site's factor that pilot truth retunes.
+**Accepted risks**. A second ridge can remain sheltered beyond the hatch.
+Pilot tracks will test both the wake extent and the climb scale.
 
 ## Review
 

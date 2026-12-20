@@ -159,9 +159,16 @@ it('draws Ridge in the chosen Field\'s place until a Field is picked, and links 
   test.commands.selectRidge();
   expect(test.store.view.intent.value).toMatchObject({ ridge: true, requestedLayer: 'star-rating', liftVisible: true });
   expect(params().get('ridge')).toBe('1');
+  expect(params().get('hatches')).toBe('0');
+  test.commands.setRidgeHatches(true);
+  expect(params().get('hatches')).toBe('1');
+  expect(createStartup(test.location.search, memoryStorage(), false).initial.intent.ridgeHatches).toBe(true);
+  expect(createStartup('?ridge=1', test.storage, false).initial.intent.ridgeHatches).toBe(true);
+  expect(createStartup('?ridge=1&hatches=0', test.storage, false).initial.intent.ridgeHatches).toBe(false);
   test.commands.selectLayer('star-rating');
   expect(test.store.view.intent.value).toMatchObject({ ridge: false, requestedLayer: 'star-rating' });
   expect(params().get('ridge')).toBeNull();
+  expect(params().get('hatches')).toBeNull();
 });
 
 it('syncs wind and sky overlays atomically without a spurious replaceState when wind differs across fields', () => {

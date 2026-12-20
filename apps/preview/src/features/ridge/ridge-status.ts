@@ -3,10 +3,10 @@ import { rgba } from '../../layers/bands';
 import { scalarLayer } from '../../layers/registry';
 import type { PreviewStore } from '../../stores/app-store';
 
-/** Climb's record: Ridge draws net climb on its ramp and range. */
-export const CLIMB = scalarLayer('thermal-velocity')!;
-/** Ridge's swatch. */
-export const climbGradient = `linear-gradient(90deg, ${CLIMB.stops.stone.slice(1).map(stop => rgba([stop.r, stop.g, stop.b, Math.max(stop.a, 40)])).join(', ')})`;
+/** Light ridge beats start below the thermal cutoff. From 0.6 m/s the two fields share colours. */
+const climb = scalarLayer('thermal-velocity')!.stops.stone;
+export const RIDGE_STOPS = [{ ...climb[0]!, at: 0.05 }, { ...climb[1]!, at: 0.1, a: 115 }, ...climb.slice(2)];
+export const climbGradient = `linear-gradient(90deg, ${RIDGE_STOPS.slice(1).map(stop => rgba([stop.r, stop.g, stop.b, stop.a])).join(', ')})`;
 
 /** Why Ridge draws nothing in view, or null. */
 export function ridgeStatus(store: PreviewStore): string | null {

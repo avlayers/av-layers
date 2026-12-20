@@ -71,7 +71,7 @@ function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
         <p class="key-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
       ) : null}
       {props.model.marks ? (
-        <div class="key-veil">{props.model.marks.map(mark => {
+        <div class="key-veil mini-scale-row">{props.model.marks.map(mark => {
           const term = mark.term ?? (mark.label === 'spreads out' ? 'spreads-out' : mark.label === 'base near hilltops' ? 'base-near-hilltops' : undefined);
           return <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{term ? <TermTip term={term}>{mark.label}</TermTip> : mark.label}</span>;
         })}</div>
@@ -305,12 +305,12 @@ function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clo
 /** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
 export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
   // Ridge's key comes with its drawing code, which is loaded while Ridge is picked.
-  const { ridge, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
+  const { ridge, ridgeHatches, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
   useEffect(() => {
     if (!ridge || overlay) return;
     let live = true;
-    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units)); }).catch(() => {});
+    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units, ridgeHatches)); }).catch(() => {});
     return () => { live = false; };
-  }, [ridge, units, overlay]);
+  }, [ridge, ridgeHatches, units, overlay]);
   return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;
 }

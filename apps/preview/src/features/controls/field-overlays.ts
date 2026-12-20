@@ -22,6 +22,7 @@ export interface MoreSet {
   /** Convergence draws terrain flow and wave in. */
   readonly terrainWave: boolean;
   readonly ascentOnly: boolean;
+  readonly ridgeHatches: boolean;
   readonly airspace: boolean;
 }
 
@@ -35,7 +36,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   'surface-lcl-msl': { wind: true, clouds: false, rain: true }
 };
 
-export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, airspace: false };
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
@@ -114,5 +115,5 @@ export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVi
 /** Dock toggles and Layers switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
-export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'airspaceVisible'> =>
-  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, airspaceVisible: more.airspace });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace });

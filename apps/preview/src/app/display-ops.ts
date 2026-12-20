@@ -123,13 +123,13 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
       const allFrames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
-      const target = state.targetFrames.length ? new Set(state.targetFrames) : null;
-      const frames = target ? allFrames.filter(frame => target.has(frame.id)) : allFrames;
+      const target = live.ridgeTargets ?? state.targetFrames;
+      const frames = target.length ? allFrames.filter(frame => target.includes(frame.id)) : allFrames;
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
       // A hidden Field holds no hour back.
-      const all = ops.fieldLeads() ? null : frames.map(frame => frame.id);
-      const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
-      const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
+      const all = live.ridgeReady ?? (ops.fieldLeads() ? null : new Set(frames.map(frame => frame.id)));
+      const previews = all ?? new Set(compatible ? raster.previewReadyFrames : []);
+      const details = all ?? new Set(compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames : []);
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
       live.timeline?.setReadiness(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
     },
@@ -180,7 +180,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (current && !selected && !numericAvailable()) { ops.showError('Map can\'t draw on this device'); live.armTerrain?.(true); }
       if (!ctx.forecast().mapReady || !current) return;
       if (!frame || !selected || !ctx.forecastSession.ensureLive()) { live.armTerrain?.(true); return; }
-      traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
+      traceMark('av:requested', { frame, layer: ctx.intent().ridge ? 'ridge' : selected, buildId: current.manifest.buildId });
       live.armTerrain?.();
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;

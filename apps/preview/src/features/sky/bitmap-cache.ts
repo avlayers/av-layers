@@ -6,11 +6,11 @@ interface BitmapEntry<T> {
 }
 
 /**
- * Bounded LRU cache for sky RGBA bitmaps (`ImageData`) leased from `PreparationBudget`.
+ * Bounded LRU cache for RGBA and indexed bitmaps leased from `PreparationBudget`.
  * Under budget pressure it evicts oldest offscreen leased entries first; if a new bitmap still
  * does not fit, `set` returns false so the caller can display it without retaining its pixels.
  */
-export class BudgetedBitmapCache<T extends { readonly image: ImageData | null }> {
+export class BudgetedBitmapCache<T extends { readonly image: Pick<ImageData, 'data'> | null }> {
   private readonly entries = new Map<string, BitmapEntry<T>>();
 
   constructor(
@@ -18,6 +18,8 @@ export class BudgetedBitmapCache<T extends { readonly image: ImageData | null }>
     private readonly category: string,
     private readonly budget?: PreparationBudget
   ) {}
+
+  keys(): IterableIterator<string> { return this.entries.keys(); }
 
   /** Returns the cached entry for `key`, refreshing its LRU position. */
   get(key: string): T | undefined {

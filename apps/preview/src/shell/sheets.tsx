@@ -177,6 +177,7 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   return (
     <Sheet id="key-sheet" title={title} clear onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
+        {!overlay && intent.ridge ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
         {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
           : !intent.ridge && fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
