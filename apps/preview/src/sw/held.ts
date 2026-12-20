@@ -230,22 +230,31 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return fromDevice({ ...body, models });
   }
 
+  // After the last run is masked, a delayed download still needs the next rollback order.
+  function observing(state: Held, model?: string) {
+    if (pending.size || (model ? state.latest.has(model) : state.latest.size)) return true;
+    if (state.packs.length) for (const [, until, owner, order] of decisions.values()) {
+      if (order && (!model || owner === model) && until > now()) return true;
+    }
+    return false;
+  }
+
   return {
     handles(url) {
       const at = now(), state = current(at), item = target(url);
       if (!state || !item) return !!item;
       if ('buildId' in item) return activeBuild(item, at) !== undefined;
-      return pending.size > 0 || (item.model ? state.latest.has(item.model) : state.latest.size > 0);
+      return observing(state, item.model);
     },
     async respond(request, url) {
       await loading;
       const item = target(url), at = now(), state = current(at)!;
-      if (item?.type === 'catalog' && (state.latest.size || pending.size)) {
+      if (item?.type === 'catalog' && observing(state)) {
         return network(request, catalog, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, discovery: item });
       }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build || pending.size) return network(request, async () => {
+        if (observing(state, item.model)) return network(request, async () => {
           const live = current()!.latest.get(item.model);
           return live && await heldLatest(live, url.href) || deviceMiss();
         }, { wait: build && !build.held ? BEGUN_WAIT_MS : undefined, discovery: item });

@@ -102,6 +102,21 @@ const a3 = {
   manifest: active
 };
 
+it('observes the next rollback after the last held run is masked, including after restart', async () => {
+  await get(responder(async () => Response.json(b2)), catalogUrl);
+  const worker = responder(async () => Response.json(a3));
+  await worker.refresh();
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(catalogUrl))).toBe(true);
+  expect(worker.handles(new URL(latestUrl))).toBe(true);
+  expect(worker.handles(new URL(latestUrl.replace('gfs', 'icon')))).toBe(false);
+  await get(worker, latestUrl);
+  expect(worker.handles(new URL(RUN))).toBe(true);
+  await db.clear('packs');
+  await worker.refresh();
+  expect(worker.handles(new URL(catalogUrl))).toBe(false);
+});
+
 it('commits a newer latest while only a failed withdrawal is pending', async () => {
   const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(b2)).mockResolvedValueOnce(Response.json(a3));
   const worker = responder(network);

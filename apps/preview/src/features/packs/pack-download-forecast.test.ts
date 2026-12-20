@@ -101,7 +101,7 @@ it('rejects a restoration replayed by a device or reported without order', async
   expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
 });
 
-it('blocks promotion of a delayed rollback after another tab has restored the previous run', async () => {
+it.each([false, true])('blocks a delayed promotion after another tab sweeps the build, restored again: %s', async restored => {
   const caches = cacheStorage(), pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
   const sync = (source: ReturnType<typeof network>, store = db) => syncPack({ ...deps(source.fetchImpl, caches), store }, pack.id, live);
   await sync(network(rollback(A, 2)));
@@ -114,10 +114,27 @@ it('blocks promotion of a delayed rollback after another tab has restored the pr
     } });
     await fetching.promise;
     await sync(network(rollback(A, 4)), other);
+    if (restored) await trimPacks(other, NOW, [[B, NOW + 86_400_000, 'gfs', [1, 5], B], [A, NOW + 86_400_000, 'gfs', [1, 5], B]]);
     resume.resolve();
     await expect(pending).rejects.toMatchObject({ name: 'PackChangedError' });
-    expect([...(await heldBuilds(other, NOW)).builds.keys()]).toEqual([A]);
+    expect([...(await heldBuilds(other, NOW)).builds.keys()]).toEqual(restored ? [] : [A]);
   } finally { resume.resolve(); other.close(); }
+});
+
+it('rejects a sync if a promoted build is withdrawn while the terrain downloads', async () => {
+  const pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
+  const source = network(rollback(B, 3));
+  let changed = false;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    if (!changed && String(input).includes('mapterhorn')) {
+      changed = true;
+      await trimPacks(db, NOW, [[B, NOW + 86_400_000, 'gfs', [1, 4], A]]);
+    }
+    return source.fetchImpl(input, init);
+  };
+  await expect(syncPack(deps(fetch), pack.id, live)).rejects.toMatchObject({ name: 'PackChangedError' });
+  expect(changed).toBe(true);
+  expect((await db.get('packs', pack.id))?.syncedAt).toBeUndefined();
 });
 
 it('takes the finest models that reach the area and a global one behind them', async () => {

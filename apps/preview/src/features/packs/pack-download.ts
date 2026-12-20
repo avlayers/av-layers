@@ -592,7 +592,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
-  const reused = new Set<string>();
+  const required = new Set<string>();
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
@@ -601,7 +601,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const blocked = withdrawn(text);
     const next = current && builds(current.builds.filter(b => !blocked.has(b.buildId)));
     if (!current || !next || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)
-      || next.some(b => blocked.has(b.buildId)) || [...reused].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(`Pack ${id} changed`);
+      || next.some(b => blocked.has(b.buildId)) || [...required].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(`Pack ${id} changed`);
     pack = { ...current, builds: next, ...patch };
     await Promise.all([store.put(pack), tx.done]).catch(quota);
   };
@@ -645,7 +645,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const tx = deps.store.transaction(['packs', 'meta']);
     const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);
     if (withdrawn(text).has(buildId) || !active?.builds.some(b => b.model === model && b.buildId === buildId && b.held && !buildMissing(b))) return false;
-    reused.add(buildId);
+    required.add(buildId);
     return true;
   };
   const missing = (await Promise.all(wanted.map(async entry => await holds(entry.model, entry.latestBuildId) ? null : entry))).filter((entry): entry is CatalogEntry => entry !== null);
@@ -703,6 +703,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
           : undefined;
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
+          if (!current.some(b => b.buildId === plan.build.buildId)) throw new PackChangedError(`Pack ${id} changed`);
           const fallback = hasFallback(current, plan.build.model, plan.build.buildId, now());
           if (fallback && (buildMissingKeys || buildPointsMissed)) {
             unpromoted.add(plan.build.buildId);
@@ -711,6 +712,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
               { ...plan.build, held: false, ...(stagedMissing ? { missing: stagedMissing } : {}) }
             ];
           }
+          required.add(plan.build.buildId);
           return [
             ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
             { ...plan.build, held: true, heldAt: now(), ...(stagedMissing ? { missing: stagedMissing } : {}) }
