@@ -474,13 +474,18 @@ describe('WindColumn with none to draw', () => {
 });
 
 describe('sheets', () => {
+  async function focusedSheet(selector: string) {
+    const sheet = host.querySelector<HTMLElement>(selector)!;
+    await vi.waitFor(() => expect(document.activeElement).toBe(sheet), { interval: 5 });
+    return sheet;
+  }
+
   it('closes on Escape and on a press outside, swallows that press, and returns focus to its opener', async () => {
     const controller = new AbortController(), stack = createDismissStack(document, controller.signal);
     const w = world(), opener = document.createElement('button'), onClose = vi.fn(() => render(null, host));
     document.body.append(opener); opener.focus();
     render(<HelpSheet onClose={onClose} />, host);
-    const sheet = host.querySelector<HTMLElement>('#help-sheet')!;
-    await vi.waitFor(() => expect(document.activeElement).toBe(sheet), { interval: 5 });
+    const sheet = await focusedSheet('#help-sheet');
     expect(sheet.getAttribute('aria-modal')).toBe('true');
     expect(stack.pressOutside(sheet.querySelector('h2'))).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
@@ -491,8 +496,8 @@ describe('sheets', () => {
     expect(click.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(opener);
     render(<KeySheet store={w.store} commands={w.as} onClose={onClose} />, host);
-    await flush();
-    host.querySelector<HTMLElement>('.sh-sheet-close')!.focus();
+    const key = await focusedSheet('#key-sheet');
+    key.querySelector<HTMLElement>('.sh-sheet-close')!.focus();
     expect(stack.closeTop(document.activeElement)).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(opener);
@@ -516,20 +521,17 @@ describe('sheets', () => {
     for (const [selector, view] of cases) {
       opener.focus();
       render(view(), host);
-      await flush();
-      const sheet = host.querySelector<HTMLElement>(selector)!;
+      const sheet = await focusedSheet(selector);
       expect(sheet.getAttribute('role')).toBe('dialog');
       expect(sheet.getAttribute('aria-modal')).toBe('true');
       expect(sheet.getAttribute('aria-label')).toBeTruthy();
-      expect(document.activeElement).toBe(sheet);
       render(null, host);
     }
 
     // Focus trap cycling in SettingsSheet (multiple controls + closed <details> summary as last tabbable).
     opener.focus();
     render(<SettingsSheet store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />, host);
-    await flush();
-    const sheet = host.querySelector<HTMLElement>('#settings-sheet')!;
+    const sheet = await focusedSheet('#settings-sheet');
     const close = sheet.querySelector<HTMLElement>('.sh-sheet-close')!;
     const summary = sheet.querySelector<HTMLElement>('details.more-about > summary')!;
     const middle = sheet.querySelector<HTMLElement>('#units-metric')!;
@@ -558,11 +560,14 @@ describe('sheets', () => {
     render(null, host);
     opener.focus();
     render(<HelpSheet onClose={vi.fn()} />, host);
-    await flush();
-    const helpSheet = host.querySelector<HTMLElement>('#help-sheet')!;
+    const helpSheet = await focusedSheet('#help-sheet');
     const helpClose = helpSheet.querySelector<HTMLElement>('.sh-sheet-close')!;
     const helpSwitch = helpSheet.querySelector<HTMLElement>('.sh-help-keys')!;
-    const helpTerms = helpSheet.querySelector<HTMLElement>('.sh-help-terms')!;
+    const helpTerms = await vi.waitFor(() => {
+      const terms = helpSheet.querySelector<HTMLElement>('.sh-help-terms');
+      if (!terms) throw new Error('Waiting for Help terms');
+      return terms;
+    }, { interval: 5 });
     expect(helpTerms.textContent).toContain('Dry top');
     const fields = helpSheet.querySelector('[aria-label="Fields"]')!;
     expect([...fields.querySelectorAll('b')].slice(0, 3).map(b => b.textContent)).toEqual(['Dry top', 'Ridge', 'Convergence']);
