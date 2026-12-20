@@ -4,7 +4,7 @@ import type { Environment } from '@av/contracts/models';
 import pMap from 'p-map';
 import pRetry from 'p-retry';
 import { isValidUtcDateString } from './compact-checkpoint.js';
-import { observationRecordSchema, type ObservationRecord } from './matchup.js';
+import { compareObservationRevision, observationRecordSchema, type ObservationRecord } from './matchup.js';
 import { compilePublicDomainRoster, isPublicDomainStationNetwork, type PublicDomainStationNetwork, type StationEpochInput } from './roster.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
@@ -214,50 +214,29 @@ function resolveStationEpoch(
   return null;
 }
 
-function deduplicateSortedObservations(records: readonly ObservationRecord[]): {
-  records: ObservationRecord[];
-  deduplicatedCount: number;
-} {
-  const byKey = new Map<string, ObservationRecord>();
-  let deduplicatedCount = 0;
-  for (const rec of records) {
-    const observedMs = Date.parse(rec.observedAt);
-    const key = `${rec.stationId}\0${rec.epochId}\0${observedMs}`;
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, rec);
-      continue;
-    }
-    deduplicatedCount++;
-    const recReceivedMs = Date.parse(rec.receivedAt);
-    const prevReceivedMs = Date.parse(prev.receivedAt);
-    const shouldReplace = rec.revision > prev.revision
-      || (rec.revision === prev.revision && recReceivedMs > prevReceivedMs)
-      || (rec.revision === prev.revision && recReceivedMs === prevReceivedMs
-        && asciiCompare(JSON.stringify(rec), JSON.stringify(prev)) > 0);
-    if (shouldReplace) {
-      byKey.set(key, rec);
-    }
-  }
-  const sorted = [...byKey.values()].sort((a, b) =>
+function retainObservation(byKey: Map<string, ObservationRecord>, row: ObservationRecord, keepRevisions: boolean) {
+  const time = `${row.stationId}\0${row.epochId}\0${Date.parse(row.observedAt)}`;
+  const key = keepRevisions ? `${time}\0${row.revision}\0${row.receivedAt}` : time;
+  const prev = byKey.get(key);
+  if (!prev || compareObservationRevision(row, prev) > 0) byKey.set(key, row);
+}
+
+function sortedObservations(byKey: Map<string, ObservationRecord>): ObservationRecord[] {
+  return [...byKey.values()].sort((a, b) =>
     Date.parse(a.observedAt) - Date.parse(b.observedAt)
     || asciiCompare(a.stationId, b.stationId)
     || asciiCompare(a.epochId, b.epochId)
+    || compareObservationRevision(a, b)
   );
-  return { records: sorted, deduplicatedCount };
 }
 
-/**
- * Normalizes raw public-domain station observations into validated `ObservationRecord`s expected
- * by `matchup.ts`, requiring explicit public-domain network provenance, enforcing rights-cleared
- * roster membership whenever `rosterStations` is provided, and deduplicating by `(stationId, epochId, observedMs)`.
- * @internal
- */
+/** Normalize licensed observations for the latest view or retain distinct revision receipts for archival. */
 export function normalizeAndDeduplicateObservations(
   rawRecords: readonly RawStationObservation[],
   options: {
     readonly nowUtc: string;
     readonly defaultNetwork?: string;
+    readonly keepRevisions?: boolean;
     readonly rosterStations?: readonly StationEpochInput[];
   }
 ): NormalizedBatchResult {
@@ -281,7 +260,8 @@ export function normalizeAndDeduplicateObservations(
     }
   }
 
-  const normalized: ObservationRecord[] = [];
+  const byKey = new Map<string, ObservationRecord>();
+  let accepted = 0;
   let rejectedByNetwork = 0;
   let rejectedInvalid = 0;
   let rejectedUnmapped = 0;
@@ -354,16 +334,16 @@ export function normalizeAndDeduplicateObservations(
       rejectedInvalid++;
       continue;
     }
-    normalized.push(parsed.data);
+    retainObservation(byKey, parsed.data, options.keepRevisions ?? false);
+    accepted++;
   }
 
-  const deduped = deduplicateSortedObservations(normalized);
   return {
-    records: deduped.records,
+    records: sortedObservations(byKey),
     rejectedByNetwork,
     rejectedInvalid,
     rejectedUnmapped,
-    deduplicatedCount: deduped.deduplicatedCount
+    deduplicatedCount: accepted - byKey.size
   };
 }
 
@@ -480,6 +460,31 @@ async function fetchSourceObservations(options: {
   );
 }
 
+/** Stream sorted observations into the same bounded JSON arrays accepted by the reader. */
+function* observationParts(records: readonly ObservationRecord[]) {
+  const rows: string[] = [];
+  let dateUtc = '', bytes = 2, tokens = 1;
+  for (const record of records) {
+    const date = record.observedAt.slice(0, 10);
+    const row = JSON.stringify(record), size = Buffer.byteLength(row);
+    if (size + 2 > MAX_DECOMPRESSED_PART_BYTES) throw new RangeError('Observation exceeds archive part byte budget');
+    // Each flat row adds two braces, a colon per field and one comma per field including the row separator.
+    const cost = 2 + 2 * Object.keys(record).length;
+    if (rows.length && (date !== dateUtc || rows.length >= MAX_OBS_CONTAINER_ENTRIES ||
+      bytes + 1 + size > MAX_DECOMPRESSED_PART_BYTES || tokens + cost > MAX_OBS_JSON_TOKENS)) {
+      yield { dateUtc, count: rows.length, payload: Buffer.from(`[${rows.join(',')}]`) };
+      rows.length = 0;
+      bytes = 2;
+      tokens = 1;
+    }
+    dateUtc = date;
+    bytes += size + (rows.length ? 1 : 0);
+    tokens += cost;
+    rows.push(row);
+  }
+  if (rows.length) yield { dateUtc, count: rows.length, payload: Buffer.from(`[${rows.join(',')}]`) };
+}
+
 /**
  * Fetches (optionally) and archives normalized, deduplicated public-domain station observations
  * into UTC-date-partitioned Zstd JSON parts under `observations/v1/{env}/{YYYY-MM-DD}/{sha256}.json.zst`.
@@ -572,21 +577,13 @@ export async function archiveStationObservations(options: {
     combined.push(...batch);
   }
 
-  const normalized = normalizeAndDeduplicateObservations(combined, { nowUtc, rosterStations });
-
-  const byDate = new Map<string, ObservationRecord[]>();
-  for (const record of normalized.records) {
-    const dateUtc = record.observedAt.slice(0, 10);
-    const list = byDate.get(dateUtc) ?? [];
-    list.push(record);
-    byDate.set(dateUtc, list);
-  }
-
+  const normalized = normalizeAndDeduplicateObservations(combined, { nowUtc, rosterStations, keepRevisions: true });
   const partitions: ArchivedObsPartitionSummary[] = [];
-  for (const [dateUtc, records] of [...byDate.entries()].sort((a, b) => asciiCompare(a[0], b[0]))) {
-    const payload = Buffer.from(JSON.stringify(records), 'utf8');
+  for (const { dateUtc, count, payload } of observationParts(normalized.records)) {
+    signal?.throwIfAborted();
     const batchHash = sha256Hex(payload);
-    const compressed = new Uint8Array(zstdCompressSync(payload));
+    const compressed = zstdCompressSync(payload);
+    if (compressed.byteLength > MAX_DECOMPRESSED_PART_BYTES) throw new RangeError('Compressed observation part exceeds read budget');
     const key = `observations/v1/${environment}/${dateUtc}/${batchHash}.json.zst`;
     const put = await putImmutableVerified(
       archiveStore,
@@ -594,7 +591,7 @@ export async function archiveStationObservations(options: {
       compressed,
       'application/zstd',
       signal,
-      { records: String(records.length), payloadSha256: batchHash },
+      { records: String(count), payloadSha256: batchHash },
       existingBytes => {
         try {
           const decoded = zstdDecompressSync(existingBytes, { maxOutputLength: MAX_DECOMPRESSED_PART_BYTES });
@@ -607,7 +604,7 @@ export async function archiveStationObservations(options: {
     partitions.push({
       dateUtc,
       key,
-      count: records.length,
+      count,
       written: put.written,
       sha256: put.sha256,
       bytes: put.bytes
@@ -627,19 +624,21 @@ export async function archiveStationObservations(options: {
   };
 }
 
-/** Reads and deduplicates archived `ObservationRecord` parts for the given UTC dates (`YYYY-MM-DD`). */
+/** Latest revision per observation, optionally as received through an inclusive UTC truth cutoff. */
 export async function readArchivedObservations(
   archiveStore: ArchiveReadStore,
   environment: Environment,
   datesUtc: readonly string[],
-  signal?: AbortSignal
+  options: AbortSignal | { signal?: AbortSignal; truthCutoffUtc?: string } = {}
 ): Promise<readonly ObservationRecord[]> {
+  const { signal, truthCutoffUtc } = 'aborted' in options ? { signal: options, truthCutoffUtc: undefined } : options;
+  const cutoff = truthCutoffUtc === undefined ? Infinity : Date.parse(observationRecordSchema.shape.receivedAt.parse(truthCutoffUtc));
   for (const dateUtc of datesUtc) {
     if (!isValidUtcDateString(dateUtc)) {
       throw new RangeError(`Invalid UTC date (expected YYYY-MM-DD): ${dateUtc}`);
     }
   }
-  const all: ObservationRecord[] = [];
+  const byKey = new Map<string, ObservationRecord>();
   for (const dateUtc of datesUtc) {
     const prefix = `observations/v1/${environment}/${dateUtc}/`;
     const items = await archiveStore.list(prefix, signal);
@@ -653,9 +652,11 @@ export async function readArchivedObservations(
         throw new Error(`Archived observation part must contain a JSON array: ${item.key}`);
       }
       for (const row of parsed) {
-        all.push(observationRecordSchema.parse(row));
+        const record = observationRecordSchema.parse(row);
+        if (Date.parse(record.receivedAt) > cutoff || Date.parse(record.observedAt) > cutoff) continue;
+        retainObservation(byKey, record, false);
       }
     }
   }
-  return deduplicateSortedObservations(all).records;
+  return sortedObservations(byKey);
 }

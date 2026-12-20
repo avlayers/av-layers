@@ -83,6 +83,18 @@ describe('as-issued station-epoch verification matchup', () => {
     expect(finalTruth.observation?.gustMps).toBe(8.9);
   });
 
+  it('breaks equal-revision ties by receipt time, then deterministically inside a receipt', () => {
+    const early = observations[0]!, update = { ...early, receivedAt: '2026-12-14T12:02:00Z', gustMps: 9 };
+    const tie = { ...update, gustMps: 8 };
+    for (const records of [[early, update, tie], [tie, update, early]]) {
+      const result = joinAsIssuedStationForecast({
+        decisionUtc: '2026-12-14T08:00:00Z', validUtc: '2026-12-14T12:00:00Z', truthCutoffUtc: update.receivedAt,
+        epoch: 1, stationEpoch, observations: records, segments, confirmations, builds
+      });
+      expect(result.observation?.gustMps).toBe(9);
+    }
+  });
+
   it('handles silent sensors, unconfirmed future runs, missing leads, and incompatible gust windows explicitly', () => {
     // Silent sensor still preserves the forecast row
     const silent = joinAsIssuedStationForecast({

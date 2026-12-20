@@ -501,9 +501,10 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'read-station-obs') {
-    assertAllowedFlags(args, new Set(['archive', 'env', 'dates']));
+    assertAllowedFlags(args, new Set(['archive', 'env', 'dates', 'truth-cutoff']));
     const dates = flagValue(args, 'dates').split(',').map(d => d.trim()).filter(Boolean);
-    const records = await readArchivedObservations(archiveStore, flagValue(args, 'env') as Environment, dates);
+    const truthCutoffUtc = optionalFlagValue(args, 'truth-cutoff');
+    const records = await readArchivedObservations(archiveStore, flagValue(args, 'env') as Environment, dates, { truthCutoffUtc });
     console.log(JSON.stringify(records, null, 2));
   } else if (command === 'matchup') {
     const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as {

@@ -180,6 +180,54 @@ describe('public-domain station observation archiver', () => {
     expect(emptyRosterOut.rejectedUnmapped).toBe(1);
   });
 
+  it.each(['one batch', 'separate parts'])('selects revisions and retractions at the receipt cutoff in %s', async layout => {
+    const archiveStore = createMemoryArchiveStore();
+    const write = (inputs: RawStationObservation[]) => archiveStationObservations({
+      archiveStore, environment: 'production', rosterStations: ROSTER, inputs
+    });
+    const read = (truthCutoffUtc?: string) => readArchivedObservations(archiveStore, 'production', ['2026-12-14'], { truthCutoffUtc });
+    const original = { sourceNetwork: 'awc', stationId: 'KDEN', observedAt: '2026-12-14T16:00:00Z',
+      receivedAt: '2026-12-14T16:02:00Z', revision: 1, gustMps: 6 };
+    const update = { ...original, receivedAt: '2026-12-14T16:04:00Z', gustMps: 7 };
+    const correction = { ...original, receivedAt: '2026-12-14T16:05:00Z', revision: 2, gustMps: 8 };
+    const retraction = { ...correction, receivedAt: '2026-12-14T16:06:00Z', revision: 3, retracted: true };
+    const batch = [original, update, correction, retraction];
+    if (layout === 'one batch') {
+      expect(await write([...batch, original])).toMatchObject({ archivedCount: 4, deduplicatedCount: 1 });
+      expect((await write(batch.reverse())).partitions[0]?.written).toBe(false);
+    } else {
+      for (const row of batch) await write([row]);
+    }
+    expect(await read('2026-12-14T16:01:59Z')).toEqual([]);
+    expect(await read('2026-12-14T16:03:00Z')).toMatchObject([{ revision: 1, gustMps: 6 }]);
+    expect(await read(update.receivedAt)).toMatchObject([{ revision: 1, gustMps: 7 }]);
+    expect(await read(correction.receivedAt)).toMatchObject([{ revision: 2, gustMps: 8 }]);
+    expect(await read(retraction.receivedAt)).toMatchObject([{ revision: 3, retracted: true }]);
+    expect(await read()).toEqual(await read(retraction.receivedAt));
+    await expect(read('invalid')).rejects.toThrow();
+  });
+
+  it('splits a dense day at reader limits and reassembles every observation on retry', async () => {
+    const archiveStore = createMemoryArchiveStore();
+    const first = Date.parse('2026-12-14T00:00:00Z') / 1000;
+    const feed = JSON.stringify(Array.from({ length: 80_000 }, (_, i) => ({
+      icaoId: 'K' + Math.floor(i / 20), obsTime: first + (i % 20) * 3600, wspd: 10, wdir: 270
+    })));
+    const write = () => archiveStationObservations({
+      archiveStore, environment: 'production', nowUtc: '2026-12-14T23:59:00Z',
+      sources: [{ network: 'awc', url: 'https://example.test/dense.json' }], fetchFn: async () => new Response(feed)
+    });
+    const { partitions, archivedCount } = await write();
+    expect(archivedCount).toBe(80_000);
+    expect(partitions.length).toBeGreaterThan(1);
+    expect(partitions.every(p => p.written && p.dateUtc === '2026-12-14')).toBe(true);
+    const retry = await write();
+    expect(retry.partitions).toEqual(partitions.map(p => ({ ...p, written: false })));
+    const records = await readArchivedObservations(archiveStore, 'production', ['2026-12-14']);
+    expect(records).toHaveLength(80_000);
+    expect(records.at(-1)?.observedAt).toBe('2026-12-14T19:00:00.000Z');
+  });
+
   it('fetches via injectable fetch with bounded concurrency, retries transient 5xx, isolates per-source failures, and round-trips Zstd', async () => {
     const store = createMemoryArchiveStore();
     let inFlight = 0;
