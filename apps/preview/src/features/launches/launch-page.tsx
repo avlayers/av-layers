@@ -764,7 +764,7 @@ export function LaunchPage({
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
   const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && selectedFrame && site
-    ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}` : '';
+    ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}/${withdrawn.size}` : '';
   const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
   const daylightStamp = sun ? `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}` : null;
 
@@ -1049,7 +1049,7 @@ export function LaunchPage({
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
                     {parentCheckKey ?
-                      <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld }} stars={hour.stars} units={units}
+                      <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
                         onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}
                     {verdict}
                     {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}

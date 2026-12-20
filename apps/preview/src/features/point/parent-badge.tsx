@@ -4,10 +4,10 @@ import { Glyph } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
 import { parentLookup, type ParentReading, type ParentRequest } from './parent-forecast';
 
-export async function compareParent({ api, child, point, validMs, cold }: ParentRequest, signal: AbortSignal, onClear?: (clear: boolean) => void) {
-  const lookup = await parentLookup(api, child, signal);
-  if (!lookup) { onClear?.(false); return null; }
-  const check = lookup({ ...point, validMs });
+export async function compareParent({ api, child, point, validMs, cold, withdrawn }: ParentRequest, signal: AbortSignal, onClear?: (clear: boolean) => void, invalidate?: () => void) {
+  const parent = await parentLookup(api, child, signal, withdrawn);
+  if (!parent) { onClear?.(false); return null; }
+  const check = parent.lookup({ ...point, validMs });
   let reading = check.reading;
   if (cold && !reading.assessment && globalThis.navigator?.onLine === false) {
     const stored = await cold().then(read => read(child, [{ ...point, validMs }], [reading], signal)).catch(() => null);
@@ -15,9 +15,9 @@ export async function compareParent({ api, child, point, validMs, cold }: Parent
   } else if (check.build && api.sample) {
     const { lat, lon } = point;
     const hit = await api.sample(check.build, { ...check.request, lat, lon }).catch(() => null);
-    signal.throwIfAborted();
     reading = check.accept(hit?.frames[0]);
   }
+  reading = parent.finish([reading], invalidate)[0]!;
   const clear = reading.state === 'clear';
   onClear?.(clear);
   return clear ? null : { reading, Badge };

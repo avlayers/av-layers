@@ -1,16 +1,17 @@
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
-import { parentLookup, type ParentRequest } from '../point/parent-forecast';
+import { parentLookup, type ParentReading, type ParentRequest } from '../point/parent-forecast';
 
 interface Point extends GeoPoint { indices: number[] }
 
 /** Batch route locations by pinned parent and exact hour, preserving the order of the profile. */
-export async function readParent(api: ParentRequest['api'], child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal) {
-  const lookup = await parentLookup(api, child, signal);
-  if (!lookup) return [];
-  const checks = locations.map(lookup), readings = checks.map(c => c.reading);
+export async function readParent(api: ParentRequest['api'], child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void) {
+  const parent = await parentLookup(api, child, signal);
+  if (!parent) return [];
+  const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
   if (globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
-    return import('../packs/held-parent').then(m => m.fromPack(child, locations, readings, signal)).catch(() => readings);
+    const saved = await import('../packs/held-parent').then(m => m.fromPack(child, locations, readings, signal)).catch(() => readings);
+    return parent.finish(saved, invalidate);
   }
   const groups = new Map<string, Map<string, Point>>();
   for (const [index, { build, request }] of checks.entries()) {
@@ -32,6 +33,7 @@ export async function readParent(api: ParentRequest['api'], child: PinnedBuild, 
     if (limit < 1) continue;
     for (let i = 0; i < list.length; i += limit) {
       signal.throwIfAborted();
+      if (parent.withdrawn(build.manifest.buildId)) break;
       const page = list.slice(i, i + limit);
       try {
         const result = await api.samples(build, { ...request, points: page });
@@ -43,6 +45,5 @@ export async function readParent(api: ParentRequest['api'], child: PinnedBuild, 
       } catch { signal.throwIfAborted(); }
     }
   }
-  signal.throwIfAborted();
-  return readings;
+  return parent.finish(readings, invalidate);
 }

@@ -491,7 +491,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const times = new globalThis.Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
     const points = made.samples.map(({ lat, lon, frame, etaMs }) =>
       ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
-    const parent = await readParent(host.api, build, points, signal);
+    const parent = await readParent(host.api, build, points, signal, remaining => {
+      showParents(made, remaining, signal);
+      void readWarnings(made, build, signal).catch(() => {});
+    });
+    showParents(made, parent, signal);
+  }
+
+  function showParents(made: RouteProfile, parent: NonNullable<RouteProfile['parent']>, signal: AbortSignal) {
     const current = profile.peek();
     if (!signal.aborted && current?.samples === made.samples && parent.length) {
       const updated = { ...current, parent };
