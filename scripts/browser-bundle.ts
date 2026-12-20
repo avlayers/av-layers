@@ -41,13 +41,14 @@ let summaryStarted = false;
  * With `AV_BUNDLE_REPORT` set, prints measured gzip bytes against their limits and, in GitHub Actions, adds them to the
  * job summary, where each CI run keeps them. Called before a budget fails, so a failing build still shows its numbers.
  */
-export function reportBundle(rows: readonly (readonly [group: string, bytes: number, limit: number])[]): void {
+export function reportBundle(rows: readonly (readonly [group: string, bytes: number, limit?: number])[]): void {
   if (!process.env.AV_BUNDLE_REPORT) return;
   const n = (bytes: number) => bytes.toLocaleString('en-US');
-  for (const [group, bytes, limit] of rows) console.log(`BUNDLE ${group}: ${n(bytes)} / ${n(limit)} B`);
+  for (const [group, bytes, limit] of rows) console.log(`BUNDLE ${group}: ${n(bytes)}${limit === undefined ? '' : ` / ${n(limit)}`} B`);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (!summary) return;
-  const lines = rows.map(([group, bytes, limit]) => `| ${group} | ${n(bytes)} | ${n(limit)} | ${n(limit - bytes)} |`);
+  const lines = rows.map(([group, bytes, limit]) => limit === undefined
+    ? `| ${group} | ${n(bytes)} | — | — |` : `| ${group} | ${n(bytes)} | ${n(limit)} | ${n(limit - bytes)} |`);
   if (!summaryStarted) lines.unshift('### Preview bundle (B gzip)', '', '| Group | Measured | Limit | Headroom |', '| --- | ---: | ---: | ---: |');
   summaryStarted = true;
   appendFileSync(summary, `${lines.join('\n')}\n`);
