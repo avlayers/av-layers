@@ -274,7 +274,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       {ambient ? (
-        <span class="point-ambient" aria-hidden="true">
+        <label class="point-ambient" aria-hidden="true" for={toggleWind && !point.windOpen ? 'point-rose' : undefined}>
           <svg class="point-ambient-svg" viewBox={`0 0 ${ambient.width} ${ambient.height}`} preserveAspectRatio="none">
             <defs>
               {([['point-ambient-sfc', ambient.sfcStops], ['point-ambient-gust', ambient.gustStops]] as const).map(([id, stops]) => (
@@ -289,7 +289,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             {ambient.sfcSegments.map((seg, i) => <path key={`sl${i}`} d={seg.linePath} fill="none" stroke="url(#point-ambient-sfc)" stroke-opacity="0.34" stroke-width="1.35" />)}
             {ambientDot ? <circle class="point-ambient-dot" cx={ambientDot.x} cy={ambientDot.y} r="2.2" /> : null}
           </svg>
-        </span>
+        </label>
       ) : null}
       <header class="point-summary-head">
         {back && destination ? (

@@ -7,9 +7,12 @@
     position: absolute; inset: auto 104px 0 74px; z-index: -1; height: 38px; border-radius: inherit; overflow: hidden; pointer-events: none;
     mask-image: linear-gradient(90deg, transparent, var(--av-text) 5% 96%, transparent);
   }
+  .point-ambient[for] { z-index: auto; pointer-events: auto; cursor: pointer; }
+  .point-line > span { position: relative; }
   .point-ambient-svg { display: block; width: 100%; height: 100%; }
   .point-ambient-dot { fill: var(--av-playhead); fill-opacity: .55; }
-  @media (max-width: 400px) { .point-ambient { inset: auto 6px 34px 70px; height: 28px; } }
+  /* Clear the padded targets of the action row below the graph. */
+  @media (max-width: 400px) { .point-ambient { inset: auto 6px 40px 70px; height: 28px; } }
   .point-rose-btn { flex: none; display: grid; place-items: center; width: 58px; height: 58px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
   :where(.point-rose-btn[aria-expanded="true"]) .rose-ring:not([data-hazard]) { stroke: var(--av-accent); stroke-width: 2.6; }
   .point-rose-pip {

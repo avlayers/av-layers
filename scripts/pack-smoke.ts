@@ -164,19 +164,22 @@ try {
   check('an iPhone-profile first visit downloads no lazy precache',
     !iphoneRequests.includes('/sw.js') && iphoneState.registrations === 0 && iphoneState.caches.length === 0,
     JSON.stringify({ sw: iphoneRequests.includes('/sw.js'), ...iphoneState }));
-  // Start on a nested hour label. The first movement stays inside it, before crossing into the second hour.
   await iphonePage.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat},${LAUNCH.lon}&t=${data.frames[0]!.validTime}`);
-  await iphonePage.locator('.point-rose-btn').tap();
+  // The lower wind line sits just above the Windgram button's padded target.
+  const graph = iphonePage.locator('.point-ambient');
+  const aim = await graph.evaluate(el => ({ x: el.clientWidth * 0.75, y: el.clientHeight - 3 }));
+  await graph.tap({ position: aim });
   const ribbon = iphonePage.locator('.pw-track');
   await ribbon.locator('.pw-hr').nth(1).waitFor();
+  check('tapping the wind preview opens day wind at the selected hour', await ribbon.getAttribute('aria-valuenow') === '0');
+  // Start on a nested hour label. The first movement stays inside it, before crossing into the second hour.
   const [first, second] = await ribbon.locator('.pw-hr').evaluateAll(hours => hours.map(hour => {
     const r = hour.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }));
-  const initial = await ribbon.getAttribute('aria-valuenow');
   await touchDrag(await iphone.newCDPSession(iphonePage), first!.x, first!.y, second!.x, second!.y);
   const moved = await iphonePage.locator('.pw-track[aria-valuenow="1"]').waitFor({ timeout: 5_000 }).then(() => true, () => false);
-  check('one continuous touch scrubs between wind hours', initial === '0' && moved);
+  check('one continuous touch scrubs between wind hours', moved);
   await iphone.close();
 
   // A browser tab without a pack on Wi-Fi. Each open is a new page after the last one closed, as a pilot's morning open is.
