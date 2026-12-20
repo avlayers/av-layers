@@ -160,9 +160,10 @@ export function createPointSession(options: PointSessionOptions): PointSession {
 
   /** Map DEM height for the open point. */
   let demElevation: { readonly point: GeoPoint; readonly metres: number } | null = null;
+  let demTerrain: { readonly demM: number; readonly base: PointSeries['siteTerrain']; readonly value: NonNullable<PointSeries['siteTerrain']> } | null = null;
   let demAskedFor: GeoPoint | null = null;
   let demAbort: AbortController | null = null;
-  const resetDem = (): void => { demAbort?.abort(); demAbort = null; demElevation = null; demAskedFor = null; };
+  const resetDem = (): void => { demAbort?.abort(); demAbort = null; demElevation = null; demTerrain = null; demAskedFor = null; };
   const skipDem = (payload: PointSeries): boolean => payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload);
   function activeDemM(context: PointSeriesContext, payload: PointSeries): number | null {
     return !skipDem(payload) && demElevation?.point === context.point ? demElevation.metres : null;
@@ -177,37 +178,65 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     void result.then(metres => {
       if (disposed || controller.signal.aborted || progress?.context !== context) return;
       if (metres === null || !Number.isFinite(metres) || skipDem(progress.payload)) return;
+      const prevTerrain = shownSiteTerrain(progress.context, progress.payload);
       demElevation = { point: context.point, metres };
       publishSiteElevation(progress.context, progress.payload);
-      options.publish.changed();
+      if (shownSiteTerrain(progress.context, progress.payload) !== prevTerrain) {
+        publishCard();
+        if (windgram && (expanded() || lastRendered?.context === progress.context)) renderWindgram();
+        else options.publish.changed();
+      } else {
+        options.publish.changed();
+      }
     }, () => {});
   }
 
-  function publishSiteElevation(context: PointSeriesContext, payload: PointSeries): void {
-    if (!options.publish.elevation) return;
+  /** Resolves the card's shown ground: fine-grid `siteTerrain` stands only where the map DEM agrees within `SITE_TERRAIN_AGREES_M`. */
+  function resolveGround(context: PointSeriesContext, payload: PointSeries): {
+    readonly elevationM: number | null;
+    readonly reference: 'terrain' | 'model' | null;
+    readonly siteTerrain: PointSeries['siteTerrain'];
+  } {
     if (payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload)) {
-      options.publish.elevation(null, null);
-      return;
+      return { elevationM: null, reference: null, siteTerrain: payload.siteTerrain };
     }
-    // `siteTerrain` sits on the build's 1-3 km fine grid: it stands as the point's ground only where the map DEM agrees.
     const siteM = payload.siteTerrain?.status === 'valid' && Number.isFinite(payload.siteTerrain.elevationM) ? payload.siteTerrain.elevationM : null;
     const demM = activeDemM(context, payload);
     if (demM !== null) {
-      options.publish.elevation(siteM !== null && Math.abs(demM - siteM) <= SITE_TERRAIN_AGREES_M ? siteM : demM, 'terrain');
-      return;
+      if (siteM !== null && Math.abs(demM - siteM) <= SITE_TERRAIN_AGREES_M) {
+        return { elevationM: siteM, reference: 'terrain', siteTerrain: payload.siteTerrain };
+      }
+      if (demTerrain?.demM !== demM || demTerrain.base !== payload.siteTerrain) {
+        demTerrain = {
+          demM,
+          base: payload.siteTerrain,
+          value: { status: 'valid', elevationM: demM, interpolated: false, surfaceId: 'map-dem', surface: null, verticalDatum: null },
+        };
+      }
+      return { elevationM: demM, reference: 'terrain', siteTerrain: demTerrain.value };
     }
     if (siteM !== null) {
-      options.publish.elevation(siteM, 'model');
-      return;
+      return { elevationM: siteM, reference: 'model', siteTerrain: payload.siteTerrain };
     }
     for (const frame of payload.frames) {
       const modelM = frame.profile?.modelTerrainM ?? null;
       if (modelM !== null && Number.isFinite(modelM)) {
-        options.publish.elevation(modelM, 'model');
-        return;
+        return { elevationM: modelM, reference: 'model', siteTerrain: payload.siteTerrain };
       }
     }
-    options.publish.elevation(null, null);
+    return { elevationM: null, reference: null, siteTerrain: payload.siteTerrain };
+  }
+
+  /** Effective `siteTerrain` for Windgram and airspace limits: uses the map DEM when it differs from fine `siteTerrain` by more than `SITE_TERRAIN_AGREES_M`. */
+  function shownSiteTerrain(context: PointSeriesContext, payload: PointSeries): PointSeries['siteTerrain'] {
+    if (demElevation?.point !== context.point) return payload.siteTerrain;
+    return resolveGround(context, payload).siteTerrain;
+  }
+
+  function publishSiteElevation(context: PointSeriesContext, payload: PointSeries): void {
+    if (!options.publish.elevation) return;
+    const { elevationM, reference } = resolveGround(context, payload);
+    options.publish.elevation(elevationM, reference);
   }
 
   /** The hours of the last payload read, kept while selection changes leave it the same. */
@@ -232,6 +261,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       aloft !== undefined ? { aloft } : undefined;
     const modelGround = frame?.profile?.status === 'valid' ? frame.profile.modelTerrainM : null;
     if (cardOpt === undefined && frame && modelGround !== null && Number.isFinite(modelGround)) {
+      // Paired with point-wind-model.ts resolveGroundAndAloft (model-AGL map layer reference).
       const groundM = (payload.siteTerrain?.status === 'valid' ? payload.siteTerrain.elevationM : null)
         ?? deriveTerrainM(frame, progress.context.build)
         ?? options.getLaunchM?.()
@@ -242,7 +272,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       }
     }
     const values = frame ? pointCardValues(frame, progress.context.build, cardOpt) : null, list = options.getAirspace?.();
-    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
+    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, shownSiteTerrain(progress.context, payload)), options.getLaunchM?.()) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels, series: payload, seriesBuild: progress.context.build });
   }
@@ -268,7 +298,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     lastRendered = progress;
     watchPrevious();
     shownPrevious = previousAt(context);
-    updatePointSeries = windgram.renderPointWindgram(host, payload, context.build, {
+    const siteTerrain = shownSiteTerrain(context, payload);
+    const windgramInput = siteTerrain === payload.siteTerrain ? payload : { ...payload, siteTerrain };
+    updatePointSeries = windgram.renderPointWindgram(host, windgramInput, context.build, {
       point: context.point,
       frameId: series.frameId,
       mapFrameId: options.getDisplayedFrame(),
