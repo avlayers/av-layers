@@ -26,14 +26,15 @@ async function checkReload(page: Page, name: string, selector: string) {
   await page.addInitScript(() => navigator.serviceWorker?.addEventListener('controllerchange', () => performance.mark('smoke:takeover')));
   const snapshot = () => page.evaluate(async () => ({
     shell: document.body?.dataset.deploy ?? (document.body?.hasAttribute('data-updated') ? 'updated' : 'original'),
-    waiting: (await navigator.serviceWorker.getRegistration())?.waiting?.state,
-    takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime
+    waiting: (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null,
+    takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime ?? null
   }));
   const before = await snapshot();
-  await page.reload({ waitUntil: 'commit' });
   try {
+    await page.reload({ waitUntil: 'commit' });
     await page.locator(selector).waitFor({ state: 'attached', timeout: 15_000 });
-    check(name, !!before.waiting, before.waiting ? undefined : 'No waiting worker');
+    if (!before.waiting) throw new Error('No waiting worker');
+    check(name, true);
   } catch (error) {
     check(name, false, JSON.stringify({ selector, before, after: await snapshot(), error: String(error) }));
   }
