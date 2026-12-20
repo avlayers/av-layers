@@ -1087,6 +1087,7 @@ Caveats:
 - A daylight cell without usable lift takes the wind-aloft hazard where its wind above the ridge clearance reaches the clear gale (the column gale once its low band has one) at or below the highest thermal or cloud top of wind-aloft rated cells within windHoleRadiusM; a profile gap leaves it as it is. An unknown wind band sets the wind-profile-missing check and the missing-data cap; bands with no depth read as calm.
 - Thermal stars require daylight across the flux interval and the sun above minimumSolarElevationDeg at valid time; dark hours keep wind, rain and storm hazards, checks and weather flags and are otherwise night.
 - An incomplete wind band keeps observed wind maxima with the wind-profile-missing check and cap; missing CAPE, gust or rain sets hazard-input-missing. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit, excluding cumulus bases within 150 m of surfaceLclM on soarable cumulus days (LCL >= the height reference + 500 m and >= ridge + 150 m).
+- Bolt-only cells are excluded from [storm propagation](science.md#hazards-night-and-bit-encoding).
 
 ### native-star-rating-v18
 
@@ -1298,6 +1299,7 @@ Caveats:
 - A daylight cell without usable lift takes the wind-aloft hazard where its wind above the ridge clearance reaches the clear gale (the column gale once its low band has one) at or below the highest thermal or cloud top of wind-aloft rated cells within windHoleRadiusM; a profile gap leaves it as it is. An unknown wind band sets the wind-profile-missing check and the missing-data cap; bands with no depth read as calm.
 - Thermal stars require daylight across the flux interval and the sun above minimumSolarElevationDeg at valid time; dark hours keep wind, rain and storm hazards, checks and weather flags and are otherwise night.
 - An incomplete wind band keeps observed wind maxima with the wind-profile-missing check and cap; missing CAPE, gust or rain sets hazard-input-missing. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit, excluding cumulus bases within 150 m of surfaceLclM on soarable cumulus days (LCL >= the height reference + 500 m and >= ridge + 150 m).
+- Bolt-only cells are excluded from [storm propagation](science.md#hazards-night-and-bit-encoding).
 
 ### native-storm-level-v2
 

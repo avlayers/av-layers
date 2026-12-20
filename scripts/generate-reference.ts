@@ -91,6 +91,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     for (const [name, value] of entries(method.parameters)) lines.push(`- ${code(name)}: ${code(value)}.`);
     lines.push('', 'Caveats:', '');
     for (const caveat of method.caveats) lines.push(`- ${caveat}`);
+    if (method.outputs.includes('star-rating')) lines.push('- Bolt-only cells are excluded from [storm propagation](science.md#hazards-night-and-bit-encoding).');
     lines.push('');
   }
   lines.push('### Normalized input vocabulary', '');
