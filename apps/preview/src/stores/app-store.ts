@@ -177,6 +177,7 @@ export interface PreviewStore {
     readonly overlay: ReadonlySignal<OverlayState>;
     readonly wind: ReadonlySignal<WindView>;
     readonly point: ReadonlySignal<PointView>;
+    readonly ridgeMps: ReadonlySignal<number | null>;
     readonly location: ReadonlySignal<LocationView>;
     readonly notices: ReadonlySignal<NoticeView>;
   };
@@ -189,6 +190,7 @@ export interface PreviewWriter {
   overlay(update: OverlayState): void;
   wind(update: Partial<WindView>): void;
   point(update: Partial<PointView>): void;
+  ridgeMps(value: number | null): void;
   location(update: Partial<LocationView>): void;
   notices(update: Partial<NoticeView>): void;
 }
@@ -264,6 +266,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   const [overlay, overlayView] = signalOf(initial.overlay);
   const [wind, windView] = signalOf(initial.wind);
   const [point, pointView] = signalOf(initial.point);
+  const ridgeMps = signal<number | null>(null);
   const [location, locationView] = signalOf(initial.location);
   const [notices, noticesView] = signalOf(initial.notices);
 
@@ -273,6 +276,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     overlay(update) { if (overlay.value !== update) overlay.value = update; },
     wind(update) { applyPatch(wind, update); },
     point(update) { applyPatch(point, update); },
+    ridgeMps(value) { ridgeMps.value = value; },
     location(update) { applyPatch(location, update); },
     notices(update) {
       let patch = update;
@@ -287,7 +291,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   };
 
   return {
-    view: { intent: intentView, forecast: forecastView, overlay: overlayView, wind: windView, point: pointView, location: locationView, notices: noticesView },
+    view: { intent: intentView, forecast: forecastView, overlay: overlayView, wind: windView, point: pointView, ridgeMps, location: locationView, notices: noticesView },
     writer
   };
 }

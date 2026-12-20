@@ -48,7 +48,10 @@ export const HATCH: Readonly<Record<number, readonly [number, number, number, nu
 /** One byte per prepared pixel. Clear, 246 climb colours, four hatch pairs and the strong-wind highlight. */
 export const CLIMB_COLOURS = 246, HIGHLIGHT = 255;
 export const hatchIndex = (state: RidgeState) => CLIMB_COLOURS + 1 + (state - RidgeState.TooStrong) * 2;
-export type RidgeImage = Pick<ImageData, 'width' | 'height' | 'data'>;
+export type RidgeImage = Pick<ImageData, 'width' | 'height' | 'data'> & {
+  /** Net climb at the selected pixel, before the colour ramp rounds and clips it. */
+  sample?: { index: number; mps: number | null };
+};
 
 export function ridgePalette(ramp: Uint8Array, hatches: boolean) {
   const bytes = new Uint8Array(1024), palette = new Uint32Array(bytes.buffer), colours = new Uint32Array(ramp.buffer, ramp.byteOffset, 256);

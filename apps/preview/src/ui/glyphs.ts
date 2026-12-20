@@ -26,6 +26,10 @@ const GLYPHS = {
   map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),
   // Up from the ground to the ceiling: how high.
   lift: row(path('M5 4.5h14'), path('M12 20V8.5M8 12.5l4-4 4 4'), path('M7 20h10')),
+  ridge: glyph('0 0 24 18', { fill: 'currentColor' },
+    path('M2 16.5h20l-5.9-7.8a1 1 0 0 0-1.5-.1l-3.4 3.8C9 14.7 6.1 15.5 2 16.5Z'),
+    path('M1.5 12.2c5.8 0 7.3-3.3 10.7-6.7 2.1-2.1 4.6-2.6 8.9-2.6M17.7 1l3.8 2-3.2 3.3', { ...stroke('2'), stroke: 'var(--av-focus)' })
+  ),
   // A glider corkscrewing up in a thermal: how strong.
   climb: row(
     path('M6.5 19.5c0 .9 2.5 1.5 5.5 1.5s5.5-.6 5.5-1.5-2.5-1.5-5.5-1.5-5.5-.7-5.5-1.6 2.5-1.5 5.5-1.5 5.5-.6 5.5-1.5-2.5-1.5-5.5-1.5-5.5-.7-5.5-1.6 2.5-1.5 5.5-1.5'),

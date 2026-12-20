@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { createForecastRequestScheduler, createPreparationBudget, WindDataCache, type PinnedBuild } from '@av/client';
 import { STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
@@ -40,11 +40,14 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function harness({ zoom = 10, style = true, cloud = STATUS_VALID, thread, fetchTerrain }: {
+function harness({ zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain }: {
+  layer?: boolean;
   fetchTerrain?: typeof fetch; zoom?: number; style?: boolean; cloud?: number | 'lost' | 'empty' | 'absent'; thread?(data: Sent): void;
 } = {}) {
-  const build = signal<PinnedBuild | null>(forecast), frame = signal<string | null>(b), active = signal(true), hatches = signal(false);
+  const build = signal<PinnedBuild | null>(forecast), frame = signal<string | null>(b), active = signal(layer), hatches = signal(false);
   const preferred = signal<readonly string[]>([]);
+  const point = signal<{ lat: number; lon: number } | null>(null), onPoint = vi.fn<Options['onPoint']>();
+  const matching = signal(true);
   // Centre half of the builder's golden terrain tile, at 18Z in daylight.
   const camera = { column: 100, zoom, half: 0.25, aspect: 1 }, listeners = new Map<string, () => void>();
   const uploads: Upload[] = [], source = { updateImage: (image: Upload) => uploads.push(image) };
@@ -96,17 +99,18 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, thread, fetchT
   const ramp = new Uint8Array(1024).fill(255);
   for (let i = 0; i < 12; i++) ramp[4 * i] = i;
   const stop = installRidgeField({
-    map: map as unknown as MapLibreMap, build, frame, active, hatches, preferred, wind, field: { load: field }, onReady, onFailed,
+    map: map as unknown as MapLibreMap, build, frame, active, hatches, preferred, wind, field: { load: field }, onReady, onFailed, point, onPoint,
+    pointFrame: computed(() => matching.value ? frame.value : null),
     services: { preparationBudget: budget, mapSource: { baseUrl: 'https://api.test', request, budget, cache: new WindDataCache(), fetchImpl: scheduler.fetch, coalesceSpans: true } },
     spawn: () => worker as unknown as Worker, ramp, rampTopMps: 5
   });
   onTestFinished(() => { stop(); scheduler.dispose(); });
-  return { build, frame, active, hatches, preferred, wind, field, load, heights, release, dispose, onReady, onFailed, budget, fetchImpl, request,
+  return { build, frame, active, hatches, preferred, wind, field, load, heights, release, dispose, onReady, onFailed, budget, fetchImpl, request, point, onPoint,
     camera, fire, listeners, uploads, addLayer, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
-    worker, receive, finish, jobs, sent, cancel, stop };
+    matching, worker, receive, finish, jobs, sent, cancel, stop };
 }
 
-async function golden(stalled = false) {
+async function golden({ stalled = false, layer = true } = {}) {
   const index = await manifest(stalled ? [[100, 368], [99, 368]] : [[100, 368]]);
   const terrain = readFileSync(new URL('../../../../batch/src/ridge/golden.ridge', import.meta.url));
   const thread = { onmessage: (_event: { data: Sent }) => {}, postMessage: (reply: RidgeReply) => t.receive(reply) };
@@ -114,7 +118,7 @@ async function golden(stalled = false) {
   vi.resetModules();
   await import('./ridge.worker');
   const t = harness({
-    thread: data => thread.onmessage({ data }),
+    layer, thread: data => thread.onmessage({ data }),
     fetchTerrain: async (url, init) => String(url).endsWith('/99/368')
       ? new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
       : new Response(String(url).endsWith('/manifest') ? index : terrain)
@@ -141,6 +145,73 @@ it('draws the builder’s terrain through the real worker and scheduler in one g
   expect(t.addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: 'av-ridge', paint: expect.objectContaining({ 'raster-fade-duration': 0 }) }), undefined);
 });
 
+// Centre of pixel 86,310 in z11/201/736 on the golden windward slope.
+const pin = { lon: lon(100.5 + 86.5 / 1024), lat: tileLat(368 + 310.5 / 1024, N10) };
+
+it('reads the raw net climb for just the settled pin and hour with the map layer off', async () => {
+  const t = await golden({ layer: false });
+  t.preferred.value = [b, c, a, d];
+  t.point.value = pin;
+  await tick(100);
+  t.frame.value = c;
+  await tick(100);
+  expect(t.wind).not.toHaveBeenCalled();
+  await tick(20);
+  await vi.waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
+  expect(t.load.mock.calls.map(([r]) => r.frame)).toEqual([c]);
+  expect(t.wind.mock.calls.flat()).toEqual(['background']);
+  expect(t.jobs).toMatchObject([{ width: 1, height: 1, sampleIndex: 0, tiles: [{ x: 201, y: 736, drawX: -86, drawY: -310 }] }]);
+  expect(t.uploads).toHaveLength(0);
+  expect(t.onReady).not.toHaveBeenCalled();
+  t.matching.value = false;
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  t.frame.value = b;
+  await tick(200);
+  expect(t.jobs).toHaveLength(1);
+  t.matching.value = true;
+  await tick(120);
+  await vi.waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
+  expect(t.request).toHaveBeenCalledTimes(2); // One manifest and one terrain tile across both hours.
+  t.point.value = { ...pin, lon: lon(100.1) };
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  t.point.value = null;
+  expect(t.budget.used).toBe(0);
+  expect(t.worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('shares completed map samples, waits for a partial retry and drops stale pin replies', async () => {
+  const t = harness();
+  t.point.value = pin;
+  await tick();
+  const reply = (job: RidgeJob, partial = false) => {
+    const { id, width, height, sampleIndex } = job;
+    expect(sampleIndex).toBeDefined();
+    const data = new Uint8ClampedArray(width * height).fill(30);
+    t.receive({ id, partial, image: { width, height, data, sample: { index: sampleIndex!, mps: 0.6 } } });
+  };
+  reply(t.jobs[0]!, true);
+  await tick(30_000);
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  expect(t.jobs).toHaveLength(2);
+  reply(t.jobs[1]!);
+  await tick(200);
+  expect(t.onPoint).toHaveBeenLastCalledWith(0.6);
+  expect(t.jobs).toHaveLength(2);
+  t.point.value = { ...pin, lon: lon(100.45) };
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  await tick(120);
+  expect(t.jobs[2]).toMatchObject({ width: 1, height: 1 });
+  t.frame.value = c;
+  reply(t.jobs[2]!);
+  await tick();
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+  reply(t.jobs[3]!);
+  await tick();
+  expect(t.onPoint).toHaveBeenLastCalledWith(0.6);
+  t.build.value = null;
+  expect(t.onPoint).toHaveBeenLastCalledWith(null);
+});
+
 it('keeps climb on known ground when the upwind terrain stalls', async () => {
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
     const controller = new AbortController();
@@ -148,7 +219,7 @@ it('keeps climb on known ground when the upwind terrain stalls', async () => {
     return controller.signal;
   });
   onTestFinished(() => timeout.mockRestore());
-  const t = await golden(true);
+  const t = await golden({ stalled: true });
   await vi.waitFor(() => expect(t.sent.some(reply => reply.path.endsWith('/100/368'))).toBe(true));
   await tick(5_000);
   await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
@@ -419,6 +490,7 @@ it('replaces the overlap with unknown dots on failure and clears them on the nex
 
 it('distinguishes a zoomed-out map from a view too large to paint at z9', async () => {
   const t = harness({ zoom: 8 });
+  t.point.value = pin;
   t.camera.aspect = 16 / 9;
   t.camera.half = 12;
   t.camera.zoom = 9;
