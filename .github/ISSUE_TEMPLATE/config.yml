@@ -3,3 +3,6 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/avlayers/av-layers/blob/main/SECURITY.md
     about: Report active security vulnerabilities or leaked secrets privately.
+  - name: No GitHub account
+    url: https://www.windmark.app/
+    about: Email contact@windmark.app with bug reports, forecast issues, or questions.
