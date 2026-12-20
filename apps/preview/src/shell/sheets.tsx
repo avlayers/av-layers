@@ -18,7 +18,7 @@ import type { PreviewStore } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
-import { fieldChoice } from './field-dock';
+import { fieldChoice, useFieldIntent } from './field-dock';
 import { Help } from './help';
 import '../ui/key.css';
 import '../features/controls/key.css';
@@ -105,7 +105,7 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
-  const shown = fieldOf(intent.requestedLayer ?? null);
+  const shown = fieldOf(intent.requestedLayer ?? null), fields = useFieldIntent();
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
   return (
@@ -116,8 +116,8 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
           return (
             <button key={field} type="button" class="layers-tile" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
               aria-description={note} aria-keyshortcuts={record.shortcut} title={record.detail(forecast.build)} disabled={disabled}
-              onPointerEnter={event => { if (event.pointerType !== 'touch') prepare?.(); }}
-              onClick={() => { if (selected) onKey(); else { choose(); onClose(); } }}>
+              onPointerEnter={event => fields.enter(event, prepare)} onPointerLeave={fields.cancel}
+              onClick={() => { if (selected) onKey(); else { choose(); onClose(); } fields.cancel(); }}>
               <span class="layers-tile-head">
                 <Glyph id={field === 'star-rating' ? 'star' : record.glyph!} width={18} height={18} />
                 <span class="layers-tile-title">{record.title}</span>

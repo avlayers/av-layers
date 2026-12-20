@@ -15,6 +15,8 @@ export interface MosaicViewRequest {
   bounds: GeographicBounds;
   metresPerPixel: number;
   priority: RequestPriority;
+  /** A Field hover or press takes the next background slot. */
+  preferBackground?: boolean;
   signal: AbortSignal;
   /** Above 1, loads the pyramid level at least this many times coarser than the one the view would load, or the coarsest above it. */
   coarsen?: number;
@@ -231,7 +233,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     if (!native || !fine || !grid) return 'unavailable';
     request.signal.throwIfAborted();
     const root = frameRoot(this.options.baseUrl, manifest, frame);
-    const transport = new WindTransport(this.options.cache, this.budget, this.options, request.priority);
+    const transport = new WindTransport(this.options.cache, this.budget, this.options, request.priority, request.preferBackground);
     let layout: Awaited<ReturnType<typeof loadWindFrame>>;
     try { layout = await loadWindFrame(transport, this.options.cache, { root, frame, buildId: manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal: request.signal }); }
     catch (error) {

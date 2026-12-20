@@ -18,6 +18,8 @@ export type RequestPriority = 'foreground' | 'background';
 export interface ForecastRequestSpec {
   url: string;
   priority: RequestPriority;
+  /** Start before other queued background reads, within the same limits. */
+  preferBackground?: boolean;
   kind: 'raster' | 'wind' | 'json';
   /** Hard ceiling for the response body. */
   maxResponseBytes: number;
@@ -88,8 +90,8 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
         responseLease = options.budget.transfer(spec.responseLease.lease) ?? undefined;
         if (!responseLease) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
       }
-      return schedule(spec.url, { ...spec.init, priority: spec.priority === 'background' ? 'low' : 'high' } as RequestInit,
-        { foreground: spec.priority === 'foreground', maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
+      return schedule(spec.url, { ...spec.init },
+        { foreground: spec.priority === 'foreground', preferBackground: spec.preferBackground, maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
     }
   };
 }
@@ -148,7 +150,7 @@ function createScheduler(options: SchedulerOptions) {
     }
   }
 
-  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, spec?: { foreground: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
+  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit & { priority?: string } | undefined, spec?: { foreground: boolean; preferBackground?: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
     const signal = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
     let settleResponse!: () => void, resolveResponse!: (value: Response) => void, rejectResponse!: (reason: unknown) => void;
     const settled = new Promise<void>(resolve => { settleResponse = resolve; });
@@ -157,7 +159,7 @@ function createScheduler(options: SchedulerOptions) {
     const bodyLimit = spec ? spec.maxResponseBytes : maxInFlightBytes;
     const exact = spec?.exactResponseBytes;
     const taskReserve = spec ? Math.min(spec.responseLease?.bytes ?? exact ?? spec.initialReserveBytes ?? INITIAL_RESERVE_BYTES, bodyLimit) : options.budget ? 1024 : HEADER_RESERVE_BYTES;
-    let foreground = spec?.foreground ?? (init as RequestInit & { priority?: string } | undefined)?.priority !== 'low';
+    let foreground = spec?.foreground ?? init?.priority !== 'low';
     let started = false, finished = false, delivered = false, heldBytes = 0, backgroundHeld = false;
     let lease: PreparationLease | null = spec?.responseLease ?? null;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -230,7 +232,9 @@ function createScheduler(options: SchedulerOptions) {
       charge(taskReserve);
       void (async () => {
         try {
-          const fetched = await fetchImpl(input, { ...init, signal: controller.signal });
+          const request = { ...init, signal: controller.signal };
+          if (spec) request.priority = foreground ? 'high' : 'low';
+          const fetched = await fetchImpl(input, request);
           if (controller.signal.aborted) {
             await fetched.body?.cancel(controller.signal.reason).catch(() => {});
             finish(); return;
@@ -358,7 +362,7 @@ function createScheduler(options: SchedulerOptions) {
       }
       queued[evict]!.controller.abort(abortError());
     }
-    queued.push(task);
+    if (!foreground && spec?.preferBackground) queued.unshift(task); else queued.push(task);
     pump();
     return {
       response, settled, promote,

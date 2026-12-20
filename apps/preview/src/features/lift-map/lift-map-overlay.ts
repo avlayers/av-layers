@@ -226,6 +226,7 @@ export class LiftMapOverlay implements LiftSurface {
   private horizonLoad: AbortController | null = null;
   private prepareLoad: AbortController | null = null;
   private warmLoad: AbortController | null = null;
+  private fieldLoad: { group: string; controller: AbortController } | null = null;
   /** Build and view whose `otherLayers` were warmed. */
   private othersWarmed = '';
   /** Coarse loads in flight, by frame. */
@@ -291,6 +292,8 @@ export class LiftMapOverlay implements LiftSurface {
     const kind = this.kindFor(layer);
     if (build.expiresAtMs <= Date.now() || !kind) { this.clear(); return; }
     const group = kind.group(layer);
+    // Keep a matching cache fill through resetBuild so the foreground preview joins and promotes it.
+    if (this.fieldLoad && (this.fieldLoad.group !== group || this.build !== build || this.requested?.frame !== frame)) this.cancel('field');
     if (this.build !== build || this.family?.group !== group) this.resetBuild(build, { kind, group, layer });
     const selection = { build, layer, frame };
     this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
@@ -315,7 +318,7 @@ export class LiftMapOverlay implements LiftSurface {
   /** Stops every load and keeps the mosaics, for while another surface takes over or the Field is hidden. */
   hold(): void {
     this.held = true; this.chaining = false;
-    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('field');
     this.requested = this.displayed;
     this.emit();
   }
@@ -324,9 +327,11 @@ export class LiftMapOverlay implements LiftSurface {
     return !this.disposed && build === this.build && this.inFamily(layer) && !!this.mosaicFor(frame);
   }
 
-  prepare(layer: LayerId, frame: string): void {
+  prepare(layer: LayerId, frame: string): void | (() => void) {
     const build = this.build, view = this.view, family = this.family;
-    if (this.disposed || !build || !view || !family || !this.inFamily(layer) || this.mosaicFor(frame) || !mapFrames(build).includes(frame)) return;
+    if (this.disposed || !build || !view || !family) return;
+    if (!this.inFamily(layer)) return this.warmField(build, view, layer, frame);
+    if (this.mosaicFor(frame) || !mapFrames(build).includes(frame)) return;
     this.cancel('prepare');
     const controller = this.prepareLoad = new AbortController();
     void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal: controller.signal }).then(result => {
@@ -387,7 +392,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
     if (!visible) {
-      this.cancel('horizon'); this.cancel('preview'); this.chaining = false;
+      this.cancel('horizon'); this.cancel('preview'); this.cancel('field'); this.chaining = false;
       if (this.warmLoad) { this.cancel('warm'); this.othersWarmed = ''; }
     }
     this.setOpacity(view.opacity);
@@ -434,7 +439,7 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   clear(): void {
-    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('warm');
+    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('field'); this.cancel('warm');
     const mosaics = new Set([...this.retained.values(), ...this.previews.values(), ...this.parkedMosaics(), ...this.stale, ...(this.shown ? [this.shown.mosaic] : []), ...(this.drawn ? [this.drawn.mosaic] : [])]);
     this.retained.clear(); this.previews.clear(); this.parked = []; this.warmed.clear(); this.failed.clear(); this.chaining = false; this.stale = []; this.othersWarmed = '';
     this.requested = this.displayed = this.shown = this.drawn = null;
@@ -477,7 +482,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** Parks the current view's mosaics and takes up `next`'s, restoring a parked view that covers it. */
   private changeView(next: LiftView): void {
-    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('warm');
+    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('warm'); this.cancel('field');
     if (this.view && (this.retained.size || this.previews.size)) this.parked.unshift({ view: this.view, retained: this.retained, previews: this.previews });
     const index = this.parked.findIndex(set => viewCovers(set.view, next)), restored = index < 0 ? null : this.parked.splice(index, 1)[0]!;
     this.view = restored?.view ?? next;
@@ -651,10 +656,12 @@ export class LiftMapOverlay implements LiftSurface {
   private loadCoarseFirst(selection: RasterSelection, view: LiftView, family: Family, detail: AbortSignal): void {
     const { build, frame } = selection;
     if (this.previewLoads.has(frame)) return;
-    const controller = new AbortController();
+    // The selected preview also owns the warmup until detail or a new selection retires it.
+    const controller = this.fieldLoad?.controller ?? new AbortController();
+    this.fieldLoad = null;
     this.previewLoads.set(frame, controller);
     const forget = () => this.previewLoads.get(frame) === controller && this.previewLoads.delete(frame);
-    detail.addEventListener('abort', () => { if (forget()) controller.abort(); }, { once: true });
+    detail.addEventListener('abort', () => { forget(); controller.abort(); }, { once: true });
     void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
       if (!forget() || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result !== 'unavailable') {
@@ -709,15 +716,37 @@ export class LiftMapOverlay implements LiftSurface {
     if (!this.held) { this.warmOthers(); this.warmHorizon(); }
   }
 
+  /** A Field press or hover warms only its first picture, leaving every mosaic to the active group. */
+  private warmField(build: PinnedBuild, view: LiftView, layer: LayerId, frame: string) {
+    if (build.fromDevice || frame !== this.requested?.frame || this.selectedLoad || this.replacementFailed || this.held || !this.visible || !this.drawn || this.drawn.coarse
+      || globalThis.navigator?.onLine === false || constrainedNetwork() || this.unavailable(build, layer)) return;
+    const kind = this.kindFor(layer)!, group = kind.group(layer);
+    if (this.fieldLoad?.group === group) return;
+    this.cancel('field');
+    if (!this.canWarmFields(this.drawn.mosaic.bytes)) return;
+    const controller = new AbortController();
+    const load = this.fieldLoad = { group, controller };
+    const done = () => { if (this.fieldLoad === load) this.fieldLoad = null; };
+    void kind.source.warm({
+      build, layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'background', preferBackground: true, signal: controller.signal
+    }).then(done, done);
+    return () => { if (this.fieldLoad === load) this.cancel('field'); };
+  }
+
+  private canWarmFields(bytes: number): boolean {
+    const { budget, protectedBytes } = this.options;
+    return !budget || budget.canReserve(bytes + (protectedBytes?.() ?? 0), 'background');
+  }
+
   /**
    * Fetches the drawn hour of `otherLayers` into the chunk cache, at the two levels a switch loads, once per build and view,
    * before this view's horizon walk; so a Field switch draws from cache. Not while hidden, or on a constrained network.
    */
   private warmOthers(): void {
-    const build = this.build, view = this.view, drawn = this.drawn, budget = this.options.budget, key = `${build?.manifest.buildId}|${view?.key}`;
+    const build = this.build, view = this.view, drawn = this.drawn, key = `${build?.manifest.buildId}|${view?.key}`;
     if (this.disposed || this.held || !this.visible || !build || !view || !drawn || drawn.coarse || key === this.othersWarmed || constrainedNetwork()) return;
     const layers = (this.options.otherLayers?.() ?? []).filter(layer => !this.unavailable(build, layer));
-    if (!layers.length || (budget && !budget.canReserve(2 * layers.length * drawn.mosaic.bytes + (this.options.protectedBytes?.() ?? 0), 'background'))) return;
+    if (!layers.length || !this.canWarmFields(2 * layers.length * drawn.mosaic.bytes)) return;
     this.othersWarmed = key;
     this.cancel('warm');
     const controller = this.warmLoad = new AbortController(), frame = drawn.selection.frame;
@@ -971,7 +1000,8 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.chaining && !constrainedNetwork()) this.loadPreviews();
   }
 
-  private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview' | 'warm'): void {
+  private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview' | 'warm' | 'field'): void {
+    if (kind === 'field') { this.fieldLoad?.controller.abort(); this.fieldLoad = null; return; }
     if (kind === 'preview') {
       const loads = [...this.previewLoads.values()];
       this.previewLoads.clear();

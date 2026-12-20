@@ -102,6 +102,8 @@ it('prefers queued foreground requests over speculative requests', async () => {
   await response.body!.cancel();
   await Promise.all([prefetch, foreground]);
   expect(fetchImpl.mock.calls.map(call => call[0])).toEqual([url('first'), url('foreground'), url('prefetch')]);
+  expect(fetchImpl.mock.calls[1]![1]).not.toHaveProperty('priority');
+  expect(fetchImpl.mock.calls[2]![1]).toMatchObject(low);
   scheduler.dispose();
 });
 
@@ -359,12 +361,13 @@ it('promotes queued speculative work without a duplicate fetch', async () => {
   const first = deferred<Response>(), fetchImpl = vi.fn<typeof fetch>().mockReturnValueOnce(first.promise).mockImplementation(async () => new Response(null));
   const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 1 });
   const foreground = scheduler.fetch(url('foreground'));
-  const background = scheduler.request(spec('promoted', { priority: 'background', kind: 'raster', maxResponseBytes: 2 * MiB }));
+  const background = scheduler.request(spec('promoted', { priority: 'background', preferBackground: true, kind: 'raster', maxResponseBytes: 2 * MiB }));
   expect(scheduler.stats()).toEqual({ active: 1, queued: 1 });
   background.promote(); background.promote();
   first.resolve(new Response(null));
   await foreground; await background.response;
   expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(fetchImpl.mock.calls[1]![1]).toMatchObject({ priority: 'high' });
   expect(scheduler.stats()).toEqual(idle);
   scheduler.dispose();
   await background.settled;
@@ -455,6 +458,25 @@ it('defaults to twenty background bodies and reserves four starts and four MiB',
     expect(fetchImpl).toHaveBeenCalledTimes(24);
     expect(scheduler.detail()).toMatchObject({ active: 24, queued: 1, bodyBytes: 24 * MiB });
   } finally { await teardown(scheduler, ...handles); }
+});
+
+it('gives intent the next background slot after the foreground gate opens', async () => {
+  const fetchImpl = streamFetch(streams(3));
+  const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 4, maxBackgroundActive: 1 });
+  scheduler.setForegroundPending(1, true);
+  const walk = scheduler.request(spec('walk', { priority: 'background' }));
+  const intent = scheduler.request(spec('intent', { priority: 'background', preferBackground: true }));
+  const selected = scheduler.request(spec('selected'));
+  try {
+    expect(selected.started).toBe(true);
+    expect(intent.started).toBe(false);
+    scheduler.setForegroundPending(2, false);
+    expect(intent.started).toBe(true);
+    expect(walk.started).toBe(false);
+    expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ priority: 'high' });
+    expect(fetchImpl.mock.calls[1]![1]).toMatchObject(low);
+    expect(scheduler.detail()).toMatchObject({ active: 2, backgroundActive: 1, queued: 1 });
+  } finally { await teardown(scheduler, walk, intent, selected); }
 });
 
 it.each(['queued', 'active', 'body'] as const)('promotes the same %s handle and promise without a duplicate transfer', async phase => {

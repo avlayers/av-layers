@@ -247,7 +247,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
       const id = validatedCustomLayer(current, target === 'lift' ? liftLayerFor(ctx.intent().reference) : fieldOf(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target);
-      if (current && frame && id) live.overlay?.prepare(id, frame);
+      if (current && frame && id) return live.overlay?.prepare(id, frame);
     },
     prepareWeatherChannel(channel) {
       const frame = ctx.selectedFrame();
