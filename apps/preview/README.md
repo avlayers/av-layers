@@ -36,6 +36,8 @@ pnpm --filter @av/preview build
   Convergence, Stars, the cloud and rain toggles, and Layers. Layers holds all
   Fields, isobars, convergence lines, wind style and airspace. Choose Dry top
   there or press `L`. Tap the active Field to open its key.
+  Hover and the touch reticle read Ridge net climb from the displayed cell.
+  The cell still reads too strong, lee, inversion or unknown even with hatching off.
   In the Ridge key, **Hazard hatching** starts off. Turn it on to see
   strong wind, lee and inversion patterns. These hazards always suppress climb.
   Unknown dots and launch warnings stay visible.

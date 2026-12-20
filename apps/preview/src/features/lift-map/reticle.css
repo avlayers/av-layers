@@ -30,6 +30,15 @@
   .reticle-field { overflow: hidden; font-weight: 750; }
   .reticle-field:empty, .reticle-wind:empty, .reticle-tag:empty { display: none; }
   .reticle-chip[data-parts="field wind"] .reticle-wind { padding-left: 7px; border-left: 1px solid var(--av-border-inverse); }
+  /* Keep the Ridge rate, wind and height clear of the wind ladder on a narrow phone. */
+  @media (max-width: 520px) {
+    .reticle-chip[data-ridge] {
+      display: grid; grid-template-columns: auto auto; justify-items: center; width: max-content; height: auto; padding-block: 5px; row-gap: 4px;
+    }
+    .reticle-chip[data-ridge] .reticle-field { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto; }
+    .reticle-chip[data-ridge] :is(.readout-chip, .reticle-wind:has(+ .reticle-tag:empty)) { grid-column: 1 / -1; }
+    .reticle-chip[data-ridge][data-parts="field wind"] .reticle-wind { padding-left: 0; border: 0; }
+  }
   .reticle-wind { flex: none; }
   .reticle-tag { flex: none; font-size: 0.66rem; font-weight: 750; opacity: 0.75; }
   .reticle-chip .tier-pill, .map-readout .tier-pill { box-shadow: none; padding: 1px 6px; line-height: 16px; }

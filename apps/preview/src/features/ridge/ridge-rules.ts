@@ -47,6 +47,8 @@ export const HATCH: Readonly<Record<number, readonly [number, number, number, nu
 
 /** One byte per prepared pixel. Clear, 246 climb colours, four hatch pairs and the strong-wind highlight. */
 export const CLIMB_COLOURS = 246, HIGHLIGHT = 255;
+/** The same ramp sample supplies the painted colour and its net climb readout. */
+export const rampIndex = (pixel: number) => Math.round(pixel * 255 / CLIMB_COLOURS);
 export const hatchIndex = (state: RidgeState) => CLIMB_COLOURS + 1 + (state - RidgeState.TooStrong) * 2;
 export type RidgeImage = Pick<ImageData, 'width' | 'height' | 'data'> & {
   /** Net climb at the selected pixel, before the colour ramp rounds and clips it. */
@@ -55,7 +57,7 @@ export type RidgeImage = Pick<ImageData, 'width' | 'height' | 'data'> & {
 
 export function ridgePalette(ramp: Uint8Array, hatches: boolean) {
   const bytes = new Uint8Array(1024), palette = new Uint32Array(bytes.buffer), colours = new Uint32Array(ramp.buffer, ramp.byteOffset, 256);
-  for (let i = 1; i <= CLIMB_COLOURS; i++) palette[i] = colours[Math.round(i * 255 / CLIMB_COLOURS)]!;
+  for (let i = 1; i <= CLIMB_COLOURS; i++) palette[i] = colours[rampIndex(i)]!;
   for (const state of [RidgeState.TooStrong, RidgeState.Lee, RidgeState.Stable, RidgeState.Unknown]) {
     if (state !== RidgeState.Unknown && !hatches) continue;
     const ink = HATCH[state]!, start = hatchIndex(state) * 4;

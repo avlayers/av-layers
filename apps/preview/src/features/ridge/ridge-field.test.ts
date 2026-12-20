@@ -82,7 +82,7 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, layer = true, 
   };
   const budget = createPreparationBudget(128 << 20, { foregroundReserveBytes: 24 << 20 });
   const fetchImpl = vi.fn<typeof fetch>(fetchTerrain), scheduler = createForecastRequestScheduler({ budget, fetchImpl });
-  const request = vi.fn(scheduler.request), onFailed = vi.fn(), onReady = vi.fn<Options['onReady']>();
+  const request = vi.fn(scheduler.request), onFailed = vi.fn(), onReady = vi.fn<Options['onReady']>(), onDisplay = vi.fn<Options['onDisplay']>();
   const release = vi.fn(), dispose = vi.fn(), heights = vi.fn(async () => {});
   const load = vi.fn<ReturnType<Options['wind']>['load']>(async () => 'ready');
   const wind = vi.fn<Options['wind']>(() => ({
@@ -99,14 +99,14 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, layer = true, 
   const ramp = new Uint8Array(1024).fill(255);
   for (let i = 0; i < 12; i++) ramp[4 * i] = i;
   const stop = installRidgeField({
-    map: map as unknown as MapLibreMap, build, frame, active, hatches, preferred, wind, field: { load: field }, onReady, onFailed, point, onPoint,
+    map: map as unknown as MapLibreMap, build, frame, active, hatches, preferred, wind, field: { load: field }, onReady, onFailed, onDisplay, point, onPoint,
     pointFrame: computed(() => matching.value ? frame.value : null),
     services: { preparationBudget: budget, mapSource: { baseUrl: 'https://api.test', request, budget, cache: new WindDataCache(), fetchImpl: scheduler.fetch, coalesceSpans: true } },
     spawn: () => worker as unknown as Worker, ramp, rampTopMps: 5
   });
   onTestFinished(() => { stop(); scheduler.dispose(); });
   return { build, frame, active, hatches, preferred, wind, field, load, heights, release, dispose, onReady, onFailed, budget, fetchImpl, request, point, onPoint,
-    camera, fire, listeners, uploads, addLayer, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
+    camera, fire, listeners, uploads, addLayer, onDisplay, mounted: () => mounted, restyle() { style = true; mounted = false; fire('style.load'); },
     matching, worker, receive, finish, jobs, sent, cancel, stop };
 }
 
@@ -235,6 +235,7 @@ it('warms in Clock order, one image at a time, and swaps cached hours synchronou
   expect(t.jobs).toHaveLength(1);
   const selected = t.finish();
   await tick();
+  expect(t.onDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ frame: b }));
   expect(t.jobs).toHaveLength(2);
   t.preferred.value = [...t.preferred.peek()];
   await tick();
@@ -250,6 +251,7 @@ it('warms in Clock order, one image at a time, and swaps cached hours synchronou
   expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c, a]), expect.any(Number), b);
   t.frame.value = c;
   expect(t.uploads.at(-1)!.image.data[0]).toBe(next);
+  expect(t.onDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ frame: c }));
   expect(t.cancel).toHaveBeenCalledOnce();
   t.finish(); // The cancelled d reply cannot paint or enter the cache.
   t.frame.value = a;
@@ -258,6 +260,7 @@ it('warms in Clock order, one image at a time, and swaps cached hours synchronou
   expect(t.uploads.at(-1)!.image.data[0]).toBe(selected);
   t.frame.value = d;
   expect(t.mounted()).toBe(false);
+  expect(t.onDisplay).toHaveBeenLastCalledWith(null);
   await tick();
   expect(t.jobs).toHaveLength(5);
   expect(t.wind).toHaveBeenLastCalledWith('foreground');
@@ -440,6 +443,7 @@ it('keeps the georeferenced overlap through successive pans until the latest ima
     t.fire('moveend'); await tick();
     expect(t.mounted()).toBe(true);
     expect(t.onReady).toHaveBeenLastCalledWith(new Set(), 1, undefined);
+    expect(t.onDisplay).toHaveBeenLastCalledWith(null);
     expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
   }
   t.finish(t.jobs[1]!); await tick();
@@ -449,6 +453,7 @@ it('keeps the georeferenced overlap through successive pans until the latest ima
   expect(t.addLayer).toHaveBeenCalledOnce();
   expect(t.uploads).toHaveLength(2);
   expect(t.uploads[1]!.image).toBe(first.image);
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(latest);
   expect(t.uploads[1]!.image.data[0]).toBe(latest);
   expect(t.uploads[1]!.coordinates[0]![0]! - first.coordinates[0]![0]!).toBeCloseTo(0.25 * 360 / N10);
   expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
@@ -521,7 +526,9 @@ it('remounts the selected pixels after a delayed or replaced style, without a se
   const t = harness({ style: false });
   await tick(); const image = t.finish(); await tick();
   expect(t.uploads).toHaveLength(0);
+  expect(t.onDisplay).toHaveBeenLastCalledWith(null);
   t.restyle(); t.restyle();
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[0]).toBe(image);
   expect(t.uploads).toHaveLength(2);
   expect(t.uploads.every(upload => upload.image.data[0] === image)).toBe(true);
   expect(t.jobs).toHaveLength(1);
@@ -556,6 +563,7 @@ it('retries a failed worker and partial terrain at 30 s, holding the failure unt
   expect(t.jobs).toHaveLength(2);
   t.finish(undefined, true); await tick();
   expect(t.onReady).toHaveBeenLastCalledWith(new Set(), expect.any(Number), undefined);
+  expect(t.onDisplay.mock.lastCall![0]!.pixels[1]).toBe(hatchIndex(RidgeState.Lee));
   await tick(30_000);
   expect(t.onFailed).toHaveBeenLastCalledWith(true);
   t.finish(); await tick();

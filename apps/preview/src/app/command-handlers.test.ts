@@ -14,7 +14,7 @@ import { createUrlWiring } from './url-wiring';
 import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import type { WindWiring } from './wind-wiring';
 
-vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_MIN_ZOOM: 9 }));
+vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_VISIBLE_ZOOM: 8.5 }));
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();

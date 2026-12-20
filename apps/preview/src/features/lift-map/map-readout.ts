@@ -7,8 +7,11 @@ import { fieldButton } from '../../layers/channels';
 import { glyphHtml, type GlyphId } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
+import { ridgeHtml, type RidgeReading } from '../ridge/ridge-readout';
 import type { NumericReadout } from './lift-map-overlay';
 import type { StarHazards } from '../point/star-hazards';
+
+export type MapReading = NumericReadout | (RidgeReading & Pick<NumericReadout, 'storm'>);
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
@@ -40,6 +43,7 @@ const STAR = glyphHtml('star', { width: 14, height: 14 });
 /** A hatched star cell's hazards as glyphs, or null until they are known. */
 export type HazardLookup = (readout: NumericReadout) => readonly GlyphId[] | null;
 const ROW_GLYPH = { width: 15, height: 15, 'stroke-width': '2.2' } as const, READOUT_GLYPH = { ...ROW_GLYPH, class: 'readout-glyph' };
+const RIDGE_GLYPH = glyphHtml(fieldButton('ridge').glyph!, READOUT_GLYPH);
 /** The map's hazard hatch as a chip, holding the hazards' glyphs once they are known. */
 const hazardBadge = (glyphs: readonly GlyphId[] | null): string =>
   `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, ROW_GLYPH)).join('')}</span>`;
@@ -63,8 +67,9 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * A map reading: dry top behind its `▲` badge (0 where there is no lift), climb on the Windgram's
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
-export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
-  return fieldHtml(readout, units, hazards) + (readout.storm ? stormChip(readout.storm) : '');
+export function readoutHtml(readout: MapReading, units: UnitSystem, hazards?: HazardLookup): string {
+  const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout, units) : fieldHtml(readout, units, hazards);
+  return field + (readout.storm ? stormChip(readout.storm) : '');
 }
 
 /** The storm under the point, in the key's words: a coarse level's maximum names no cell, so it reads `≈ Storm`. */
@@ -106,10 +111,10 @@ function formatValue(value: number, unit: string, units: UnitSystem, digits: num
 }
 
 interface MapReadoutOptions {
-  read(lat: number, lon: number): NumericReadout | null;
+  read(lat: number, lon: number): MapReading | null;
   enabled(): boolean;
   /** The readout's markup. */
-  html(readout: NumericReadout, lat: number, lon: number): string;
+  html(readout: MapReading, lat: number, lon: number): string;
 }
 
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
@@ -149,7 +154,9 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (resized) size = { width: element.offsetWidth, height: element.offsetHeight };
     const { width, height } = size;
     // Flip to the pointer's other side near the right and bottom edges, which clip.
-    const x = pointer.x + OFFSET_PX + width > mapWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
+    // Leave the right rail clear when the whole chip fits to the left of the pointer.
+    const left = pointer.x - OFFSET_PX - width, right = pointer.x + OFFSET_PX;
+    const x = right + width > mapWidth - (left >= 0 ? 64 : 0) ? left : right;
     const y = pointer.y + OFFSET_PX + height > mapHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;
     element.style.transform = `translate(${Math.round(Math.max(0, x))}px, ${Math.round(Math.max(0, y))}px)`;
   };
@@ -157,7 +164,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
   const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
   const onMove = (event: MapMouseEvent) => {
-    if (!mouse) return;
+    if (!mouse || map.isMoving()) return;
     pointer = { lat: event.lngLat.lat, lon: event.lngLat.lng, x: event.point.x, y: event.point.y };
     schedule();
   };

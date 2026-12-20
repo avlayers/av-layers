@@ -15,7 +15,7 @@ import { hoverHtml } from './hover';
 import { HelpSheet, KeySheet, LayersSheet, SettingsSheet } from './sheets';
 import { WindColumn } from './wind-column';
 
-vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_MIN_ZOOM: 9 }));
+vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_VISIBLE_ZOOM: 8.5 }));
 
 type Layers = NonNullable<Parameters<typeof fixtureBuild>[0]>['layers'];
 

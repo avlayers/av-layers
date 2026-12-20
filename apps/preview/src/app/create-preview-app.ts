@@ -30,7 +30,6 @@ import { createClockStars, followClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork, offWifi } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
-import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
@@ -51,6 +50,8 @@ import { layerDepth, layerPop } from './layer-history';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
+import { readRidge, type RidgeDisplay } from '../features/ridge/ridge-readout';
+import { RIDGE_BUILD, RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA } from '../platform/layout';
@@ -177,6 +178,7 @@ export function createPreviewApp(options: {
     const { forecastScheduler, preparationBudget } = services;
     let sites: SitesChannel | null = null;
     let readout: MapReadout | null = null, reticle: MapReticle | null = null;
+    const refreshReadouts = () => { readout?.refresh(); reticle?.refresh(); };
     const wind = live.wind = createWindWiring({
       map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
@@ -184,7 +186,7 @@ export function createPreviewApp(options: {
       sky: () => live.sky,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); readout?.refresh(); },
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); refreshReadouts(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
     // The frames to prepare are ranked again as each overview frame lands, not only when the overlay's own state changes.
@@ -250,7 +252,7 @@ export function createPreviewApp(options: {
         if (fieldDrawn()) convergence.follow(next.displayed);
         cloudLines.follow();
         // The picture under a still pointer may have changed.
-        readout?.refresh(); reticle?.refresh();
+        refreshReadouts();
         if (!overlayUiChanged(view.overlay.value, next)) return;
         const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
         writer.overlay(next);
@@ -293,19 +295,34 @@ export function createPreviewApp(options: {
       budget: preparationBudget,
       // Rain and clouds are channels, not Fields: a rainless hour is no missing Field.
       fields: new FieldMapSource({ ...fieldSource, onFieldMissing: undefined }),
-      onStatus: skyStatus => writer.notices({ skyStatus })
+      onStatus: skyStatus => {
+        writer.notices({ skyStatus });
+        // Rain can bring a storm to a stationary pointer after the Field paints.
+        refreshReadouts();
+      }
     });
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it.
     // The last model's picture, held while the next one loads, reads nothing: its coverage is not the model shown.
     // The rain's storm level joins the reading, from the rain drawn under the point.
+    let ridgeDisplay: RidgeDisplay | null = null;
+    const onRidgeDisplay = (display: RidgeDisplay | null) => { ridgeDisplay = display; refreshReadouts(); };
+    const pending = computed(() => view.forecast.value.pendingModel);
+    ctx.lifecycle.signal.addEventListener('abort', pending.subscribe(refreshReadouts), { once: true });
+    ctx.lifecycle.signal.addEventListener('abort', view.ridgeMps.subscribe(refreshReadouts), { once: true });
+    const readField = (lat: number, lon: number) => {
+      if (!ctx.intent().ridge) return overlay.readAt(lat, lon);
+      if (!ridgeDisplay || pending.peek() || ctx.forecast().expired || ridgeDisplay.build.expiresAtMs <= Date.now()
+        || ridgeDisplay.frame !== ctx.selectedFrame() || map.getZoom() < RIDGE_VISIBLE_ZOOM) return null;
+      return readRidge(ridgeDisplay, lat, lon, ridgePin.peek(), view.ridgeMps.peek());
+    };
     const readShown = (lat: number, lon: number) => {
-      const reading = overlay.readAt(lat, lon);
+      const reading = readField(lat, lon);
       if (reading?.build !== ctx.build()) return null;
       const storm = live.sky?.stormAt(reading.build, reading.frame, lat, lon);
       return storm ? { ...reading, storm } : reading;
     };
-    const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
+    const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, refreshReadouts, ctx.lifecycle.signal);
     /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
     readout = installMapReadout(map, {
@@ -348,7 +365,7 @@ export function createPreviewApp(options: {
         else if (!loading && (ctx.intent().ridge || ridgePin.peek())) {
           loading = true;
           void import('../features/ridge/ridge-install').then(({ installRidge }) => {
-            if (loading && !state.destroyed) live.ridge ??= installRidge(ctx, ridgePin, ops.updatePreparation, markForecastVisible);
+            if (loading && !state.destroyed) live.ridge ??= installRidge(ctx, ridgePin, ops.updatePreparation, markForecastVisible, onRidgeDisplay);
           }, () => {
             if (loading && !state.destroyed) writer.notices({ ridgeFailed: ctx.intent().ridge });
             loading = false;

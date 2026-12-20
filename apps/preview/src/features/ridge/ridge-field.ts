@@ -9,18 +9,19 @@ import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
 import { solarPosition } from '@av/solar';
 import type { Services } from '../../app/services';
 import { SelectionTrace } from '../../platform/trace';
-import { lonNear, MAX_LAT, tileLat, worldY } from '../map/mercator';
+import { lonNear, MAX_LAT, tileLat } from '../map/mercator';
 import { onSettle } from '../map/settle';
 import { contains, viewBounds } from '../raster/overview-geometry';
 import { BudgetedBitmapCache } from '../sky/bitmap-cache';
 import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
 import type { RidgeWind } from './ridge-render';
-import { RIDGE_BUILD, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM } from './ridge-release';
+import { indexAt, pixel, type RidgeDisplay } from './ridge-readout';
+import { RIDGE_BUILD, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
 import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
-const ID = 'av-ridge', MIN = RIDGE_MIN_ZOOM - 0.5, EARTH_M = 40_075_016.686;
+const ID = 'av-ridge', EARTH_M = 40_075_016.686;
 const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
 type Wind = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample' | 'dispose'>;
 interface RidgeFieldOptions {
@@ -38,6 +39,7 @@ interface RidgeFieldOptions {
   readonly field: Pick<FieldMapSource, 'load'>;
   readonly ramp: Uint8Array; readonly rampTopMps: number;
   readonly onFailed: (failed: boolean) => void;
+  readonly onDisplay: (display: RidgeDisplay | null) => void;
   readonly onReady: (ready: Set<string> | null, limit?: number, shown?: string) => void;
   readonly spawn?: () => Worker;
 }
@@ -72,17 +74,6 @@ function lattice(current: Hour, z: number, x: number, y: number): RidgeWind {
 }
 
 type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'>;
-
-function pixel(at: GeoPoint, world: number) {
-  return { x: Math.floor((lonNear(at.lon, 0) + 180) / 360 * world), y: Math.floor(worldY(at.lat, world)) };
-}
-
-function indexAt(view: Crop, at: GeoPoint | null) {
-  if (!at) return;
-  const { x, y } = pixel(at, view.worldSize);
-  const col = (x - view.left + view.worldSize) % view.worldSize, row = y - view.top;
-  if (col < view.width && row >= 0 && row < view.height) return row * view.width + col;
-}
 
 /** Clip the same terrain and weather calculation to one pixel when no prepared image holds its reading. */
 function pointCrop(at: GeoPoint, zoom: number): Crop {
@@ -242,18 +233,6 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     trace.clear();
     try { removeStyle(map, [ID], [ID]); } catch { /* between styles */ }
   };
-  const show = () => {
-    if (!painted || painted.view !== crop.peek() || painted.build.expiresAtMs <= Date.now()) return;
-    const { build, frame, view: { coordinates }, image } = painted;
-    try {
-      if (!map.getSource(ID)) {
-        map.addSource(ID, { type: 'image', coordinates });
-        map.addLayer({ id: ID, type: 'raster', source: ID, minzoom: MIN, paint: { 'raster-fade-duration': 0 } }, ridgeBeforeId(map));
-      }
-      map.getSource<ImageSource>(ID)!.updateImage({ image, coordinates });
-      trace.mark('av:uploaded', { build, frame, layer: 'ridge' });
-    } catch { /* style.load retries */ }
-  };
 
   const stopView = effect(() => {
     if (!options.active.value) return;
@@ -283,6 +262,21 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     const ready = signal<string | null>(null);
     const current = signal<Selected | null>(null);
     let image = painted?.image;
+    const show = () => {
+      const selected = current.peek();
+      if (!selected || !image || expired()) return;
+      const { frame } = selected, { coordinates } = view;
+      try {
+        if (!map.getSource(ID)) {
+          map.addSource(ID, { type: 'image', coordinates });
+          map.addLayer({ id: ID, type: 'raster', source: ID, minzoom: RIDGE_VISIBLE_ZOOM, paint: { 'raster-fade-duration': 0 } }, ridgeBeforeId(map));
+        }
+        map.getSource<ImageSource>(ID)!.updateImage({ image, coordinates });
+        trace.mark('av:uploaded', { build, frame, layer: 'ridge' });
+      } catch { options.onDisplay(null); return; } // style.load retries
+      options.onDisplay({ build, frame, view, pixels: selected.image.data });
+    };
+    map.on('style.load', show);
     const draw = effect(() => {
       const selected = current.value;
       if (!selected) {
@@ -295,6 +289,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       colourRidge(selected.image.data, colours, image.data);
       painted = { build, frame: selected.frame, view, colours, image };
       show();
+      return () => options.onDisplay(null);
     });
     const report = (capacity = 1) => untracked(() => {
       const frames = new Set(cache.keys()), shown = ready.peek();
@@ -353,13 +348,13 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       return () => abort.abort();
     });
     return () => {
+      map.off('style.load', show);
       if (current.peek() && !ready.peek()) hide();
       warm(); stopPoint(); options.onPoint(null); select(); draw(); cache.clear(); trace.clear(); options.onFailed(false); options.onReady(null);
     };
   });
-  map.on('style.load', show);
   map.on('idle', idle);
-  return () => { stopView(); stop(); hide(); endWorker(); map.off('style.load', show); map.off('idle', idle); };
+  return () => { stopView(); stop(); hide(); endWorker(); map.off('idle', idle); };
 }
 
 function unknown({ width, height }: RasterCrop) {

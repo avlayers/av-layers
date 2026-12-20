@@ -152,6 +152,11 @@ direction more than 10° from the sweep reads unknown.
 - **Hazard hatching** starts off. The switch controls strong wind, lee and
   inversion patterns. Their exclusions, unknown dots and launch warnings
   remain active. The key follows the switch.
+- **Hover and touch reticle.** Read the selected hour's indexed cell at the
+  pointer or ring. Net climb uses the painted ramp sample, with a lower
+  bound at the last colour. The open pin shares its unrounded climb in
+  its own cell. Clear cells show a dash. Hazard and unknown cells keep
+  their labels with hatching off.
 - **Key:** the ramp, the hatch swatches labelled `too strong ≥ 36 km/h · gust 44`,
   `lee`, `inversion` and `unknown`, and `50 m AGL · sink 1 m/s`, in the
   pilot's units; `Ridge` and `inversion` open their `ⓘ` terms, following the [UI text](../../AGENTS.md#ui-text)
