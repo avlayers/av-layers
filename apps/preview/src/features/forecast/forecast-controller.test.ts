@@ -349,18 +349,51 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
+  it('checks the device after preparing a launch and after a delayed poll', async () => {
+    const { api, catalog, latest } = createMockApi();
+    const expiry = BASE_MS + 3_600_000, a = makeBuild('gfs', 'a');
+    const b = { ...makeBuild('gfs', 'b'), activation: [1, 3] as [number, number], rolledBackFrom: ['a'] };
+    let disk: Decision[] = [['a', expiry, 'gfs', [1, 3], 'b'], ['b', expiry, 'gfs', [1, 3], 'b']];
+    const readWithdrawals = vi.fn(async () => disk);
+    const preparing = deferred<void>(), finish = deferred<'ok'>();
+    const ctrl = createForecastController({
+      api, readWithdrawals, prepareBuild: () => { preparing.resolve(); return finish.promise; }
+    });
+    catalog.mockResolvedValueOnce([]);
+    await ctrl.checkNewRun();
+    latest.mockResolvedValueOnce(b).mockResolvedValueOnce(a);
+    const loading = ctrl.load({ model: 'gfs' });
+    await preparing.promise;
+    disk = [['b', expiry, 'gfs', [1, 4], 'a'], ['a', expiry, 'gfs', [1, 4], 'a']];
+    finish.resolve('ok');
+    expect(await loading).toBe(false);
+    expect(readWithdrawals).toHaveBeenCalledTimes(2);
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'withdrawn' });
+    expect(await ctrl.retry()).toBe(true);
+    const answer = deferred<CatalogModelEntry[]>();
+    catalog.mockReturnValueOnce(answer.promise);
+    const poll = ctrl.checkNewRun();
+    disk = [['a', expiry, 'gfs', [1, 5], 'b'], ['b', expiry, 'gfs', [1, 5], 'b']];
+    answer.resolve([{ model: 'gfs', available: true, latestBuildId: 'a', rolledBackFrom: ['b'], activation: [1, 4] }]);
+    await poll;
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'withdrawn', build: a });
+    ctrl.dispose();
+  });
+
   it('keeps a restored launch over a late device snapshot, then rejects a stale latest after a newer withdrawal', async () => {
     const { api, catalog, latest } = createMockApi();
     const stored = deferred<Decision[]>(), expiry = BASE_MS + 3_600_000;
-    const ctrl = createForecastController({ api, readWithdrawals: () => stored.promise });
+    const readWithdrawals = vi.fn<() => Promise<Decision[]>>().mockReturnValueOnce(stored.promise).mockResolvedValue([]);
+    const ctrl = createForecastController({ api, readWithdrawals });
     const a = makeBuild('gfs', 'a'), b = { ...makeBuild('gfs', 'b'), activation: [1, 3] as [number, number], rolledBackFrom: ['a'] };
     const row = { model: 'gfs', available: true, latestBuildId: 'a', rolledBackFrom: ['b'] };
     catalog.mockResolvedValueOnce([{ ...row, activation: [1, 2] }]).mockResolvedValueOnce([{ ...row, activation: [1, 4] }]);
     latest.mockResolvedValueOnce(b).mockResolvedValueOnce(b).mockResolvedValueOnce(a);
-    await ctrl.checkNewRun();
+    const poll = ctrl.checkNewRun();
+    await vi.advanceTimersByTimeAsync(0);
     expect(await ctrl.load({ model: 'gfs' })).toBe(true);
     stored.resolve([['b', expiry, 'gfs', [1, 2], 'a'], ['a', expiry, 'gfs', [1, 2], 'a']]);
-    await vi.advanceTimersByTimeAsync(0);
+    await poll;
     expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: b });
     expect(ctrl.withdrawn.get('a')).toBe('b');
     await ctrl.checkNewRun();

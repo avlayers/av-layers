@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
+import type { Decision } from '@av/client/rollback';
 import { renderedFrames } from '@av/contracts/publication';
 import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
 import { createForecastSession } from './forecast-session';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), deviceWithdrawals: vi.fn<() => Promise<Decision[]> | undefined>() }));
+vi.mock('../packs/pack-flag', () => ({ deviceWithdrawals: mocks.deviceWithdrawals }));
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
   return { ...actual, resolveAutoBuild: mocks.resolveAutoBuild };
@@ -869,10 +871,46 @@ describe('Auto discovery across a rollback', () => {
     const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
     mocks.resolveAutoBuild.mockReset().mockImplementation(resolveAutoBuild);
   });
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.useRealTimers(); mocks.deviceWithdrawals.mockReset(); });
+
+  const a = replacement.manifest.buildId, b = stale.manifest.buildId;
+  const b3 = { ...stale, rolledBackFrom: [a], activation: [1, 3] as [number, number] };
+  const stored = (id: string, previous: string, seq: number): Decision[] => [
+    [id, stale.expiresAtMs, 'gfs', [1, seq], id], [previous, stale.expiresAtMs, 'gfs', [1, seq], id]
+  ];
+
+  it.each(['latest', 'update', 'auto'])('rejects a delayed %s after another tab withdraws it', async mode => {
+    const test = harness(), ready = deferred(), resume = deferred();
+    let disk = stored(b, a, 3);
+    if (mode === 'update') {
+      test.latest.mockResolvedValueOnce(replacement);
+      await test.session.load('gfs');
+    }
+    mocks.deviceWithdrawals.mockClear().mockImplementation(async () => disk);
+    if (mode === 'auto') {
+      test.catalog.mockResolvedValueOnce([{ ...row, latestBuildId: b }]);
+      test.latest.mockResolvedValueOnce(b3);
+      const sample = test.sample.getMockImplementation()!;
+      test.sample.mockImplementationOnce(async (...args) => { ready.resolve(); await resume.promise; return sample(...args); });
+    } else test.latest.mockImplementationOnce(async () => { ready.resolve(); await resume.promise; return b3; });
+    const load = mode === 'update' ? test.session.updateRun() : test.session.load(mode === 'auto' ? 'auto' : 'gfs');
+    await ready.promise;
+    disk = stored(a, b, 4);
+    resume.resolve();
+    await load;
+    expect(test.session.build).toBe(mode === 'update' ? replacement : null);
+    expect(mocks.deviceWithdrawals).toHaveBeenCalledTimes(mode === 'auto' ? 2 : 1);
+    if (mode === 'latest') {
+      test.setRun(b);
+      test.run.mockResolvedValueOnce({ ...stale, fromDevice: true }).mockResolvedValueOnce(stale);
+      expect(await test.session.load('gfs')).toBe(false);
+      expect(await test.session.load('gfs')).toBe(true);
+      expect(test.session.build).toBe(stale);
+    }
+    test.session.dispose();
+  });
 
   it('keeps the newest rollback across Auto handoff, fixed selection and Update', async () => {
-    const b3 = { ...stale, rolledBackFrom: [replacement.manifest.buildId], activation: [1, 3] as [number, number] };
     const a2 = { ...rollback, activation: [1, 2] as [number, number] };
     const latest = { model: 'gfs', result: Promise.resolve(b3) };
     const test = harness({ model: 'auto', result: Promise.resolve([a2]), latest, controller: new AbortController() });

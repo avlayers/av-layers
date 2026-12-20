@@ -157,9 +157,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function withdrawn({ manifest }: PinnedBuild): boolean {
     return api.rollbacks.isWithdrawn(manifest.model, manifest.buildId);
   }
-  function withDevice<T>(request: Promise<T>) {
-    const stored = deviceWithdrawals(() => import('../packs/held-parent'))?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
-    return stored ? Promise.all([request, stored]).then(([result]) => result) : request;
+  // Another tab can commit a newer rollback while the network or Auto probe is pending.
+  function readDevice() {
+    return deviceWithdrawals(() => import('../packs/held-parent'))?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
   }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
   function cacheBuild(fetched: PinnedBuild, expectedBuildId?: string): void {
@@ -197,7 +197,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       // A stalled request holds the attempts until its own timeout and retry.
       catalogAbort?.abort(); catalogAbort = new AbortController();
       const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
-      const pending: Promise<CatalogModelEntry[]> = withDevice(source).then(models => {
+      const pending: Promise<CatalogModelEntry[]> = source.finally(readDevice).then(models => {
         if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
         return models;
       }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
@@ -329,6 +329,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
+      if (next && (switchCatalog || next.build !== build) && !request.signal.aborted) await readDevice();
       if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
       // A poll can withdraw a candidate during its probe. Panning keeps the open run.
       if (next && ((!switchCatalog && next.build === build) || !withdrawn(next.build))) {
@@ -441,7 +442,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const handed = takeHandoff(model, run ?? undefined) as Promise<PinnedBuild> | null;
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
-      const next = await withDevice(handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
+      const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal })).finally(readDevice);
       answered = true;
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
       if ((!run || next.fromDevice) && withdrawn(next)) throw new Error('Run unavailable');
@@ -482,7 +483,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const request = poll = new AbortController();
     lastRunCheck = now;
     try {
-      const models = await withDevice(api.catalog({ signal: request.signal }));
+      const models = await api.catalog({ signal: request.signal }).finally(readDevice);
       if (request !== poll || build !== current || updating) return false;
       catalog = models;
       const entry = catalog.find(model => model.model === current.manifest.model);
@@ -503,7 +504,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoAbort?.abort(); loadAbort?.abort();
     const request = new AbortController(); loadAbort = request;
     try {
-      const next = await withDevice(api.latest(model, { signal: request.signal }));
+      const next = await api.latest(model, { signal: request.signal }).finally(readDevice);
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
       // The latest pointer can lag the catalog, or answer from the device offline: keep the run on screen.
       if (withdrawn(next) || !laterBuild(next, shown)) return true;

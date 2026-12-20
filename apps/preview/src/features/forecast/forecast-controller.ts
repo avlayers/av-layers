@@ -181,17 +181,19 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     return e && (!e.latestBuildId || !withdrawn.has(e.latestBuildId)) ? catalogUpdate(e, target.manifest) : null;
   }
 
+  function readDevice(signal: AbortSignal) {
+    if (signal.aborted || destroyed) return;
+    return readWithdrawals?.()?.then(ids => {
+      if (ids && !signal.aborted && !destroyed) api.rollbacks.merge(ids, now());
+    }).catch(() => undefined);
+  }
+
   function readCatalog(forPoll: boolean): Promise<CatalogModelEntry[]> {
     if (sharedCatalog && catalogAbort) return sharedCatalog;
     catalogAbort?.abort();
     const ac = catalogAbort = new AbortController();
     if (forPoll) catalogInUse = false;
-    const stored = readWithdrawals?.()?.then(ids => {
-      if (!ids || ac.signal.aborted || destroyed) return;
-      api.rollbacks.merge(ids, now());
-      syncWithdrawal();
-    }).catch(() => undefined);
-    const pending = api.catalog({ signal: ac.signal }).then(entries => {
+    const pending = api.catalog({ signal: ac.signal }).finally(() => readDevice(ac.signal)).then(entries => {
       if (ac.signal.aborted || destroyed) return entries;
       catalogModels = entries;
       for (const e of entries) {
@@ -204,12 +206,11 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (!entries.some(r => r.available) && sharedCatalog === pending) sharedCatalog = null;
       return entries;
     }, (error: unknown) => {
-      if (!ac.signal.aborted && sharedCatalog === pending) sharedCatalog = null;
+      if (!ac.signal.aborted && sharedCatalog === pending) { sharedCatalog = null; syncWithdrawal(); }
       throw error;
-    });
+    }).finally(() => { if (catalogAbort === ac) catalogAbort = null; });
     pending.catch(() => undefined);
     sharedCatalog = pending;
-    void Promise.allSettled([stored, pending]).then(() => { if (catalogAbort === ac) catalogAbort = null; });
     return pending;
   }
 
@@ -341,8 +342,9 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         if (stale()) return false;
         if (prep === 'outside') return failOutside();
         if (prep !== 'ok') return failLoad(prep.error);
-        if (!checkCandidate(nextBuild)) return false;
       }
+      await readDevice(request.signal);
+      if (stale() || !checkCandidate(nextBuild)) return false;
 
       lastFailed = null; activeReplacing = undefined;
       const notice = fallbackModel === nextBuild.manifest.model ? (fallbackModel = null, `Linked ${modelDisplayName(nextBuild.manifest.model)} run expired — showing latest`) : null;
