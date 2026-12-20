@@ -14,6 +14,7 @@ import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
+import { PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
 import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
@@ -216,7 +217,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
       if (document.activeElement?.closest('#point-cue')) el.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
     }) : undefined;
   }, [cueAt, cueKey, cueOpen]);
-  const launchHref = pointLaunchHref(point, forecast, intent);
+  const launchHref = open && place && !canRename ? pointLaunchHref(point, forecast, intent) : null;
   const seriesBuild = point.seriesBuild ?? forecast.build;
   const ambientDayKey = open && !failed && !outside && validMs !== null ? zoneDateKey(validMs, forecast.timeZone) : '';
   const ambient = useMemo(() => ambientDayKey
@@ -294,25 +295,23 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
         {back && destination ? (
           <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
         ) : null}
-        {place ? (
-          <div class="point-summary-title">
+        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} size={34} /></span>}
+        <div class="point-summary-title">
+          {place ? (
             <span class="point-summary-name">
-              {!canRename && !glide ? <Glyph id="launch" class="point-launch" width={15} height={15} /> : null}
               {canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
                 : launchHref ? (
-                  <a class="point-place-edit" href={launchHref} target="_blank" rel="noopener" title={place} aria-label={`${place}, open launch page`}>
+                  <a class="point-place-edit" target="_blank" rel="noopener" href={actionsOff ? undefined : launchHref}
+                    role={actionsOff ? 'link' : undefined} tabIndex={actionsOff ? 0 : undefined} aria-disabled={actionsOff ? 'true' : undefined}
+                    title={actionsOff ?? place} aria-label={`${place}, open launch page`} onClick={actionsOff ? event => event.preventDefault() : undefined}>
                     <span class="point-summary-place">{place}</span>
                     <Glyph id="external" class="point-launch" width={11} height={11} />
                   </a>
                 ) : <span class="point-summary-place" title={place}>{place}</span>}
             </span>
-            {elevation === null ? null : (
-              <span class="point-summary-elev">{ground}</span>
-            )}
-          </div>
-        ) : elevation === null ? null : (
-          <span class="point-summary-elev" data-lead="">{ground}</span>
-        )}
+          ) : validMs !== null ? <strong>{cardHour(validMs, forecast.timeZone)}</strong> : null}
+          {elevation !== null && <span class="point-summary-elev">{ground}</span>}
+        </div>
         <span class="point-head-tools">
           {glide && (
             <button type="button" class="point-close" data-point-action="glide" aria-label="Glide" title="Glide from here" onClick={glide}>
@@ -380,12 +379,6 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           </div>
         )}
         <div class="point-actions">
-          {open && place && !canRename && launchHref && (
-            <a class="point-action point-launch-page" href={actionsOff ? undefined : launchHref}
-              role={actionsOff ? 'link' : undefined} tabIndex={actionsOff ? 0 : undefined}
-              aria-disabled={actionsOff ? 'true' : undefined} aria-label={`Launch page for ${place}`}
-              title={actionsOff ?? undefined} onClick={actionsOff ? event => event.preventDefault() : undefined}>Launch page</a>
-          )}
           {POINT_ACTIONS.filter(action => !action.inMenu && !action.icon).map(actionButton)}
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>

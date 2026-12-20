@@ -14,7 +14,6 @@ import {
 import { renderedFrames } from '@av/contracts/publication';
 import {
   classifyParagliderWind,
-  compassPoint,
   displayedGustSpeed,
   displayedWindSpeed,
   windSpeedUnitLabel
@@ -22,14 +21,12 @@ import {
 import { ALOFT_M, GUST_OFF_KMH, leeSide, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { localTimeFromMs } from '../timeline/day-scale';
 import {
-  compactWindHeight,
   windStopLabel,
-  windStopsFor,
-  windStopValue,
   type WindHeight,
   type WindReference
 } from '../wind/wind-model';
-import { cardHour, gustWindowLabel, roseFit } from './point-widgets';
+import { pointWeather, type Weather } from './point-weather';
+import { gustWindowLabel } from './point-widgets';
 import { HAZARD_SWATCH, windCurveColor, windSwatch, type Swatch } from './tier-colours';
 
 const DAY_FIRST_HOUR = 6;
@@ -48,14 +45,6 @@ interface GradientStop {
   readonly color: string;
 }
 
-interface WindRungOption {
-  readonly height: WindHeight;
-  readonly shortLabel: string;
-  readonly ariaLabel: string;
-  readonly active: boolean;
-  readonly belowTerrain?: boolean;
-}
-
 export interface PointWindCell {
   readonly id: string;
   readonly validMs: number;
@@ -64,6 +53,7 @@ export interface PointWindCell {
   readonly hourLabel: string;
   readonly showHourLabel: boolean;
   readonly night: boolean;
+  readonly weather: Weather;
   readonly selected: boolean;
   readonly sfcFlowDeg: number | null;
   readonly sfcStatus: WindCellStatus;
@@ -79,7 +69,7 @@ export interface PointWindCell {
   readonly skyText: string;
   readonly skySwatch: Swatch | null;
   readonly skyHazard: boolean;
-  readonly ariaLabel: string;
+  readonly windAlert: string;
   readonly sfcMps: number | null;
   readonly sfcFromDeg: number | null;
   readonly gustMps: number | null;
@@ -90,8 +80,6 @@ export interface PointWindCell {
 }
 
 interface PointWindRibbonSeriesModel {
-  readonly dayKey: string;
-  readonly timeZone: string;
   readonly surfaceMode: boolean;
   readonly thinHours: boolean;
   readonly levelWord: string;
@@ -102,12 +90,11 @@ interface PointWindRibbonSeriesModel {
   readonly centers: readonly number[];
   readonly scaleTop: number;
   readonly baselineY: number;
-  readonly rungs: readonly WindRungOption[];
+  readonly groundM: number | null;
   readonly hiSegments: readonly SmoothWaveSegment[];
   readonly loSegments: readonly SmoothWaveSegment[];
   readonly hiStops: readonly GradientStop[];
   readonly loStops: readonly GradientStop[];
-  readonly nightBands: readonly { readonly x: number; readonly width: number }[];
   readonly plotWidth: number;
   readonly plotHeight: number;
 }
@@ -118,7 +105,6 @@ interface PointWindRibbonModel extends PointWindRibbonSeriesModel {
   readonly selectedIndex: number;
   readonly afterEnd: boolean;
   readonly sliderNow: number;
-  readonly sliderText: string;
   readonly playhead: { readonly x: number; readonly y: number | null } | null;
 }
 
@@ -129,7 +115,7 @@ interface AmbientHorizonSeries {
   readonly gustSegments: readonly SmoothWaveSegment[];
   readonly sfcStops: readonly GradientStop[];
   readonly gustStops: readonly GradientStop[];
-  readonly points: readonly { readonly id: string; readonly validMs: number; readonly stepMs: number; readonly x: number; readonly y: number | null }[];
+  readonly points: readonly { readonly id: string; readonly validMs: number; readonly x: number; readonly y: number | null }[];
 }
 
 interface PointWindSeriesInput {
@@ -147,6 +133,7 @@ interface PointWindSeriesInput {
 }
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
+const swatch = (speed: number | null, hazard: boolean) => hazard && speed !== null ? HAZARD_SWATCH : windSwatch(speed);
 const formatSpd = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 const formatGst = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedGustSpeed(mps, units) ?? '–');
 const yAtMps = (mps: number, scaleTop: number, baselineY: number, plotHeight: number): number =>
@@ -217,11 +204,9 @@ function buildDualWave(
 ) {
   const totalWeight = items.reduce((s, c) => s + c.weight, 0);
   let cursor = 0, peakMps = MIN_SCALE_MPS;
-  const spans: { left: number; width: number }[] = [];
   const centers = items.map(c => {
     const left = (cursor / totalWeight) * plotWidth, width = (c.weight / totalWeight) * plotWidth;
     cursor += c.weight;
-    spans.push({ left, width });
     if (c.hi !== null && c.hi > peakMps) peakMps = c.hi;
     if (c.lo !== null && c.lo > peakMps) peakMps = c.lo;
     return left + width / 2;
@@ -238,7 +223,7 @@ function buildDualWave(
     color: windCurveColor(val, haz)
   });
   return {
-    spans, centers, scaleTop, baselineY,
+    centers, scaleTop, baselineY,
     hiSegments: buildSmoothSegments(hiPts, baselineY),
     loSegments: buildSmoothSegments(loPts, baselineY),
     hiStops: items.flatMap((c, i) => c.hi === null ? [] : [stopAt(i, c.hi, c.hiHaz)]),
@@ -266,15 +251,11 @@ function resolveGroundAndAloft(
 }
 
 function matchFrameIndex(
-  items: readonly { readonly id: string; readonly validMs: number; readonly stepMs: number }[],
+  items: readonly { readonly id: string; readonly validMs: number }[],
   selectedFrameId: string | null | undefined,
   selectedMs: number | null
 ): number {
-  const byId = selectedFrameId ? items.findIndex(c => c.id === selectedFrameId) : -1;
-  if (byId >= 0 || selectedMs === null || !Number.isFinite(selectedMs)) return byId;
-  let bestDist = Infinity, bestIdx = -1;
-  items.forEach((c, idx) => { const d = Math.abs(c.validMs - selectedMs); if (d < bestDist) { bestDist = d; bestIdx = idx; } });
-  return bestIdx >= 0 && bestDist <= items[bestIdx]!.stepMs * 0.6 ? bestIdx : -1;
+  return items.findIndex(c => selectedMs !== null ? c.validMs === selectedMs : c.id === selectedFrameId);
 }
 
 function surfaceHazards(
@@ -288,7 +269,7 @@ function surfaceHazards(
   const tail = sfcDeg !== null && sfcMps !== null && tailWind(siteObj, { mps: sfcMps, fromDeg: sfcDeg });
   const sfcHazard = sfcMps !== null && (sfcMps >= STRONG_MPS || tail || lee);
   const gustHazard = gstMps !== null && ((launchGustKmh != null && launchGustKmh >= GUST_OFF_KMH) || sfcHazard);
-  return { tail, sfcHazard, gustHazard };
+  return { windAlert: lee ? ', lee' : tail ? ', tailwind' : '', sfcHazard, gustHazard };
 }
 
 function selectDayFrames(build: PinnedBuild, dayKey: string, timeZone: string, day: ReturnType<typeof siteDay> | null) {
@@ -307,50 +288,6 @@ function selectDayFrames(build: PinnedBuild, dayKey: string, timeZone: string, d
     while (last < sameDay.length - 1 && day.daylight(sameDay[last + 1]!.validMs)) last++;
   }
   return sameDay.slice(first, last + 1);
-}
-
-/** Picks 4 condensed vertical rungs (`TOL`, high numeric, low numeric, `SFC`) adapting to any active numeric `windHeight`. */
-export function buildWindRungs(
-  windHeight: WindHeight,
-  reference: WindReference,
-  units: UnitSystem,
-  groundM: number | null
-): readonly WindRungOption[] {
-  const stops = windStopsFor(reference);
-  let lowNum = 250, highNum = 750;
-  if (reference === 'msl') {
-    const base = groundM !== null && Number.isFinite(groundM) ? groundM : 0;
-    const above = stops.filter(s => s > base);
-    if (above.length >= 2) {
-      lowNum = above.find(s => s >= base + 250) ?? above[0]!;
-      highNum = above.find(s => s >= lowNum + 500) ?? above.at(-1)!;
-      if (highNum === lowNum) lowNum = above[0]!;
-    } else if (above.length === 1) {
-      highNum = above[0]!;
-      lowNum = stops[Math.max(0, stops.indexOf(highNum) - 1)]!;
-    } else {
-      lowNum = stops.at(-2)!;
-      highNum = stops.at(-1)!;
-    }
-  }
-  if (typeof windHeight === 'number' && windHeight !== lowNum && windHeight !== highNum) {
-    if (Math.abs(windHeight - highNum) <= Math.abs(windHeight - lowNum)) highNum = windHeight;
-    else lowNum = windHeight;
-    if (lowNum > highNum) [lowNum, highNum] = [highNum, lowNum];
-  }
-  const unitText = units === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
-  return (['lift', highNum, lowNum, 'surface'] as const).map((h): WindRungOption => {
-    const below = reference === 'msl' && typeof h === 'number' && groundM !== null && Number.isFinite(groundM) && h <= groundM;
-    const val = typeof h === 'number' ? windStopValue(h, units) : 0;
-    return {
-      height: h,
-      shortLabel: typeof h === 'number' && val >= 10_000 ? `${Math.round(val / 1000)}k` : compactWindHeight(h, units),
-      ariaLabel: h === 'lift' ? 'Wind at top of lift' : h === 'surface' ? 'Wind at the surface'
-        : `Wind at ${windStopLabel(h, units)} ${unitText} ${refText}${below ? ', below terrain' : ''}`,
-      active: windHeight === h,
-      ...(below ? { belowTerrain: true } : {})
-    };
-  });
 }
 
 function resolveUpperWind(
@@ -390,21 +327,31 @@ function resolveUpperWind(
   return sampled ? { status: 'valid', mps: sampled.mps, fromDeg: sampled.fromDeg } : { status: 'unavailable', mps: null, fromDeg: null };
 }
 
-function formatAriaCell(
-  ariaTime: string, surfaceMode: boolean, levelWord: string, unitLabel: string, units: UnitSystem, loading: boolean,
-  sfcMps: number | null, sfcDeg: number | null, gstMps: number | null, gstWin: string | null, lee: boolean, tail: boolean,
-  skyStatus: WindCellStatus, skyMps: number | null, skyDeg: number | null, skyLee: boolean
-): string {
-  const sfcDir = flowRotation(sfcDeg, sfcMps) !== null && sfcDeg !== null ? `${compassPoint(sfcDeg)} ` : '';
-  const haz = lee ? ', lee' : tail ? ', tailwind' : '';
-  const sfcPart = sfcMps === null
-    ? (loading ? 'loading' : 'surface unavailable')
-    : `${surfaceMode ? '' : 'surface '}${sfcDir}${formatSpd(sfcMps, units)} ${unitLabel}${gstMps !== null ? `, gusts ${formatGst(gstMps, units)} ${unitLabel}${gstWin ? ` (${gstWin})` : ''}` : ''}${haz}`;
-  if (surfaceMode) return `${ariaTime}, ${sfcPart}`;
-  const skyDir = flowRotation(skyDeg, skyMps) !== null && skyDeg !== null ? `${compassPoint(skyDeg)} ` : '';
-  const skyPart = skyStatus === 'valid' && skyMps !== null ? `${levelWord} ${skyDir}${formatSpd(skyMps, units)} ${unitLabel}${skyLee ? ', lee' : ''}`
-    : `${levelWord} ${skyStatus === 'no-lift' ? 'no usable lift' : skyStatus === 'below-terrain' ? 'below terrain' : skyStatus}`;
-  return `${ariaTime}, ${skyPart}, ${sfcPart}`;
+/** Surface readout shared by the selected hour loupe and the day's wind columns. */
+export function surfaceReadout(values: PointCardValues, siteObj: NonNullable<PointWindSeriesInput['site']>, units: UnitSystem, loading = false) {
+  const sfcMps = values.windMps, sfcDeg = values.windFromDeg;
+  const gstMps = values.gustMps;
+  const gstWin = gstMps !== null ? gustWindowLabel(values.gustWindowH) : null;
+
+  const { windAlert, sfcHazard, gustHazard } = surfaceHazards(sfcMps, sfcDeg, gstMps, values.launchGustKmh, leeSide(siteObj, values.aloft), siteObj);
+  const sfcStatus: WindCellStatus = sfcMps !== null ? 'valid' : (loading ? 'loading' : 'unavailable');
+  const gustStatus: WindCellStatus = gstMps !== null ? 'valid' : (loading ? 'loading' : 'unavailable');
+  const sfcFlowDeg = flowRotation(sfcDeg, sfcMps);
+  return {
+    sfcFlowDeg, sfcStatus, sfcText: formatSpd(sfcMps, units),
+    sfcSwatch: swatch(sfcMps, sfcHazard), sfcHazard,
+    gustStatus, gustText: formatGst(gstMps, units),
+    gustSwatch: swatch(gstMps, gustHazard), gustHazard,
+    windAlert, sfcMps, sfcFromDeg: sfcDeg, gustMps: gstMps, launchGustKmh: values.launchGustKmh, gustWindowText: gstWin
+  };
+}
+
+function ribbonWave(cells: readonly PointWindCell[], surfaceMode: boolean, plotWidth: number, plotHeight: number) {
+  return buildDualWave(cells.map(c => ({
+    validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
+    hi: surfaceMode ? (c.gustMps ?? c.sfcMps) : c.skyMps, lo: c.sfcMps,
+    hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
+  })), plotWidth, plotHeight);
 }
 
 /** Builds the day-wind ribbon's sky strip, surface/gust rows, and wave splines independent of the active playhead hour. */
@@ -421,7 +368,7 @@ export function buildPointWindRibbonSeries(
   const plotWidth = geometry.plotWidth ?? 460, plotHeight = geometry.plotHeight ?? 30;
   const surfaceMode = windHeight === 'surface';
   const byId = new Map((series?.frames ?? []).map(f => [f.id, f]));
-  const siteObj = { wind: input.site?.wind, windEstimated: input.site?.windEstimated };
+  const siteObj = input.site ?? {};
   const unitLabel = windSpeedUnitLabel(units), levelWord = levelTitle(windHeight, reference, units);
   const thinHours = scheduled.length > 12 || (scheduled.length > 8 && scheduled.some(item => item.local.minute !== 0));
   const terrainElev = series?.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
@@ -432,18 +379,17 @@ export function buildPointWindRibbonSeries(
     const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / 3_600_000));
     const hourLabel = item.local.minute === 0 ? pad2(item.local.hour) : `${pad2(item.local.hour)}:${pad2(item.local.minute)}`;
     const showHourLabel = !thinHours || idx % 2 === 0;
-    const ariaTime = `${pad2(item.local.hour)}:${pad2(item.local.minute)}`;
     const night = day ? !day.daylight(item.validMs) : (item.local.hour < 6 || item.local.hour >= 20);
     const loaded = byId.get(item.frame.id);
 
     if (!loaded) {
       const st: WindCellStatus = loading ? 'loading' : 'unavailable';
       return {
-        id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false,
+        id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, weather: 'Weather unavailable',
         sfcFlowDeg: null, sfcStatus: st, sfcText: '–', sfcSwatch: null, sfcHazard: false,
         gustStatus: st, gustText: '–', gustSwatch: null, gustHazard: false,
         skyFlowDeg: null, skyStatus: st, skyText: '–', skySwatch: null, skyHazard: false,
-        ariaLabel: `${ariaTime}, ${st}`,
+        windAlert: '',
         sfcMps: null, sfcFromDeg: null, gustMps: null, launchGustKmh: null, gustWindowText: null, skyMps: null, skyFromDeg: null
       };
     }
@@ -452,16 +398,9 @@ export function buildPointWindRibbonSeries(
     if (repGroundM === null && groundM !== null) repGroundM = groundM;
     const values = pointCardValues(loaded, build, cardAloft);
 
-    const sfcMps = values.windMps, sfcDeg = values.windFromDeg;
-    const gstMps = values.gustMps === null ? null : sfcMps === null ? values.gustMps : Math.max(values.gustMps, sfcMps);
-    const gstWin = gstMps !== null ? gustWindowLabel(values.gustWindowH) : null;
-    if (gstWin !== null && !gustWindows.includes(gstWin)) gustWindows.push(gstWin);
-
-    const sfcFit = roseFit(values, siteObj);
-    const { tail, sfcHazard, gustHazard } = surfaceHazards(sfcMps, sfcDeg, gstMps, values.launchGustKmh, sfcFit.lee, siteObj);
-    const sfcStatus: WindCellStatus = sfcMps !== null ? 'valid' : (loading ? 'loading' : 'unavailable');
-    const gustStatus: WindCellStatus = gstMps !== null ? 'valid' : (loading ? 'loading' : 'unavailable');
-    const sfcFlowDeg = flowRotation(sfcDeg, sfcMps);
+    const surface = surfaceReadout(values, siteObj, units, loading);
+    const gstWin = surface.gustWindowText;
+    if (gstWin && !gustWindows.includes(gstWin)) gustWindows.push(gstWin);
 
     let skyStatus: WindCellStatus = 'unavailable', skyMps: number | null = null, skyDeg: number | null = null, skyLee = false;
     if (!surfaceMode) {
@@ -473,41 +412,22 @@ export function buildPointWindRibbonSeries(
     }
 
     return {
-      id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false,
-      sfcFlowDeg, sfcStatus, sfcText: formatSpd(sfcMps, units),
-      sfcSwatch: sfcStatus === 'valid' ? (sfcHazard ? HAZARD_SWATCH : windSwatch(sfcMps)) : null, sfcHazard,
-      gustStatus, gustText: formatGst(gstMps, units),
-      gustSwatch: gustStatus === 'valid' ? (gustHazard ? HAZARD_SWATCH : windSwatch(gstMps)) : null, gustHazard,
+      id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, weather: pointWeather(loaded, values.stars),
+      ...surface,
       skyFlowDeg: skyStatus === 'valid' ? flowRotation(skyDeg, skyMps) : null,
       skyStatus, skyText: skyStatus === 'valid' ? formatSpd(skyMps, units) : '–',
-      skySwatch: skyStatus === 'valid' ? (skyLee ? HAZARD_SWATCH : windSwatch(skyMps)) : null, skyHazard: skyLee,
-      ariaLabel: formatAriaCell(ariaTime, surfaceMode, levelWord, unitLabel, units, loading, sfcMps, sfcDeg, gstMps, gstWin, sfcFit.lee, tail, skyStatus, skyMps, skyDeg, skyLee),
-      sfcMps, sfcFromDeg: sfcDeg, gustMps: gstMps, launchGustKmh: values.launchGustKmh, gustWindowText: gstWin, skyMps, skyFromDeg: skyDeg
+      skySwatch: swatch(skyMps, skyLee), skyHazard: skyLee,
+      skyMps, skyFromDeg: skyDeg
     };
   });
 
-  const wave = buildDualWave(cells.map(c => ({
-    validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
-    hi: surfaceMode ? (c.gustMps ?? c.sfcMps) : c.skyMps, lo: c.sfcMps,
-    hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
-  })), plotWidth, plotHeight);
-
-  const nightBands: { x: number; width: number }[] = [];
-  cells.forEach((c, i) => {
-    if (!c.night) return;
-    const span = wave.spans[i]!, prev = nightBands.at(-1);
-    if (prev && Math.abs(prev.x + prev.width - span.left) < 0.5) prev.width += span.width;
-    else nightBands.push({ x: span.left, width: span.width });
-  });
+  const wave = ribbonWave(cells, surfaceMode, plotWidth, plotHeight);
 
   return {
-    dayKey, timeZone, surfaceMode, thinHours, levelWord, unitLabel,
+    surfaceMode, thinHours, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
-    cells, centers: wave.centers, scaleTop: wave.scaleTop, baselineY: wave.baselineY,
-    rungs: buildWindRungs(windHeight, reference, units, repGroundM),
-    hiSegments: wave.hiSegments, loSegments: wave.loSegments,
-    hiStops: wave.hiStops, loStops: wave.loStops, nightBands, plotWidth, plotHeight
+    cells, ...wave, groundM: repGroundM, plotWidth, plotHeight
   };
 }
 
@@ -528,7 +448,7 @@ export function resolvePointWindRibbonView(
   const { cells, plotWidth, plotHeight, surfaceMode, thinHours, levelWord, unitLabel, defaultGustWindow } = seriesModel;
   const selectedIndex = matchFrameIndex(cells, options.selectedFrameId, options.selectedMs);
 
-  const siteObj = { wind: options.site?.wind, windEstimated: options.site?.windEstimated };
+  const siteObj = options.site ?? {};
   const isCrest = options.reference === 'agl' && options.windHeight === ALOFT_M;
   let stopsDirty = false;
 
@@ -538,49 +458,41 @@ export function resolvePointWindRibbonView(
     if (!selected || !options.activeCard || cell.sfcMps === null) {
       return cell.selected === selected && cell.showHourLabel === showHourLabel ? cell : { ...cell, selected, showHourLabel };
     }
-    const activeFit = roseFit(options.activeCard, siteObj);
-    const { tail, sfcHazard, gustHazard } = surfaceHazards(cell.sfcMps, cell.sfcFromDeg, cell.gustMps, cell.launchGustKmh, activeFit.lee, siteObj);
+    const lee = leeSide(siteObj, options.activeCard.aloft);
+    const { windAlert, sfcHazard, gustHazard } = surfaceHazards(cell.sfcMps, cell.sfcFromDeg, cell.gustMps, cell.launchGustKmh, lee, siteObj);
     const activeAloft = isCrest && options.activeCard.aloft ? options.activeCard.aloft : null;
     const skyMps = activeAloft ? activeAloft.mps : cell.skyMps;
     const skyFromDeg = activeAloft ? activeAloft.fromDeg : cell.skyFromDeg;
     const skyStatus = activeAloft ? 'valid' : cell.skyStatus;
-    const skyLee = isCrest ? activeFit.lee : cell.skyHazard;
+    const skyLee = isCrest ? lee : cell.skyHazard;
     if (sfcHazard === cell.sfcHazard && gustHazard === cell.gustHazard && skyMps === cell.skyMps && skyFromDeg === cell.skyFromDeg && skyLee === cell.skyHazard) {
-      return { ...cell, selected: true, showHourLabel };
+      return { ...cell, selected: true, showHourLabel, windAlert };
     }
     stopsDirty = true;
-    const ariaTime = cell.hourLabel.includes(':') ? cell.hourLabel : `${cell.hourLabel}:00`;
     return {
       ...cell, selected: true, showHourLabel, sfcHazard, gustHazard,
-      sfcSwatch: cell.sfcStatus === 'valid' ? (sfcHazard ? HAZARD_SWATCH : windSwatch(cell.sfcMps)) : null,
-      gustSwatch: cell.gustStatus === 'valid' ? (gustHazard ? HAZARD_SWATCH : windSwatch(cell.gustMps)) : null,
+      sfcSwatch: swatch(cell.sfcMps, sfcHazard),
+      gustSwatch: swatch(cell.gustMps, gustHazard),
       skyStatus, skyMps, skyFromDeg,
       skyFlowDeg: skyStatus === 'valid' ? flowRotation(skyFromDeg, skyMps) : null,
       skyText: skyStatus === 'valid' ? formatSpd(skyMps, options.units) : '–',
-      skySwatch: skyStatus === 'valid' ? (skyLee ? HAZARD_SWATCH : windSwatch(skyMps)) : null,
+      skySwatch: swatch(skyMps, skyLee),
       skyHazard: skyLee,
-      ariaLabel: formatAriaCell(ariaTime, surfaceMode, levelWord, unitLabel, options.units, false, cell.sfcMps, cell.sfcFromDeg, cell.gustMps, cell.gustWindowText, activeFit.lee, tail, skyStatus, skyMps, skyFromDeg, skyLee)
+      windAlert,
     };
   });
 
-  const wave = stopsDirty ? buildDualWave(nextCells.map(c => ({
-    validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
-    hi: surfaceMode ? (c.gustMps ?? c.sfcMps) : c.skyMps, lo: c.sfcMps,
-    hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
-  })), plotWidth, plotHeight) : seriesModel;
+  const wave = stopsDirty ? ribbonWave(nextCells, surfaceMode, plotWidth, plotHeight) : seriesModel;
   const sel = selectedIndex >= 0 ? nextCells[selectedIndex] : undefined;
   const gustWin = sel?.gustWindowText ?? defaultGustWindow;
-  const metaRestLabel = [unitLabel, ...(gustWin ? [gustWin] : [])].join(' · ');
+  const metaRestLabel = gustWin ? `${unitLabel} · ${gustWin}` : unitLabel;
   const metaLabel = !surfaceMode ? `${levelWord} · ${metaRestLabel}` : metaRestLabel;
   const afterEnd = options.selectedMs !== null && nextCells.length > 0 && options.selectedMs > nextCells.at(-1)!.validMs;
   const sliderNow = selectedIndex >= 0 ? selectedIndex : (afterEnd ? Math.max(0, nextCells.length - 1) : 0);
-  const sliderText = sel?.ariaLabel ?? (options.selectedMs !== null ? cardHour(options.selectedMs, seriesModel.timeZone) : '');
   const selMps = sel ? (surfaceMode ? sel.sfcMps : (sel.skyMps ?? sel.sfcMps)) : null;
   const playhead = selectedIndex >= 0 ? { x: wave.centers[selectedIndex]!, y: selMps !== null ? yAtMps(selMps, wave.scaleTop, wave.baselineY, plotHeight) : null } : null;
   return {
-    ...seriesModel, cells: nextCells, scaleTop: wave.scaleTop, baselineY: wave.baselineY,
-    hiSegments: wave.hiSegments, loSegments: wave.loSegments, hiStops: wave.hiStops, loStops: wave.loStops,
-    metaRestLabel, metaLabel, selectedIndex, afterEnd, sliderNow, sliderText, playhead
+    ...seriesModel, ...wave, cells: nextCells, metaRestLabel, metaLabel, selectedIndex, afterEnd, sliderNow, playhead
   };
 }
 
@@ -600,7 +512,7 @@ export function buildAmbientHorizonSeries(input: {
   if (!chosen.length) return null;
 
   const byId = new Map(series.frames.map(f => [f.id, f]));
-  const siteObj = { wind: site?.wind, windEstimated: site?.windEstimated };
+  const siteObj = site ?? {};
   const terrainElev = series.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
   const width = 340, height = 40;
   const raw = chosen.map(item => {
@@ -610,7 +522,7 @@ export function buildAmbientHorizonSeries(input: {
     const { cardAloft } = resolveGroundAndAloft(loaded, build, terrainElev, site, input.elevationM);
     const values = pointCardValues(loaded, build, cardAloft);
     const lo = values.windMps, hi = values.gustMps ?? lo;
-    const { sfcHazard: loHaz, gustHazard: hiHaz } = surfaceHazards(lo, values.windFromDeg, hi, values.launchGustKmh, roseFit(values, siteObj).lee, siteObj);
+    const { sfcHazard: loHaz, gustHazard: hiHaz } = surfaceHazards(lo, values.windFromDeg, hi, values.launchGustKmh, leeSide(siteObj, values.aloft), siteObj);
     return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi, lo, hiHaz, loHaz };
   });
   if (!raw.some(r => r.lo !== null)) return null;
@@ -619,11 +531,11 @@ export function buildAmbientHorizonSeries(input: {
   return {
     width, height, sfcSegments: wave.loSegments, gustSegments: wave.hiSegments,
     sfcStops: wave.loStops, gustStops: wave.hiStops,
-    points: raw.map((r, i) => ({ id: r.id, validMs: r.validMs, stepMs: r.stepMs, x: wave.centers[i]!, y: r.lo !== null ? yAtMps(r.lo, wave.scaleTop, wave.baselineY, height) : null }))
+    points: raw.map((r, i) => ({ id: r.id, validMs: r.validMs, x: wave.centers[i]!, y: r.lo !== null ? yAtMps(r.lo, wave.scaleTop, wave.baselineY, height) : null }))
   };
 }
 
-/** O(1) playhead dot lookup for `PointCard`'s ambient horizon curve during Clock scrubbing. */
+/** Playhead dot lookup for `PointCard`'s ambient horizon curve during Clock scrubbing. */
 export function resolveAmbientPlayhead(
   series: AmbientHorizonSeries | null,
   selectedFrameId: string | null | undefined,

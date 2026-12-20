@@ -7,6 +7,7 @@ import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
+import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -63,7 +64,7 @@ const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps
  * them every 2 h rather than shrink them; only a chart too narrow for 6-hourly ones at that size goes down to half); wind barbs keep BARB_PX apart; the barb staff, px. */
 const SYMBOL_PX = 18, BARB_PX = 20, BARB_STAFF = 13;
-const CALM_KMH = 5, RAIN_MIN_MM = 0.1, HEAVY_MM = 2.5, SNOW_C = 1, CLEAR_PERCENT = 20, CLOUDY_PERCENT = 70;
+const CALM_KMH = 5;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
 

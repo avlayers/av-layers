@@ -41,39 +41,6 @@
     background: var(--av-surface-subtle);
     border: 1px solid var(--av-border-subtle);
   }
-  .hour-loupe-sun {
-    fill: var(--av-warn);
-    stroke: var(--av-text-warn);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-  }
-  .hour-loupe-cloud {
-    fill: var(--av-surface-track);
-    stroke: var(--av-text-muted);
-    stroke-width: 1.15;
-  }
-  .hour-loupe-cloud-dark {
-    fill: var(--av-border);
-    stroke: var(--av-text-soft);
-    stroke-width: 1.15;
-  }
-  .hour-loupe-drop {
-    stroke: var(--av-alt);
-    stroke-width: 1.7;
-    stroke-linecap: round;
-    fill: none;
-  }
-  .hour-loupe-bolt {
-    fill: var(--av-warn);
-    stroke: var(--av-text-warn);
-    stroke-width: 0.7;
-    stroke-linejoin: round;
-  }
-  .hour-loupe-unknown {
-    font-size: var(--av-type-3);
-    font-weight: 800;
-    color: var(--av-text-muted);
-  }
   .hour-loupe-meta {
     display: flex;
     flex-direction: column;

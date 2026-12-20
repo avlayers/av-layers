@@ -622,7 +622,7 @@ it('links to the current launch and hour, including starred launches, and drops 
   const store = createPreviewStore(createStartup('?model=gfs&ref=msl', null).initial);
   const link = () => {
     render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
-    return host.querySelector<HTMLAnchorElement>('a[aria-label^="Launch page for "]');
+    return host.querySelector<HTMLAnchorElement>('a.point-place-edit');
   };
   try {
     const site = { lat: 38.8706, lon: -78.45 };
@@ -634,7 +634,7 @@ it('links to the current launch and hour, including starred launches, and drops 
     expect(Object.fromEntries(query)).toMatchObject({ model: 'gfs', ref: 'msl', t: '2026-12-19T19:00:00.000Z' });
     store.writer.point({ location: 'Planfait', site: { lat: 45.85, lon: 6.22 }, saved: false });
     expect(link()?.pathname).toBe('/launches/@45.85000,6.22000');
-    expect(link()?.getAttribute('aria-label')).toBe('Launch page for Planfait');
+    expect(link()?.getAttribute('aria-label')).toBe('Planfait, open launch page');
     store.writer.forecast({ pendingModel: 'icon' });
     const loading = link()!;
     expect(loading.hasAttribute('href')).toBe(false);
@@ -667,7 +667,7 @@ it('links to the current launch and hour, including starred launches, and drops 
   }
 });
 
-it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {
+it('keeps the ground height under the launch name or selected hour', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   const host = document.createElement('div');
@@ -689,13 +689,11 @@ it('stacks launch elevation under the launch name inside .point-summary-title, a
     expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
     expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
 
-    // Unnamed map point: elevation stays a direct lead child of .point-summary-head.
-    store.writer.point({ site: undefined, location: '', elevationM: 1260 });
+    store.writer.point({ site: undefined, location: '', elevationM: 1260, validMs: Date.parse('2026-07-15T15:00Z') });
+    store.writer.forecast({ timeZone: 'Asia/Kathmandu' });
     render(<PointCard store={store} commands={commands} />, host);
-    expect(host.querySelector('.point-summary-title')).toBeNull();
-    const leadElev = host.querySelector('.point-summary-head > .point-summary-elev[data-lead]')!;
-    expect(leadElev).not.toBeNull();
-    expect(leadElev.textContent).toBe('1,260 m MSL');
+    expect(title.querySelector('strong')?.textContent).toBe('20:45');
+    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,260 m MSL');
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

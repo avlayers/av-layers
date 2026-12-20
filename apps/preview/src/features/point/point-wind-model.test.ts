@@ -6,10 +6,10 @@ import {
   buildAmbientHorizonSeries,
   buildPointWindRibbonSeries,
   buildSmoothSegments,
-  buildWindRungs,
   resolveAmbientPlayhead,
   resolvePointWindRibbonView
 } from './point-wind-model';
+import { buildWindRungs } from './point-wind-ribbon';
 import { HAZARD_SWATCH } from './tier-colours';
 
 function buildPointWindRibbonModel(
@@ -276,6 +276,18 @@ describe('day-wind ribbon model', () => {
     expect(waveStartY).toBeCloseTo(synced.playhead!.y!, 1);
   });
 
+  it('updates the spoken lee warning even if strong surface wind keeps the hazard colour', () => {
+    const build = hourlyBuild(), first = build.manifest.frames[0]!;
+    const frame = makeFrame(first.id, first.validTime, { v10: -16, levels: [{ heightM: 1250, uWindMps: 0, vWindMps: 11 }] });
+    const options = {
+      series: { layers: [], frames: [frame], siteTerrain: terrainOf(500) }, build, selectedMs: Date.parse(first.validTime),
+      timeZone: 'America/Denver', windHeight: 'surface', reference: 'agl', units: 'metric', site: { wind: 2 }
+    } as const;
+    const activeCard = { ...pointCardValues(frame, build), aloft: { mps: 5, fromDeg: 0 } };
+    expect(buildPointWindRibbonModel(options)!.cells[0]?.windAlert).toContain('lee');
+    expect(buildPointWindRibbonModel({ ...options, activeCard })!.cells[0]).toMatchObject({ sfcHazard: true, windAlert: '' });
+  });
+
   it('hatches no-usable-lift and missing-sample TOL hours while resolving cloud-capped ridge TOL from usable-lift-msl', () => {
     const build = hourlyBuild();
     const frames = build.manifest.frames.map((f, idx) =>
@@ -416,7 +428,7 @@ describe('day-wind ribbon model', () => {
     })!;
     const sel = kathmandu.cells[kathmandu.selectedIndex]!;
     expect(sel.showHourLabel).toBe(true);
-    expect(sel.ariaLabel).toMatch(/^\d{2}:45,/);
+    expect(sel.hourLabel).toMatch(/^\d{2}:45$/);
   });
 });
 

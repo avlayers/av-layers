@@ -116,6 +116,10 @@ const VENDOR_CHUNKS: readonly (readonly [name: string, pattern: RegExp])[] = [
 /** MapLibre's worker script, which the bundle emits as an asset (`?worker&url`). */
 const MAPLIBRE_WORKER = /\/maplibre-gl-worker-[\w-]+\.js$/;
 
+// Both pages list every stylesheet in the service worker. Keep their content hashes and omit component names.
+const assetFileNames = ({ names }: { names: readonly string[] }) =>
+  names.some(name => name.endsWith('.css')) ? 'assets/s-[hash][extname]' : 'assets/[name]-[hash][extname]';
+
 /**
  * The entry imports the map and app chunks dynamically, so the browser would only find them once
  * the entry has run. Preload them, and everything they import, from the HTML, and prefetch the
@@ -244,7 +248,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
       modulePreload: { polyfill: false },
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
       terserOptions: { compress: { passes: 3, inline: 1 } },
-      rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 4096 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+      rollupOptions: { output: { assetFileNames, chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 4096 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
   });
 }
@@ -302,7 +306,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
-    terserOptions: { compress: { passes: 2, inline: 1 } },
+    terserOptions: { compress: { passes: 3, inline: 1 } },
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
@@ -311,6 +315,7 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
       output: {
+        assetFileNames,
         chunkFileNames: 'assets/m-[hash].js',
         experimentalMinChunkSize: 2048,
         onlyExplicitManualChunks: true,
