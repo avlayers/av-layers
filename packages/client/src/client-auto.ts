@@ -224,8 +224,16 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
     const tried = new Set<string>();
     const fallbacks: { selection: AutoForecastSelection; tier: number; late: boolean; spacing: number }[] = [];
-    let best: ProbedCandidate | null = null;
+    const confirmed: ProbedCandidate[] = [];
     const hasLocation = point !== null || hasViewport;
+    const prefer = (best: ProbedCandidate | null, candidate: ProbedCandidate) =>
+      !best || isBetterProbed(candidate, best, globe, hasLocation) ? candidate : best;
+    let best: ProbedCandidate | null = null;
+    function refreshBest(now: number): void {
+      if (best && best.selection.build.expiresAtMs <= now) {
+        best = confirmed.filter(item => item.selection.build.expiresAtMs > now).reduce<ProbedCandidate | null>(prefer, null);
+      }
+    }
     // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `best`. Any probed-valid build
     // still stands ahead of every fallback, one that keeps the Field included.
     const recordFallback = (build: PinnedBuild, frame: FrameLike, tier: number, late: boolean, spacing: number): void => {
@@ -241,7 +249,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         deferredFutureOnly.add(key);
         continue;
       }
-      if (best && best.selection.build.expiresAtMs <= clock()) best = null;
+      refreshBest(clock());
       if (best) {
         if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
         if (!best.late) {
@@ -324,14 +332,17 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           buildId: build.manifest.buildId,
           model,
         };
-        if (!best || best.selection.build.expiresAtMs <= clock() || isBetterProbed(probedCandidate, best, globe, hasLocation)) best = probedCandidate;
+        refreshBest(clock());
+        confirmed.push(probedCandidate);
+        best = prefer(best, probedCandidate);
         if (!best.late && best.hasField) return best.selection;
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
     // A run can expire while a later candidate is being probed.
     const now = clock();
-    if (best && best.selection.build.expiresAtMs > now) return best.selection;
+    refreshBest(now);
+    if (best) return best.selection;
     return fallbacks.sort((a, b) => a.tier - b.tier || Number(a.late) - Number(b.late) || a.spacing - b.spacing)
       .find(item => item.selection.build.expiresAtMs > now)?.selection ?? null;
   };

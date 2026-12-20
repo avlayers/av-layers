@@ -766,3 +766,23 @@ it('shares one device deadline between a negative Field probe and stalled Lift',
   expect(vi.getTimerCount()).toBe(0);
   expect((await selection)?.build.manifest.model).toBe('av-wrf');
 });
+
+it('keeps a live confirmed grid ahead of a stalled device fallback when the finer answer expires', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(autoTime(19)));
+  const rows = ['hrdps', 'rrfs', 'gfs'].map(model => ({ model, cycle: autoTime(12), available: true }));
+  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async input => {
+    const path = pathOf(input);
+    if (path.endsWith('/catalog')) return Response.json({ models: rows });
+    const model = path.split('/')[3]!;
+    if (model === 'gfs') return new Promise(() => {});
+    return Response.json(fixturePointSample(autoBuild(model, [-130, 40, -110, 55], [1, 18, 36]), String(input)));
+  } });
+  vi.spyOn(api, 'latest').mockImplementation(async model => ({
+    ...autoBuild(model, [-130, 40, -110, 55], [1, 18, 36]), fromDevice: true,
+    expiresAtMs: Date.now() + (model === 'hrdps' ? 500 : 60_000)
+  }));
+  const selection = resolveAt(api, { lat: 47.6, lon: -122.3, mapStartup: true });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect((await selection)?.build.manifest.model).toBe('rrfs');
+});
