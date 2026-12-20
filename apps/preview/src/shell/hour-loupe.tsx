@@ -7,7 +7,7 @@ import type { PreviewStore } from '../stores/app-store';
 import { STRIP_LINGER_MS } from './gesture-tokens';
 import './hour-loupe.css';
 
-export type SkyKind = 'clear' | 'partly' | 'cloudy' | 'rain' | 'heavy' | 'storm' | 'unknown';
+type SkyKind = 'clear' | 'partly' | 'cloudy' | 'rain' | 'heavy' | 'storm' | 'unknown';
 
 /** Reads sky/precip icon state from a PointFrame, returning `'unknown'` whenever required inputs are missing. */
 export function skyKindOf(frame: PointFrame | null): SkyKind {
