@@ -509,6 +509,34 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(second.failures).toEqual([]);
   });
 
+  it('lists only the shared date window for two pending dates, including legacy timestamp prefixes', async () => {
+    const archive = createMemoryArchiveStore();
+    const options = {
+      liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs'],
+      extractPoints: false, autoCompactYesterday: true
+    } as const;
+    const prefix = 'runs/production/gfs/';
+    await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-14T06:35:00Z') });
+    for (const stamp of ['20251215T', '20261212T', '20261214T', '2026-12-18T', '20261219T']) {
+      archive.raw.set(`${prefix}${stamp}000000Z-old/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
+    }
+    seedSyntheticLiveModelBuild(options.liveStore, 'gfs', 'legacy', '2026-12-14T06:00:00Z', '2026-12-17T06:00:00Z',
+      { lon0: -1, lat0: 6, dx: 1, dy: -1 });
+    archive.raw.set(`${prefix}legacy/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
+    const returned: string[] = [];
+    const list = archive.list;
+    archive.list = async (...args) => {
+      const result = await list(...args);
+      if (!args[2]?.delimiter) {
+        returned.push(...result.filter(i => i.key.startsWith(prefix)).map(i => i.key.slice(prefix.length).split(/[T/]/)[0]!));
+      }
+      return result;
+    };
+    const cycle = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-16T06:35:00Z') });
+    expect(cycle.failures).toEqual([]);
+    expect(returned.sort()).toEqual(['2026-12-18', '20261212', '20261214', 'legacy']);
+  });
+
   it('persists compaction checkpoints for daily compaction, multi-day catch-up across empty days, bounded catch-up, failures, and idempotent re-runs', async () => {
     const live = createMemoryArchiveStore();
     const archive = createMemoryArchiveStore();
@@ -702,34 +730,6 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
       lastCompactedDate: '2026-12-17',
       status: 'compacted'
     });
-  });
-
-  it('lists only the shared date window for two pending dates, including legacy timestamp prefixes', async () => {
-    const archive = createMemoryArchiveStore();
-    const options = {
-      liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs'],
-      extractPoints: false, autoCompactYesterday: true
-    } as const;
-    const prefix = 'runs/production/gfs/';
-    await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-14T06:35:00Z') });
-    for (const stamp of ['20251215T', '20261212T', '20261214T', '2026-12-18T', '20261219T']) {
-      archive.raw.set(`${prefix}${stamp}000000Z-old/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
-    }
-    seedSyntheticLiveModelBuild(options.liveStore, 'gfs', 'legacy', '2026-12-14T06:00:00Z', '2026-12-17T06:00:00Z',
-      { lon0: -1, lat0: 6, dx: 1, dy: -1 });
-    archive.raw.set(`${prefix}legacy/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
-    const returned: string[] = [];
-    const list = archive.list;
-    archive.list = async (...args) => {
-      const result = await list(...args);
-      if (!args[2]?.delimiter) {
-        returned.push(...result.filter(i => i.key.startsWith(prefix)).map(i => i.key.slice(prefix.length).split(/[T/]/)[0]!));
-      }
-      return result;
-    };
-    const cycle = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-16T06:35:00Z') });
-    expect(cycle.failures).toEqual([]);
-    expect(returned.sort()).toEqual(['2026-12-18', '20261212', '20261214', 'legacy']);
   });
 
   it('does not advance compaction checkpoint when Phase 1, 2, or 3 extraction fails for a model', async () => {
