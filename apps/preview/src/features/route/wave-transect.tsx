@@ -38,11 +38,12 @@ export function wFillColor(wMps: number): string | null {
 }
 
 function interpolateAtZ(col: TransectColumn, field: 'theta' | 'w' | 'rh' | 'uAlong', targetZ: number): number | null {
+  if (col.status !== 'valid') return null;
   const zs = col.z, vals = col[field];
   let prevZ: number | null = null, prevV: number | null = null;
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i], v = vals[i];
-    if (z === null || v === null) continue;
+    if (z === null || v === null) { prevZ = prevV = null; continue; }
     if (Math.abs(z - targetZ) < 1e-3) return v;
     if (z > targetZ) {
       if (prevZ === null || prevV === null) return null;
@@ -164,16 +165,19 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
     const x0 = i === 0 ? col.distanceM : (cols[i - 1]!.distanceM + col.distanceM) / 2;
     const x1 = i === cols.length - 1 ? col.distanceM : (col.distanceM + cols[i + 1]!.distanceM) / 2;
     // Detect low-level rotor: along-track wind reversal or shear within 1.6 km AGL.
-    let minRotorZ = Infinity, maxRotorZ = -Infinity, prevU: number | null = null;
+    let minRotorZ = Infinity, maxRotorZ = -Infinity, previous = -1;
     for (let k = 0; k < col.z.length; k++) {
       const z = col.z[k], u = col.uAlong[k];
-      if (z === null || z < col.terrainM || z > col.terrainM + ROTOR_AGL_MAX_M) continue;
-      const reversal = prevU !== null && u !== null && ((prevU > 2 && u < -1) || (prevU < -2 && u > 1) || Math.abs(u - prevU) >= 8);
-      if (reversal) {
+      if (z === null || u === null || z < col.terrainM || z > col.terrainM + ROTOR_AGL_MAX_M) continue;
+      // Opposite measured winds establish a reversal across a hole. A shear step needs adjacent levels.
+      const prevU = previous < 0 ? null : col.uAlong[previous];
+      const reversal = prevU !== null && ((prevU > 2 && u < -1) || (prevU < -2 && u > 1));
+      const shear = prevU !== null && previous === k - 1 && Math.abs(u - prevU) >= 8;
+      if (reversal || shear) {
         minRotorZ = Math.min(minRotorZ, z);
         maxRotorZ = Math.max(maxRotorZ, z);
       }
-      if (u !== null) prevU = u;
+      previous = k;
     }
     if (Number.isFinite(minRotorZ)) {
       bands.push({ x0, x1, z0: Math.max(col.terrainM, minRotorZ - 150), z1: maxRotorZ + 150 });
@@ -224,8 +228,11 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
         if (yBot > yTop) wCells.push({ x: x0, y: yTop, w: Math.max(1, x1 - x0 + 0.5), h: yBot - yTop + 0.5, fill });
       }
     }
-    const clouds = extractCloudCells(data).map(c => ({ x: sx(c.x0), y: sy(Math.min(maxZ, c.z1)), w: Math.max(1, sx(c.x1) - sx(c.x0) + 0.5), h: Math.max(1, sy(Math.max(minZ, c.z0)) - sy(Math.min(maxZ, c.z1))) }));
-    const rotors = detectLeeRotorBands(data).map(c => ({ x: sx(c.x0), y: sy(Math.min(maxZ, c.z1)), w: Math.max(1, sx(c.x1) - sx(c.x0) + 0.5), h: Math.max(1, sy(Math.max(minZ, c.z0)) - sy(Math.min(maxZ, c.z1))) }));
+    const rectangles = (cells: RectCell[]) => cells.filter(c => c.z0 < maxZ && c.z1 > minZ && c.z1 > c.z0).map(c => {
+      const x = sx(c.x0), y = sy(Math.min(maxZ, c.z1));
+      return { x, y, w: Math.max(1, sx(c.x1) - x + 0.5), h: Math.max(1, sy(Math.max(minZ, c.z0)) - y) };
+    });
+    const clouds = rectangles(extractCloudCells(data)), rotors = rectangles(detectLeeRotorBands(data));
     const isentropes = extractIsentropes(data).map(c => ({
       thetaK: c.thetaK,
       d: c.segments.map(([x0, z0, x1, z1]) => `M${sx(x0).toFixed(1)} ${sy(z0).toFixed(1)}L${sx(x1).toFixed(1)} ${sy(z1).toFixed(1)}`).join('')
@@ -274,10 +281,16 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
   const onPointerMove = (e: PointerEvent) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return;
-    const rx = ((e.clientX - rect.left) / rect.width) * VIEW_W;
-    const ry = ((e.clientY - rect.top) / rect.height) * VIEW_H;
-    const fx = Math.min(1, Math.max(0, (rx - PAD_L) / PLOT_W));
-    const fy = Math.min(1, Math.max(0, 1 - (ry - PAD_T) / PLOT_H));
+    // The SVG fits its viewBox with the default xMidYMid meet transform.
+    const scale = Math.min(rect.width / VIEW_W, rect.height / VIEW_H);
+    const x = (e.clientX - rect.left - rect.width / 2) / scale + VIEW_W / 2;
+    const y = (e.clientY - rect.top - rect.height / 2) / scale + VIEW_H / 2;
+    if (x < PAD_L || x > VIEW_W - PAD_R || y < PAD_T || y > VIEW_H - PAD_B) {
+      setHover(null);
+      onScrub(null);
+      return;
+    }
+    const fx = (x - PAD_L) / PLOT_W, fy = 1 - (y - PAD_T) / PLOT_H;
     const colIdx = Math.min(data.columns.length - 1, Math.round(fx * (data.columns.length - 1)));
     const zM = scene.minZ + fy * (scene.maxZ - scene.minZ);
     setHover({ col: colIdx, zM });
