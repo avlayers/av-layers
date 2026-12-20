@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { RIDGE_MIN_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -63,13 +64,14 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
   return {
-    fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek(),
+    fieldLeads: () => ctx.intent().liftVisible && !ctx.intent().ridge && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
       const intent = ctx.intent();
+      // Ridge draws in the chosen Field's place, so the Field's channels see it hidden.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
-        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent.ridge ? { ...intent, liftVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
@@ -134,8 +136,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updateScale() {
       if (!live.camera) return;
-      const scale = live.camera.scale(ctx.intent().units), airspaceFar = (live.map?.getZoom() ?? Infinity) < AIRSPACE_MIN_ZOOM;
-      writer.notices({ scaleWidth: scale.width, scaleText: scale.text, airspaceFar });
+      const scale = live.camera.scale(ctx.intent().units), zoom = live.map?.getZoom() ?? Infinity;
+      writer.notices({ scaleWidth: scale.width, scaleText: scale.text, airspaceFar: zoom < AIRSPACE_MIN_ZOOM, ridgeFar: zoom < RIDGE_MIN_ZOOM - 0.5 });
     },
 
     paintMapHorizon(now = Date.now()) {

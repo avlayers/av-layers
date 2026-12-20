@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { ChannelView } from '../channels/channel';
 import { createHistoryController } from '../features/navigation/history-controller';
@@ -12,6 +13,8 @@ import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import type { WindWiring } from './wind-wiring';
+
+vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_MIN_ZOOM: 9 }));
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -147,6 +150,18 @@ it('syncs field overlays atomically on lift -> star-rating -> lift when wind is 
   expect(test.writes.map(w => w.mode)).toEqual(['replace', 'replace']);
   expect(test.cancelRestore).toHaveBeenCalledTimes(2);
   expect(test.windSet).not.toHaveBeenCalled();
+});
+
+it('draws Ridge in the chosen Field\'s place until a Field is picked, and links it', () => {
+  const test = setupFieldSwitch();
+  const params = () => new URLSearchParams(test.location.search);
+  test.commands.selectLayer('star-rating');
+  test.commands.selectRidge();
+  expect(test.store.view.intent.value).toMatchObject({ ridge: true, requestedLayer: 'star-rating', liftVisible: true });
+  expect(params().get('ridge')).toBe('1');
+  test.commands.selectLayer('star-rating');
+  expect(test.store.view.intent.value).toMatchObject({ ridge: false, requestedLayer: 'star-rating' });
+  expect(params().get('ridge')).toBeNull();
 });
 
 it('syncs wind and sky overlays atomically without a spurious replaceState when wind differs across fields', () => {

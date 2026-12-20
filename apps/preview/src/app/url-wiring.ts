@@ -89,7 +89,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme,
-        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '',
+        liftVisible: cur.liftVisible, ridge: cur.ridge, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '',
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
@@ -139,7 +139,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
             customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),
             // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
             opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
-            liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
+            liftVisible: display.liftVisible, ridge: display.ridge, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
           });
           ops.syncChannels();
           live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });

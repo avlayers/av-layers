@@ -2,6 +2,8 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { SEAM_HALO_ID, seamInsertBefore, WEATHER_CEILING_ID, windInsertBefore } from '@av/client';
 
 export const RAIN_CUFF_LAYER_ID = 'av-rain-cuff';
+/** Raster cloud cover (`cloud-layer.ts`); its source has the same id. */
+export const CLOUD_RASTER_ID = 'av-sky-clouds';
 const FIRST_VECTOR_LINE_ID = 'waterway';
 const FIRST_VECTOR_SYMBOL_ID = 'aero-strip';
 const FALLBACK_SYMBOL_ID = 'place-village';
@@ -38,6 +40,13 @@ export function weatherContourBeforeId(map: MapLibreMap): string | undefined {
 export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
   if (map.getLayer(FIRST_VECTOR_LINE_ID)) return FIRST_VECTOR_LINE_ID;
   return weatherContourBeforeId(map);
+}
+
+/** Inserts the Ridge Field (`av-ridge`) below cloud cover and the storm cuff, whichever mounted first. */
+export function ridgeBeforeId(map: MapLibreMap): string | undefined {
+  if (map.getLayer(CLOUD_RASTER_ID)) return CLOUD_RASTER_ID;
+  if (map.getLayer(RAIN_CUFF_LAYER_ID)) return RAIN_CUFF_LAYER_ID;
+  return rainCuffBeforeId(map);
 }
 
 /** Inserts flying-site dots and names above weather contours, airspace and airfield labels, and below peak and place labels. */

@@ -28,6 +28,8 @@ export interface PreviewIntent {
   readonly units: UnitSystem;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
+  /** Ridge (features/ridge) draws in place of the chosen Field, which stays chosen and returns when another Field is picked. */
+  readonly ridge: boolean;
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
@@ -54,7 +56,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
@@ -160,6 +162,10 @@ interface NoticeView {
   readonly basemapDown: boolean;
   /** An airspace tile in view failed to load: the map's blank there is unknown, not clear. */
   readonly airspaceFailed?: boolean;
+  /** The map is zoomed out past where Ridge draws. */
+  readonly ridgeFar?: boolean;
+  /** Ridge's build, hour or a tile in view failed to load. */
+  readonly ridgeFailed?: boolean;
 }
 
 export interface PreviewStore {
@@ -234,6 +240,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   const defaulted = {
     theme: DEFAULT_THEME,
     liftVisible: true,
+    ridge: false,
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,

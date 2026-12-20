@@ -5,6 +5,7 @@ import { BudgetedBitmapCache } from './bitmap-cache';
 import { contourLines, type GeoPt } from './contours';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
+  CLOUD_RASTER_ID,
   cloudRasterBeforeId,
   removeStyle,
   weatherContourBeforeId
@@ -26,7 +27,7 @@ interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
 }
 
-const CLOUD_SOURCE_ID = 'av-sky-clouds';
+const CLOUD_SOURCE_ID = CLOUD_RASTER_ID;
 const CLOUD_CONTOUR_SOURCE_ID = 'av-cloud-contours';
 const CLOUD_CONTOUR_HALO_ID = 'av-cloud-contours-halo';
 const CLOUD_CONTOUR_BROKEN_ID = 'av-cloud-contours-broken';
