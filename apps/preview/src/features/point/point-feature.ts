@@ -164,7 +164,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         await ensure();
         if (disposed || openIntent !== intent) return;
         const loading = session?.open(point);
-        opened?.();
+        if (session?.current) opened?.();
         await loading;
       } finally { if (openIntent === intent) openIntent = null; }
     },
