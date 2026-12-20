@@ -148,6 +148,48 @@ describe('AirspaceInspector component', () => {
     } finally { ac.abort(); }
   });
 
+  it('publishes ground and zones together and rejects a late rotation', async () => {
+    let groundReady!: (ground: Float32Array<ArrayBuffer>) => void, sliceReady!: (slice: AirspaceSliceData) => void;
+    const loadGround = vi.fn(async (_pts: readonly unknown[], _signal: AbortSignal) => Float32Array.of(500, 700));
+    const loadSlice = mockSlice([]);
+    const props = { loadGround, loadSlice };
+    mount(props);
+    await vi.waitFor(() => expect(status()).toBe('0 zones · 20 km'));
+    buttons('Altitude scale')[0]!.click();
+    loadGround.mockImplementationOnce(() => new Promise(resolve => { groundReady = resolve; }));
+    loadSlice.mockImplementationOnce(() => new Promise(resolve => { sliceReady = resolve; }));
+    buttons('Azimuth presets')[0]!.click();
+    const pending = () => {
+      expect(status()).toBe('Loading…');
+      expect(host.querySelector('.as-svg[data-loading]')).not.toBeNull();
+      expect(host.querySelector('.airspace-terrain, .as-ring path, .airspace-shelf')).toBeNull();
+    };
+    await vi.waitFor(() => expect(loadGround).toHaveBeenCalledTimes(2));
+    pending();
+    groundReady(Float32Array.of(4100, 3900));
+    await vi.waitFor(() => expect(loadSlice).toHaveBeenCalledTimes(2));
+    pending();
+    loadSlice.mockRejectedValueOnce(new Error('offline'));
+    buttons('Azimuth presets')[1]!.click();
+    await vi.waitFor(() => expect(status()).toBe('Airspace unavailable'));
+    expect(loadGround.mock.calls[1]![1].aborted).toBe(true);
+    sliceReady(await mockSlice()({ azimuthDeg: 0 }));
+    await flush();
+    expect(status()).toBe('Airspace unavailable');
+    expect(shelves()).toHaveLength(0);
+    loadSlice.mockResolvedValueOnce(await mockSlice()({ azimuthDeg: 0 }));
+    buttons('Azimuth presets')[0]!.click();
+    await vi.waitFor(() => expect(shelves()).toHaveLength(3));
+    expect(pressed(buttons('Altitude scale'))).toEqual([true, false, false]);
+    shelves()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(pressed(shelves())[0]).toBe(true);
+    loadSlice.mockResolvedValueOnce(await mockSlice()({ azimuthDeg: 0 }));
+    mount({ ...props, levels: [{ pressureHpa: 900, heightM: 960 }] });
+    pending();
+    await vi.waitFor(() => expect(pressed(shelves())).toEqual([false, false, false]));
+  });
+
   it('auto-starts on FL250 when terrain exceeds 3,000 m MSL', async () => {
     mount({ elevationM: 3200, loadSlice: mockSlice([]) as never, loadGround: vi.fn(async (pts: readonly unknown[]) => new Float32Array(pts.length).fill(3400)) as never });
     await flush();
