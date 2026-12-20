@@ -387,7 +387,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   return (
     <button
       type="button"
-      class="point-rose-btn"
+      id="point-rose" class="point-rose-btn"
       aria-expanded={expanded ? 'true' : 'false'}
       aria-busy={loading || undefined}
       aria-controls={expanded ? 'point-wind-ribbon' : undefined}

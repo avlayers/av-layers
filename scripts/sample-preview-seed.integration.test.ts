@@ -37,7 +37,8 @@ describe('offline fixture and local seeding', () => {
   it('builds current timestamps, deterministic fields and a clearly labeled unregistered recipe', async () => {
     const local = await fixture(), { manifest, native } = local;
     expect(manifest.descriptors.attribution).toBe(OFFLINE_PRODUCT.attribution);
-    expect([native.grid.width * native.grid.height, manifest.frames.length, manifest.layers.length, native.profiles?.groups.length]).toEqual([40, 2, 4, 1]);
+    expect(manifest.layers).toEqual(OFFLINE_PRODUCT.layers);
+    expect([native.grid.width * native.grid.height, manifest.frames.length, native.profiles?.groups.length]).toEqual([40, 2, 1]);
     const diagnostics = JSON.parse(await readFile(join(dirname(local.manifestPath), 'diagnostics.json'), 'utf8'));
     expect(diagnostics.acquisition).toEqual({ fixture: true, networkRequests: 0 });
     expect(diagnostics.frames.f001['precip-rate'].valid).toBe(40);

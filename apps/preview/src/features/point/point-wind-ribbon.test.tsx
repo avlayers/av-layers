@@ -193,6 +193,21 @@ describe('PointCard + PointWindRibbon', () => {
     expect(host.querySelector('.hour-loupe-sky circle')).toBeNull();
   });
 
+  it('links the preview to the rose only while day wind can open', () => {
+    const w = makeHourlyWorld();
+    const card = () => render(<PointCard store={w.store} commands={w.as} />, host);
+    const preview = () => host.querySelector<HTMLLabelElement>('.point-ambient')!;
+    card();
+    expect(preview().control).toBe(host.querySelector('.point-rose-btn'));
+    w.store.writer.point({ windOpen: true });
+    card();
+    expect(preview().control).toBeNull();
+    w.store.writer.point({ windOpen: false });
+    w.store.writer.forecast({ expired: true });
+    card();
+    expect(preview().control).toBeNull();
+  });
+
   it('renders Sky Strip above wave at 2.5k ft, non-interactive ellipsis header, and locks Surface Wind over Surface Gust rows', () => {
     const w = makeHourlyWorld();
     render(<PointCard store={w.store} commands={w.as} ribbonMounted={false} ribbonLoading={true} />, host);
