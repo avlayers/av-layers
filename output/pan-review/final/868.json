@@ -1,0 +1,34 @@
+{
+  "tag": "final",
+  "width": 868,
+  "held": true,
+  "delayed": {
+    "events": [
+      [
+        "start",
+        0
+      ]
+    ],
+    "sourceReused": true,
+    "same": 28757,
+    "changed": 0,
+    "ink": 3291,
+    "dx": -38,
+    "dy": 0
+  },
+  "normal": {
+    "events": [
+      [
+        "start",
+        0
+      ]
+    ],
+    "sourceReused": true,
+    "same": 28200,
+    "changed": 0,
+    "ink": 3131,
+    "dx": 31,
+    "dy": -8
+  },
+  "errors": []
+}

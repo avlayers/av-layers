@@ -1,0 +1,50 @@
+{
+  "tag": "base",
+  "width": 1280,
+  "held": false,
+  "delayed": {
+    "events": [
+      [
+        "start",
+        0
+      ],
+      [
+        "remove",
+        5
+      ],
+      [
+        "add",
+        1168
+      ]
+    ],
+    "sourceReused": false,
+    "same": 1902654,
+    "changed": 0,
+    "ink": 81114,
+    "dx": -304,
+    "dy": 0
+  },
+  "normal": {
+    "events": [
+      [
+        "start",
+        0
+      ],
+      [
+        "remove",
+        1908
+      ],
+      [
+        "add",
+        2047
+      ]
+    ],
+    "sourceReused": false,
+    "same": 1896260,
+    "changed": 0,
+    "ink": 87231,
+    "dx": 254,
+    "dy": -42
+  },
+  "errors": []
+}
