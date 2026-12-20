@@ -417,8 +417,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
   function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void, openOptions?: { readonly push?: boolean }): Promise<void> {
-    // A point picked while a model loads ends the hold: the held point closes.
-    if (held) wiring.close();
+    // Picking another point ends a model hold or a shared site's reservation.
+    if (held || (!coords && view.point.value.open && view.point.value.at !== point)) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
     nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';
