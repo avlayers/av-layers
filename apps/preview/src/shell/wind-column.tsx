@@ -92,8 +92,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   };
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
   const groundM = reference === 'msl' ? wind.groundM ?? null : null;
-  const isBelow = (stop: number) => reference === 'msl' && isMslStopBelowGround(stop, groundM);
-  const navigable = (item: WindHeight) => typeof item !== 'number' || !isBelow(item);
+  const isBelow = (stop: number) => isMslStopBelowGround(stop, groundM);
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
   const index = typeof height === 'number' ? Math.max(0, stops.findLastIndex(stop => stop <= height)) : -1;
   /** The height under the pointer: a rung, or past half a rung beyond the outer ones (over TOL or SFC), that end. */
@@ -113,13 +112,13 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const place = Math.max(0, ladder.indexOf(height) >= 0 ? ladder.indexOf(height) : index + 1);
   const step = (by: number) => {
     if (Math.abs(by) > 1) {
-      const target = by > 0 ? ladder.findLast(navigable) : ladder.find(navigable);
-      if (target !== undefined && target !== height) set(target);
+      const target = by > 0 ? 'lift' : 'surface';
+      if (target !== height) set(target);
       return;
     }
     for (let i = place + by; i >= 0 && i < ladder.length; i += by) {
       const candidate = ladder[i]!;
-      if (!navigable(candidate)) continue;
+      if (typeof candidate === 'number' && isBelow(candidate)) continue;
       if (candidate !== height) set(candidate);
       return;
     }
@@ -128,9 +127,8 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
-  const lowestAbove = reference === 'msl' && groundM != null && Number.isFinite(groundM) ? lowestAboveGroundMslStop(groundM) : undefined;
-  const hasBelow = reference === 'msl' && groundM != null && Number.isFinite(groundM) && stops.some(isBelow);
-  const undergroundNote = !hasBelow ? undefined : lowestAbove === undefined ? 'all stops below terrain' : `${windStopLabel(lowestAbove, units)} ${unit} and above`;
+  const lowestAbove = reference === 'msl' ? lowestAboveGroundMslStop(groundM) : undefined;
+  const undergroundNote = reference !== 'msl' || !isBelow(stops[0]!) ? undefined : lowestAbove === undefined ? 'all stops below terrain' : `${windStopLabel(lowestAbove, units)} ${unit} and above`;
   const channel = WEATHER_CHANNELS.wind;
   return (
     <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}

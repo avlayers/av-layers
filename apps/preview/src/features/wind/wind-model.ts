@@ -46,8 +46,7 @@ export const isMslStopBelowGround = (stop: number, groundM: number | null | unde
 
 /** Lowest MSL stop strictly above `groundM` (m MSL), or `undefined` when every stop lies at or below terrain. */
 export function lowestAboveGroundMslStop(groundM: number | null | undefined): number | undefined {
-  if (groundM == null || !Number.isFinite(groundM)) return WIND_MSL_HEIGHTS[0];
-  return WIND_MSL_HEIGHTS.find(stop => stop > groundM);
+  return WIND_MSL_HEIGHTS.find(stop => !isMslStopBelowGround(stop, groundM));
 }
 
 /**
