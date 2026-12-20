@@ -2,7 +2,7 @@ import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS, MODEL_ID_PATTERN } from '@av/con
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, readPacks, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, readPacks, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, updateWithdrawals, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -89,7 +89,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
   // A refresh may already have read the registry when discovery withdraws a run.
-  let blocked: Set<string>;
+  let blocked: Map<string, number>;
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
   let assets: Map<string, string> | null = null;
   const expiryOf = (build: PackBuild): number => build.held ? keptUntil(build) : build.throughMs;
@@ -99,10 +99,20 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return held;
   };
   const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(held.packs, at) : held);
+  // A full device can still reach the API. Keep withdrawals until their transaction commits.
+  const pending = new Map<string, number>();
+  async function persist(withdrawals?: readonly string[]) {
+    const ids = [...updateWithdrawals(pending, now(), withdrawals).keys()];
+    if (!ids.length) return;
+    try {
+      if (await withdrawHeld(await deps.store(), now(), ids)) deps.channel?.postMessage('changed');
+      for (const id of ids) pending.delete(id);
+    } catch { /* retry on refresh or discovery */ }
+  }
   // The latest call wins, whichever read finishes first.
   const load = async () => {
-    const turn = blocked = new Set<string>();
-    const db = await deps.store(), [packs, keys] = await Promise.all([readPacks(db), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    const turn = blocked = new Map(updateWithdrawals(pending, now()));
+    const db = await deps.store(), [packs, keys] = await Promise.all([readPacks(db), deps.caches.open(ASSET_CACHE).then(cache => cache.keys()), persist()]);
     // The map is held apart from the forecasts: an area whose runs have all expired still draws what it stored of its map.
     if (turn === blocked) { track(packs); assets = new Map(packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
@@ -131,10 +141,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       // A sync may still be planning a displaced run, or have registered it before its refresh arrives.
       return list.filter(id => !held!.packs.some(p => p.builds.some(b => b.buildId === id && b.model !== row.model)));
     });
-    if (!ids.length) return;
-    for (const id of ids) blocked.add(id);
-    track(held!.packs);
-    if (await withdrawHeld(await deps.store(), now(), ids)) deps.channel?.postMessage('changed');
+    if (ids.length) {
+      updateWithdrawals(blocked, now(), ids);
+      track(held!.packs);
+    }
+    await persist(ids);
   }
 
   /**
@@ -170,6 +181,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const parsed: unknown = JSON.parse(text);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
           await discover(parsed, discovery.model);
+          request.signal.throwIfAborted();
           const headers = new Headers(response.headers);
           headers.delete('content-encoding');
           headers.delete('content-length');
@@ -190,7 +202,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
     if (hit) return hit;
     const run = MODEL.exec(url.pathname);
-    if (run && run[3] && !run[4] && dec(run[1]!) === build.model && keptUntil(build) > now()) {
+    if (run?.[3] && !run[4] && keptUntil(build) > now()) {
       const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
       if (stored?.ok) return heldLatest(stored, build, true);
     }
@@ -232,9 +244,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     handles(url) {
       const at = now(), state = current(at), item = target(url);
       if (!state || !item) return !!item;
-      if (item.type === 'catalog') return state.latest.size > 0;
-      if (item.type === 'latest') return state.latest.has(item.model);
-      return activeBuild(state, item, at) !== undefined;
+      if ('buildId' in item) return activeBuild(state, item, at) !== undefined;
+      return pending.size > 0 || (item.model ? state.latest.has(item.model) : state.latest.size > 0);
     },
     async respond(request, url) {
       await loading;
@@ -250,7 +261,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         }, { wait: build.held ? undefined : BEGUN_WAIT_MS, discovery: item });
       }
       const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
-      if (!build || !item) return deps.fetch(request);
+      // After the last run is withdrawn, discovery still retries its outstanding write.
+      if (!build || !item) { await persist(); return deps.fetch(request); }
       // A stored copy that cannot be read is a miss: the network answers.
       try {
         if (item.type === 'tiles') {

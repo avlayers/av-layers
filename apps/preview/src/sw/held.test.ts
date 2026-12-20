@@ -89,6 +89,10 @@ const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest
 const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
 const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
 const pointer = { ...rollback, retained: [replacement] };
+const withdrawals = [
+  [catalogUrl, { models: [{ ...rollback, available: true }] }],
+  [latestUrl, { pointer, manifest: replacement }]
+] as const;
 
 it('clears downloaded status in open and reopened pack lists without a sync', async () => {
   const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
@@ -114,10 +118,7 @@ it('clears downloaded status in open and reopened pack lists without a sync', as
   } finally { channel.close(); packs.dispose(); }
 });
 
-it.each([
-  [catalogUrl, { models: [{ ...rollback, available: true }] }],
-  [latestUrl, { pointer, manifest: replacement }]
-] as const)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
+it.each(withdrawals)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
   const online = responder(async () => Response.json(body));
   expect(await (await get(online, url)).json()).toEqual(body);
   expect(await db.get('meta', 'withdrawn')).toContain('build-a');
@@ -126,6 +127,71 @@ it.each([
   for (const worker of [online, restarted]) {
     for (const endpoint of [catalogUrl, latestUrl, RUN]) expect(worker.handles(new URL(endpoint))).toBe(false);
   }
+});
+
+it.each(withdrawals)('keeps %s online and retries a withdrawal after storage fills', async (url, body) => {
+  const older = build({ buildId: 'older', cycle: '2026-12-03T06:00:00.000Z' });
+  await db.put('packs', pack([build(), older]));
+  const caches = cacheStorage({ [buildCache(older.buildId)]: {
+    [latestUrl]: JSON.stringify({ pointer: { latestBuildId: older.buildId, retained: [] }, manifest: older })
+  } });
+  const network = vi.fn<typeof fetch>(async () => Response.json(body));
+  const worker = responder(network, caches);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  try {
+    expect(await (await get(worker, url)).json()).toEqual(body);
+    await worker.refresh();
+    expect(worker.handles(new URL(RUN))).toBe(false);
+    expect(await (await get(worker, url)).json()).toEqual(body);
+    expect(network).toHaveBeenCalledTimes(2);
+    network.mockImplementation(offline);
+    expect(await (await get(worker, latestUrl)).json()).toMatchObject({ manifest: { buildId: older.buildId } });
+    expect(await db.get('meta', 'withdrawn')).toBeUndefined();
+  } finally { write.mockRestore(); }
+  await worker.refresh();
+  expect(await db.get('meta', 'withdrawn')).toContain('build-a');
+  const restarted = responder(offline);
+  await restarted.refresh();
+  expect(restarted.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(withdrawals)('retries on %s after the only held run is withdrawn, without a refresh', async (url, body) => {
+  const network = vi.fn<typeof fetch>(async () => Response.json(body));
+  const worker = responder(network);
+  const put = IDBObjectStore.prototype.put;
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore, value, key) {
+    const request = put.call(this, value, key);
+    this.transaction.abort();
+    return request;
+  });
+  try { expect(await (await get(worker, url)).json()).toEqual(body); }
+  finally { write.mockRestore(); }
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(url))).toBe(true);
+  // The rollback may have left the pointer by the time storage recovers.
+  const plain = Response.json({ ok: true });
+  network.mockResolvedValueOnce(plain);
+  expect(await get(worker, url)).toBe(plain);
+  expect(worker.handles(new URL(url))).toBe(false);
+  expect((await heldBuilds(db)).latest.size).toBe(0);
+});
+
+it('respects an abort during a failed write and drops the retry after its held window', async () => {
+  let now = Date.now();
+  const abort = new AbortController();
+  const worker = responder(async () => Response.json({ pointer, manifest: replacement }), cacheStorage(), () => now);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    abort.abort();
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  try {
+    const request = new Request(latestUrl, { signal: abort.signal });
+    await expect(worker.respond(request, new URL(latestUrl))).rejects.toMatchObject({ name: 'AbortError' });
+    expect(worker.handles(new URL(RUN))).toBe(false);
+  } finally { write.mockRestore(); }
+  now += 169 * 3_600_000;
+  await worker.refresh();
+  expect(await db.get('meta', 'withdrawn')).toBeUndefined();
 });
 
 it.each([
