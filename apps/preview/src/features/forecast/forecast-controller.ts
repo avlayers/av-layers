@@ -164,7 +164,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   function toExpired(reason: 'expired' | 'withdrawn', refreshing: boolean, switchError: ForecastFailure | null, b = withBuild()?.build ?? null, model = state.model, run = state.run): void {
     disposeExpiry();
     const s = withBuild();
-    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, reason, refreshing, pending: reason === 'withdrawn' ? (s?.pending ?? null) : null, switchError });
+    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, reason, refreshing, pending: reason === 'withdrawn' && !switchError ? (s?.pending ?? null) : null, switchError });
   }
 
   function syncWithdrawal(): void {
@@ -264,7 +264,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       const s = withBuild();
       if (keep && s?.build) {
         const switchError: ForecastFailure = { model, run, message, unreachable, replacing };
-        setState(s.kind === 'ready' ? { ...s, pending: null, switchError } : { ...s, pending: null, refreshing: false, switchError });
+        if (withdrawn.has(s.build.manifest.buildId)) toExpired('withdrawn', false, switchError);
+        else setState(s.kind === 'ready' ? { ...s, pending: null, switchError } : { ...s, pending: null, refreshing: false, switchError });
       } else {
         disposeExpiry();
         setState({ kind: 'error', model, run, requestedTime: state.requestedTime, message, unreachable, replacing });
@@ -357,7 +358,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (stale()) return false;
       if (run && isOnline() && isGoneRun(error)) { fallbackModel = model; return await load({ model, run: null, requestedTime: reqTime, reset: true }); }
       const id = activeId();
-      if (id && withdrawn.has(id)) { syncWithdrawal(); return false; }
+      if (!staging && id && withdrawn.has(id)) { syncWithdrawal(); return false; }
       return failLoad(null, isUnreachable(error));
     } finally {
       if (loadAbort === request) { loadAbort = null; activeReplacing = undefined; }

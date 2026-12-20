@@ -349,6 +349,23 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
+  it.each(['error', 'rejection'])('keeps a displaced launch withdrawn after a replacement preparation %s', async failure => {
+    const { api, latest } = createMockApi();
+    const b = { ...makeBuild('gfs', 'b'), rolledBackFrom: ['a'], activation: [1, 3] as [number, number] };
+    const a = { ...makeBuild('gfs', 'a'), rolledBackFrom: ['b'], activation: [1, 4] as [number, number] };
+    latest.mockResolvedValueOnce(b).mockResolvedValue(a);
+    const prepareBuild = vi.fn<() => Promise<'ok' | { error: string }>>().mockResolvedValue('ok').mockResolvedValueOnce('ok');
+    if (failure === 'error') prepareBuild.mockResolvedValueOnce({ error: 'network' });
+    else prepareBuild.mockRejectedValueOnce(new TypeError('network'));
+    const ctrl = createForecastController({ api, prepareBuild });
+    expect(await ctrl.load({ model: 'gfs' })).toBe(true);
+    expect(await ctrl.load({ model: 'gfs', replacing: 'b' })).toBe(false);
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'withdrawn', pending: null, refreshing: false, switchError: { replacing: 'b' } });
+    expect(await ctrl.retry()).toBe(true);
+    expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: a });
+    ctrl.dispose();
+  });
+
   it('checks the device after preparing a launch and after a delayed poll', async () => {
     const { api, catalog, latest } = createMockApi();
     const expiry = BASE_MS + 3_600_000, a = makeBuild('gfs', 'a');
