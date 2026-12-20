@@ -10,10 +10,12 @@ export async function checkShell(origin: string, api: string, revision: string, 
   const entry = published.find(item => item.model === 'gfs') ?? published[0];
   if (!entry) return;
   const { model } = entry, build = await client.latest(model);
-  const excluded = new Set([build.manifest.buildId, ...(entry.rolledBackFrom ?? []), ...(build.rolledBackFrom ?? [])]);
+  const withdrawn = new Set([...(entry.rolledBackFrom ?? []), ...(build.rolledBackFrom ?? [])]);
+  // A fresh catalog can already withdraw the build a lagging /latest names.
+  const current = withdrawn.has(build.manifest.buildId) ? entry.latestBuildId : build.manifest.buildId;
   const through = Date.now() + 120_000;
-  const run = build.retained?.find(item => !excluded.has(item.buildId) && Date.parse(item.expiresAt) > through)?.buildId
-    ?? build.manifest.buildId;
+  const run = build.retained?.find(item => item.buildId !== current && !withdrawn.has(item.buildId) && Date.parse(item.expiresAt) > through)?.buildId ?? current;
+  if (!run || withdrawn.has(run)) throw new Error('Catalog and latest disagree on withdrawn builds');
   const held = await client.run(model, run);
   const { lat, lon } = await coveredPoint(client, held, held.manifest.surfaces[0].layers);
   const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
