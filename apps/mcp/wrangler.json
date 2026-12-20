@@ -44,7 +44,7 @@
     "AV_APP_ORIGIN": "http://localhost:5173",
     "AV_MCP_MONTHLY_UNITS": "100000",
     "AV_MCP_DAILY_UNITS": "10000",
-    "AV_MCP_IP_SHARE": "0.34"
+    "AV_MCP_IP_SHARE": "0.15"
   },
   "env": {
     "staging": {
@@ -83,7 +83,7 @@
         "AV_APP_ORIGIN": "https://www.windmark.app",
         "AV_MCP_MONTHLY_UNITS": "1000000",
         "AV_MCP_DAILY_UNITS": "66000",
-        "AV_MCP_IP_SHARE": "0.34"
+        "AV_MCP_IP_SHARE": "0.15"
       },
       "observability": {
         "enabled": true,
@@ -128,7 +128,7 @@
         "AV_APP_ORIGIN": "https://www.windmark.app",
         "AV_MCP_MONTHLY_UNITS": "4500000",
         "AV_MCP_DAILY_UNITS": "300000",
-        "AV_MCP_IP_SHARE": "0.34"
+        "AV_MCP_IP_SHARE": "0.15"
       },
       "workers_dev": false,
       "preview_urls": false
