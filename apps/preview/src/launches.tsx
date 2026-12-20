@@ -55,7 +55,8 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
   const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
 
-  const [page, setPage] = useState<{ Page: ComponentType<LaunchPageProps>; route: LaunchRoute; lookup: LaunchPageProps['lookup'] } | null>(null);
+  const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
+  const [opening, setOpening] = useState<{ slug: string; lookup: ReturnType<LaunchCatalog['resolveSlug']> } | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
   const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
@@ -81,18 +82,22 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     return () => ac.abort();
   }, []);
 
+  const slug = route.spot ? null : route.slug;
   useEffect(() => {
-    if (route.kind !== 'launch' || page) return;
+    setOpening(!LaunchPageComp && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
+      ? { slug, lookup: catalog.resolveSlug(slug) } : null);
+  }, [LaunchPageComp, catalog, slug]);
+
+  useEffect(() => {
+    if (route.kind !== 'launch' || LaunchPageComp) return;
     let active = true;
     setChunkFailed(false);
-    const lookup = route.slug && !route.spot && navigator.onLine && !hasPacks() && !catalog.worldLoaded
-      ? catalog.resolveSlug(route.slug) : null;
     import('./features/launches/launch-page').then(
-      mod => { if (active) setPage({ Page: mod.LaunchPage, route, lookup }); },
+      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
       () => { if (active) setChunkFailed(true); }
     );
     return () => { active = false; };
-  }, [catalog, chunkAttempt, page, route]);
+  }, [LaunchPageComp, chunkAttempt, route.kind]);
 
   useEffect(() => {
     const dark = themeChrome(theme).darkChrome;
@@ -163,7 +168,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </main>
       );
     }
-    if (!page) {
+    if (!LaunchPageComp) {
       return (
         <>
           <nav class="launch-sticky-bar glass" aria-label="Launch controls">
@@ -178,10 +183,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       );
     }
     return (
-      <page.Page
+      <LaunchPageComp
         key={route.slug ?? ''}
         route={route}
-        lookup={page.route === route ? page.lookup : null}
+        lookup={opening?.slug === slug ? opening.lookup : null}
         apiBaseUrl={apiBaseUrl}
         fetchImpl={scheduler?.fetch}
         catalog={catalog}

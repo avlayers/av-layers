@@ -236,7 +236,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
   }
 
   it.each([
-    ['named', 1, 1], ['retry', 1, 2], ['changed', 1, 2],
+    ['named', 1, 1], ['retry', 1, 2], ['changed', 1, 2], ['query', 1, 1],
     ['coordinate', 0, 0], ['offline', 0, 1], ['saved', 0, 1]
   ] as const)('starts only a cold online name beside the page import (%s)', async (mode, early, total) => {
     let release!: () => void;
@@ -260,10 +260,11 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
     await vi.waitFor(() => expect(importing).toHaveBeenCalled());
     expect(shards()).toBe(early);
-    if (mode === 'changed') {
-      win!.history.pushState(null, '', '/launches/missing');
+    if (mode === 'changed' || mode === 'query') {
+      win!.history.pushState(null, '', mode === 'changed' ? '/launches/missing' : '?model=gfs&theme=slate');
       win!.dispatchEvent(new win!.PopStateEvent('popstate'));
-      await vi.waitFor(() => expect(shards()).toBe(2));
+      if (mode === 'changed') await vi.waitFor(() => expect(shards()).toBe(2));
+      else await vi.waitFor(() => expect(app.getAttribute('data-chrome')).toBe('dark'));
     }
     release();
     if (failed) {
