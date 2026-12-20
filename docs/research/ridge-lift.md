@@ -94,6 +94,15 @@ cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
 fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
+**Client v5 close-up response** ([#1305](https://github.com/avlayers/av-layers/issues/1305)).
+At source z11 the [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
+can replace a settled view with four independent responses per z10 cell.
+This halves the spacing to about 27 m at 45°. Both scales must clear the
+cliff and shallow-face tests. The upwind sweep, relief and RIX keep their
+z10 footprints. Where both slopes exceed the face threshold, add the z10
+face average minus its local response to the z11 response. Paint and sample
+the whole crop at the same resolution. A missing child keeps the z10 view.
+
 **Client v4 wind** ([#1256](https://github.com/avlayers/av-layers/issues/1256)).
 Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log
 profile between model surface wind (10 m) and wind 100 m above fine terrain.
@@ -344,6 +353,27 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
   confirm it (tse04 at −1,424 m, the upwind crest).
+
+## Client v5 check
+
+Compared all 40 z11 children of ten stored parents on the v2 terrain pin
+using identical daylight wind lattices. The [renderer](../../apps/preview/src/features/ridge/ridge-render.ts)
+kept every lee and unknown pixel. New local cliffs added 1,013 unknown cells
+in the Forclaz parent and 56 in New Zealand. The Sorriso forest fixture
+stayed clear at 9.9 m/s from 90°.
+
+Peak net climb on the colour ramp within 2 km north, south, east and west of each
+fixture, limited to the containing parent. Neutral air and 7 m/s wind.
+
+| Site | From | z10 response (m/s) | z11 response (m/s) |
+| --- | ---: | ---: | ---: |
+| Perdigão | 236° | 1.41 | 1.53 |
+| Forclaz | 270° | 2.51 | 2.51 |
+| Torrey Pines | 270° | 1.86 | 2.47 |
+| Dune du Pilat | 270° | 0.67 | 0.80 |
+
+The coastal increase makes Torrey Pines a priority for [flight-track
+validation](https://github.com/avlayers/av-layers/issues/1149).
 
 ## Client v4 check
 

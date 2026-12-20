@@ -1,9 +1,10 @@
 /** Decodes the terrain manifest and response tiles for Ridge (apps/batch/src/ridge/README.md). */
 import { LEE_MAX_M, leeMargin, TILE_PX } from './ridge-rules';
+import { RIDGE_BUILD, RIDGE_MAX_ZOOM } from './ridge-release';
 import type { RidgeWind } from './ridge-render';
 
 export const RIDGE_SIZE = 512, RIDGE_ZOOM = 10;
-const N10 = 2 ** RIDGE_ZOOM;
+const N10 = 2 ** RIDGE_ZOOM, N11 = 2 ** RIDGE_MAX_ZOOM;
 /** Ground spacing of the stored response at the centre of a z10 tile row. */
 export const ridgeMetres = (row: number) => 40_075_016.686 / (N10 * RIDGE_SIZE * Math.cosh(Math.PI * (1 - 2 * (row + 0.5) / N10)));
 const HEADER_BYTES = 64, MAGIC = 0x47525641 /* 'AVRG' LE */, FORMAT = 2, SIDES = [512, 512, 128, 32] as const;
@@ -34,15 +35,24 @@ async function inflate(bytes: Uint8Array, offset: number, size: number): Promise
 
 interface RidgeManifest { readonly built: Uint8Array; readonly stored: Uint8Array }
 
-export async function readRidgeManifest(bytes: Uint8Array): Promise<RidgeManifest> {
+function matchesRelease(bytes: Uint8Array, view: DataView, detail: boolean) {
+  return String.fromCharCode(...bytes.subarray(5, 13)) === (detail ? 'ridge-v3' : 'ridge-v2') && view.getUint32(13) === Number.parseInt(RIDGE_BUILD.slice(9, 17), 16);
+}
+
+export async function readRidgeManifest(bytes: Uint8Array, detail = false): Promise<RidgeManifest> {
+  const zoom = detail ? RIDGE_MAX_ZOOM : RIDGE_ZOOM, side = 2 ** zoom;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 32 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'AVRM' || bytes[4] !== 1
-    || bytes[17] !== RIDGE_ZOOM || view.getUint16(18, true) !== N10) throw new Error('Not a ridge manifest');
-  const half = N10 * N10 / 8, raw = await inflate(bytes, 32, 2 * half);
+    || bytes[17] !== zoom || view.getUint16(18, true) !== side || !matchesRelease(bytes, view, detail)) throw new Error('Not a ridge manifest');
+  const half = side * side / 8, raw = await inflate(bytes, 32, 2 * half);
   return { built: raw.subarray(0, half), stored: raw.subarray(half) };
 }
 
-const bit = (plane: Uint8Array, x: number, y: number) => (plane[(y * N10 + x) >> 3]! >> (x & 7)) & 1;
+const bit = (plane: Uint8Array, x: number, y: number, side = N10) => (plane[(y * side + x) >> 3]! >> (x & 7)) & 1;
+
+export function hasDetail(index: RidgeManifest, x: number, y: number) {
+  return x >= 0 && y >= 0 && x < N11 && y < N11 && !!bit(index.built, x, y, N11) && !!bit(index.stored, x, y, N11);
+}
 
 /** Response tiles under z/x/y plus the upwind margin. Keep columns unwrapped across the antimeridian. */
 export function responseTiles(index: RidgeManifest, z: number, x: number, y: number, wind: Pick<RidgeWind, 'u' | 'v'>) {
@@ -60,31 +70,54 @@ export function responseTiles(index: RidgeManifest, z: number, x: number, y: num
   return tiles;
 }
 
-export interface RidgeTile {
+export interface RidgeDetail {
   readonly x: number; readonly y: number;
   /** w/U per plane pixel in `step`s, for east then north wind. */
   readonly east: Int8Array; readonly north: Int8Array; readonly step: number;
+}
+
+export interface RidgeTile extends RidgeDetail {
   readonly relief: Float32Array;
   readonly rix: Float32Array;
 }
 
-export async function decodeRidgeTile(bytes: Uint8Array, expected?: { x: number; y: number }): Promise<RidgeTile> {
+type Address = Pick<RidgeDetail, 'x' | 'y'>;
+
+function header(bytes: Uint8Array, expected: Address | undefined, detail: boolean) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.byteLength < HEADER_BYTES || view.getUint32(0, true) !== MAGIC || view.getUint8(4) !== FORMAT || view.getUint8(22) !== SIDES.length) throw new Error('Not a ridge tile');
-  // `ridge.HEADER`, packed little-endian: x and y at 18 and 20, plane count 22, w/U step × 10⁴ at 23, relief steps at 25–30.
+  if (bytes.byteLength < HEADER_BYTES || view.getUint32(0, true) !== MAGIC || bytes[4] !== (detail ? 3 : FORMAT)
+    || bytes[22] !== (detail ? 2 : SIDES.length) || !matchesRelease(bytes, view, detail)) throw new Error('Not a ridge tile');
   const x = view.getUint16(18, true), y = view.getUint16(20, true), step = view.getUint16(23, true) / 10_000;
-  if (bytes[17] !== RIDGE_ZOOM || x >= N10 || y >= N10 || (expected && (x !== expected.x || y !== expected.y))) throw new Error('Invalid ridge tile address');
+  const zoom = detail ? RIDGE_MAX_ZOOM : RIDGE_ZOOM;
+  if (bytes[17] !== zoom || x >= 2 ** zoom || y >= 2 ** zoom || (expected && (x !== expected.x || y !== expected.y))) throw new Error('Invalid ridge tile address');
+  return { view, x, y, step };
+}
+
+function responses(raw: Uint8Array, x: number, y: number, step: number): RidgeDetail {
+  const east = unpredict(raw, RIDGE_SIZE), north = unpredict(raw.subarray(RIDGE_SIZE ** 2), RIDGE_SIZE);
+  return { x, y, step, east: new Int8Array(east.buffer), north: new Int8Array(north.buffer) };
+}
+
+const RESPONSE_BYTES = 2 * RIDGE_SIZE ** 2;
+
+export async function decodeDetail(bytes: Uint8Array, expected: Address): Promise<RidgeDetail> {
+  const { x, y, step } = header(bytes, expected, true);
+  if (step !== 0.01 || bytes.subarray(25, HEADER_BYTES).some(Boolean)) throw new Error('Invalid ridge tile steps');
+  return responses(await inflate(bytes, HEADER_BYTES, RESPONSE_BYTES), x, y, step);
+}
+
+export async function decodeRidgeTile(bytes: Uint8Array, expected?: Address): Promise<RidgeTile> {
+  const { view, x, y, step } = header(bytes, expected, false);
   const fine = view.getUint16(25, true), knee = view.getUint16(27, true), coarse = view.getUint16(29, true);
   const kneeCode = knee / fine;
   if (!step || !fine || !coarse || !knee || !Number.isInteger(kneeCode) || kneeCode > 254) throw new Error('Invalid ridge tile steps');
   const raw = await inflate(bytes, HEADER_BYTES, PLANE_BYTES);
-  let at = 0;
-  const planes = SIDES.map(side => { const plane = unpredict(raw.subarray(at, at + side * side), side); at += side * side; return plane; });
+  const relief = unpredict(raw.subarray(RESPONSE_BYTES), SIDES[2]);
+  const rix = unpredict(raw.subarray(RESPONSE_BYTES + relief.length), SIDES[3]);
   return {
-    x, y,
-    east: new Int8Array(planes[0]!.buffer), north: new Int8Array(planes[1]!.buffer), step,
-    relief: Float32Array.from(planes[2]!, c => c <= kneeCode ? c * fine : knee + (c - kneeCode) * coarse),
-    rix: Float32Array.from(planes[3]!, c => c / 255)
+    ...responses(raw, x, y, step),
+    relief: Float32Array.from(relief, c => c <= kneeCode ? c * fine : knee + (c - kneeCode) * coarse),
+    rix: Float32Array.from(rix, c => c / 255)
   };
 }
 
