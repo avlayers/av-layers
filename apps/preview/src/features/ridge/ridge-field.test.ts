@@ -769,7 +769,8 @@ it('reserves the detail index once and keeps the replacement image clear of new 
   t.fire('idle'); await tick();
   expect(t.jobs).toHaveLength(1);
   expect(t.request).toHaveBeenCalledOnce();
-  held.resize(held.bytes - 1);
+  // One more slot fits only if it borrows bytes from the incoming image.
+  held.resize(held.bytes - 1 - 300_000);
   t.fire('movestart'); t.fire('idle'); await tick();
   expect(t.jobs[1]).toMatchObject({ detail: true, spare: 0 });
   expect(t.budget.snapshot()['ridge-terrain']).toBe(index);
@@ -852,12 +853,14 @@ it('renders a complete four-child upgrade through the scheduler without a second
 it.each([{ saveData: true }, { effectiveType: 'slow-2g' }, { effectiveType: '2g' }])('suspends detail and warm jobs on %o', async connection => {
   vi.stubGlobal('navigator', { connection });
   const t = harness({ zoom: 11 });
-  t.preferred.value = [b, c];
   await tick(); baseWithDetail(t); await tick();
   t.fire('idle'); await tick();
   expect(t.jobs).toHaveLength(1);
+  vi.stubGlobal('navigator', { connection: { effectiveType: '4g' } });
+  t.preferred.value = [b, c];
+  await tick();
+  expect(t.jobs[1]?.detail).toBe(true);
 });
-
 
 it('keeps the right weather after reversing through a warm hour and releases it on completion', async () => {
   const t = harness({ zoom: 11 });
