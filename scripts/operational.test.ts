@@ -263,6 +263,11 @@ describe('declarative workflows', () => {
     const archiveDiscover = record(archiveJobs.discover), archiveRun = record(archiveJobs.archive);
     expect(String(archiveDiscover.if)).not.toContain("conclusion == 'success'");
     expect(String(archiveDiscover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
+    for (const job of [discover, archiveDiscover]) {
+      expect(steps(job).find(step => step.id === 'matrix')?.env).toMatchObject({
+        PUBLISHED_DIR: 'published', ARTIFACT_NAMES: '${{ steps.list.outputs.names }}'
+      });
+    }
     expect(archiveRun.environment).toBe('${{ matrix.environment }}');
     expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
   });

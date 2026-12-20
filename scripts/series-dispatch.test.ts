@@ -1,8 +1,9 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { listPublishedArtifacts, readPublishedCopies, seriesCopies, seriesDispatchMatrix } from './series-dispatch.js';
+import { readDispatchReceipts } from './dispatch-receipts.js';
+import { listPublishedArtifacts, seriesCopies, seriesDispatchMatrix } from './series-dispatch.js';
 
 const buildId = '20261030T000000Z-00000000-0000-4000-8000-000000000000';
 const copy = { model: 'gfs', environment: 'production' as const, buildId };
@@ -23,11 +24,27 @@ it('reads published artifacts and refuses a mismatched or repeated model', async
   expect(() => seriesCopies([{ name: 'forecast-published-icon', body: copy }])).toThrow('differs from its model');
   expect(() => seriesCopies([{ name: 'forecast-published-gfs', body: copy }, { name: 'forecast-published-gfs', body: copy }])).toThrow('Duplicate published build');
   const root = await mkdtemp(join(tmpdir(), 'series-dispatch-'));
-  expect(await readPublishedCopies(join(root, 'missing'))).toEqual([]);
-  await mkdir(join(root, 'forecast-published-gfs'), { recursive: true });
-  await writeFile(join(root, 'forecast-published-gfs', 'published.json'), JSON.stringify(copy));
-  await writeFile(join(root, 'notes.txt'), 'ignore');
-  expect(seriesCopies(await readPublishedCopies(root))).toEqual({ include: [copy] });
+  const read = (...names: string[]) => readDispatchReceipts(root, JSON.stringify(names), 4096);
+  try {
+    const gfs = 'forecast-published-gfs', icon = 'forecast-published-icon';
+    expect(await read()).toEqual([]);
+    await expect(read(gfs)).rejects.toThrow(/ENOENT/);
+    await writeFile(join(root, 'published.json'), JSON.stringify(copy));
+    expect(seriesCopies(await read(gfs))).toEqual({ include: [copy] });
+    const mismatch = await read(icon);
+    expect(() => seriesCopies(mismatch)).toThrow('differs from its model');
+    await expect(read('../other')).rejects.toThrow();
+    await expect(readDispatchReceipts(root, JSON.stringify([gfs]), 1)).rejects.toThrow('too large');
+    await expect(read(gfs, icon)).rejects.toThrow(/ENOENT/);
+    for (const model of ['gfs', 'icon']) {
+      const dir = join(root, 'forecast-published-' + model);
+      await mkdir(dir);
+      await writeFile(join(dir, 'published.json'), JSON.stringify({ ...copy, model }));
+    }
+    expect(seriesCopies(await read(gfs, icon))).toEqual({ include: [copy, { ...copy, model: 'icon' }] });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it('lists unexpired published artifacts and follows the next page', async () => {

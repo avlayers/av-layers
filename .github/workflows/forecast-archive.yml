@@ -82,6 +82,7 @@ jobs:
           TARGET_ENV: ${{ inputs.environment || 'production' }}
           ARCHIVE_MODELS: ${{ inputs.models || '' }}
           PUBLISHED_DIR: published
+          ARTIFACT_NAMES: ${{ steps.list.outputs.names }}
         run: node --import tsx scripts/archive-dispatch.ts
   archive:
     name: Archive ${{ matrix.environment }}
