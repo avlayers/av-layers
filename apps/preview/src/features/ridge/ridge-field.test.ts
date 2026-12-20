@@ -242,6 +242,10 @@ it('shows the selected image without using the foreground reserve for cached pix
   expect(t.jobs).toHaveLength(1);
   expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
   expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  t.frame.value = c;
+  expect(t.mounted()).toBe(false);
+  await tick(); t.finish(); await tick();
+  expect(t.uploads[1]!.image).toBe(t.uploads[0]!.image);
   held.release();
 });
 
@@ -354,6 +358,63 @@ it('reuses a padded view, pans to a new crop and covers whole source tiles at ov
   t.fire('moveend'); await tick();
   expect(t.worker.terminate).toHaveBeenCalled();
   expect(t.budget.used).toBe(0);
+});
+
+it('keeps the georeferenced overlap through successive pans until the latest image arrives', async () => {
+  const t = harness();
+  await tick(); t.finish(); await tick();
+  const first = t.uploads[0]!;
+  for (const shift of [N10 + 0.125, 0.125]) {
+    t.camera.column += shift;
+    t.fire('moveend'); await tick();
+    expect(t.mounted()).toBe(true);
+    expect(t.onReady).toHaveBeenLastCalledWith(new Set(), 1, undefined);
+    expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
+  }
+  t.finish(t.jobs[1]!); await tick();
+  expect(t.uploads).toHaveLength(1);
+  expect(first.image.data[0]).toBe(1);
+  const latest = t.finish(); await tick();
+  expect(t.addLayer).toHaveBeenCalledOnce();
+  expect(t.uploads).toHaveLength(2);
+  expect(t.uploads[1]!.image).toBe(first.image);
+  expect(t.uploads[1]!.image.data[0]).toBe(latest);
+  expect(t.uploads[1]!.coordinates[0]![0]! - first.coordinates[0]![0]!).toBeCloseTo(0.25 * 360 / N10);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+});
+
+it.each(['hour', 'build', 'expired', 'hatches', 'hide', 'zoom', 'dispose'])('drops the retained pan image on %s', async change => {
+  const t = harness();
+  await tick(); t.finish(); await tick();
+  t.camera.column += 0.125;
+  t.fire('moveend'); await tick();
+  expect(t.mounted()).toBe(true);
+  if (change === 'hour') t.frame.value = c;
+  if (change === 'build') t.build.value = { ...forecast };
+  if (change === 'expired') t.build.value = null;
+  if (change === 'hatches') t.hatches.value = true;
+  if (change === 'hide') t.active.value = false;
+  if (change === 'zoom') { t.camera.zoom++; t.fire('moveend'); }
+  if (change === 'dispose') t.stop();
+  expect(t.mounted()).toBe(false);
+  if (change === 'hatches') {
+    t.finish(); await tick();
+    expect(t.uploads.at(-1)!.image.data[7]).toBeGreaterThan(0);
+  }
+});
+
+it('replaces the overlap with unknown dots on failure and clears them on the next pan', async () => {
+  const t = harness();
+  await tick(); t.finish(); await tick();
+  t.camera.column += 0.125;
+  t.fire('moveend'); await tick();
+  t.worker.onerror(); await tick();
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  expect(t.uploads.at(-1)!.image.data[3]).toBe(150);
+  t.camera.column += 0.125;
+  t.fire('moveend');
+  expect(t.mounted()).toBe(false);
+  expect(t.onFailed).toHaveBeenLastCalledWith(false);
 });
 
 it('distinguishes a zoomed-out map from a view too large to paint at z9', async () => {
