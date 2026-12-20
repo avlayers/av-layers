@@ -9,6 +9,7 @@ import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
+import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
@@ -54,7 +55,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
   const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
 
-  const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
+  const [page, setPage] = useState<{ Page: ComponentType<LaunchPageProps>; route: LaunchRoute; lookup: LaunchPageProps['lookup'] } | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
   const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
@@ -81,15 +82,17 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, []);
 
   useEffect(() => {
-    if (route.kind !== 'launch' || LaunchPageComp) return;
+    if (route.kind !== 'launch' || page) return;
     let active = true;
     setChunkFailed(false);
+    const lookup = route.slug && !route.spot && navigator.onLine && !hasPacks() && !catalog.worldLoaded
+      ? catalog.resolveSlug(route.slug) : null;
     import('./features/launches/launch-page').then(
-      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
+      mod => { if (active) setPage({ Page: mod.LaunchPage, route, lookup }); },
       () => { if (active) setChunkFailed(true); }
     );
     return () => { active = false; };
-  }, [LaunchPageComp, chunkAttempt, route.kind]);
+  }, [catalog, chunkAttempt, page, route]);
 
   useEffect(() => {
     const dark = themeChrome(theme).darkChrome;
@@ -160,7 +163,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </main>
       );
     }
-    if (!LaunchPageComp) {
+    if (!page) {
       return (
         <>
           <nav class="launch-sticky-bar glass" aria-label="Launch controls">
@@ -175,9 +178,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       );
     }
     return (
-      <LaunchPageComp
+      <page.Page
         key={route.slug ?? ''}
         route={route}
+        lookup={page.route === route ? page.lookup : null}
         apiBaseUrl={apiBaseUrl}
         fetchImpl={scheduler?.fetch}
         catalog={catalog}

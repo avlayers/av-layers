@@ -3221,37 +3221,38 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
   });
 
-  it('defers loadWorld() until the first series commits or idle time (LP-8)', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000011', BASE_TIME_MS + 300_000, 'gfs');
-    mocks.latest.mockResolvedValue(build);
+  it.each(['ready', 'failed', 'stalled'] as const)('waits for weather before Nearby on a %s launch forecast', async outcome => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000011', BASE_TIME_MS + 300_000);
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockReturnValueOnce(pending.promise);
+    const catalog = makeCatalog();
     const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
-    const catalog = {
-      worldLoaded: false,
-      resolveSlug: async () => SITE,
-      loadWorld,
-      loadTile: () => Promise.resolve(),
-      at: () => SITE,
-      launchAt: () => SITE,
-      named: () => [SITE]
-    } as unknown as LaunchCatalog;
-    let commitSeries!: () => void;
-    mocks.seriesLoad.mockImplementationOnce((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) =>
-      new Promise<void>(resolve => {
-        commitSeries = () => {
-          if (b) cb.onProgress(makeSeries(b), b.manifest.frames.length, false);
-          resolve();
-        };
-      })
-    );
+    Object.assign(catalog, { worldLoaded: false, loadWorld, named: () => [SITE, { ...SITE, lat: 45.8, name: 'Neighbour' }] });
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => setTimeout(run, 1));
+    vi.stubGlobal('cancelIdleCallback', clearTimeout);
     mount({ catalog });
-    await vi.advanceTimersByTimeAsync(50);
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(mocks.latest).toHaveBeenCalledTimes(1);
     expect(loadWorld).not.toHaveBeenCalled();
 
-    expect(commitSeries).toBeTypeOf('function');
-    commitSeries();
-    await flushEffects(2);
+    if (outcome === 'ready') {
+      const hour = deferred<void>();
+      mocks.seriesLoad.mockImplementationOnce(async (_build, _frame, callbacks) => {
+        await hour.promise;
+        callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      });
+      pending.resolve(build);
+      await flushEffects();
+      expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+      expect(loadWorld).not.toHaveBeenCalled();
+      hour.resolve();
+    } else if (outcome === 'failed') pending.reject(new Error('HTTP 503'));
+    else await vi.advanceTimersByTimeAsync(7_000);
+    await flushEffects();
+    expect(host.querySelector('.launch-nearby-name')?.textContent).toBe('Neighbour');
+    if (outcome === 'stalled') pending.resolve(build);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(loadWorld).toHaveBeenCalledTimes(1);
   });
 

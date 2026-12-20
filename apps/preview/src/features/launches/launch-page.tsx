@@ -66,6 +66,8 @@ export interface LaunchPageProps {
   readonly apiBaseUrl: string;
   readonly fetchImpl?: typeof fetch;
   readonly catalog: LaunchCatalog;
+  /** The first named link's lookup, started beside this page's import. */
+  readonly lookup?: ReturnType<LaunchCatalog['resolveSlug']> | null;
   readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
   readonly onToggleSaved: (place: SavedPlace) => void;
@@ -211,6 +213,7 @@ export function LaunchPage({
   apiBaseUrl,
   fetchImpl,
   catalog,
+  lookup,
   savedList,
   saved,
   onToggleSaved,
@@ -226,7 +229,8 @@ export function LaunchPage({
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
-  const [siteAttempt, setSiteAttempt] = useState(0);
+  const [siteAttempt, setSiteAttempt] = useState({ lookup });
+  const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);
   const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
   const [starred, setStarred] = useState(false);
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
@@ -519,7 +523,7 @@ export function LaunchPage({
         if (!active) return;
         found = catalog.at(spot) ?? { ...spot, name: defaultName(spot), own: true };
       } else {
-        const launch = await catalog.resolveSlug(route.slug ?? '');
+        const launch = await (siteAttempt.lookup ?? catalog.resolveSlug(route.slug ?? ''));
         if (!active) return;
         if (!launch) {
           if (!fallback) setSiteState(launch === null ? 'missing' : 'error');
@@ -540,10 +544,11 @@ export function LaunchPage({
     return () => { active = false; };
   }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
 
-  // Load the world index for nearby launches and @lat,lon canonicalisation after the first series commit or in idle time.
-  const seriesCommitted = !!series;
+  // Nearby and coordinate enrichment wait for the first forecast result, up to one Gate 1 glance.
+  const discovering = forecastState.kind === 'loading';
+  const connected = online.value;
   useEffect(() => {
-    if (siteState !== 'ready' || worldLoaded || (!catalog.worldLoaded && !navigator.onLine)) return;
+    if (siteState !== 'ready' || worldLoaded || (!catalog.worldLoaded && !connected)) return;
     let active = true;
     const run = () => {
       void catalog.loadWorld().then(() => {
@@ -553,17 +558,16 @@ export function LaunchPage({
         if (enriched) setSite(enriched);
       });
     };
-    if (seriesCommitted) { run(); return () => { active = false; }; }
-    const idle = typeof requestIdleCallback === 'function', id = idle ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 300);
-    return () => { active = false; if (idle) cancelIdleCallback(id as number); else clearTimeout(id); };
-  }, [catalog, route.spot, seriesCommitted, siteState, worldLoaded]);
+    const timer = discovering ? setTimeout(run, 10_000) : undefined;
+    if (!discovering) run();
+    return () => { active = false; clearTimeout(timer); };
+  }, [catalog, connected, discovering, route.spot, siteState, worldLoaded]);
 
   useEffect(() => {
     if (siteState !== 'error') return;
-    const onOnline = () => setSiteAttempt(n => n + 1);
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [siteState]);
+    window.addEventListener('online', retrySite);
+    return () => window.removeEventListener('online', retrySite);
+  }, [retrySite, siteState]);
 
   // Update document title
   useEffect(() => {
@@ -812,7 +816,7 @@ export function LaunchPage({
   useEffect(() => {
     if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
-  const savedFallback = !online.value ? savedList.map(item => {
+  const savedFallback = !connected ? savedList.map(item => {
     const url = launchPageUrl(item);
     return <a key={url} class="launch-btn" href={url}>{item.name}</a>;
   }) : null;
@@ -842,7 +846,7 @@ export function LaunchPage({
         <section class="launch-missing" role="alert">
           <h1>Launch failed to load</h1>
           {savedFallback}
-          <button type="button" class="launch-btn" onClick={() => setSiteAttempt(n => n + 1)}>Retry</button>
+          <button type="button" class="launch-btn" onClick={retrySite}>Retry</button>
         </section>
       </main>
     );

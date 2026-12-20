@@ -170,6 +170,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
   });
 
   afterEach(() => {
+    vi.doUnmock('./features/launches/launch-page');
     if (root) {
       render(null, root);
       root = null;
@@ -233,6 +234,47 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       expect(target.getAttribute('aria-pressed')).toBe('true');
     });
   }
+
+  it.each([
+    ['named', 1, 1], ['retry', 1, 2], ['changed', 1, 2],
+    ['coordinate', 0, 0], ['offline', 0, 1], ['saved', 0, 1]
+  ] as const)('starts only a cold online name beside the page import (%s)', async (mode, early, total) => {
+    let release!: () => void;
+    const page = new Promise<void>(resolve => { release = resolve; });
+    const importing = vi.fn(async () => { await page; return vi.importActual('./features/launches/launch-page'); });
+    vi.doMock('./features/launches/launch-page', importing);
+    const name = 'fr-haute-savoie-col-de-la-forclaz', slug = mode === 'coordinate' ? '@45.806,6.246' : name;
+    let failed = mode === 'retry';
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (failed) throw new TypeError('offline');
+      return Response.json(String(input).includes('/slug-') ? { [name]: [4580600, 624600, 1260, 'Col de la Forclaz'] } : SITE_INDEX_BODY);
+    });
+    globalThis.fetch = fetcher;
+    const shards = () => fetcher.mock.calls.filter(([url]) => String(url).includes('/slug-')).length;
+    const app = await bootAt(`https://windmark.test/launches/${slug}?model=gfs`, () => {
+      if (mode === 'offline') Object.defineProperty(win!.navigator, 'onLine', { value: false });
+      if (mode === 'saved') {
+        win!.localStorage.setItem('av.packs', '1');
+        Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: win!.localStorage });
+      } else blockStorage();
+    });
+    await vi.waitFor(() => expect(importing).toHaveBeenCalled());
+    expect(shards()).toBe(early);
+    if (mode === 'changed') {
+      win!.history.pushState(null, '', '/launches/missing');
+      win!.dispatchEvent(new win!.PopStateEvent('popstate'));
+      await vi.waitFor(() => expect(shards()).toBe(2));
+    }
+    release();
+    if (failed) {
+      await vi.waitFor(() => expect(app.querySelector('h1')?.textContent).toBe('Launch failed to load'));
+      expect(shards()).toBe(1);
+      failed = false;
+      app.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    }
+    await vi.waitFor(() => expect(app.querySelector('h1')?.textContent).toBe(mode === 'changed' ? 'Launch not found' : 'Col de la Forclaz'));
+    expect(shards()).toBe(total);
+  });
 
   it('renders /launches directory and toggles theme/units in-session when the localStorage getter throws', async () => {
     const app = await bootAt('https://windmark.test/launches', blockStorage);
