@@ -510,7 +510,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       // Open the Field's key at 1200 px and verify the opacity slider inside it is accessible and bounded.
       await page.setViewportSize({ width: 1200, height: viewportHeight(1200) });
       await settleFrames(page);
-      await page.locator('#layer-picker [aria-pressed="true"]').click();
+      await openSheet(page, '#layers-open', '#layers-sheet');
+      await page.locator('#layers-sheet .layers-tile[aria-pressed="true"]').click();
       await page.locator('#key-sheet').waitFor({ state: 'visible' });
       const opacityBox = await page.locator('#opacity').boundingBox();
       assert(opacityBox !== null && opacityBox.width >= 24, 'The opacity slider is missing from the key');

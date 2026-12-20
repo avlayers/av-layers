@@ -31,7 +31,7 @@ export interface PreviewCommands {
   openWindgramAt(at: GeoPoint, opened?: () => void): Promise<void>;
   selectReference(reference: AltitudeReference): void;
   selectLayer(layer: 'lift' | LayerId): void;
-  /** Draws Ridge in place of the chosen Field (a dock Field brings that back). */
+  /** Draws Ridge until the pilot selects another Field. */
   selectRidge(): void;
   setRidgeHatches(ridgeHatches: boolean): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */

@@ -76,9 +76,8 @@ Live queue:
   [#1008](https://github.com/avlayers/av-layers/issues/1008),
   [research](research/ridge-lift.md)): net ridge climb 50 m above the slope,
   inland and coastal, from static terrain-response tiles times the forecast
-  wind, with lee, too-strong and unknown hatches. Ships online in Layers after
-  physics validation, takes Climb's place in the dock after pilot truth;
-  offline packs follow. Tile spend awaits an owner decision.
+  wind, with optional hazard hatching. Ridge opens from the Field dock.
+  Flight-track calibration and offline packs follow.
 
 ## Later
 

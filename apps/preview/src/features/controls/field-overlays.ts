@@ -1,12 +1,16 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
+import { RIDGE_BUILD } from '../ridge/ridge-release';
 
-/** The Fields of the Field dock, in order; only one draws at a time. */
-export const ROW_FIELDS = ['lift', 'thermal-velocity', 'bl-convergence', 'star-rating'] as const satisfies readonly ('lift' | LayerId)[];
-type RowField = (typeof ROW_FIELDS)[number];
-/** Every Field: the dock's, then the expert Fields of Layers. */
-export const FIELDS = [...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl'] as const satisfies readonly ('lift' | LayerId)[];
+const DOCK_LAYERS = ['thermal-velocity', 'bl-convergence', 'star-rating'] as const;
+const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl'] as const;
+/** Ridge keeps the underlying Field's preferences. Dock order is independent of the saved Field. */
+const START_FIELDS = ['lift', ...DOCK_LAYERS] as const;
+type StartField = (typeof START_FIELDS)[number];
+const FIELDS = [...START_FIELDS, ...EXTRA_LAYERS] as const satisfies readonly ('lift' | LayerId)[];
 export type Field = (typeof FIELDS)[number];
+export const ROW_FIELDS = [RIDGE_BUILD ? 'ridge' : 'lift', ...DOCK_LAYERS] as const;
+export const LAYER_FIELDS = RIDGE_BUILD ? [...ROW_FIELDS, ...EXTRA_LAYERS, 'lift'] as const : FIELDS;
 
 /** The row toggles a Field remembers. */
 export interface OverlaySet {
@@ -57,21 +61,20 @@ export const referenceOff = (layer: LayerId | null, windActive = false, numericW
 export interface StoredFields {
   readonly sets: Partial<Record<Field, OverlaySet>>;
   readonly more: MoreSet;
-  readonly last: RowField | null;
+  readonly last: StartField | null;
 }
 
-const isRowField = (value: unknown): value is RowField => typeof value === 'string' && (ROW_FIELDS as readonly string[]).includes(value);
 const isField = (value: unknown): value is Field => typeof value === 'string' && (FIELDS as readonly string[]).includes(value);
 /** The Field of a drawn layer: Lift for null, Convergence for either of its layers, the layer itself, or null for no Field. */
 export const fieldOf = (layer: LayerId | null): Field | null => layer === null ? 'lift' : layer === ALL_MOTION_LAYER ? 'bl-convergence' : isField(layer) ? layer : null;
-/** A Field the row shows, which a cold open may return to; null for an expert Field. */
-export const asRowField = (field: Field | null): RowField | null => isRowField(field) ? field : null;
+/** A Field a cold open may return to. */
+export const asStartField = (value: unknown): StartField | null => START_FIELDS.find(field => field === value) ?? null;
 
 /** The layer the Convergence Field draws with `terrainWave` on or off. */
 export const convergenceLayer = (terrainWave: boolean): LayerId => terrainWave ? ALL_MOTION_LAYER : 'bl-convergence';
-/** The layers the row's other Fields draw, past `shown` and Lift (which draws from data the view holds). */
+/** Other scalar layers the dock can prepare. Ridge prepares its own terrain on selection. */
 export const otherRowLayers = (shown: Field | null, terrainWave: boolean): LayerId[] =>
-  ROW_FIELDS.flatMap(field => field === 'lift' || field === shown ? [] : [field === 'bl-convergence' ? convergenceLayer(terrainWave) : field]);
+  DOCK_LAYERS.flatMap(field => field === shown ? [] : [field === 'bl-convergence' ? convergenceLayer(terrainWave) : field]);
 
 const flags = <T extends object>(value: unknown, base: T): T => {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -82,7 +85,7 @@ const flags = <T extends object>(value: unknown, base: T): T => {
  * Before `more`, each Field kept its own Layers switches. Isobars on was always the pilot's choice, so the last Field's
  * carries over; the old off defaults for lines and ascent only give way to the new on defaults.
  */
-function legacyMore(sets: unknown, last: RowField | null): Partial<MoreSet> {
+function legacyMore(sets: unknown, last: StartField | null): Partial<MoreSet> {
   const shown = last && sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[last] : undefined;
   return shown && typeof shown === 'object' ? { isobars: (shown as Record<string, unknown>).isobars } as Partial<MoreSet> : {};
 }
@@ -103,7 +106,7 @@ export function parseStoredFields(text: string | null): StoredFields {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
       if (value && typeof value === 'object') parsed[field] = flags(value, DEFAULT_OVERLAYS[field]);
     }
-    const shownLast = isRowField(last) ? last : null;
+    const shownLast = asStartField(last);
     return { sets: parsed, more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE), last: shownLast };
   } catch { return empty; }
 }

@@ -2,26 +2,23 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
-import type { LayerId } from '@av/contracts/layers';
 import { register } from '../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
-import { RIDGE_BUILD } from '../features/ridge/ridge-release';
-import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
-import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
+import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
-import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { controlsDisabled } from '../features/forecast/forecast-model';
 import { packsSupported } from '../features/packs/pack-flag';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
-import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
+import { fieldChoice } from './field-dock';
 import { Help } from './help';
 import '../ui/key.css';
 import '../features/controls/key.css';
@@ -108,41 +105,27 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
-  const shown = fieldOf(intent.requestedLayer ?? null), available = (field: LayerId | 'lift') => forecast.layers.some(option => option.id === field);
+  const shown = fieldOf(intent.requestedLayer ?? null);
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
-  const ridgeNote = ridgeStatus(store);
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       <div class="layers-grid" role="group" aria-label="Forecast fields">
-        {FIELDS.map(field => {
-          const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field);
-          const drawn = field === 'lift' ? liftLayerFor(intent.reference) : fieldOf(field) === 'bl-convergence' && forecast.build ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
-          const legend = has && forecast.build ? legendModel(forecast.build, drawn, intent.units, intent.theme) : null;
+        {LAYER_FIELDS.map(field => {
+          const { has, selected, record, fill, note, prepare, choose } = fieldChoice(store, commands, field, notes.field);
           return (
-            <button key={field} type="button" class="layers-tile more-field" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
-              aria-description={selected && !has ? notes.field : undefined} title={record.detail(forecast.build)} disabled={disabled}
-              onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
-              onClick={() => { if (selected) onKey(); else { commands.selectLayer(field); onClose(); } }}>
+            <button key={field} type="button" class="layers-tile" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
+              aria-description={note} aria-keyshortcuts={record.shortcut} title={record.detail(forecast.build)} disabled={disabled}
+              onPointerEnter={event => { if (event.pointerType !== 'touch') prepare?.(); }}
+              onClick={() => { if (selected) onKey(); else { choose(); onClose(); } }}>
               <span class="layers-tile-head">
                 <Glyph id={field === 'star-rating' ? 'star' : record.glyph!} width={18} height={18} />
                 <span class="layers-tile-title">{record.title}</span>
               </span>
-              <span class="layers-tile-ramp" style={legend ? { '--swatch-bg': spectrumGradientCss(legend.stops) } : undefined} aria-hidden="true" />
+              <span class="layers-tile-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
             </button>
           );
         })}
-        {RIDGE_BUILD ? (
-          <button type="button" class="layers-tile" data-field="ridge" aria-pressed={intent.ridge} title="Ridge" disabled={disabled}
-            data-elsewhere={ridgeNote ? '' : undefined} aria-description={ridgeNote ?? undefined}
-            onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); if (ridgeNote) commands.hint(ridgeNote); onClose(); } }}>
-            <span class="layers-tile-head">
-              <Glyph id="terrain" width={18} height={18} />
-              <span class="layers-tile-title">Ridge</span>
-            </span>
-            <span class="layers-tile-ramp" style={{ '--swatch-bg': climbGradient }} aria-hidden="true" />
-          </button>
-        ) : null}
       </div>
       <div class="more-divider" role="separator" />
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
@@ -171,7 +154,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  */
 export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
-  const title = channel ? channel.title ?? channel.shortLabel : intent.ridge ? 'Ridge' : fieldButton(intent.requestedLayer ?? 'lift').title;
+  const title = channel ? channel.title ?? channel.shortLabel : fieldButton(intent.ridge ? 'ridge' : intent.requestedLayer ?? 'lift').title;
   const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
   const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (

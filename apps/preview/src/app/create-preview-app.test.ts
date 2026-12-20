@@ -1106,7 +1106,7 @@ it('chooses CAPE from Layers with its own overlays, leaves it by V or a dock Fie
   test.app.commands.selectLayer('cape-jkg');
   expect(intent()).toMatchObject({ requestedLayer: 'cape-jkg', cloudsVisible: false, rainVisible: true });
   expect(test.location.search).toContain('layer=cape-jkg');
-  // A cold open returns to the last row Field.
+  // A cold open returns to the last saved startup Field.
   expect(stored().last).toBe('star-rating');
   test.app.commands.toggleWeatherLayer('rain');
   expect(stored()).toMatchObject({ last: 'star-rating', sets: { 'cape-jkg': { rain: false } } });

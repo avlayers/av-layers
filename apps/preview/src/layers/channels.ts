@@ -47,7 +47,7 @@ const FIELD_GLYPHS: Partial<Record<LayerId, GlyphId>> = {
   'surface-lcl-msl': 'cloud-base'
 };
 
-/** Field buttons with a key, in picker order: Lift, Climb, Convergence, Stars. */
+/** Field shortcuts stay with their Fields across dock changes. */
 const FIELD_KEYS: readonly { readonly field: 'lift' | LayerId; readonly key: string }[] = [
   { field: 'lift', key: 'L' }, { field: 'thermal-velocity', key: 'T' }, { field: 'bl-convergence', key: 'C' }, { field: 'star-rating', key: 'K' }
 ];
@@ -55,8 +55,9 @@ const FIELD_KEYS: readonly { readonly field: 'lift' | LayerId; readonly key: str
 /** A Field's name as its picker button shows it. */
 export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ? 'Dry top' : layerRecord(field).shortName ?? LAYERS[field].label;
 
-/** The Field button for dry top or a scalar field layer (its registry name and help). */
-export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
+/** Name, glyph and key shared by the dock, Layers and Help. */
+export function fieldButton(field: 'lift' | 'ridge' | LayerId): FieldButtonRecord {
+  if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift', glyph: 'terrain' };
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
   return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };

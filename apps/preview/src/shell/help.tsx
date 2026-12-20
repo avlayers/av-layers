@@ -21,6 +21,11 @@ const channel = (key: 'clouds' | 'rain' | 'isobars' | 'convergenceLines' | 'wind
   return { glyph: record.glyph, name: record.shortLabel, keys: record.shortcut };
 };
 
+const fieldRow = (field: (typeof ROW_FIELDS)[number]): HelpRow => {
+  const record = fieldButton(field);
+  return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, keys: record.shortcut };
+};
+
 /**
  * The `?` sheet: a legend of the screen, group by group as it lies there, each mark with its name and key
  * (`app/shortcuts.ts` acts on them); a Field's or overlay's letter comes from its own record.
@@ -39,12 +44,13 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { mark: '?', name: 'Help', keys: '?', keyed: true }
   ] },
   { title: 'Fields', rows: [
-    ...ROW_FIELDS.map((field): HelpRow => { const record = fieldButton(field); return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, keys: record.shortcut }; }),
+    ...ROW_FIELDS.map(fieldRow),
     { glyph: 'info', name: 'Opacity', keys: ', / .', keyed: true },
     { glyph: 'back', name: 'Last Field', keys: 'V', keyed: true },
     { glyph: 'peek', name: 'Hide Field', keys: 'H', keyed: true },
     channel('clouds'), channel('rain'),
     { glyph: 'field', name: 'Layers' },
+    ...ROW_FIELDS.includes('lift') ? [] : [fieldRow('lift')],
     channel('isobars'), channel('convergenceLines'),
     ...AIRSPACE_TAG ? [{ glyph: 'airspace', name: 'Airspace', keys: 'Z' } as const] : [],
     { glyph: 'ascent', name: 'Ascent only', keys: 'S' }

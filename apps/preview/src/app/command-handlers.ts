@@ -1,6 +1,6 @@
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
-import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
+import { asStartField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
@@ -88,7 +88,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     const field = fieldOf(chosen());
     if (!field) return;
     const stored = preferences.fields();
-    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: asRowField(field) ?? stored.last });
+    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: asStartField(field) ?? stored.last });
   };
   /** Stores one Layers switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
@@ -215,8 +215,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         'replace',
         windChanged ? () => live.wind!.set({ style: cur.windStyle, visible: overlays!.wind, paused: cur.windPaused, height: cur.windHeight }, 'defer') : undefined
       );
-      // A cold open returns to the row's Fields only.
-      const last = asRowField(to);
+      const last = asStartField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
     },
     selectRidge() { if (RIDGE_BUILD) showLayer({ ridge: true }); },
