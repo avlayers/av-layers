@@ -90,10 +90,10 @@ more than the class.
 | wide | `(min-width: 761px)` |
 | compact | `(max-width: 520px)` |
 | narrow | `(max-width: 400px)` |
-| zoom | `(max-width: 299px)`: 200% zoom or the largest text on a phone |
+| zoom | `(max-width: 299px)`: 200% zoom or the largest text on a phone. Place actions wrap under the name. |
 | short | `(max-height: 560px)` |
-| zoom short | `(max-height: 420px)`, with zoom (overlaps zoom tall at 330–420 px) |
-| zoom tall | `(min-height: 330px)`, with zoom: the place card's head takes two rows (overlaps zoom short at 330–420 px) |
+| zoom short | `(max-height: 420px)`, with zoom. The place and Clock scroll below the model and Route. |
+| zoom tall | `(min-height: 330px)`, with narrow. Place actions wrap when the title needs room. |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |
