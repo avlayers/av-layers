@@ -357,7 +357,7 @@ it('settles on the finer clipped reach if a coarser grid loses the launch cleara
   });
 });
 
-it('opens with zero extra sink and marks the launch hazards with no pin', async () => {
+it('shows the default wing settings and launch hazards without a pin', async () => {
   const win = new Window(), controller = new AbortController();
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', win.document);
@@ -380,9 +380,10 @@ it('opens with zero extra sink and marks the launch hazards with no pin', async 
     }, at);
     glide.open(at);
     const wing = root.querySelector<HTMLButtonElement>('[aria-label="Wing settings"]')!;
-    expect(wing.textContent).toContain('8:1≥ 50 m');
+    expect(wing.textContent).toContain('8:1+10 m');
     wing.click();
     await Promise.resolve();
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Min arrival"]')?.value).toBe('0');
     expect(root.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')?.value).toBe('0');
     expect(root.querySelector('.glide-details')?.textContent).toContain('Sink 1.25 m/s');
     const cell = root.querySelector<HTMLElement>('.ck-cell')!;

@@ -340,9 +340,10 @@ export async function heldBuilds(db: PackStore, now = Date.now()) {
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
 export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
 
-function activeWithdrawals(text: string | undefined, now: number) {
-  const blocked = withdrawn(text);
+/** Apply the same expiry to withdrawals waiting in memory and those stored on disk. */
+export function updateWithdrawals(blocked: Map<string, number>, now: number, ids?: readonly string[]) {
   for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
+  if (ids) blockUnseen(blocked, now, ids);
   return blocked;
 }
 
@@ -354,19 +355,19 @@ function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly st
 /** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */
 export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<boolean> {
   const tx = db.transaction('meta', 'readwrite');
-  const text = await tx.store.get('withdrawn'), blocked = activeWithdrawals(text, now);
-  blockUnseen(blocked, now, ids);
-  const next = JSON.stringify([...blocked]);
-  if (next !== text) await tx.store.put(next, 'withdrawn');
-  await tx.done;
-  return next !== text;
+  try {
+    const text = await tx.store.get('withdrawn'), blocked = updateWithdrawals(withdrawn(text), now, ids);
+    const next = JSON.stringify([...blocked]);
+    if (next !== text) await tx.store.put(next, 'withdrawn');
+    return next !== text;
+  } finally { await tx.done; }
 }
 
 /** Record withdrawals atomically with removing held and begun runs from every pack. */
 export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
   const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
   const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
-  const blocked = activeWithdrawals(text, now);
+  const blocked = updateWithdrawals(withdrawn(text), now);
   if (ids) {
     for (const pack of packs) for (const build of pack.builds) {
       if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));

@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import type { GeoPoint } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { AirspaceCredit } from '../airspace/airspace-credit';
 
 const REPO = 'https://github.com/avlayers/av-layers';
 /** The deployed commit; empty in a dev server. */
@@ -73,7 +73,7 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
         <dd>{link('https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM', 'Copernicus DEM GLO-90/30')}</dd>
         <dt>Sites</dt>
         <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
-        {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
+        <AirspaceCredit />
         <dt>Privacy</dt>
         <dd>No cookies · No ad tracking</dd>
         <dt>Location</dt>

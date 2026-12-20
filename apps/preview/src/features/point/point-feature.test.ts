@@ -83,6 +83,17 @@ describe('point map wind readout', () => {
     test.feature.dispose();
   });
 
+  it('leaves a failed lazy open uncommitted and lets the next tap retry', async () => {
+    const test = await harness(), opened = vi.fn();
+    lazy.createPointSession.mockImplementationOnce(() => { throw new Error('chunk unavailable'); });
+    await test.feature.open(point, opened);
+    expect(opened).not.toHaveBeenCalled();
+    expect(test.feature.pending).toBe(false);
+    await test.feature.open(point, opened);
+    expect(opened).toHaveBeenCalledOnce();
+    test.feature.dispose();
+  });
+
   it('allows only the newest click waiting on the lazy session to open', async () => {
     const test = await harness(), next = { lat: 41, lon: -99 }, firstOpened = vi.fn(), secondOpened = vi.fn();
     const first = test.feature.open(point, firstOpened), second = test.feature.open(next, secondOpened);

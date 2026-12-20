@@ -123,6 +123,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
   let failed = false;
+  const reportFailure = (message: string) => hooks.onCleared(failed && globalThis.navigator?.onLine === false ? 'Offline' : message);
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null, catalog: CatalogModelEntry[] | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
@@ -269,12 +270,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     if (chosen) chosenRequest = request;
+    const prepare = handoff?.prepare;
+    let descriptor: Promise<void> | undefined;
+    let preparing: PinnedBuild | undefined, preparedFrame: string | undefined;
     const raw = options.center();
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
     const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
-    if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
+    if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…', error: '' }); writer.forecast({ resolving: true }); }
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
@@ -283,7 +287,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       catalog: reqOptions => autoCatalog(reqOptions).then(models => { resolvedCatalog = models; return models; }, failedRequest),
       latest: (model, reqOptions) => (fresh ? api.latest(model, reqOptions) : latestForAuto(model, resolvedCatalog, reqOptions))
         .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
-      sample: (targetBuild, reqOptions) => api.sample(targetBuild, reqOptions)
+      sample: (targetBuild, reqOptions) => {
+        const frame = reqOptions.frames?.[0];
+        if (prepare && !descriptor && frame && !targetBuild.fromDevice && numericAvailable()) {
+          preparing = targetBuild; preparedFrame = frame;
+          descriptor = prepare(targetBuild, frame, request.signal);
+        }
+        return api.sample(targetBuild, reqOptions);
+      }
     };
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
@@ -291,11 +302,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         ...(located ? normalizePoint(raw.lat, raw.lon) : {}),
         ...(viewBounds ? { bounds: viewBounds } : {}),
         ...(!expired && build && !fresh ? { currentBuild: build } : {}),
-        globe: options.globe?.() ?? false,
+        globe: options.globe?.() ?? false, mapStartup: !build && !fresh && !staging,
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
+      if (next && next.build === preparing && next.frame.id === preparedFrame) preparing = undefined;
       if (next) {
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
@@ -324,7 +336,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       }
       hooks.stopTimer(); disposeExpiry(); clearBuild();
       failed = lost && !reached;
-      hooks.onCleared(failed ? UNREACHABLE : 'No forecast available');
+      reportFailure(failed ? UNREACHABLE : 'No forecast available');
       hooks.onUrl('replace');
       return true;
     } catch (error) {
@@ -337,14 +349,20 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       failed = fetched && !build && unreachable(error);
       if (!build) {
         hooks.stopTimer(); disposeExpiry(); clearBuild();
-        hooks.onCleared(failureText(error, fetched));
+        reportFailure(failureText(error, fetched));
       } else {
         writer.notices({ error: failureText(error, fetched) });
       }
       return true;
     } finally {
       if (chosenRequest === request) chosenRequest = null;
-      if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); }
+      if (preparing) request.abort();
+      if (autoAbort === request) {
+        // Keep a winning read cancellable through suspend or a pan until the map takes over.
+        if (descriptor && !request.signal.aborted) void descriptor.then(() => { if (autoAbort === request) autoAbort = null; });
+        else autoAbort = null;
+        writer.forecast({ resolving: false });
+      }
     }
   }
 
@@ -425,7 +443,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return false;
       }
       failed = !answered && unreachable(error);
-      clearBuild(); hooks.onCleared(failureText(error, !answered));
+      clearBuild(); reportFailure(failureText(error, !answered));
       return false;
     } finally {
       if (chosenRequest === request) chosenRequest = null;

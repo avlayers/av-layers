@@ -9,6 +9,7 @@ import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
+import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
@@ -55,6 +56,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
 
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
+  const [opening, setOpening] = useState<{ slug: string; lookup: ReturnType<LaunchCatalog['resolveSlug']> } | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
   const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
@@ -79,6 +81,12 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     }, { signal: ac.signal });
     return () => ac.abort();
   }, []);
+
+  const slug = route.spot ? null : route.slug;
+  useEffect(() => {
+    setOpening(!LaunchPageComp && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
+      ? { slug, lookup: catalog.resolveSlug(slug) } : null);
+  }, [LaunchPageComp, catalog, slug]);
 
   useEffect(() => {
     if (route.kind !== 'launch' || LaunchPageComp) return;
@@ -178,6 +186,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       <LaunchPageComp
         key={route.slug ?? ''}
         route={route}
+        lookup={opening?.slug === slug ? opening.lookup : null}
         apiBaseUrl={apiBaseUrl}
         fetchImpl={scheduler?.fetch}
         catalog={catalog}

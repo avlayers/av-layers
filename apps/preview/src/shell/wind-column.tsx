@@ -3,7 +3,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { register } from '../app/dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { controlsDisabled } from '../features/forecast/forecast-model';
-import { compactWindHeight, isMslStopBelowGround, lowestAboveGroundMslStop, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
+import { compactWindHeight, isMslStopBelowGround, lowestAboveGroundMslStop, WIND_ENDS, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
 import { WEATHER_CHANNELS } from '../layers/channels';
 import { isLiftLayer, liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
@@ -182,7 +182,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           }}
           // A mouse's click lands on the slide that held it; the stub's opens.
           onClick={event => { if (!(event.target as Element).closest('.sh-wind-more')) setOpen(false); }}>
-          <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
+          <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label={WIND_ENDS.lift.name} title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>{WIND_ENDS.lift.label}</span></button>
           <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled}
             // With the ladder in view the stub has no height: a key press on it opens nothing.
             onClick={event => { if (event.currentTarget.offsetHeight) setOpen(true); }} />
@@ -206,7 +206,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             })}
             {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
           </div>
-          <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
+          <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label={WIND_ENDS.surface.name} title="Surface" disabled={disabled} onClick={() => set('surface')}><span>{WIND_ENDS.surface.label}</span></button>
         </div>
         <Reference store={store} commands={commands} />
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}

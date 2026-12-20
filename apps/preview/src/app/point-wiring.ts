@@ -423,9 +423,14 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';
     writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true, windOpen: false });
-    // An open that bails (no live build, a failed import) leaves the view as it was.
-    const restore = () => { if (!feature.current && !feature.pending) { nextPush = true; direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
-    return feature.open(point, opened).then(restore, error => { restore(); throw error; });
+    // Show the target while the card loads. A committed card and its marker move together.
+    if (!view.point.value.open && options.build()) marker.show(point);
+    return feature.open(point, opened).finally(() => {
+      if (feature.current || feature.pending) return;
+      if (!view.point.value.open) marker.clear();
+      nextPush = true; direct = was.direct;
+      writer.point({ expanded: view.point.value.open && was.expanded });
+    });
   }
 
   const toggleWind = (open?: boolean): void => {

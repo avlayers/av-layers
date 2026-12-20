@@ -41,7 +41,9 @@ export const stone: ThemeRecord<'stone'> = {
       1200, '#dfd6c8', 2000, '#d8cec0', 3000, '#d2c8ba', 4200, '#dcd7cf', 5500, '#ebe8e2'
     ],
     baseShadow: '#47505c', baseHighlight: '#fffdf9', baseAccent: '#56606e', baseExaggeration: 0.45,
-    topShadow: 'rgba(38, 46, 56, 0.42)', topHighlight: 'rgba(255, 253, 248, 0.24)', topAccent: 'rgba(35, 42, 52, 0.34)', topExaggeration: 0.48,
+    topShadow: ['rgba(38, 46, 56, 0.42)', 'rgba(38, 46, 56, 0.55)'],
+    topHighlight: ['rgba(255, 253, 248, 0.24)', 'rgba(255, 253, 248, 0.32)'],
+    topAccent: 'rgba(35, 42, 52, 0.34)', topExaggeration: [0.48, 0.7],
     roadMajor: 'rgba(255, 253, 249, 0.62)', roadMinor: 'rgba(244, 240, 233, 0.44)', roadCase: 'rgba(182, 176, 166, 0.38)',
     railway: 'rgba(138, 132, 122, 0.45)', waterway: '#7fa4c2',
     borderMajor: 'rgba(82, 90, 100, 0.72)', borderMinor: 'rgba(108, 116, 126, 0.50)',

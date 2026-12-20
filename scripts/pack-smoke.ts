@@ -354,9 +354,9 @@ try {
   const terrain = await page.evaluate(async ({ template, points }) => Promise.all(points.map(async ([z, lat, lon]) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
     return (await fetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))).catch(() => null))?.status ?? 0;
-  })), { template: DEM_TILES[0]!, points: [[DEM_PACK_ZOOM, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM + 2, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM, 0, 0], [DEM_PACK_ZOOM + 2, 0, 0]] });
+  })), { template: DEM_TILES[0]!, points: [[DEM_PACK_ZOOM, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM + 2, LAUNCH.lat, LAUNCH.lon], [18, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM, 0, 0], [DEM_PACK_ZOOM + 2, 0, 0]] });
   await context.unroute(terrainUrl);
-  check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,0,0]', JSON.stringify(terrain));
+  check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,404,0,0]', JSON.stringify(terrain));
   // The saved launch's point card and Windgram, from the device.
   await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);
   await presented(page);

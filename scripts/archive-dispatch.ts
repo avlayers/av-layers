@@ -1,18 +1,14 @@
 // Resolves target environments and model subsets for forecast-archive.yml across workflow_run, schedule, and workflow_dispatch.
 
 import { appendFileSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
 import { environmentSchema, getProduct } from '@av/contracts/models';
+import { isArchiveTriggerArtifact, publishedArtifactPattern, readDispatchReceipts, rollbackArtifactPattern } from './dispatch-receipts.js';
 
 const ARTIFACT_FILE_LIMIT = 16 * 1024;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const runPattern = /^[1-9]\d{0,19}$/;
-const publishedArtifactPattern = /^forecast-published-[a-z0-9-]+$/;
-const rollbackArtifactPattern = /^maintenance-rollback-[1-9]\d{0,19}$/;
-
 const publishedSchema = z.object({
   model: z.string().refine(model => getProduct(model) !== undefined, 'Unknown forecast model'),
   environment: environmentSchema
@@ -21,7 +17,7 @@ const publishedSchema = z.object({
 const maintenanceRollbackSchema = z.object({
   action: z.literal('rollback'),
   model: z.string().refine(model => getProduct(model) !== undefined, 'Unknown forecast model'),
-  authority: z.object({ environment: environmentSchema }),
+  authority: z.object({ environment: environmentSchema, model: z.string(), runId: z.string() }),
   rollbackOutcome: z.enum(['not-applicable', 'not-attempted', 'unconfirmed', 'confirmed']).optional(),
   activation: z.unknown().optional()
 });
@@ -33,10 +29,6 @@ export interface ArchiveTarget {
 
 export interface ArchiveMatrix {
   readonly include: readonly ArchiveTarget[];
-}
-
-export function isArchiveTriggerArtifact(name: string): boolean {
-  return publishedArtifactPattern.test(name) || rollbackArtifactPattern.test(name);
 }
 
 /** Unexpired `forecast-published-*` and `maintenance-rollback-*` artifact names on a workflow run. */
@@ -104,6 +96,9 @@ export function archiveTargetsFromArtifacts(
       set.add(model);
     } else if (rollbackArtifactPattern.test(entry.name)) {
       const parsed = maintenanceRollbackSchema.parse(entry.body);
+      if (entry.name !== `maintenance-rollback-${parsed.authority.runId}` || parsed.model !== parsed.authority.model) {
+        throw new Error('Rollback artifact differs from its publication authority');
+      }
       if (parsed.activation === undefined && parsed.rollbackOutcome !== 'unconfirmed') continue;
       const environment = parsed.authority.environment;
       let set = byEnv.get(environment);
@@ -121,25 +116,6 @@ export function archiveTargetsFromArtifacts(
   return { include };
 }
 
-export async function readArchiveArtifacts(dir: string): Promise<{ name: string; body: unknown }[]> {
-  let names: string[];
-  try { names = await readdir(dir); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-  const entries: { name: string; body: unknown }[] = [];
-  for (const name of names) {
-    if (!isArchiveTriggerArtifact(name)) continue;
-    const filename = publishedArtifactPattern.test(name) ? 'published.json' : 'maintenance.json';
-    const path = join(dir, name, filename);
-    const file = await stat(path);
-    if (file.size > ARTIFACT_FILE_LIMIT) throw new Error(`${filename} is too large`);
-    entries.push({ name, body: JSON.parse(await readFile(path, 'utf8')) });
-  }
-  return entries;
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const output = process.env.GITHUB_OUTPUT;
   if (!output) throw new Error('GITHUB_OUTPUT is required');
@@ -151,7 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
     const foundPublished = names.some(name => publishedArtifactPattern.test(name));
     const foundRollback = names.some(name => rollbackArtifactPattern.test(name));
-    appendFileSync(output, `found=${names.length > 0}\nfound_published=${foundPublished}\nfound_rollback=${foundRollback}\n`);
+    appendFileSync(output, `names=${JSON.stringify(names)}\nfound_published=${foundPublished}\nfound_rollback=${foundRollback}\n`);
   } else {
     const event = process.env.ARCHIVE_EVENT;
     const matrix = event === 'schedule'
@@ -159,7 +135,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       : event === 'workflow_dispatch'
         ? archiveDispatchMatrix({ environment: process.env.TARGET_ENV ?? 'production', models: process.env.ARCHIVE_MODELS ?? '' })
         : event === 'workflow_run'
-          ? archiveTargetsFromArtifacts(await readArchiveArtifacts(process.env.PUBLISHED_DIR ?? 'published'))
+          ? archiveTargetsFromArtifacts(await readDispatchReceipts(process.env.PUBLISHED_DIR ?? 'published', process.env.ARTIFACT_NAMES ?? '', ARTIFACT_FILE_LIMIT))
           : undefined;
     if (!matrix) throw new Error('ARCHIVE_EVENT must be schedule, workflow_dispatch, or workflow_run');
     appendFileSync(output, `matrix=${JSON.stringify(matrix)}\ncount=${matrix.include.length}\n`);

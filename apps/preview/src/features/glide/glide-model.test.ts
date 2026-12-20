@@ -200,15 +200,15 @@ describe('terrain clearance', () => {
     }
   });
 
-  it('keeps a fan at 20 % and blocks it at 17 % with the default wing and margin', () => {
+  it('keeps a fan at 20 % and blocks it at 17 % with a 50 m minimum arrival', () => {
     const slope = (grade: number) => new Float32Array(61 * 61).map((_, i) => 2000 - (i % 61) * 40 * grade);
-    const defaults = { size: 61, stepM: 40, ratio: 8, speedKmh: 36, minArrival: 50, eastMs: 0, northMs: 0 };
+    const input = { size: 61, stepM: 40, ratio: 8, speedKmh: 36, minArrival: 50, eastMs: 0, northMs: 0 };
     for (const extraM of [0, 10]) {
-      const steep = solveGlide({ ...defaults, extraM, ground: slope(0.2) }).arrival;
-      expect(steep[(61 * 61 >> 1) + 25]).toBeGreaterThan(defaults.minArrival);
+      const steep = solveGlide({ ...input, extraM, ground: slope(0.2) }).arrival;
+      expect(steep[(61 * 61 >> 1) + 25]).toBeGreaterThan(input.minArrival);
     }
-    const gentle = solveGlide({ ...defaults, extraM: 10, ground: slope(0.17) }).arrival;
-    expect(gentle.filter(m => m >= defaults.minArrival)).toHaveLength(0);
+    const gentle = solveGlide({ ...input, extraM: 10, ground: slope(0.17) }).arrival;
+    expect(gentle.filter(m => m >= input.minArrival)).toHaveLength(0);
   });
 
   it('keeps the clearance over every cell each painted path flies over', () => {

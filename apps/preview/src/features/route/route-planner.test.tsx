@@ -47,7 +47,7 @@ function mockMap(container: HTMLElement) {
     getBearing: () => 0, getPitch: () => 0, getZoom: () => 9,
     easeTo: noop, fitBounds: noop,
     getBounds: () => ({ contains: () => true }),
-    isStyleLoaded: () => false,
+    getLayersOrder: () => [] as string[],
     getSource: () => undefined,
     getLayer: () => undefined,
     addSource: noop, removeSource: noop, addLayer: noop, removeLayer: noop,
@@ -62,6 +62,7 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
   vi.stubGlobal('document', win.document);
   vi.stubGlobal('window', win);
   vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('matchMedia', win.matchMedia.bind(win));
   vi.stubGlobal('Node', win.Node);
   vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
   vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
@@ -87,7 +88,11 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     session.restore(start, true, briefing, () => false);
     expect(session.encoded()).toBeNull();
     expect(writeUrl).not.toHaveBeenCalled();
+    // A pending terrain request keeps isStyleLoaded() false even with the base style in place.
+    Object.assign(ctx.live.map!, { getLayersOrder: () => ['terrain-relief'], isStyleLoaded: () => false, getCenter: () => ({ lat: 45, lng: 8 }) });
+    const addLayer = vi.spyOn(ctx.live.map!, 'addLayer');
     session.restore(start, true, briefing, () => true);
+    expect(addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: 'av-route-line' }));
     expect(writeUrl).toHaveBeenCalledExactlyOnceWith('push');
     expect(writeUrl).toHaveBeenCalledBefore(fit);
     session.fromPoint({ ...a, name: 'Ridge', altitude: 1400 });

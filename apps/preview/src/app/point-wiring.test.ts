@@ -100,7 +100,24 @@ describe('point wiring history', () => {
     onTestFinished(() => point.feature.dispose());
 
     // Clicking a named launch pushes a new history entry on top of the untouched map entry.
-    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    const show = vi.spyOn(point.marker, 'show'), clear = vi.spyOn(point.marker, 'clear');
+    const bailed = point.open(LAUNCH);
+    expect(show).toHaveBeenCalledOnce();
+    store.writer.forecast({ build: null });
+    await bailed;
+    expect(clear).toHaveBeenCalledOnce();
+    await point.open(LAUNCH);
+    expect(show).toHaveBeenCalledOnce();
+    clear.mockClear();
+    store.writer.forecast({ build });
+    const first = point.open({ lat: 45.8, lon: 6.2 });
+    const target = { lat: LAUNCH.lat, lon: LAUNCH.lon };
+    const opening = point.open(target, 'card');
+    expect(show).toHaveBeenLastCalledWith(target);
+    expect(point.at()).toBeNull();
+    expect(stack).toHaveLength(1);
+    await Promise.all([first, opening]);
+    expect(clear).not.toHaveBeenCalled();
     expect(stack).toHaveLength(2);
     expect(stack[0]!.state).toEqual({ avView: { kind: 'map' } });
     expect(new URLSearchParams(stack[0]!.search).has('site')).toBe(false);

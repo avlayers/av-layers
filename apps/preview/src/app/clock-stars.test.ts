@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { StarPaint } from '../features/timeline/timeline-types';
+import { Window } from 'happy-dom';
+import { createClock } from '../shell/clock';
 import { signal } from '@preact/signals';
 import { createClockStars, followClockStars } from './clock-stars';
 
@@ -11,11 +13,11 @@ vi.mock('./previous-stars', () => ({ createPreviousStars: (options: unknown) => 
 const build = (layers = ['star-rating']) => ({ manifest: { buildId: 'b1', layers, frames: [{ id: 'h1' }, { id: 'h2' }] } }) as unknown as PinnedBuild;
 const payload = { frames: [{ id: 'h1', layers: { 'star-rating': { status: 'valid', value: 3 } } }, { id: 'h2', layers: { 'star-rating': { status: 'hazard', value: null } } }] };
 
-function setup(start: { build?: PinnedBuild | null; hours?: readonly PointHour[] | null; point?: GeoPoint } = {}) {
-  const state = { build: start.build === undefined ? build() : start.build, centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
+function setup(start: { build?: PinnedBuild; hours?: readonly PointHour[] | null; point?: GeoPoint } = {}) {
+  const state = { resolving: false, pendingModel: null, build: start.build ?? build(), centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
   const fieldSeries = vi.fn(async (_build: PinnedBuild, _request: object) => payload), apply = vi.fn<(paint: StarPaint | null) => void>(), controller = new AbortController();
   const stars = createClockStars({
-    api: { fieldSeries } as never, build: () => state.build, centre: () => state.centre, pointHours: () => state.hours, point: () => start.point,
+    api: { fieldSeries } as never, forecast: () => state, centre: () => state.centre, pointHours: () => state.hours, point: () => start.point,
     // A new array each call, as bandSwatches makes.
     palette: () => ({ colors: ['a', 'b'], hatch: 'h' }), apply, signal: controller.signal
   });
@@ -55,13 +57,28 @@ it('clears old ratings as soon as the centre moves and keeps equal palettes stab
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
-it('waits, rather than lacks, before the first build', () => {
-  const t = setup({ build: null });
-  t.stars.refresh();
-  expect(last(t.apply)).toMatchObject({ state: 'loading' });
-  t.state.build = build([]);
-  t.stars.refresh();
-  expect(last(t.apply)).toBeNull();
+it.each(['auto', 'gfs'])('settles an empty Clock after %s fails and waits again on retry', model => {
+  const host = new Window().document.createElement('div') as unknown as HTMLElement;
+  const clock = createClock(host, { onSelect: vi.fn() });
+  const controller = new AbortController();
+  const pending = { build: null, resolving: model === 'auto', pendingModel: model === 'auto' ? null : 'gfs' as const };
+  const forecast = signal(pending);
+  const stars = createClockStars({
+    api: undefined, forecast: () => forecast.value, centre: () => null, pointHours: () => null,
+    palette: () => ({ colors: [], hatch: null }), apply: clock.setStars, signal: controller.signal
+  });
+  const stop = followClockStars({ forecast, intent: signal({ theme: 'dark' }), point: signal({ open: false }) }, stars);
+  const slider = host.querySelector('[role=slider]')!;
+  expect(slider.getAttribute('aria-busy')).toBe('true');
+  forecast.value = { build: null, resolving: false, pendingModel: null };
+  expect(slider.getAttribute('aria-busy')).toBe('false');
+  expect(slider.getAttribute('aria-disabled')).toBe('true');
+  expect(slider.getAttribute('aria-valuetext')).toBe('No forecast time');
+  forecast.value = pending;
+  expect(slider.getAttribute('aria-busy')).toBe('true');
+  stop();
+  controller.abort();
+  clock.destroy();
 });
 
 it('reads no centre for a build without stars', () => {
@@ -270,7 +287,7 @@ it('cancels the previous run\'s read on a switch away from GFS, and when the pag
 });
 
 it('follows the build, the theme and the open place, and never a scrubbed hour', () => {
-  const first = build(), forecast = signal({ build: first as PinnedBuild | null, selectedFrame: 'h1' }), intent = signal({ theme: 'dark', time: 1 });
+  const first = build(), forecast = signal({ build: first as PinnedBuild | null, pendingModel: null, resolving: false, selectedFrame: 'h1' }), intent = signal({ theme: 'dark', time: 1 });
   const point = signal({ open: false, hours: null as readonly PointHour[] | null, failed: false, at: 1 });
   const order: string[] = [], stars = { refresh: vi.fn(() => { order.push('refresh'); }), settled: vi.fn(() => { order.push('settled'); }) };
   const stop = followClockStars({ forecast, intent, point }, stars);

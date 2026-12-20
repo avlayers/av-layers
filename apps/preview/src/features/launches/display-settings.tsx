@@ -1,14 +1,12 @@
 import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { AirspaceCredit } from '../airspace/airspace-credit';
 import { THEME_PICKER, type MapTheme } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
 import { Glyph } from '../../ui/glyphs';
 
 const REPO = 'https://github.com/avlayers/av-layers';
 const extLink = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
-const airspaceSnapshotDate = (tag: string): string =>
-  tag.startsWith('airspace-') ? tag.slice('airspace-'.length, 'airspace-'.length + 10) : '';
 
 interface DisplaySettingsPopoverProps {
   readonly theme: MapTheme;
@@ -27,7 +25,6 @@ export function DisplaySettingsPopover({
   onWgThemeChange,
   onUnitsChange
 }: DisplaySettingsPopoverProps) {
-  const airspaceDate = airspaceSnapshotDate(AIRSPACE_TAG);
   return (
     <details class="launch-pop launch-display-pop pop">
       <summary class="launch-icon-btn" aria-label="Display settings" title="Display settings">
@@ -61,12 +58,7 @@ export function DisplaySettingsPopover({
             <dd>{extLink('https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM', 'Copernicus DEM GLO-90/30')}</dd>
             <dt>Sites</dt>
             <dd>{extLink('https://www.paragliding.earth/', 'ParaglidingEarth')} (CC BY-SA 3.0) · {extLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}</dd>
-            {AIRSPACE_TAG ? (
-              <>
-                <dt>Airspace</dt>
-                <dd>{extLink('https://www.openaip.net/', 'openAIP')} (CC BY-NC 4.0){airspaceDate ? `, ${airspaceDate}` : ''}</dd>
-              </>
-            ) : null}
+            <AirspaceCredit />
           </dl>
           <p class="launch-display-links">
             {extLink(REPO, 'Source')}

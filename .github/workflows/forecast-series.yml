@@ -60,6 +60,7 @@ jobs:
           MODEL: ${{ inputs.model || '' }}
           SERIES_BUILD_ID: ${{ inputs['build-id'] || '' }}
           PUBLISHED_DIR: published
+          ARTIFACT_NAMES: ${{ steps.list.outputs.names }}
         run: node --import tsx scripts/series-dispatch.ts
   series:
     name: Series copy ${{ matrix.model }}

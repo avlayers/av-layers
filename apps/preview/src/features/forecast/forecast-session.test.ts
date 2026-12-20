@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '@av/client';
+import type { ApiClient, PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
@@ -136,6 +136,17 @@ describe('forecast session', () => {
     pinned.session.expire();
     await Promise.resolve();
     expect([pinned.run.mock.calls.length, pinned.latest.mock.calls.length, pinned.session.expired]).toEqual([0, 0, true]);
+  });
+
+  it.each(['auto', 'gfs'] as const)('reports a failed first %s load as offline when disconnected', async model => {
+    const test = harness();
+    test.latest.mockRejectedValue(new TypeError('Failed to fetch'));
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('gfs').then(() => null, () => null));
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await test.session.load(model);
+      expect(test.calls).toContain('cleared:Offline');
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('names an unreachable server plainly and loads again on retry, only after such a failure', async () => {
@@ -613,6 +624,34 @@ describe('discovery handoff cancellation', () => {
     expect(test.latest).not.toHaveBeenCalled();
   });
 
+  it.each(['winner', 'loser', 'device'])('prepares a single descriptor during the initial Auto probe (%s)', async outcome => {
+    const controller = new AbortController();
+    const prepare = vi.fn((_build: PinnedBuild, _frame: string, _signal: AbortSignal) => new Promise<void>(() => {}));
+    const latest = { model: 'gfs', result: new Promise<PinnedBuild>(() => {}) };
+    const test = harness({ model: 'auto', result: Promise.resolve([]), latest, controller, prepare });
+    const candidate = { ...test.builds[0]!, fromDevice: outcome === 'device' };
+    const frame = renderedFrames(candidate.manifest)[0]!;
+    mocks.resolveAutoBuild.mockImplementationOnce(async (api: ApiClient) => {
+      await api.catalog();
+      for (const layer of ['precip-rate', 'usable-lift-agl'] as const) {
+        const loading = api.sample(candidate, { lat: 40, lon: -100, frames: [frame.id], layers: [layer] });
+        if (outcome !== 'device') expect(prepare).toHaveBeenCalledExactlyOnceWith(candidate, frame.id, expect.any(AbortSignal));
+        await loading;
+      }
+      return { build: outcome === 'loser' ? test.builds[1]! : candidate, frame };
+    });
+    await test.session.load('auto');
+    expect(test.session.build).toBeTruthy();
+    expect(prepare).toHaveBeenCalledTimes(outcome === 'device' ? 0 : 1);
+    expect(controller.signal.aborted).toBe(false);
+    if (outcome !== 'device') {
+      const descriptor = prepare.mock.calls[0]![2];
+      expect(descriptor.aborted).toBe(outcome === 'loser');
+      test.session.suspend();
+      expect(descriptor.aborted).toBe(true);
+    }
+  });
+
   it('fetches normally when the handed latest build fails', async () => {
     const result = Promise.reject(new Error('offline')); result.catch(() => undefined);
     const test = harness({ model: 'auto', result: Promise.resolve([]), latest: { model: 'gfs', result }, controller: new AbortController() });
@@ -727,6 +766,19 @@ it('consumes discovery only when its exact run matches the briefing', async () =
 });
 
 describe('staged model switches', () => {
+  it('keeps a switch to Auto when the pinned run expires during discovery', async () => {
+    const test = harness(), next = test.builds[1]!;
+    test.setRun(test.builds[0]!.manifest.buildId);
+    await test.session.load('gfs');
+    mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0]! });
+    const switching = test.session.load('auto', undefined, true);
+    test.session.expire();
+    expect(await switching).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().requestedRun).toBeNull();
+    test.session.dispose();
+  });
+
   it('preserves the committed build, label, and frame when switching to an unavailable model fails offline or on a weak link', async () => {
     const { ApiError } = await import('@av/client');
     const test = harness();

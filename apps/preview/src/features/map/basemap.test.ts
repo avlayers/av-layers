@@ -91,12 +91,12 @@ it('renders av-hillshade-top with multidirectional hillshade and z12-z15 micro-r
 
     const exag = top.paint?.['hillshade-exaggeration'] as unknown[];
     expect(exag.slice(0, 4)).toEqual(['interpolate', ['linear'], ['zoom'], 12]);
-    expect(exag[4]).toBe(tokens.topExaggeration);
+    expect(exag[4]).toBe(tokens.topExaggeration[0]);
     expect(exag[5]).toBe(15);
-    expect(exag[6]).toBeGreaterThan(tokens.topExaggeration);
+    expect(exag[6]).toBeGreaterThan(tokens.topExaggeration[0]);
     expect(exag[6]).toBeLessThanOrEqual(0.85);
 
-    for (const [prop, baseline, maxAlpha] of [
+    for (const [prop, [baseline, high], maxAlpha] of [
       ['hillshade-shadow-color', tokens.topShadow, 0.68],
       ['hillshade-highlight-color', tokens.topHighlight, 0.38]
     ] as const) {
@@ -107,7 +107,7 @@ it('renders av-hillshade-top with multidirectional hillshade and z12-z15 micro-r
       const highLiteral = ramp[6] as ['literal', string[]];
       expect(highLiteral[0]).toBe('literal');
       expect(highLiteral[1]).toHaveLength(4);
-      expect(new Set(highLiteral[1]).size).toBe(1);
+      expect(highLiteral[1]).toEqual([high, high, high, high]);
       const highAlpha = rgbaAlpha(highLiteral[1][0]!);
       expect(highAlpha).toBeGreaterThan(rgbaAlpha(baseline));
       expect(highAlpha).toBeLessThanOrEqual(maxAlpha);

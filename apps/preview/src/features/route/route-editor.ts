@@ -320,7 +320,7 @@ export class RouteEditor implements MapChannel {
     const { map } = this.options;
     this.destroyed = true;
     while (this.cancel()) { /* a gesture, then a stroke or the aim */ }
-    map.off('idle', this.install);
+    map.off('style.load', this.install);
     cancelAnimationFrame(this.frame);
     this.container.removeEventListener('pointerdown', this.down, true);
     this.container.removeEventListener('mousedown', this.rightPress, true);
@@ -347,7 +347,8 @@ export class RouteEditor implements MapChannel {
   private readonly install = (): void => {
     const { map } = this.options;
     if (this.destroyed || map.getSource(SOURCE)) return;
-    if (!map.isStyleLoaded?.()) { map.once('idle', this.install); return; }
+    // The style can accept layers while a finer terrain tile is still loading.
+    if (!map.getLayersOrder().length) { map.once('style.load', this.install); return; }
     const c = colours(this.theme), finger = matchMedia(COARSE_MEDIA).matches;
     map.addSource(SOURCE, { type: 'geojson', data: this.features() });
     map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: this.reading } });
