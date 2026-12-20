@@ -615,6 +615,58 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   expect(card()).not.toContain('AGL');
 });
 
+it('links to the current launch and hour, including starred launches, and drops stale destinations', () => {
+  const win = new Window({ url: 'https://windmark.test/' });
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  const store = createPreviewStore(createStartup('?model=gfs&ref=msl', null).initial);
+  const link = () => {
+    render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+    return host.querySelector<HTMLAnchorElement>('a[aria-label^="Launch page for "]');
+  };
+  try {
+    const site = { lat: 38.8706, lon: -78.45 };
+    store.writer.point({ open: true, location: 'Woodstock', site, saved: true, validMs: Date.parse('2026-12-19T18:00Z') });
+    expect(link()?.pathname).toBe('/launches/@38.87060,-78.45000');
+    expect(new URLSearchParams(link()!.search).get('t')).toBe('2026-12-19T18:00:00.000Z');
+    store.writer.point({ validMs: Date.parse('2026-12-19T19:00Z') });
+    const query = new URLSearchParams(link()!.search);
+    expect(Object.fromEntries(query)).toMatchObject({ model: 'gfs', ref: 'msl', t: '2026-12-19T19:00:00.000Z' });
+    store.writer.point({ location: 'Planfait', site: { lat: 45.85, lon: 6.22 }, saved: false });
+    expect(link()?.pathname).toBe('/launches/@45.85000,6.22000');
+    expect(link()?.getAttribute('aria-label')).toBe('Launch page for Planfait');
+    store.writer.forecast({ pendingModel: 'icon' });
+    const loading = link()!;
+    expect(loading.hasAttribute('href')).toBe(false);
+    expect(loading.getAttribute('role')).toBe('link');
+    expect(loading.getAttribute('tabindex')).toBe('0');
+    expect(loading.getAttribute('aria-disabled')).toBe('true');
+    expect(loading.title).toBe('Loading the model');
+    expect(loading.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event)).toBe(false);
+    store.writer.forecast({ pendingModel: null, expired: true });
+    const expired = link()!;
+    expect(expired.hasAttribute('href')).toBe(false);
+    expect(expired.getAttribute('role')).toBe('link');
+    expect(expired.getAttribute('tabindex')).toBe('0');
+    expect(expired.getAttribute('aria-disabled')).toBe('true');
+    expect(expired.title).toBe('This run has expired');
+    expect(expired.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event)).toBe(false);
+    store.writer.forecast({ expired: false });
+    store.writer.point({ expanded: true });
+    expect(link()).toBeNull();
+    store.writer.point({ expanded: false, open: false });
+    expect(link()).toBeNull();
+    store.writer.point({ open: true, site: { ...site, own: true }, location: 'My field', saved: true });
+    expect(link()).toBeNull();
+    store.writer.point({ site: null, location: '38.87°, -78.45°', saved: false });
+    expect(link()).toBeNull();
+  } finally {
+    render(null, host);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
 it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;

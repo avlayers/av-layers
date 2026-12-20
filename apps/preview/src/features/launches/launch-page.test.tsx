@@ -1481,8 +1481,14 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       store.writer.forecast({ build, selectedFrame: frame.id });
       store.writer.point({ open: true, location: site.name, site: query.site ?? site, validMs: Date.parse(frame.validTime), card: pointCardValues(frame, build) });
       render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
-      const anchor = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
-      expect(anchor.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
+      const name = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
+      expect(name.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
+      expect(name.target).toBe('_blank');
+      const anchor = cardHost.querySelector<HTMLAnchorElement>('a.point-action[href^="/launches/"]')!;
+      expect(anchor.textContent).toBe('Launch page');
+      expect(anchor.getAttribute('aria-label')).toBe(`Launch page for ${site.name}`);
+      expect(anchor.hasAttribute('target')).toBe(false);
+      expect(anchor.href).toBe(name.href);
       return parseLaunchRoute(anchor.pathname, anchor.search);
     }
     function expectWind(host: HTMLElement, build: PinnedBuild) {

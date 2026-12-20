@@ -135,8 +135,8 @@
   .sh-wind-end { z-index: 0; height: var(--end-h); overflow: clip; overflow-clip-margin: 4px; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
   .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 14px; background: var(--av-accent); }
-  /* The folded ladder's stub: the ladder in small, which opens it. It has height only while the track has none; its target reaches 44 px. */
-  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, (60px - var(--wind-track)) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
+  /* The folded ladder's stub: the ladder in small, which opens it. It needs 32px above the 44px switch, clear of Settings. */
+  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, min(60px - var(--wind-track), var(--wind-room) - 76px) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
