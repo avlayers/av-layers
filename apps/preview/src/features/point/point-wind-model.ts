@@ -360,7 +360,7 @@ export function buildPointWindRibbonSeries(
   const unitLabel = windSpeedUnitLabel(units), levelWord = levelTitle(windHeight, reference, units);
   const thinHours = scheduled.length > 12 || (scheduled.length > 8 && scheduled.some(item => item.local.minute !== 0));
   const terrainElev = series?.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
-  let repGroundM: number | null = input.elevationM ?? terrainElev ?? input.site?.altitude ?? null;
+  let repGroundM: number | null = input.elevationM ?? terrainElev;
   const gustWindows: string[] = [];
 
   const cells: PointWindCell[] = scheduled.map((item, idx) => {
@@ -414,7 +414,7 @@ export function buildPointWindRibbonSeries(
     surfaceMode, thinHours, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
-    cells, ...wave, groundM: repGroundM, plotWidth, plotHeight
+    cells, ...wave, groundM: repGroundM ?? input.site?.altitude ?? null, plotWidth, plotHeight
   };
 }
 

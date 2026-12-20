@@ -356,6 +356,20 @@ describe('day-wind ribbon model', () => {
     expect(series.siteTerrain.elevationM).toBe(1254);
   });
 
+  it('uses the same fine terrain for height rungs and cells when the site terrain request fails', () => {
+    const build = hourlyBuild([13]), first = build.manifest.frames[0]!;
+    const frame = makeFrame(first.id, first.validTime, { fineTerrainM: 1500, liftAglM: 500 });
+    for (const id of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+      frame.layers[id] = { ...frame.layers[id]!, surfaceId: 'gfs-fine', interpolated: false };
+    }
+    const ribbon = buildPointWindRibbonSeries({
+      build, series: { layers: [], frames: [frame] }, reference: 'msl', site: { altitude: 600 }, windHeight: 750,
+      dayKey: '2026-07-15', timeZone: 'UTC', units: 'metric'
+    })!;
+    expect(ribbon.cells[0]!.skyStatus).toBe('below-terrain');
+    expect(ribbon.groundM).toBe(1500);
+  });
+
   it('handles protruding peaks, deep valleys (MSL and TOL), below-terrain MSL rungs, and mixed gust windows', () => {
     const build = hourlyBuild();
     build.manifest.descriptors.layers['wind-gust-10m'].timeSupport = 'interval-maximum';
