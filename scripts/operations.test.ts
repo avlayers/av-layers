@@ -166,8 +166,10 @@ it('fails a push deploy that main has moved past when /healthz names no commit o
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
 });
 
-it('skips a push deploy that production passes while the app builds, before wrangler', async () => {
-  stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com' });
+it('skips a push deploy that production passes while the app builds, before wrangler, and reports no release', async () => {
+  const output = join(mkdtempSync(join(tmpdir(), 'deploy-output-')), 'output');
+  writeFileSync(output, '');
+  stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com', GITHUB_OUTPUT: output });
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   vi.mocked(servesRevision).mockReset().mockResolvedValue(true);
@@ -179,6 +181,7 @@ it('skips a push deploy that production passes while the app builds, before wran
     const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
     expect(commands.some(command => command.includes('build'))).toBe(true);
     expect(commands.some(command => command.includes('wrangler'))).toBe(false);
+    expect(readFileSync(output, 'utf8')).not.toContain('deployed=true');
   } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
 });
 

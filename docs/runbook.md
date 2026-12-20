@@ -113,6 +113,11 @@ failure repeats its build's commit on rerun: dispatch the cycle again as in [a
 model is stale or missing](#a-model-is-stale-or-missing). If the deploy failed,
 fix it first.
 
+Plan fails with `whose Deploy has not passed`: the dispatched commit changed
+the forecast YAML and its own Deploy is red or still running. Once that Deploy
+is green, rerun as above; to run the commit anyway, dispatch with
+`-f ref=SHA`.
+
 ## Every model fails after a merge
 
 Every model's shards fail within minutes with the same error, for example

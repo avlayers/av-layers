@@ -622,6 +622,8 @@ export async function runOperation(command: string): Promise<void> {
     }
   });
   if (!deployed) return;
+  // deploy.yml's alert closes the deploy-failure issue only on a run that released and passed its `/healthz` check.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'deployed=true\n');
   // The MCP Worker calls the API Worker just deployed and links to the app's public origin.
   const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const mcpUrl = mcpOrigin(cloud.targetEnv);

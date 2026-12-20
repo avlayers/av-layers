@@ -25,6 +25,8 @@ const attr = (node: Element, name: string, value: string | null): void => {
 
 /** Time to tape pixels and back: `x(ms)` and its inverse `ms(px)`. */
 type Scale = { x(ms: number): number; ms(px: number): number };
+/** A mark over the stars from x0 to x1 px: a hazard, or with `storm`, storm-risk hours. */
+type Mark = [x0: number, x1: number, storm: boolean];
 /** A day on the week bar: its star lane is painted at the width last read, on the day's own scale (`px` wide). */
 type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; end: number; width: number; scale: Scale; px: number };
 
@@ -191,9 +193,10 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   };
   const dayName = (day: string, length: number) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`)).slice(0, length);
 
-  /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks. */
-  function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: [number, number][] } {
-    const stops: string[] = [], hazards: [number, number][] = [], place = (ms: number) => Math.max(0, Math.min(width, map(ms)));
+  /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks, the open point's storm hours (`StarPaint.storms`) as a hatched strip over their colour. */
+  function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: Mark[] } {
+    const stops: string[] = [], hazards: Mark[] = [], place = (ms: number) => Math.max(0, Math.min(width, map(ms)));
+    const mark = (x0: number, x1: number, storm: boolean) => { const last = hazards.at(-1); if (last?.[2] === storm && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1, storm]); };
     if (!paint || paint.state !== 'ready') return { background: '', hazards };
     let cursor = 0;
     // The outlook's hours past the map's are fainter: less certain.
@@ -201,7 +204,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     for (const [id, start, end, pale] of spans) {
       const x0 = place(start), x1 = place(end), stars = paint.stars.get(id) ?? null;
       if (x1 <= x0) continue;
-      if (stars === 'hazard') { const last = hazards.at(-1); if (last && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1]); continue; }
+      if (stars === 'hazard') { mark(x0, x1, false); continue; }
+      if (paint.storms?.has(id)) mark(x0, x1, true);
       const color = starSwatch(stars, paint.palette);
       if (!color) continue;
       if (x0 > cursor) stops.push(`transparent ${cursor.toFixed(1)}px ${x0.toFixed(1)}px`);
@@ -213,16 +217,16 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   }
   /** The hazard marks each ribbon and lane holds, so equal stars draw nothing again. */
   const marked = new WeakMap<HTMLElement, string>();
-  function hazardMarks(parent: HTMLElement, hazards: readonly [number, number][]): void {
+  function hazardMarks(parent: HTMLElement, hazards: readonly Mark[]): void {
     const drawn = `${hazards.join()}|${paint?.palette.hatch ?? ''}`;
     if (marked.get(parent) === drawn) return;
     marked.set(parent, drawn);
     parent.replaceChildren();
-    for (const [x0, x1] of hazards) {
-      const mark = el(doc, 'i', 'ck-hazard');
+    for (const [x0, x1, storm] of hazards) {
+      const mark = el(doc, 'i', storm ? 'ck-storm-hours' : 'ck-hazard');
       mark.style.left = `${x0.toFixed(1)}px`;
       mark.style.width = `${Math.max(3, x1 - x0).toFixed(1)}px`;
-      if (paint?.palette.hatch) mark.style.setProperty('--swatch-bg', paint.palette.hatch);
+      if (!storm && paint?.palette.hatch) mark.style.setProperty('--swatch-bg', paint.palette.hatch);
       parent.append(mark);
     }
   }

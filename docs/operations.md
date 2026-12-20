@@ -86,7 +86,8 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
   is in flight, then plan, shards and publish check out the commit the
   environment's `/healthz` `deploymentId` names, when it is on `main` and its
   `forecast.yml` and `forecast-model.yml` match the dispatched commit; otherwise
-  they run the dispatched commit with a warning. `-f ref=SHA` pins a commit on
+  they run the dispatched commit with a warning once its own push Deploy run
+  has passed, and fail before that. `-f ref=SHA` pins a commit on
   `main` without waiting and fails if its forecast YAML differs. The plan job's
   summary shows the revision and its source (`healthz`, `input`, `head`). Model
   selection runs at the dispatched commit, so a newly added model fails to plan
@@ -209,8 +210,9 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    warns, and the release stays green.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
-assigned to the pusher; later failures comment on it and the next green
-production deploy closes it. A green deploy serving stale airspace (below)
+assigned to the pusher; later failures comment on it and the next production
+deploy that releases and passes its checks closes it. A run that skips its
+release closes nothing. A green deploy serving stale airspace (below)
 does the same with `fix(airspace): deploy serving stale airspace`, and a failed
 MCP deploy with `fix(api-ops): MCP deploy failing`, which closes only on a run
 that deployed and checked the MCP Worker.
