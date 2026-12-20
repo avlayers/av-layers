@@ -6,7 +6,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField, WindOverlay } from './wind-overlay';
-import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
+import { isMslStopBelowGround, lowestAboveGroundMslStop, windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark, windBench } from '../../platform/trace';
 import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { onNetworkChange } from '../../platform/network';
@@ -47,6 +47,8 @@ interface WindSessionOptions {
     displayed(displayed: boolean): void;
     reservation(): void;
     pointWind(): void;
+    groundM?(groundM: number | null): void;
+    autoStep?(height: number): void;
   };
   readonly state: () => {
     build: PinnedBuild | null; selectedFrame: string | null; height: WindHeight; reference?: WindReference; visible: boolean;
@@ -139,6 +141,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let timer: ReturnType<typeof setTimeout> | null = null, timerAt = 0, preparationTimer: ReturnType<typeof setTimeout> | null = null, expiryTimer: ReturnType<typeof setTimeout> | null = null, upgradeTimer: ReturnType<typeof setTimeout> | null = null;
   let warmTimer: ReturnType<typeof setTimeout> | null = null, warm: { job: WindJob; key: string | null; controller: AbortController } | null = null;
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
+  let settledGroundM: number | null = null;
   let preferred: readonly string[] = [];
   let preferredNear: number | null = null;
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
@@ -157,6 +160,19 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     return `${frame}:${camera.join(',')}:${padded.join(',')}`;
   };
   const refOf = (s = state()): WindReference => s.reference === 'msl' ? 'msl' : 'agl';
+  const centerGroundM = (job: WindJob | null | undefined): number | null => {
+    if (!job || typeof job.source.groundAt !== 'function') return null;
+    const [west, south, east, north] = cameraBounds(map);
+    const span = east >= west ? east - west : east + 360 - west;
+    const value = job.source.groundAt((south + north) * 0.5, normalizeLon(west + span * 0.5));
+    return value !== null && Number.isFinite(value) ? value : null;
+  };
+  const syncGroundM = (job: WindJob | null | undefined = selected() ?? installed): void => {
+    const next = refOf() === 'msl' ? centerGroundM(job) : null;
+    if (Object.is(settledGroundM, next)) return;
+    settledGroundM = next;
+    publish.groundM?.(next);
+  };
   const coversJob = (job: WindJob, camera = cameraBounds(map)) => job.build === state().build && coversBounds(job.bounds, camera);
   const trimHistory = () => {
     const s = state(), ref = refOf(s);
@@ -312,7 +328,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (destroyed || !active() || blocked() || !job?.source.isOverview) return;
     if (!job.terrainWarmed && typeof job.source.warmTerrain === 'function') {
       job.terrainWarmed = true;
-      void job.source.warmTerrain().then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => {});
+      void job.source.warmTerrain().then(() => { if (!destroyed && installed === job) { if (refOf() === 'msl') { syncGroundM(job); reconcile(); } publish.pointWind(); } }, () => {});
     }
     if (!job.aloftFailed && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M, 'agl')) {
       void job.source.loadHeight?.(ALOFT_M, undefined, false, 'agl').then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => { job.aloftFailed = true; });
@@ -351,6 +367,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       parked.clear(); narrowPlans.clear();
       displayFailure = null;
       jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = '';
+      if (settledGroundM !== null) { settledGroundM = null; publish.groundM?.(null); }
       setPending(false); options.overlay.setWindActive(false, false); publish.status('unavailable'); publish.reservation();
     }
   }
@@ -524,6 +541,18 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function reconcile(): void {
     if (destroyed) return;
     const s = state(), ref = refOf(s), key = slotKey(s.height, ref), shown = options.shownHour(), job = selected();
+    if (ref !== 'msl') {
+      if (settledGroundM !== null) { settledGroundM = null; publish.groundM?.(null); }
+    } else if (settledGroundM === null && (job || installed)) {
+      syncGroundM(job ?? installed);
+    }
+    if (ref === 'msl' && typeof s.height === 'number' && isMslStopBelowGround(s.height, settledGroundM)) {
+      const next = lowestAboveGroundMslStop(settledGroundM);
+      if (next !== undefined && next !== s.height && publish.autoStep) {
+        publish.autoStep(next);
+        return;
+      }
+    }
     if (installed && (slotKey(installedHeight, installedReference) !== key || !live(installed))) clearPresentation(job, s.height, ref);
     const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;
     if (matches && usableAt(job, s.height, ref) && job && (installed !== job || slotKey(installedHeight, installedReference) !== key)) {
@@ -770,6 +799,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       selected()?.source.promote?.();
     }
     if (timer !== null) { clearTimeout(timer); timer = null; }
+    syncGroundM(selected() ?? installed);
     pump();
   }
   const released = () => {

@@ -125,6 +125,15 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       quality: overview => writer.wind({ overview }),
       displayed: displayed => writer.wind({ displayed }),
       reservation: syncReservation,
+      groundM: groundM => writer.wind({ groundM }),
+      autoStep: next => {
+        const cur = intent();
+        if (cur.reference !== 'msl' || cur.windHeight === next) return;
+        const previousHeight = cur.windHeight;
+        writer.intent({ windHeight: next, fixedMslWindHeight: next });
+        session.heightChanged(previousHeight, 'msl');
+        options.pointWindChanged();
+      },
       pointWind: () => {
         const cur = intent();
         if (cur.reference === 'msl' && typeof cur.windHeight !== 'number' && typeof options.map.getCenter === 'function') {

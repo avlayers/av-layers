@@ -356,6 +356,68 @@ describe('WindColumn with none to draw', () => {
     host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')[0]!.click();
     expect(w.commands.setWind).toHaveBeenCalledOnce();
   });
+
+  it('dims underground MSL rungs and skips them on keyboard navigation and drag', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 1500, reference: 'msl' });
+    w.store.writer.wind({ supported: true, status: 'ready', groundM: 1480 });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    const rungs = () => [...host.querySelectorAll<HTMLElement>('.sh-wind-rung')];
+    const below = rungs().filter(node => node.hasAttribute('data-below'));
+    expect(below).toHaveLength(5);
+    expect(below[0]!.getAttribute('title')).toBe('Below terrain');
+    expect(below[0]!.getAttribute('aria-hidden')).toBe('true');
+    expect(below[0]!.hasAttribute('aria-label')).toBe(false);
+    expect(rungs().every(node => node.getAttribute('aria-hidden') === 'true')).toBe(true);
+
+    const track = host.querySelector<HTMLElement>('.sh-wind-track')!;
+    expect(track.getAttribute('aria-description')).toBe('1,500 m and above');
+    const key = (k: string) => track.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    // ArrowDown and ArrowLeft from 1500 skip underground 1000..100 straight to surface.
+    key('ArrowDown');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }));
+    key('ArrowLeft');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }));
+    // ArrowUp and ArrowRight from surface skip underground 100..1000 straight to 1500.
+    w.store.writer.intent({ windHeight: 'surface' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    key('ArrowUp');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 1500 }));
+    key('ArrowRight');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 1500 }));
+    // Home and End target surface and lift directly.
+    key('End');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift' }));
+    w.store.writer.intent({ windHeight: 'lift' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    key('Home');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }));
+
+    // Dragging onto an underground rung snaps to the lowest above-ground rung (1500).
+    const slide = host.querySelector<HTMLElement>('.sh-wind-slide')!;
+    track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
+    slide.setPointerCapture = () => {};
+    pointer(track, 'pointerdown', { clientY: 208 });
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 1500 }), true);
+
+    // Terrain above every MSL rung toggles cleanly between surface and lift.
+    w.store.writer.wind({ groundM: 5600 });
+    w.store.writer.intent({ windHeight: 'surface' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect(rungs().filter(node => node.hasAttribute('data-below'))).toHaveLength(12);
+    expect(track.getAttribute('aria-description')).toBe('all stops below terrain');
+    key('ArrowUp');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift' }));
+    w.store.writer.intent({ windHeight: 'lift' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    key('ArrowDown');
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }));
+
+    // AGL mode leaves every rung unmarked and clears aria-description regardless of groundM.
+    w.store.writer.intent({ reference: 'agl', windHeight: 20 });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect(rungs().filter(node => node.hasAttribute('data-below'))).toHaveLength(0);
+    expect(track.hasAttribute('aria-description')).toBe(false);
+  });
 });
 
 describe('sheets', () => {
