@@ -1,0 +1,488 @@
+[
+ {
+  "name": "Dunstable",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   1276,
+   1262
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   0.84,
+   0.88
+  ],
+  "changed": 1996,
+  "protectedCount": 16,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 323752,
+  "sat": 0,
+  "total": [
+   2260,
+   2234
+  ],
+  "peak": [
+   0.84,
+   0.88
+  ],
+  "ms": [
+   35.7,
+   41.1
+  ],
+  "decode": 10,
+  "chosen": {
+   "lat": 51.85094334456373,
+   "lon": -0.5529212951660156
+  }
+ },
+ {
+  "name": "Forclaz",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   9168,
+   9070
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   2.51,
+   2.51
+  ],
+  "changed": 101476,
+  "protectedCount": 667696,
+  "unsafe": 0,
+  "cliff": 1013,
+  "missing": 0,
+  "bytes": 614703,
+  "sat": 816,
+  "total": [
+   128756,
+   127058
+  ],
+  "peak": [
+   3.04,
+   3.02
+  ],
+  "ms": [
+   33.2,
+   34.2
+  ],
+  "decode": 11,
+  "chosen": {
+   "lat": 45.717087089694786,
+   "lon": 6.030292510986328
+  }
+ },
+ {
+  "name": "Massanutten",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   2036,
+   2018
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   1.69,
+   1.75
+  ],
+  "changed": 51156,
+  "protectedCount": 247536,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 531819,
+  "sat": 0,
+  "total": [
+   58516,
+   58008
+  ],
+  "peak": [
+   1.84,
+   1.92
+  ],
+  "ms": [
+   36.4,
+   40.7
+  ],
+  "decode": 10,
+  "chosen": {
+   "lat": 38.72850983470066,
+   "lon": -78.58983993530273
+  }
+ },
+ {
+  "name": "NZ",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   1438,
+   1424
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   1.18,
+   1.22
+  ],
+  "changed": 95124,
+  "protectedCount": 551984,
+  "unsafe": 0,
+  "cliff": 56,
+  "missing": 0,
+  "bytes": 553722,
+  "sat": 0,
+  "total": [
+   116372,
+   116877
+  ],
+  "peak": [
+   2.63,
+   2.82
+  ],
+  "ms": [
+   34.2,
+   36.7
+  ],
+  "decode": 10,
+  "chosen": {
+   "lat": -45.07436918988608,
+   "lon": 168.4727668762207
+  }
+ },
+ {
+  "name": "Perdigao",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   3150,
+   3139
+  ],
+  "pin": [
+   [
+    3,
+    249
+   ],
+   [
+    3,
+    249
+   ]
+  ],
+  "region": [
+   1.41,
+   1.53
+  ],
+  "changed": 24461,
+  "protectedCount": 164656,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 646598,
+  "sat": 0,
+  "total": [
+   25552,
+   25847
+  ],
+  "peak": [
+   1.41,
+   1.55
+  ],
+  "ms": [
+   35.9,
+   39.9
+  ],
+  "decode": 10,
+  "chosen": {
+   "lat": 39.833190978698696,
+   "lon": -8.042850494384766
+  }
+ },
+ {
+  "name": "Pilat",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   308,
+   312
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   0.67,
+   0.8
+  ],
+  "changed": 166,
+  "protectedCount": 464,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 146321,
+  "sat": 0,
+  "total": [
+   320,
+   324
+  ],
+  "peak": [
+   0.67,
+   0.8
+  ],
+  "ms": [
+   26.9,
+   28.5
+  ],
+  "decode": 6,
+  "chosen": {
+   "lat": 44.57616247281075,
+   "lon": -1.2258338928222656
+  }
+ },
+ {
+  "name": "Sorriso",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   0,
+   0
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   0,
+   0
+  ],
+  "changed": 0,
+  "protectedCount": 0,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 346499,
+  "sat": 0,
+  "total": [
+   0,
+   0
+  ],
+  "peak": [
+   0,
+   0
+  ],
+  "ms": [
+   35.4,
+   41
+  ],
+  "decode": 10
+ },
+ {
+  "name": "Torrey",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   796,
+   774
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   1.86,
+   2.47
+  ],
+  "changed": 8502,
+  "protectedCount": 44624,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 365316,
+  "sat": 0,
+  "total": [
+   9704,
+   9600
+  ],
+  "peak": [
+   1.86,
+   2.47
+  ],
+  "ms": [
+   32.9,
+   37.1
+  ],
+  "decode": 8,
+  "chosen": {
+   "lat": 32.87944300943669,
+   "lon": -117.25107192993164
+  }
+ },
+ {
+  "name": "Tromso",
+  "sample": [
+   null,
+   null
+  ],
+  "local": [
+   1188,
+   1212
+  ],
+  "pin": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "region": [
+   1.37,
+   1.41
+  ],
+  "changed": 45584,
+  "protectedCount": 138960,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 210997,
+  "sat": 0,
+  "total": [
+   70988,
+   70935
+  ],
+  "peak": [
+   2.98,
+   3.08
+  ],
+  "ms": [
+   37.5,
+   41.3
+  ],
+  "decode": 8,
+  "chosen": {
+   "lat": 69.59164043795055,
+   "lon": 18.966007232666016
+  }
+ },
+ {
+  "name": "Woodstock",
+  "sample": [
+   0.11494588723577692,
+   0.09973461949449813
+  ],
+  "local": [
+   2966,
+   3000
+  ],
+  "pin": [
+   [
+    1,
+    6
+   ],
+   [
+    1,
+    5
+   ]
+  ],
+  "region": [
+   1.29,
+   1.33
+  ],
+  "changed": 25910,
+  "protectedCount": 414960,
+  "unsafe": 0,
+  "cliff": 0,
+  "missing": 0,
+  "bytes": 572000,
+  "sat": 0,
+  "total": [
+   30492,
+   31007
+  ],
+  "peak": [
+   1.33,
+   1.37
+  ],
+  "ms": [
+   33.5,
+   36.2
+  ],
+  "decode": 9,
+  "chosen": {
+   "lat": 38.90479344272694,
+   "lon": -78.41268539428711
+  }
+ }
+]

@@ -1,0 +1,1 @@
+{"build": "ridge-v3-fa356a37-20261220T164631Z", "bucket": "redacted", "sha256": "83e43389d2e4532e8e800d8ca314d4d7b50874a6b82454a3357d69a054fc8039", "objects": 722400, "bytes": 58497756843, "input_bytes": 76533122415, "ranges": 1435194, "cpu_seconds": 341851.38000000006, "omitted": 9152, "slowest_shard_seconds": 2628.85, "rss_bound_bytes": 8022163456}

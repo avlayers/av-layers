@@ -1,0 +1,166 @@
+{
+ "url": "http://127.0.0.1:4385/?model=rrfs&ref=agl&lat=38.8706&lon=-78.45&z=13.5&t=2026-12-21T20%3A00%3A00Z&ridge=1&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&hatches=1&wind=0&wstyle=barbs&wheight=surface&renderQuality=full",
+ "view": "default",
+ "presentedMs": 2022.8999999761581,
+ "settled": true,
+ "settledMs": 7615,
+ "idleDraws": {
+  "ordinaryPerSecond": 0,
+  "instancedPerSecond": 0
+ },
+ "heapBytes": 68000000,
+ "rows": [
+  {
+   "phase": "first-paint",
+   "kind": "metadata",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 829498,
+   "wireBytes": 517152
+  },
+  {
+   "phase": "first-paint",
+   "kind": "frame-descriptor",
+   "requests": 1,
+   "cached": 1,
+   "decodedBytes": 38518,
+   "wireBytes": 6346
+  },
+  {
+   "phase": "first-paint",
+   "kind": "fine",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 40960,
+   "wireBytes": 16000
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-surface-lcl-msl",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 12288,
+   "wireBytes": 6312
+  },
+  {
+   "phase": "first-paint",
+   "kind": "wind",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 88844,
+   "wireBytes": 73782
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-wind-gust-10m",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 12288,
+   "wireBytes": 5314
+  },
+  {
+   "phase": "first-paint",
+   "kind": "samples",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 23205,
+   "wireBytes": 3278
+  },
+  {
+   "phase": "settled",
+   "kind": "metadata",
+   "requests": 2,
+   "cached": 1,
+   "decodedBytes": 153832,
+   "wireBytes": 141233
+  },
+  {
+   "phase": "settled",
+   "kind": "field-surface-lcl-msl",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 49152,
+   "wireBytes": 25249
+  },
+  {
+   "phase": "settled",
+   "kind": "wind",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 355376,
+   "wireBytes": 292962
+  },
+  {
+   "phase": "settled",
+   "kind": "fine",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 163840,
+   "wireBytes": 52960
+  },
+  {
+   "phase": "settled",
+   "kind": "field-wind-gust-10m",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 49152,
+   "wireBytes": 21141
+  },
+  {
+   "phase": "step",
+   "kind": "field-surface-lcl-msl",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 36678
+  },
+  {
+   "phase": "step",
+   "kind": "fine",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 245760,
+   "wireBytes": 65197
+  },
+  {
+   "phase": "step",
+   "kind": "field-wind-gust-10m",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 32022
+  },
+  {
+   "phase": "step",
+   "kind": "wind",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 533064,
+   "wireBytes": 436189
+  },
+  {
+   "phase": "step",
+   "kind": "samples",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 9536,
+   "wireBytes": 6727
+  },
+  {
+   "phase": "step",
+   "kind": "metadata",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 441506,
+   "wireBytes": 443501
+  },
+  {
+   "phase": "pan",
+   "kind": "samples",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 23240,
+   "wireBytes": 3216
+  }
+ ]
+}

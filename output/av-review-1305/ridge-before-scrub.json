@@ -1,0 +1,346 @@
+{
+  "url": "http://127.0.0.1:4384/?model=rrfs&ref=agl&lat=38.8706&lon=-78.45&z=13.5&t=2026-12-21T20%3A00%3A00Z&ridge=1&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&hatches=1&wind=0&wstyle=barbs&wheight=surface&benchObserver=1&renderQuality=full",
+  "profile": "full",
+  "fixture": false,
+  "expectedBuildId": null,
+  "windProfile": null,
+  "deviceProfile": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "devicePixelRatio": 1,
+    "hardwareConcurrency": 16,
+    "deviceMemory": 32,
+    "webdriver": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+  },
+  "glRenderer": {
+    "renderer": "WebKit WebGL",
+    "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "WebKit",
+    "unmaskedVendor": "Google Inc. (Google)"
+  },
+  "quiet": {
+    "scrub": {
+      "settled": true,
+      "inFlight": 0
+    },
+    "gestures": [
+      {
+        "gesture": "pan-out",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "zoom-in",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "zoom-out",
+        "settled": true,
+        "inFlight": 0
+      },
+      {
+        "gesture": "pan-back",
+        "settled": true,
+        "inFlight": 0
+      }
+    ]
+  },
+  "scrubSteps": {
+    "ok": true,
+    "initialFrame": "f032",
+    "frames": [
+      "f033",
+      "f034",
+      "f035",
+      "f036",
+      "f037",
+      "f038",
+      "f039",
+      "f040",
+      "f041",
+      "f042",
+      "f041"
+    ],
+    "distinctFrames": [
+      "f033",
+      "f034",
+      "f035",
+      "f036",
+      "f037",
+      "f038",
+      "f039",
+      "f040",
+      "f041",
+      "f042"
+    ],
+    "errors": []
+  },
+  "finalPaint": {
+    "ok": true,
+    "frame": "f041",
+    "buildId": "20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada",
+    "generation": 12,
+    "requiredLayers": [
+      "ridge"
+    ],
+    "paintedLayers": [
+      "ridge"
+    ],
+    "missingLayers": [],
+    "wrongBuilds": [],
+    "wrongFrames": [],
+    "errors": []
+  },
+  "presses": [
+    {
+      "kind": "step",
+      "frame": "f033",
+      "painted": {
+        "ridge": 67
+      },
+      "requests": 9,
+      "urls": [
+        "381-465 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f035/field-wind-gust-10m/205",
+        "381-521 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f035/field-surface-lcl-msl/205",
+        "381-655 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f035/wind/2799",
+        "381-818 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f035/fine/729",
+        "605-701 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/samples?points=38.8706%2C-78.45&frame=f033&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "821-913 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f057/field-wind-gust-10m/205",
+        "821-1153 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f057/field-surface-lcl-msl/205",
+        "821-930 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f057/wind/2799",
+        "821-1263 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f057/fine/729"
+      ]
+    },
+    {
+      "kind": "step",
+      "frame": "f034",
+      "painted": {
+        "ridge": 49
+      },
+      "requests": 9,
+      "urls": [
+        "385-603 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f036/field-wind-gust-10m/205",
+        "385-476 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f036/field-surface-lcl-msl/205",
+        "385-666 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f036/fine/729",
+        "385-684 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f036/wind/2799",
+        "602-798 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/samples?points=38.8706%2C-78.45&frame=f034&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "687-779 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f058/field-wind-gust-10m/205",
+        "687-860 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f058/field-surface-lcl-msl/205",
+        "687-779 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f058/wind/2799",
+        "687-936 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f058/fine/729"
+      ]
+    },
+    {
+      "kind": "step",
+      "frame": "f035",
+      "painted": {
+        "ridge": 39
+      },
+      "requests": 11,
+      "urls": [
+        "379-490 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f037/field-wind-gust-10m/205",
+        "379-539 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f037/field-surface-lcl-msl/205",
+        "379-611 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f037/wind/2799",
+        "379-654 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f037/fine/729",
+        "604-759 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/samples?points=38.8706%2C-78.45&frame=f035&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "656-754 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f059/field-wind-gust-10m/205",
+        "656-806 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f059/field-surface-lcl-msl/205",
+        "656-800 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f059/fine/729",
+        "656-820 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f059/wind/2799",
+        "821-982 /v1/terrain/ridge/ridge-v2-fa356a37-20261219T0000Z/10/289/391",
+        "821-998 /v1/terrain/ridge/ridge-v2-fa356a37-20261219T0000Z/10/289/392"
+      ]
+    },
+    {
+      "kind": "step",
+      "frame": "f036",
+      "painted": {
+        "ridge": 36
+      },
+      "requests": 9,
+      "urls": [
+        "372-577 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f038/field-wind-gust-10m/205",
+        "372-692 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f038/field-surface-lcl-msl/205",
+        "372-672 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f038/wind/2799",
+        "372-723 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f038/fine/729",
+        "602-747 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/samples?points=38.8706%2C-78.45&frame=f036&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level",
+        "726-925 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f060/field-wind-gust-10m/205",
+        "726-1140 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f060/field-surface-lcl-msl/205",
+        "726-904 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f060/wind/2799",
+        "726-1031 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f060/fine/729"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f037",
+      "painted": {
+        "ridge": 47
+      },
+      "requests": 0,
+      "urls": []
+    },
+    {
+      "kind": "fast",
+      "frame": "f038",
+      "painted": {
+        "ridge": 39
+      },
+      "requests": 0,
+      "urls": []
+    },
+    {
+      "kind": "fast",
+      "frame": "f039",
+      "painted": {},
+      "requests": 4,
+      "urls": [
+        "5-109 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/field-surface-lcl-msl/205",
+        "5-202 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/field-wind-gust-10m/205",
+        "5-127 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/wind/2799",
+        "5-202 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/fine/729"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f040",
+      "painted": {},
+      "requests": 4,
+      "urls": [
+        "4-111 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/field-surface-lcl-msl/205",
+        "4-164 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/field-wind-gust-10m/205",
+        "4-164 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/fine/729",
+        "4-164 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/wind/2799"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f041",
+      "painted": {},
+      "requests": 4,
+      "urls": [
+        "3-173 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/field-wind-gust-10m/205",
+        "3-115 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/field-surface-lcl-msl/205",
+        "3-173 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/fine/729",
+        "4-138 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/wind/2799"
+      ]
+    },
+    {
+      "kind": "fast",
+      "frame": "f042",
+      "painted": {},
+      "requests": 4,
+      "urls": [
+        "3-107 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f042/field-wind-gust-10m/205",
+        "4-166 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f042/field-surface-lcl-msl/205",
+        "4-105 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f042/wind/2799",
+        "4-107 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f042/fine/729"
+      ]
+    },
+    {
+      "kind": "reverse",
+      "frame": "f041",
+      "painted": {
+        "ridge": 89
+      },
+      "requests": 13,
+      "urls": [
+        "4-48 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/field-wind-gust-10m/205",
+        "4-48 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f041/fine/729",
+        "361-404 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/field-wind-gust-10m/205",
+        "361-407 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/fine/729",
+        "361-420 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f040/wind/2799",
+        "422-466 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f042/field-surface-lcl-msl/205",
+        "468-515 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/field-wind-gust-10m/205",
+        "468-468 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f039/fine/729",
+        "517-630 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f065/field-wind-gust-10m/205",
+        "517-606 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f065/fine/729",
+        "517-611 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f065/field-surface-lcl-msl/205",
+        "518-642 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/data/f065/wind/2799",
+        "602-793 /v1/models/rrfs/runs/20261220T155154Z-4ce58688-42c0-430a-9edd-e5ca7d77bada/samples?points=38.8706%2C-78.45&frame=f041&layers=star-rating%2Cstar-rating-reason%2Cwind-gust-10m%2Cprecip-rate%2Cstorm-level"
+      ]
+    }
+  ],
+  "gestures": [
+    {
+      "gesture": "pan-out",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "tiles.mapterhorn.com": 3,
+        "windy-av-api-production.jdorrance.workers.dev": 1
+      },
+      "kilobytes": 3,
+      "hours": 0,
+      "lastResponseMs": 3342,
+      "painted": {
+        "ridge": 462
+      },
+      "cleared": {},
+      "longTaskMs": 152,
+      "p95FrameMs": 50
+    },
+    {
+      "gesture": "zoom-in",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "tiles.mapterhorn.com": 12,
+        "windy-av-api-production.jdorrance.workers.dev": 1
+      },
+      "kilobytes": 3,
+      "hours": 0,
+      "lastResponseMs": 1928,
+      "painted": {
+        "ridge": 1181
+      },
+      "cleared": {},
+      "longTaskMs": 510,
+      "p95FrameMs": 33
+    },
+    {
+      "gesture": "zoom-out",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {},
+      "kilobytes": 0,
+      "hours": 0,
+      "lastResponseMs": 0,
+      "painted": {
+        "ridge": 1000
+      },
+      "cleared": {},
+      "longTaskMs": 0,
+      "p95FrameMs": 33
+    },
+    {
+      "gesture": "pan-back",
+      "quiet": {
+        "settled": true,
+        "inFlight": 0
+      },
+      "requests": {
+        "tiles.mapterhorn.com": 2,
+        "windy-av-api-production.jdorrance.workers.dev": 1
+      },
+      "kilobytes": 3,
+      "hours": 0,
+      "lastResponseMs": 2809,
+      "painted": {
+        "ridge": 337
+      },
+      "cleared": {},
+      "longTaskMs": 0,
+      "p95FrameMs": 33
+    }
+  ]
+}

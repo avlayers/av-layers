@@ -1,0 +1,1061 @@
+{
+ "r2xf-deep-after": {
+  "zoom": [
+   "16"
+  ],
+  "base": {
+   "time": 1831,
+   "id": 1,
+   "detail": false,
+   "refine": true,
+   "partial": false,
+   "width": 14,
+   "height": 25,
+   "h": -1275591782,
+   "count": 94
+  },
+  "detail": {
+   "time": 2842,
+   "id": 2,
+   "detail": true,
+   "partial": false,
+   "width": 14,
+   "height": 25,
+   "h": -424928251,
+   "count": 97
+  },
+  "again": [
+   2
+  ],
+  "positivePin": [],
+  "firstPresentedMs": 2102,
+  "panP95FrameMs": null,
+  "heapBytes": 44700000,
+  "detailReads": [
+   {
+    "tile": "manifest",
+    "phase": "load",
+    "t": 2314,
+    "end": 2516,
+    "status": 200,
+    "bytes": 29524
+   },
+   {
+    "tile": "11/577/783",
+    "phase": "load",
+    "t": 2518,
+    "end": 2836,
+    "status": 200,
+    "bytes": 140490
+   }
+  ],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 32,
+    "observedWireBytes": 1189471,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 7,
+    "observedWireBytes": 151505,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 3,
+    "observedWireBytes": 376101,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-deep-before": {
+  "zoom": [
+   "16"
+  ],
+  "base": {
+   "time": 1133,
+   "id": 1,
+   "partial": false,
+   "width": 14,
+   "height": 25,
+   "h": -1275591782,
+   "count": 94
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 1351,
+  "panP95FrameMs": null,
+  "heapBytes": 44700000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987299,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 30,
+    "observedWireBytes": 1019179,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 7,
+    "observedWireBytes": 151499,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 3,
+    "observedWireBytes": 376106,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-desk-after": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 1085,
+   "id": 1,
+   "detail": false,
+   "refine": true,
+   "partial": false,
+   "width": 252,
+   "height": 159,
+   "h": -217524363,
+   "count": 1521
+  },
+  "detail": {
+   "time": 1968,
+   "id": 2,
+   "detail": true,
+   "partial": false,
+   "width": 252,
+   "height": 159,
+   "h": -714658073,
+   "count": 1556
+  },
+  "again": [
+   2,
+   15
+  ],
+  "positivePin": [
+   {
+    "time": 12627,
+    "id": 20,
+    "detail": true,
+    "partial": false,
+    "width": 1,
+    "height": 1,
+    "h": 3,
+    "count": 1,
+    "sample": {
+     "index": 0,
+     "mps": 0.062406235223672724
+    }
+   }
+  ],
+  "firstPresentedMs": 1820,
+  "panP95FrameMs": 33.4,
+  "heapBytes": 60300000,
+  "detailReads": [
+   {
+    "tile": "manifest",
+    "phase": "load",
+    "t": 1852,
+    "end": 1905,
+    "status": 200,
+    "bytes": 29530
+   },
+   {
+    "tile": "11/577/783",
+    "phase": "load",
+    "t": 1905,
+    "end": 1961,
+    "status": 200,
+    "bytes": 140443
+   }
+  ],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 32,
+    "observedWireBytes": 1189425,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 12,
+    "observedWireBytes": 227097,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 15,
+    "observedWireBytes": 1699606,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "scrub",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 296630,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pan",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3286,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "return",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3209,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "local",
+    "requests": 16,
+    "observedWireBytes": 101260,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 124895,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "tiles.mapterhorn.com",
+    "requests": 1,
+    "observedWireBytes": 141902,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-desk-before": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 899,
+   "id": 1,
+   "partial": false,
+   "width": 252,
+   "height": 159,
+   "h": -217524363,
+   "count": 1521
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 1698,
+  "panP95FrameMs": 33.4,
+  "heapBytes": 60300000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987299,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 30,
+    "observedWireBytes": 1018726,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 12,
+    "observedWireBytes": 227087,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 15,
+    "observedWireBytes": 1699559,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "scrub",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 296649,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pan",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 0,
+    "failedOrMissingSize": 1
+   },
+   {
+    "phase": "return",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3291,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "local",
+    "requests": 16,
+    "observedWireBytes": 101260,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 123690,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "tiles.mapterhorn.com",
+    "requests": 1,
+    "observedWireBytes": 141897,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-night-after": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 888,
+   "id": 1,
+   "detail": false,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": 0,
+   "count": 0
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 1359,
+  "panP95FrameMs": null,
+  "heapBytes": 47400000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 30,
+    "observedWireBytes": 1002701,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205346,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 712974,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-night-before": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 1038,
+   "id": 1,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": 0,
+   "count": 0
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 1542,
+  "panP95FrameMs": null,
+  "heapBytes": 44700000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987299,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 30,
+    "observedWireBytes": 1003122,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205347,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 712985,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-offline-after": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 1118,
+   "id": 1,
+   "detail": false,
+   "refine": true,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": -195180740,
+   "count": 798
+  },
+  "detail": {
+   "time": 1794,
+   "id": 2,
+   "detail": true,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": 790909607,
+   "count": 825
+  },
+  "again": [
+   2,
+   10
+  ],
+  "positivePin": [
+   {
+    "time": 9055,
+    "id": 15,
+    "detail": true,
+    "partial": false,
+    "width": 1,
+    "height": 1,
+    "h": 3,
+    "count": 1,
+    "sample": {
+     "index": 0,
+     "mps": 0.062406235223672724
+    }
+   },
+   {
+    "time": 9192,
+    "id": 16,
+    "detail": true,
+    "partial": false,
+    "width": 66,
+    "height": 132,
+    "h": 10160380,
+    "count": 780,
+    "sample": {
+     "index": 2739,
+     "mps": 0.062406235223672724
+    }
+   },
+   {
+    "time": 9202,
+    "id": 17,
+    "detail": true,
+    "partial": false,
+    "width": 66,
+    "height": 132,
+    "h": -345693557,
+    "count": 946,
+    "sample": {
+     "index": 2739,
+     "mps": 0.09279188705940933
+    }
+   }
+  ],
+  "firstPresentedMs": 1641,
+  "panP95FrameMs": 16.8,
+  "heapBytes": 44700000,
+  "detailReads": [
+   {
+    "tile": "manifest",
+    "phase": "load",
+    "t": 1658,
+    "end": 1709,
+    "status": 200,
+    "bytes": 29525
+   },
+   {
+    "tile": "11/577/783",
+    "phase": "load",
+    "t": 1709,
+    "end": 1787,
+    "status": 200,
+    "bytes": 140445
+   }
+  ],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 32,
+    "observedWireBytes": 1189210,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205347,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 712987,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "scrub",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 20,
+    "observedWireBytes": 0,
+    "failedOrMissingSize": 20
+   },
+   {
+    "phase": "pan",
+    "host": "tiles.mapterhorn.com",
+    "requests": 13,
+    "observedWireBytes": 0,
+    "failedOrMissingSize": 13
+   },
+   {
+    "phase": "pan",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 9,
+    "observedWireBytes": 0,
+    "failedOrMissingSize": 9
+   },
+   {
+    "phase": "return",
+    "host": "tiles.mapterhorn.com",
+    "requests": 7,
+    "observedWireBytes": -4026,
+    "failedOrMissingSize": 1
+   },
+   {
+    "phase": "return",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 104501,
+    "failedOrMissingSize": 9
+   },
+   {
+    "phase": "return",
+    "host": "tiles.openfreemap.org",
+    "requests": 4,
+    "observedWireBytes": -3808,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "local",
+    "requests": 16,
+    "observedWireBytes": 101260,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 124296,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "tiles.mapterhorn.com",
+    "requests": 1,
+    "observedWireBytes": 141899,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-phone-after": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 910,
+   "id": 1,
+   "detail": false,
+   "refine": true,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": -195180740,
+   "count": 798
+  },
+  "detail": {
+   "time": 1587,
+   "id": 2,
+   "detail": true,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": 790909607,
+   "count": 825
+  },
+  "again": [
+   2,
+   15
+  ],
+  "positivePin": [
+   {
+    "time": 9548,
+    "id": 20,
+    "detail": true,
+    "partial": false,
+    "width": 1,
+    "height": 1,
+    "h": 3,
+    "count": 1,
+    "sample": {
+     "index": 0,
+     "mps": 0.062406235223672724
+    }
+   },
+   {
+    "time": 9636,
+    "id": 21,
+    "detail": true,
+    "partial": false,
+    "width": 66,
+    "height": 132,
+    "h": 10160380,
+    "count": 780,
+    "sample": {
+     "index": 2739,
+     "mps": 0.062406235223672724
+    }
+   },
+   {
+    "time": 9639,
+    "id": 22,
+    "detail": true,
+    "partial": false,
+    "width": 66,
+    "height": 132,
+    "h": -345693557,
+    "count": 946,
+    "sample": {
+     "index": 2739,
+     "mps": 0.09279188705940933
+    }
+   }
+  ],
+  "firstPresentedMs": 1456,
+  "panP95FrameMs": 16.8,
+  "heapBytes": 44700000,
+  "detailReads": [
+   {
+    "tile": "manifest",
+    "phase": "load",
+    "t": 1470,
+    "end": 1521,
+    "status": 200,
+    "bytes": 29526
+   },
+   {
+    "tile": "11/577/783",
+    "phase": "load",
+    "t": 1522,
+    "end": 1580,
+    "status": 200,
+    "bytes": 140448
+   }
+  ],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 32,
+    "observedWireBytes": 1189239,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205344,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 713002,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "scrub",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 296722,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pan",
+    "host": "tiles.mapterhorn.com",
+    "requests": 3,
+    "observedWireBytes": 341317,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pan",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3233,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "return",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3294,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "local",
+    "requests": 16,
+    "observedWireBytes": 101260,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 124242,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "tiles.mapterhorn.com",
+    "requests": 1,
+    "observedWireBytes": 142023,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-phone-before": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 1963,
+   "id": 1,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": -195180740,
+   "count": 798
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [
+   {
+    "time": 10019,
+    "id": 20,
+    "partial": false,
+    "width": 66,
+    "height": 132,
+    "h": -444589006,
+    "count": 1172,
+    "sample": {
+     "index": 2739,
+     "mps": 0.11357030894204301
+    }
+   }
+  ],
+  "firstPresentedMs": 2608,
+  "panP95FrameMs": 16.7,
+  "heapBytes": 47400000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987299,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 30,
+    "observedWireBytes": 1019824,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205338,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 713001,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "scrub",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 280053,
+    "failedOrMissingSize": 2
+   },
+   {
+    "phase": "pan",
+    "host": "tiles.mapterhorn.com",
+    "requests": 3,
+    "observedWireBytes": 341333,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pan",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 0,
+    "failedOrMissingSize": 1
+   },
+   {
+    "phase": "return",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 1,
+    "observedWireBytes": 3274,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "local",
+    "requests": 16,
+    "observedWireBytes": 101260,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 14,
+    "observedWireBytes": 124364,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "pin",
+    "host": "tiles.mapterhorn.com",
+    "requests": 1,
+    "observedWireBytes": 142020,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-weak-after": {
+  "zoom": [
+   "13.5"
+  ],
+  "base": {
+   "time": 967,
+   "id": 1,
+   "detail": false,
+   "refine": true,
+   "partial": false,
+   "width": 65,
+   "height": 131,
+   "h": -195180740,
+   "count": 798
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 1475,
+  "panP95FrameMs": null,
+  "heapBytes": 42100000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 12,
+    "observedWireBytes": 625234,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 10,
+    "observedWireBytes": 205352,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 712991,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ },
+ "r2xf-wide-after": {
+  "zoom": [
+   "9.6"
+  ],
+  "base": {
+   "time": 1763,
+   "id": 1,
+   "detail": false,
+   "partial": false,
+   "width": 468,
+   "height": 961,
+   "h": 1108169478,
+   "count": 15349
+  },
+  "detail": null,
+  "again": [],
+  "positivePin": [],
+  "firstPresentedMs": 2278,
+  "panP95FrameMs": null,
+  "heapBytes": 50400000,
+  "detailReads": [],
+  "hosts": [
+   {
+    "phase": "load",
+    "host": "local",
+    "requests": 29,
+    "observedWireBytes": 987374,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "windy-av-api-production.jdorrance.workers.dev",
+    "requests": 42,
+    "observedWireBytes": 3594686,
+    "failedOrMissingSize": 2
+   },
+   {
+    "phase": "load",
+    "host": "tiles.openfreemap.org",
+    "requests": 9,
+    "observedWireBytes": 390345,
+    "failedOrMissingSize": 0
+   },
+   {
+    "phase": "load",
+    "host": "tiles.mapterhorn.com",
+    "requests": 6,
+    "observedWireBytes": 815440,
+    "failedOrMissingSize": 0
+   }
+  ],
+  "pageErrors": 0
+ }
+}

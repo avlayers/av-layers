@@ -1,0 +1,674 @@
+[
+  {
+    "view": "phone",
+    "side": "record",
+    "run": 0,
+    "ms": 1440,
+    "ridgemarks": [
+      911
+    ],
+    "heap": 44700000,
+    "remote": 48,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1458,
+        200
+      ],
+      [
+        1503,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 1,
+    "ms": 1126,
+    "ridgemarks": [
+      257
+    ],
+    "heap": 47400000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 1,
+    "ms": 851,
+    "ridgemarks": [
+      761
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1091,
+        200
+      ],
+      [
+        1094,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 2,
+    "ms": 1219,
+    "ridgemarks": [
+      891
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1231,
+        200
+      ],
+      [
+        1263,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 2,
+    "ms": 1219,
+    "ridgemarks": [
+      888
+    ],
+    "heap": 44700000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 3,
+    "ms": 1108,
+    "ridgemarks": [
+      255
+    ],
+    "heap": 47400000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 3,
+    "ms": 850,
+    "ridgemarks": [
+      253
+    ],
+    "heap": 42100000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1090,
+        200
+      ],
+      [
+        1093,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 4,
+    "ms": 851,
+    "ridgemarks": [
+      760
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1089,
+        200
+      ],
+      [
+        1092,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 4,
+    "ms": 1114,
+    "ridgemarks": [
+      256
+    ],
+    "heap": 44700000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 5,
+    "ms": 851,
+    "ridgemarks": [
+      762
+    ],
+    "heap": 44700000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 5,
+    "ms": 851,
+    "ridgemarks": [
+      767
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1091,
+        200
+      ],
+      [
+        1094,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 6,
+    "ms": 1097,
+    "ridgemarks": [
+      255
+    ],
+    "heap": 47400000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1108,
+        200
+      ],
+      [
+        1111,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 6,
+    "ms": 851,
+    "ridgemarks": [
+      254
+    ],
+    "heap": 44700000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 7,
+    "ms": 867,
+    "ridgemarks": [
+      772
+    ],
+    "heap": 44700000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 7,
+    "ms": 1085,
+    "ridgemarks": [
+      256
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1097,
+        200
+      ],
+      [
+        1100,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "after",
+    "run": 8,
+    "ms": 1092,
+    "ridgemarks": [
+      253
+    ],
+    "heap": 44700000,
+    "remote": 49,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1107,
+        200
+      ],
+      [
+        1110,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "phone",
+    "side": "before",
+    "run": 8,
+    "ms": 1114,
+    "ridgemarks": [
+      256
+    ],
+    "heap": 47400000,
+    "remote": 47,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "record",
+    "run": 0,
+    "ms": 2068,
+    "ridgemarks": [
+      1323
+    ],
+    "heap": 64000000,
+    "remote": 59,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        2102,
+        200
+      ],
+      [
+        2153,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 1,
+    "ms": 1483,
+    "ridgemarks": [
+      783
+    ],
+    "heap": 56800000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 1,
+    "ms": 1265,
+    "ridgemarks": [
+      780
+    ],
+    "heap": 60300000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1295,
+        200
+      ],
+      [
+        1297,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 2,
+    "ms": 1264,
+    "ridgemarks": [
+      781
+    ],
+    "heap": 60300000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1297,
+        200
+      ],
+      [
+        1299,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 2,
+    "ms": 1407,
+    "ridgemarks": [
+      779
+    ],
+    "heap": 60300000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 3,
+    "ms": 1470,
+    "ridgemarks": [
+      782
+    ],
+    "heap": 60300000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 3,
+    "ms": 1322,
+    "ridgemarks": [
+      783
+    ],
+    "heap": 64000000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1354,
+        200
+      ],
+      [
+        1357,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 4,
+    "ms": 905,
+    "ridgemarks": [
+      801
+    ],
+    "heap": 60300000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1162,
+        200
+      ],
+      [
+        1165,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 4,
+    "ms": 1493,
+    "ridgemarks": [
+      812
+    ],
+    "heap": 56800000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 5,
+    "ms": 1490,
+    "ridgemarks": [
+      786
+    ],
+    "heap": 64000000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 5,
+    "ms": 1452,
+    "ridgemarks": [
+      816
+    ],
+    "heap": 64000000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1484,
+        200
+      ],
+      [
+        1487,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 6,
+    "ms": 1456,
+    "ridgemarks": [
+      814
+    ],
+    "heap": 56800000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1488,
+        200
+      ],
+      [
+        1490,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 6,
+    "ms": 1316,
+    "ridgemarks": [
+      787
+    ],
+    "heap": 64000000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 7,
+    "ms": 1431,
+    "ridgemarks": [
+      808
+    ],
+    "heap": 56800000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 7,
+    "ms": 1205,
+    "ridgemarks": [
+      807
+    ],
+    "heap": 56800000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1237,
+        200
+      ],
+      [
+        1240,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "after",
+    "run": 8,
+    "ms": 1374,
+    "ridgemarks": [
+      945
+    ],
+    "heap": 56800000,
+    "remote": 60,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": [
+      [
+        1406,
+        200
+      ],
+      [
+        1409,
+        200
+      ]
+    ]
+  },
+  {
+    "view": "desk",
+    "side": "before",
+    "run": 8,
+    "ms": 1414,
+    "ridgemarks": [
+      812
+    ],
+    "heap": 56800000,
+    "remote": 58,
+    "failed": 0,
+    "failedInitially": 0,
+    "errors": [],
+    "detail": []
+  }
+]

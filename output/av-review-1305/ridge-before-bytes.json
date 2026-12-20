@@ -1,0 +1,126 @@
+{
+ "url": "http://127.0.0.1:4384/?model=rrfs&ref=agl&lat=38.8706&lon=-78.45&z=13.5&t=2026-12-21T20%3A00%3A00Z&ridge=1&clouds=0&rain=0&isobars=0&convlines=0&ascent=0&hatches=1&wind=0&wstyle=barbs&wheight=surface&renderQuality=full",
+ "view": "default",
+ "presentedMs": 2336.899999976158,
+ "settled": true,
+ "settledMs": 6921,
+ "idleDraws": {
+  "ordinaryPerSecond": 0,
+  "instancedPerSecond": 0
+ },
+ "heapBytes": 68000000,
+ "rows": [
+  {
+   "phase": "first-paint",
+   "kind": "metadata",
+   "requests": 6,
+   "cached": 1,
+   "decodedBytes": 842601,
+   "wireBytes": 515350
+  },
+  {
+   "phase": "first-paint",
+   "kind": "frame-descriptor",
+   "requests": 1,
+   "cached": 1,
+   "decodedBytes": 38518,
+   "wireBytes": 6326
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-wind-gust-10m",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 61440,
+   "wireBytes": 26489
+  },
+  {
+   "phase": "first-paint",
+   "kind": "fine",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 204800,
+   "wireBytes": 68910
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-surface-lcl-msl",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 61440,
+   "wireBytes": 31563
+  },
+  {
+   "phase": "first-paint",
+   "kind": "wind",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 444220,
+   "wireBytes": 366763
+  },
+  {
+   "phase": "first-paint",
+   "kind": "samples",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 23205,
+   "wireBytes": 3215
+  },
+  {
+   "phase": "step",
+   "kind": "field-wind-gust-10m",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 32040
+  },
+  {
+   "phase": "step",
+   "kind": "field-surface-lcl-msl",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 73728,
+   "wireBytes": 36677
+  },
+  {
+   "phase": "step",
+   "kind": "fine",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 245760,
+   "wireBytes": 65185
+  },
+  {
+   "phase": "step",
+   "kind": "wind",
+   "requests": 6,
+   "cached": 0,
+   "decodedBytes": 533064,
+   "wireBytes": 436154
+  },
+  {
+   "phase": "step",
+   "kind": "samples",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 9536,
+   "wireBytes": 6778
+  },
+  {
+   "phase": "step",
+   "kind": "metadata",
+   "requests": 2,
+   "cached": 0,
+   "decodedBytes": 441506,
+   "wireBytes": 443487
+  },
+  {
+   "phase": "pan",
+   "kind": "samples",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 23240,
+   "wireBytes": 3273
+  }
+ ]
+}

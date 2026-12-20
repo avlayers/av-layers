@@ -1,0 +1,238 @@
+{
+ "url": "http://127.0.0.1:4384/?renderQuality=full",
+ "view": "default",
+ "presentedMs": 4280,
+ "settled": true,
+ "settledMs": 42032,
+ "idleDraws": {
+  "ordinaryPerSecond": 275,
+  "instancedPerSecond": 1
+ },
+ "heapBytes": 123000000,
+ "rows": [
+  {
+   "phase": "first-paint",
+   "kind": "metadata",
+   "requests": 3,
+   "cached": 1,
+   "decodedBytes": 298542,
+   "wireBytes": 50596
+  },
+  {
+   "phase": "first-paint",
+   "kind": "frame-descriptor",
+   "requests": 1,
+   "cached": 1,
+   "decodedBytes": 52316,
+   "wireBytes": 9115
+  },
+  {
+   "phase": "first-paint",
+   "kind": "samples",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 396174,
+   "wireBytes": 18339
+  },
+  {
+   "phase": "first-paint",
+   "kind": "lift",
+   "requests": 21,
+   "cached": 0,
+   "decodedBytes": 1038336,
+   "wireBytes": 373701
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-precip-rate",
+   "requests": 5,
+   "cached": 0,
+   "decodedBytes": 196608,
+   "wireBytes": 13866
+  },
+  {
+   "phase": "first-paint",
+   "kind": "overview",
+   "requests": 20,
+   "cached": 0,
+   "decodedBytes": 645120,
+   "wireBytes": 288748
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-overview-terrain-m",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 49152,
+   "wireBytes": 16171
+  },
+  {
+   "phase": "first-paint",
+   "kind": "field-star-rating",
+   "requests": 7,
+   "cached": 0,
+   "decodedBytes": 430080,
+   "wireBytes": 38928
+  },
+  {
+   "phase": "settled",
+   "kind": "metadata",
+   "requests": 15,
+   "cached": 1,
+   "decodedBytes": 5024742,
+   "wireBytes": 998232
+  },
+  {
+   "phase": "settled",
+   "kind": "field-precip-rate",
+   "requests": 55,
+   "cached": 0,
+   "decodedBytes": 2162688,
+   "wireBytes": 160776
+  },
+  {
+   "phase": "settled",
+   "kind": "field-overview-terrain-m",
+   "requests": 12,
+   "cached": 0,
+   "decodedBytes": 147456,
+   "wireBytes": 50938
+  },
+  {
+   "phase": "settled",
+   "kind": "overview",
+   "requests": 52,
+   "cached": 0,
+   "decodedBytes": 1612800,
+   "wireBytes": 709379
+  },
+  {
+   "phase": "settled",
+   "kind": "field-star-rating",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 258048,
+   "wireBytes": 21782
+  },
+  {
+   "phase": "settled",
+   "kind": "field-wind-gust-10m",
+   "requests": 8,
+   "cached": 0,
+   "decodedBytes": 577536,
+   "wireBytes": 198028
+  },
+  {
+   "phase": "settled",
+   "kind": "lift",
+   "requests": 57,
+   "cached": 0,
+   "decodedBytes": 3047424,
+   "wireBytes": 1042989
+  },
+  {
+   "phase": "step",
+   "kind": "overview",
+   "requests": 40,
+   "cached": 0,
+   "decodedBytes": 1290240,
+   "wireBytes": 586601
+  },
+  {
+   "phase": "step",
+   "kind": "field-overview-terrain-m",
+   "requests": 24,
+   "cached": 0,
+   "decodedBytes": 294912,
+   "wireBytes": 98230
+  },
+  {
+   "phase": "step",
+   "kind": "metadata",
+   "requests": 1,
+   "cached": 0,
+   "decodedBytes": 14064,
+   "wireBytes": 3825
+  },
+  {
+   "phase": "step",
+   "kind": "field-wind-gust-10m",
+   "requests": 8,
+   "cached": 0,
+   "decodedBytes": 638976,
+   "wireBytes": 220406
+  },
+  {
+   "phase": "step",
+   "kind": "samples",
+   "requests": 7,
+   "cached": 0,
+   "decodedBytes": 497751,
+   "wireBytes": 23010
+  },
+  {
+   "phase": "step",
+   "kind": "lift",
+   "requests": 13,
+   "cached": 0,
+   "decodedBytes": 694272,
+   "wireBytes": 150375
+  },
+  {
+   "phase": "pan",
+   "kind": "field-overview-terrain-m",
+   "requests": 24,
+   "cached": 0,
+   "decodedBytes": 294912,
+   "wireBytes": 103011
+  },
+  {
+   "phase": "pan",
+   "kind": "field-precip-rate",
+   "requests": 4,
+   "cached": 0,
+   "decodedBytes": 147456,
+   "wireBytes": 11457
+  },
+  {
+   "phase": "pan",
+   "kind": "overview",
+   "requests": 56,
+   "cached": 0,
+   "decodedBytes": 1648640,
+   "wireBytes": 595744
+  },
+  {
+   "phase": "pan",
+   "kind": "field-wind-gust-10m",
+   "requests": 8,
+   "cached": 0,
+   "decodedBytes": 577536,
+   "wireBytes": 207377
+  },
+  {
+   "phase": "pan",
+   "kind": "samples",
+   "requests": 3,
+   "cached": 0,
+   "decodedBytes": 100661,
+   "wireBytes": 8477
+  },
+  {
+   "phase": "pan",
+   "kind": "metadata",
+   "requests": 9,
+   "cached": 3,
+   "decodedBytes": 3921648,
+   "wireBytes": 409465
+  },
+  {
+   "phase": "pan",
+   "kind": "lift",
+   "requests": 39,
+   "cached": 0,
+   "decodedBytes": 2125824,
+   "wireBytes": 433699
+  }
+ ]
+}
