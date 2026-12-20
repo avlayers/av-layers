@@ -18,7 +18,7 @@ it.each(index)('classifies the retained writer $file', entry => {
   expect(build).toMatchObject({ star: writer, stormLevel: true, legacyStormLevel: 'v1', legacyClearance: true, legacyCloudSupport: true, liftRaster: true });
 });
 
-it.each(['gfs', 'hrdps'])('checks each %s terrain column against its own clearance version', model => {
+it.each(['gfs', 'icon'])('checks each %s terrain column against its own clearance version', model => {
   const product = getProduct(model)!;
   const descriptors = createWholeDomainDescriptors(product);
   const manifest = fixtureManifestV5({ model, layers: [...product.layers], descriptors });
@@ -35,12 +35,13 @@ it.each(['gfs', 'hrdps'])('checks each %s terrain column against its own clearan
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
   function rename(to: string) {
     for (const layer of Object.values(layers)) if (layer.methodId === method.id) layer.methodId = to;
+    manifest.method.id = manifest.method.id.replace(method.id, to);
     delete methods[method.id];
     method.id = to;
     methods[to] = method;
   }
   rename(previous);
-  expect(classify(manifest)).toMatchObject({ legacyClearance: true, legacyCloudSupport: false });
+  expect(classify(manifestV5Schema.parse(manifest))).toMatchObject({ legacyClearance: true, legacyCloudSupport: false });
   method.caveats[fallback] = current;
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
   rename(id.replace(/-v4$/, '-v03'));
