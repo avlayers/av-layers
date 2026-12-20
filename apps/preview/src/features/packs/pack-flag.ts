@@ -15,3 +15,8 @@ export function withoutPackWorker(): boolean {
   try { return !navigator.serviceWorker?.controller; }
   catch { return false; }
 }
+
+/** A pack can retain a withdrawal after the worker loses its catalog. */
+export function deviceWithdrawals(load: typeof import('./held-parent').readWithdrawals) {
+  if (hasPacks() && packsSupported()) return load();
+}

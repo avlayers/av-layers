@@ -10,6 +10,7 @@
     "./timezone": "./src/client-timezone.ts",
     "./wind": "./src/client-wind.ts",
     "./series": "./src/client-wind-series.ts",
+    "./rollback": "./src/client-rollback.ts",
     "./retry": "./src/client-retry.ts",
     "./pack-plan": "./src/client-pack-plan.ts",
     "./transect": "./src/client-transect.ts"

@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { WITHDRAWAL_TTL_MS } from '@av/contracts/format';
+import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@av/client/rollback';
 import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
@@ -310,7 +310,8 @@ const available = <T extends Pick<Pack, 'builds'>>(packs: readonly T[], blocked?
 
 /** Withdrawals take effect on the worker and in open pack lists before the next sweep. */
 export async function readPacks(db: PackStore) {
-  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
+  const tx = db.transaction(['packs', 'meta']);
+  const [packs, text] = await Promise.all([tx.objectStore('packs').getAll(), tx.objectStore('meta').get('withdrawn')]);
   return available(packs, withdrawn(text));
 }
 
@@ -341,54 +342,94 @@ export async function heldBuilds(db: PackStore, now = Date.now()) {
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
 export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
 
-/** Apply the same expiry to withdrawals waiting in memory and those stored on disk. */
-export function updateWithdrawals(blocked: Map<string, number>, now: number, ids?: readonly string[]) {
-  for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
-  if (ids) blockUnseen(blocked, now, ids);
-  return blocked;
+/** Read positive decisions first. A legacy writer can replace any blocked tuple with its first two fields. */
+function decisionsOf(positive = '[]', negative = '[]'): Decisions {
+  const state: Decisions = new Map();
+  for (const d of [...JSON.parse(positive), ...JSON.parse(negative)] as Decision[]) state.set(d[0], d);
+  return state;
 }
 
-function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly string[]) {
-  for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + WITHDRAWAL_TTL_MS);
+export async function deviceDecisions(db: PackStore) {
+  const tx = db.transaction('meta');
+  const [positive, negative] = await Promise.all([tx.store.get('activated'), tx.store.get('withdrawn')]);
+  const decisions = decisionsOf(positive, negative);
+  // Legacy tuples omitted the replacement ID. The saved catalog can identify that target only.
+  if ([...decisions.values()].some(d => !d[4])) {
+    const catalog = await tx.store.get('catalog');
+    if (!catalog) return decisions.values();
+    const { models } = JSON.parse(catalog);
+    for (const d of decisions.values()) if (!d[4]) {
+      const target = models.find((row: { rolledBackFrom?: string[] }) => row.rolledBackFrom?.includes(d[0]))?.latestBuildId;
+      if (target && target !== d[0]) d[4] = target;
+    }
+  }
+  return decisions.values();
 }
 
-/** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */
-export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<boolean> {
-  const tx = db.transaction('meta', 'readwrite');
+/** A foreign build invalidates both sides of its rollback. */
+export function boundDecisions(packs: readonly Pick<Pack, 'builds'>[], changes: Decision[]) {
+  const foreign = new Set<string | undefined>();
+  for (const [id, , model, , target] of changes) {
+    if (packs.some(p => p.builds.some(b => (id === b.buildId || target === b.buildId) && b.model !== model))) foreign.add(target);
+  }
+  return foreign.size ? changes.filter(d => !foreign.has(d[4])) : changes;
+}
+
+/** The worker and downloader reconcile discoveries against the same committed registry. */
+export async function withdrawHeld(db: PackStore, now: number, changes?: Decision[],
+  trim?: (packs: Pack[], blocked: Map<string, number>, put: (pack: Pack) => Promise<string>) => Promise<void>) {
+  const tx = db.transaction(['packs', 'meta'], changes ? 'readwrite' : 'readonly');
+  const store = tx.objectStore('packs'), meta = tx.objectStore('meta');
   try {
-    const text = await tx.store.get('withdrawn'), blocked = updateWithdrawals(withdrawn(text), now, ids);
-    const next = JSON.stringify([...blocked]);
-    if (next !== text) await tx.store.put(next, 'withdrawn');
-    return next !== text;
-  } finally { await tx.done; }
+    const [packs, positive, negative] = await Promise.all([store.getAll(), meta.get('activated'), meta.get('withdrawn')]);
+    const decisions = decisionsOf(positive, negative);
+    expireDecisions(decisions, now);
+    let changed = false;
+    if (changes) {
+      for (const d of boundDecisions(packs, changes)) {
+        const [id, until, , order] = d;
+        if (until <= now) continue;
+        if (!order) {
+          const expiry = Math.max(...packs.flatMap(p => p.builds.filter(b => b.buildId === id).map(keptUntil)));
+          if (expiry > now) d[1] = expiry;
+        }
+        mergeDecision(decisions, d);
+      }
+      const active: Decision[] = [], blocked: Decision[] = [];
+      for (const d of decisions.values()) (d[0] === d[4] ? active : blocked).push(d);
+      const write = async (key: string, rows: Decision[], previous?: string) => {
+        const text = JSON.stringify(rows);
+        if (text !== (previous ?? '[]')) { await meta.put!(text, key); changed = true; }
+      };
+      await write('withdrawn', blocked, negative);
+      await write('activated', active, positive);
+      await trim?.(packs, new Map(blocked.map(([id, until]) => [id, until])), pack => store.put!(pack));
+    }
+    await tx.done;
+    return { packs, decisions, changed };
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
 }
 
-/** Record withdrawals atomically with removing held and begun runs from every pack. */
-export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
-  const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
-  const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
-  const blocked = updateWithdrawals(withdrawn(text), now);
-  if (ids) {
-    for (const pack of packs) for (const build of pack.builds) {
-      if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));
+export async function trimPacks(db: PackStore, now: number, changes: Decision[] = [], announce?: () => void): Promise<Pack[]> {
+  const result = await withdrawHeld(db, now, changes, async (packs, blocked, put) => {
+    const served = servedBuilds(packs, now, blocked);
+    for (const [i, pack] of packs.entries()) {
+      const valid = pack.builds.filter(build => !blocked.has(build.buildId) && keptUntil(build) > now);
+      const last = new Map(valid.filter(build => build.held).map(build => [build.model, build.buildId]));
+      const builds = valid.filter(build => !build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model));
+      const next = releaseCovered(builds.length < pack.builds.length ? { ...pack, builds } : pack, served, now);
+      if (next !== pack) {
+        packs[i] = next;
+        await put(next);
+      }
     }
-    blockUnseen(blocked, now, ids);
-  }
-  const nextText = JSON.stringify([...blocked]);
-  if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');
-  const served = servedBuilds(packs, now, blocked);
-  for (const [i, pack] of packs.entries()) {
-    const valid = pack.builds.filter(build => !blocked.has(build.buildId) && keptUntil(build) > now);
-    const last = new Map(valid.filter(build => build.held).map(build => [build.model, build.buildId]));
-    const builds = valid.filter(build => !build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model));
-    const next = releaseCovered(builds.length < pack.builds.length ? { ...pack, builds } : pack, served, now);
-    if (next !== pack) {
-      packs[i] = next;
-      await store.put(next);
-    }
-  }
-  await tx.done;
-  return packs;
+  });
+  if (result.changed) announce?.();
+  return result.packs;
 }
 
 /**

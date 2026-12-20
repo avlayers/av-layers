@@ -1,3 +1,4 @@
+import { RollbackHistory } from '@av/client/rollback';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
@@ -87,7 +88,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame
   } as unknown as PreviewContext;
   ctx.forecastSession = createForecastSession({
-    api: { latest, catalog: async () => [], run: vi.fn() } as never, writer: store.writer, intent: ctx.intent,
+    api: { rollbacks: new RollbackHistory(), latest, catalog: async () => [], run: vi.fn() } as never, writer: store.writer, intent: ctx.intent,
     center: () => ZURICH, mapFailed: () => false, aborted: () => false, now: () => NOW,
     hooks: {
       onLoading: model => live.point.loading(model),

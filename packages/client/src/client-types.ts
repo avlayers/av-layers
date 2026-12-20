@@ -19,6 +19,7 @@ export interface PinnedBuild {
   retained?: ModelPointer['retained'];
   /** Build IDs displaced by contiguous trailing rollbacks to this build, when `latest` pinned it. */
   rolledBackFrom?: readonly string[];
+  activation?: ModelPointer['activation'];
   /** True when the response that resolved this build was served from the device's offline store (`x-av-device`). */
   fromDevice?: boolean;
 }

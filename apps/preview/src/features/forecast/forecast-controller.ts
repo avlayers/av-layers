@@ -14,12 +14,13 @@ import {
   type GeoPoint,
   type PinnedBuild
 } from '@av/client';
+import type { Decision } from '@av/client/rollback';
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 
-export type ForecastApi = Pick<ForecastClient, 'catalog' | 'latest' | 'run' | 'sample'>;
+export type ForecastApi = Pick<ForecastClient, 'catalog' | 'latest' | 'run' | 'sample' | 'rollbacks'>;
 
 interface ForecastPending {
   readonly model: ModelId;
@@ -96,7 +97,7 @@ interface ForecastControllerOptions {
   readonly point?: (() => GeoPoint | null) | undefined;
   readonly defaultTime?: ((nowMs: number) => string | null) | undefined;
   readonly fallbackAuto?: FallbackAutoResolver | undefined;
-  readonly readWithdrawals?: (() => Promise<readonly (readonly [string, string | undefined])[] | undefined>) | undefined;
+  readonly readWithdrawals?: (() => Promise<Iterable<Decision> | undefined> | undefined) | undefined;
   readonly prepareBuild?: ((candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<'ok' | 'outside' | { readonly error: string | null }>) | undefined;
   readonly lifecycle?: {
     readonly targets?: readonly EventTarget[];
@@ -151,7 +152,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   let lastFailed: ForecastLoadOptions | null = null, activeReplacing: string | undefined;
   let loadAbort: AbortController | null = null, disposeExpiry = () => {};
   let catalogModels: readonly CatalogModelEntry[] = [];
-  const withdrawn = new Map<string, string | undefined>(), latestCatalog = new Map<string, CatalogModelEntry>();
+  const { withdrawn } = api.rollbacks, latestCatalog = new Map<string, CatalogModelEntry>();
   let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null, catalogInUse = false;
 
   const listeners = new Set<() => void>();
@@ -163,7 +164,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   function toExpired(reason: 'expired' | 'withdrawn', refreshing: boolean, switchError: ForecastFailure | null, b = withBuild()?.build ?? null, model = state.model, run = state.run): void {
     disposeExpiry();
     const s = withBuild();
-    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, reason, refreshing, pending: reason === 'withdrawn' ? (s?.pending ?? null) : null, switchError });
+    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, reason, refreshing, pending: reason === 'withdrawn' && !switchError ? (s?.pending ?? null) : null, switchError });
   }
 
   function syncWithdrawal(): void {
@@ -180,21 +181,23 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     return e && (!e.latestBuildId || !withdrawn.has(e.latestBuildId)) ? catalogUpdate(e, target.manifest) : null;
   }
 
+  function readDevice(signal: AbortSignal) {
+    if (signal.aborted || destroyed) return;
+    return readWithdrawals?.()?.then(ids => {
+      if (ids && !signal.aborted && !destroyed) api.rollbacks.merge(ids, now());
+    }).catch(() => undefined);
+  }
+
   function readCatalog(forPoll: boolean): Promise<CatalogModelEntry[]> {
     if (sharedCatalog && catalogAbort) return sharedCatalog;
     catalogAbort?.abort();
     const ac = catalogAbort = new AbortController();
     if (forPoll) catalogInUse = false;
-    const stored = readWithdrawals?.().then(ids => {
-      if (!ids || ac.signal.aborted || destroyed) return;
-      for (const [id, target] of ids) if (!withdrawn.get(id)) withdrawn.set(id, target);
-      syncWithdrawal();
-    }).catch(() => undefined);
-    const pending = api.catalog({ signal: ac.signal }).then(entries => {
+    const pending = api.catalog({ signal: ac.signal }).finally(() => readDevice(ac.signal)).then(entries => {
       if (ac.signal.aborted || destroyed) return entries;
       catalogModels = entries;
       for (const e of entries) {
-        for (const id of e.rolledBackFrom ?? []) withdrawn.set(id, e.latestBuildId);
+        if (e.latestBuildId && withdrawn.has(e.latestBuildId)) continue;
         const prior = latestCatalog.get(e.model);
         if (!prior?.cycle || !prior.latestBuildId || withdrawn.has(prior.latestBuildId) || catalogUpdate(e, { cycle: prior.cycle, buildId: prior.latestBuildId })) latestCatalog.set(e.model, e);
       }
@@ -203,12 +206,11 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (!entries.some(r => r.available) && sharedCatalog === pending) sharedCatalog = null;
       return entries;
     }, (error: unknown) => {
-      if (!ac.signal.aborted && sharedCatalog === pending) sharedCatalog = null;
+      if (!ac.signal.aborted && sharedCatalog === pending) { sharedCatalog = null; syncWithdrawal(); }
       throw error;
-    });
+    }).finally(() => { if (catalogAbort === ac) catalogAbort = null; });
     pending.catch(() => undefined);
     sharedCatalog = pending;
-    void Promise.allSettled([stored, pending]).then(() => { if (catalogAbort === ac) catalogAbort = null; });
     return pending;
   }
 
@@ -262,7 +264,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       const s = withBuild();
       if (keep && s?.build) {
         const switchError: ForecastFailure = { model, run, message, unreachable, replacing };
-        setState(s.kind === 'ready' ? { ...s, pending: null, switchError } : { ...s, pending: null, refreshing: false, switchError });
+        if (withdrawn.has(s.build.manifest.buildId)) toExpired('withdrawn', false, switchError);
+        else setState(s.kind === 'ready' ? { ...s, pending: null, switchError } : { ...s, pending: null, refreshing: false, switchError });
       } else {
         disposeExpiry();
         setState({ kind: 'error', model, run, requestedTime: state.requestedTime, message, unreachable, replacing });
@@ -283,7 +286,10 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         else failLoad('Forecast expired', false, true);
         return false;
       }
-      if (replacing && (withdrawn.has(next.manifest.buildId) || (shown?.manifest.buildId === replacing && shown.manifest.model === next.manifest.model && withdrawn.get(replacing) !== next.manifest.buildId && !laterBuild(next, shown)))) {
+      const id = next.manifest.buildId;
+      const restored = state.kind === 'expired' && state.reason === 'withdrawn' && id === replacing;
+      if (replacing && (withdrawn.has(id) || (shown?.manifest.buildId === replacing && shown.manifest.model === next.manifest.model
+        && !restored && withdrawn.get(replacing) !== id && !laterBuild(next, shown)))) {
         return failLoad('Run not ready', false, Boolean(shown));
       }
       return true;
@@ -324,7 +330,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
 
       if (stale()) return false;
       if (!nextBuild) return failLoad();
-      if (!checkCandidate(nextBuild)) return false;
+      if (replacing && withdrawn.has(nextBuild.manifest.buildId)) await readDevice(request.signal);
+      if (stale() || !checkCandidate(nextBuild)) return false;
 
       const frames = nextBuild.manifest.frames;
       if (!frames.length) return failLoad(null, false, Boolean(withBuild()?.build && staging));
@@ -340,8 +347,9 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         if (stale()) return false;
         if (prep === 'outside') return failOutside();
         if (prep !== 'ok') return failLoad(prep.error);
-        if (!checkCandidate(nextBuild)) return false;
       }
+      await readDevice(request.signal);
+      if (stale() || !checkCandidate(nextBuild)) return false;
 
       lastFailed = null; activeReplacing = undefined;
       const notice = fallbackModel === nextBuild.manifest.model ? (fallbackModel = null, `Linked ${modelDisplayName(nextBuild.manifest.model)} run expired — showing latest`) : null;
@@ -354,7 +362,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (stale()) return false;
       if (run && isOnline() && isGoneRun(error)) { fallbackModel = model; return await load({ model, run: null, requestedTime: reqTime, reset: true }); }
       const id = activeId();
-      if (id && withdrawn.has(id)) { syncWithdrawal(); return false; }
+      if (!staging && id && withdrawn.has(id)) { syncWithdrawal(); return false; }
       return failLoad(null, isUnreachable(error));
     } finally {
       if (loadAbort === request) { loadAbort = null; activeReplacing = undefined; }

@@ -278,7 +278,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${options.withdrawn?.size}`;
+    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${options.withdrawn ? [...options.withdrawn.keys()] : ''}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.

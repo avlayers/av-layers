@@ -42,7 +42,7 @@ async function parents(api: Reader, child: PinnedBuild, model: ModelId, forcing:
   const builds = [current];
   if (forcing && Date.parse(current.manifest.cycle) !== Date.parse(forcing)) {
     const run = current.retained?.find(r => Date.parse(r.cycle) === Date.parse(forcing) && Date.parse(r.expiresAt) > Date.now()
-      && !current.rolledBackFrom?.includes(r.buildId) && !withdrawn(r.buildId));
+      && (!current.rolledBackFrom?.includes(r.buildId) || withdrawn(current.manifest.buildId)) && !withdrawn(r.buildId));
     if (run && api.run) {
       const exact = await api.run(model, run.buildId, request).catch(() => null);
       if (exact && Date.parse(exact.manifest.cycle) === Date.parse(forcing)) builds.unshift(exact);
@@ -97,7 +97,7 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
     for (const [index, reading] of readings.entries()) if (stale(reading)) readings[index] = unknown;
     if (invalidate && api.onWithdrawal && readings.some(r => r.buildId)) {
       const stop = api.onWithdrawal(model => {
-        if (model !== parent.modelId || !readings.some(stale)) return;
+        if ((model && model !== parent.modelId) || !readings.some(stale)) return;
         stop();
         invalidate(readings.map(r => stale(r) ? unknown : r));
       });
