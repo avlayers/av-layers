@@ -346,7 +346,7 @@ it('paces one background hour off Wi-Fi and promotes it on selection without res
   expect(f.session.current?.frame).toBe(next.frame);
 });
 
-it('skips a narrow wind plan without starving the next off-Wi-Fi hour, then cancels on a day jump', async () => {
+it('skips a narrow plan and prunes the next wind load only when the Clock settles off Wi-Fi', async () => {
   vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
   wind.deferred = true;
   const f = harness();
@@ -361,8 +361,12 @@ it('skips a narrow wind plan without starving the next off-Wi-Fi hour, then canc
   expect(wind.sources.map(source => source.frame)).toEqual(f.frames.slice(0, 3));
   f.state.selectedFrame = f.frames.at(-1)!;
   f.session.update();
-  expect(wind.sources[2]!.request!.signal.aborted).toBe(true);
+  const loading = wind.sources[2]!.request!.signal;
+  expect(loading.aborted).toBe(false);
   expect(wind.sources.at(-1)!.frame).toBe(f.state.selectedFrame);
+  f.session.preferFrames([f.state.selectedFrame, f.frames.at(-2)!]);
+  expect(loading.aborted).toBe(true);
+  expect(wind.sources.at(-1)!.request!.signal.aborted).toBe(false);
 });
 
 it('passes the actual camera as core before the optional pan halo', () => {

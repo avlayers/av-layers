@@ -791,7 +791,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         }
       }
       if (!selected()) releaseAdmission();
-      if (meteredNetwork()) pruneLoading();
+      if (constrainedNetwork()) pruneLoading();
       selected()?.source.promote?.();
     }
     if (timer !== null) { clearTimeout(timer); timer = null; }
