@@ -1,6 +1,6 @@
 import { distanceM } from '../map/mercator';
 import { launchPack } from './pack-ids';
-import { buildCache, hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
+import { buildCache, hasPoint, keptUntil, openPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
 
 export const MAX_EXTRA_POINTS = 12;
 
@@ -50,7 +50,7 @@ async function pointStatus(db: PackStore, build: string, at: PackPoint, frame: s
 export async function nearestHeld(at: PackPoint, model: string, buildId: string, frame: string, now: number) {
   const db = await openPackStore();
   try {
-    const packs = await db.getAll('packs');
+    const packs = await readPacks(db);
     if (servedBuilds(packs, now).get(model) !== buildId) return null;
     const unique = new Map<string, PackPoint>();
     for (const pack of packs) {

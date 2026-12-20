@@ -303,12 +303,22 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
   ]));
 }
 
+type Blocked = Pick<ReadonlySet<string>, 'size' | 'has'>;
+const available = <T extends Pick<Pack, 'builds'>>(packs: readonly T[], blocked?: Blocked) =>
+  blocked?.size ? packs.map(pack => ({ ...pack, builds: pack.builds.filter(build => !blocked.has(build.buildId)) })) : packs;
+
+/** Withdrawals take effect on the worker and in open pack lists before the next sweep. */
+export async function readPacks(db: PackStore) {
+  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
+  return available(packs, withdrawn(text));
+}
+
 /**
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
  * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
-export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: ReadonlyMap<string, number>) {
-  if (blocked?.size) packs = packs.map(({ builds }) => ({ builds: builds.filter(build => !blocked.has(build.buildId)) }));
+export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Blocked) {
+  packs = available(packs, blocked);
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
     const id = served.get(build.model);
@@ -324,25 +334,44 @@ export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = D
  * so the worker can reselect in memory when a served run expires.
  */
 export async function heldBuilds(db: PackStore, now = Date.now()) {
-  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
-  return selectHeldBuilds(packs, now, withdrawn(text));
+  return selectHeldBuilds(await readPacks(db), now);
 }
 
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
 export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
 
+function activeWithdrawals(text: string | undefined, now: number) {
+  const blocked = withdrawn(text);
+  for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
+  return blocked;
+}
+
+// Runs missing from a tab's registry may still be arriving elsewhere. Reserve seven days plus the held hour.
+function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly string[]) {
+  for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+}
+
+/** Excludes runs until the next sweep. Returns whether open pack lists need refreshing. */
+export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<boolean> {
+  const tx = db.transaction('meta', 'readwrite');
+  const text = await tx.store.get('withdrawn'), blocked = activeWithdrawals(text, now);
+  blockUnseen(blocked, now, ids);
+  const next = JSON.stringify([...blocked]);
+  if (next !== text) await tx.store.put(next, 'withdrawn');
+  await tx.done;
+  return next !== text;
+}
+
 /** Record withdrawals atomically with removing held and begun runs from every pack. */
 export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
   const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
   const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
-  const blocked = withdrawn(text);
-  for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
+  const blocked = activeWithdrawals(text, now);
   if (ids) {
     for (const pack of packs) for (const build of pack.builds) {
       if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));
     }
-    // A run unseen by this tab can still be arriving elsewhere. Allow the seven-day forecast plus its held hour.
-    for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+    blockUnseen(blocked, now, ids);
   }
   const nextText = JSON.stringify([...blocked]);
   if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');

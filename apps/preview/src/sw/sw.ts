@@ -16,8 +16,9 @@ precache([...self.__WB_MANIFEST, ...self.__WB_ASSETS.map(url => ({ url, revision
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
-const held = createHeldResponder({ store: open, caches, fetch: (input, init) => fetch(input, init) });
-new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
+const channel = new BroadcastChannel(PACK_CHANNEL);
+const held = createHeldResponder({ store: open, caches, channel, fetch: (input, init) => fetch(input, init) });
+channel.onmessage = held.refresh;
 
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
@@ -64,8 +65,8 @@ async function killSwitch(): Promise<void> {
  * New deploys install a new worker in the background and activate via `worker-control.ts`, never overwriting this
  * worker's precached page in place.
  */
-async function shell(request: Request): Promise<Response> {
-  return (await matchPrecache(SHELL).catch(() => undefined)) ?? fetch(request);
+async function shell(request: Request, path = SHELL): Promise<Response> {
+  return (await matchPrecache(path).catch(() => undefined)) ?? fetch(request);
 }
 
 /**
@@ -113,7 +114,7 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     const wait = () => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)).then(killSwitch);
-    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname) || /^\/launches\/?$/.test(url.pathname);
+    const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
     if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(wait());
       return;
@@ -123,6 +124,6 @@ self.addEventListener('fetch', event => {
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(wait, wait));
   } else if (getCacheKeyForURL(url.pathname)) {
-    event.respondWith(matchPrecache(url.pathname).catch(() => undefined).then(hit => hit ?? fetch(request)));
+    event.respondWith(shell(request, url.pathname));
   }
 });

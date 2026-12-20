@@ -1,14 +1,16 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
+import { deferred } from '~tests/client-fetch';
 import { fixturePointSample } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { createPacks } from '../features/packs/packs';
 import { SITE_TILES } from '../features/sites/site-tiles';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
-import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
+import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from '../platform/discovery';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
@@ -81,6 +83,127 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
   expect(await (await get(held, `${RUN}/data-layout`)).json()).toEqual({ layout: 1 });
   expect(await (await get(held, `${RUN}/profile?lat=1&lon=2`)).json()).toEqual({ profile: 1 });
   expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
+});
+
+const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
+const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
+const pointer = { ...rollback, retained: [replacement] };
+
+it('clears downloaded status in open and reopened pack lists without a sync', async () => {
+  const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
+  const estimate = deferred<StorageEstimate>();
+  const open = () => createPacks({ api: API, origin: 'https://app.test', caches, fetch: offline, storage: { estimate: () => estimate.promise } });
+  const held = createHeldResponder({ store: async () => db, caches, channel, fetch: async () => Response.json({ pointer, manifest: replacement }) });
+  let packs = open();
+  const whole = () => {
+    const [area] = packs.state.value.packs;
+    return area && packWhole(area, Date.now());
+  };
+  try {
+    await vi.waitFor(() => expect(whole()).toBe(true));
+    await get(held, latestUrl);
+    await vi.waitFor(() => expect(whole()).toBe(false));
+    estimate.resolve({ usage: 10 });
+    await vi.waitFor(() => expect(packs.state.value.usage).toBe(10));
+    expect(whole()).toBe(false);
+    packs.dispose();
+    packs = open();
+    await vi.waitFor(() => expect(whole()).toBe(false));
+    expect(packs.state.value.packs).toMatchObject([{ id: 'pack', builds: [] }]);
+  } finally { channel.close(); packs.dispose(); }
+});
+
+it.each([
+  [catalogUrl, { models: [{ ...rollback, available: true }] }],
+  [latestUrl, { pointer, manifest: replacement }]
+] as const)('keeps a run withdrawn by %s out of warm and cold fallback without a pack sync', async (url, body) => {
+  const online = responder(async () => Response.json(body));
+  expect(await (await get(online, url)).json()).toEqual(body);
+  expect(await db.get('meta', 'withdrawn')).toContain('build-a');
+  const restarted = responder(offline);
+  await restarted.refresh();
+  for (const worker of [online, restarted]) {
+    for (const endpoint of [catalogUrl, latestUrl, RUN]) expect(worker.handles(new URL(endpoint))).toBe(false);
+  }
+});
+
+it.each([
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: undefined }] }],
+  [latestUrl, { pointer: { ...pointer, rolledBackFrom: undefined }, manifest: replacement }],
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: 'build-a' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, model: 'icon-eu' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, model: 'bad_model', rolledBackFrom: ['begun'] }] }],
+  [catalogUrl, { models: [{ ...rollback, available: false }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, latestBuildId: 'bad/id' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: ['build-a', '..'] }] }],
+  [latestUrl, { pointer: { ...pointer, latestBuildId: 'bad/id', retained: [{ buildId: 'bad/id' }] }, manifest: { ...replacement, buildId: 'bad/id' } }],
+  [latestUrl, { pointer, manifest: { ...replacement, buildId: 'wrong' } }],
+  [latestUrl, { pointer: { ...pointer, rolledBackFrom: ['build-a', 'build-b'] }, manifest: replacement }]
+] as const)('leaves the held pack intact without a valid withdrawal in %s', async (url, body) => {
+  const held = responder(async () => Response.json(body));
+  await get(held, url);
+  expect(await db.get('meta', 'withdrawn')).toBeUndefined();
+  expect(held.handles(new URL(RUN))).toBe(true);
+});
+
+it.each([true, false])('blocks a sync racing a rollback before worker refresh (registered: %s)', async registered => {
+  const pending = build({ buildId: 'begun', held: false });
+  const worker = responder(async () => Response.json({ models: [{ ...rollback, available: true, rolledBackFrom: ['begun'] }] }));
+  await worker.refresh();
+  if (registered) await db.put('packs', pack([build(), pending]));
+  await get(worker, catalogUrl);
+  expect(await db.get('meta', 'withdrawn')).toContain('begun');
+  await db.put('packs', pack([{ ...pending, held: true }]));
+  await worker.refresh();
+  expect(worker.handles(new URL(latestUrl))).toBe(false);
+  expect((await heldBuilds(db)).latest.size).toBe(0);
+});
+
+it('remembers a catalog withdrawal for a newly registered model before the worker refreshes', async () => {
+  const pending = build({ model: 'icon-eu', buildId: 'begun', held: false });
+  const worker = responder(async () => Response.json({ models: [
+    { ...rollback, model: pending.model, available: true, rolledBackFrom: [pending.buildId] }
+  ] }));
+  await worker.refresh();
+  await db.put('packs', pack([build(), pending]));
+  await get(worker, catalogUrl);
+  await worker.refresh();
+  expect((await heldBuilds(db)).latest.has(pending.model)).toBe(false);
+  expect(worker.handles(new URL(RUN))).toBe(true);
+});
+
+it('keeps a replacement and its assets when a rollback arrives during refresh', async () => {
+  const caches = cacheStorage(), catalog = deferred<Response>(), requested = deferred(), keys = deferred<Request[]>();
+  const worker = responder(async () => { requested.resolve(); return catalog.promise; }, caches);
+  await worker.refresh();
+  const response = get(worker, catalogUrl);
+  await requested.promise;
+  await db.put('packs', pack([build(), build(replacement)]));
+  const cache = await caches.open('assets');
+  cache.keys = () => keys.promise;
+  caches.open = async () => cache;
+  const refresh = worker.refresh();
+  catalog.resolve(Response.json({ models: [{ ...rollback, available: true }] }));
+  await response;
+  const asset = new Request('https://tiles.test/map');
+  keys.resolve([asset]);
+  await refresh;
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(RUN.replace('build-a', 'build-b')))).toBe(true);
+  expect(worker.holdsAsset(asset.url)).toBe(true);
+});
+
+it('drops a begun run before it can replace the active one, even if the pack is written back', async () => {
+  const pending = build({ buildId: 'begun', held: false });
+  const snapshot = pack([build(), pending]);
+  await db.put('packs', snapshot);
+  const held = responder(async () => Response.json({ models: [{ ...rollback, available: true, rolledBackFrom: ['begun'] }] }));
+  await get(held, catalogUrl);
+  expect(held.handles(new URL(RUN))).toBe(true);
+  await db.put('packs', pack([{ ...pending, held: true }]));
+  await held.refresh();
+  expect(held.handles(new URL(latestUrl))).toBe(false);
 });
 
 it('excludes a withdrawn newer build from cached catalog, latest and run reads after reload', async () => {
@@ -591,6 +714,7 @@ it('falls back to stored catalog and latest on truncated, invalid, or stalled 20
     () => new Response('{"models":[{"model":"gfs"', { status: 200, headers: { 'content-type': 'application/json' } }),
     () => new Response('<html>captive portal</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
     () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response(JSON.stringify({ payload: 'x'.repeat(1024 * 1024) })),
     () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
     () => new Response(new ReadableStream({
       start(controller) {

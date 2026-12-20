@@ -1,14 +1,14 @@
 import * as z from './zod.ts';
-import { MAX_RETAINED_BUILDS } from './format.js';
+import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS, MODEL_ID_PATTERN } from './format.js';
 
-export const modelIdSchema = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
+export const modelIdSchema = z.string().check(z.regex(MODEL_ID_PATTERN));
 export type ModelId = z.infer<typeof modelIdSchema>;
 
 export const timestamp = z.iso.datetime();
 export const key = z.string().check(z.minLength(1));
 export const sha256 = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 export const frameSchema = z.object({ id: key, validTime: timestamp, intervalStart: timestamp, intervalEnd: timestamp });
-export const buildIdSchema = z.string().check(z.regex(/^[A-Za-z0-9._-]{1,128}$/), z.refine(v => !v.includes('..'), { message: 'buildId must not contain ..' }));
+export const buildIdSchema = z.string().check(z.regex(BUILD_ID_PATTERN), z.refine(v => !v.includes('..'), { message: 'buildId must not contain ..' }));
 export const rolledBackFromSchema = z.optional(z.array(buildIdSchema).check(z.maxLength(MAX_RETAINED_BUILDS)));
 export const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
 export const pointerFields = <T extends typeof retainedBuildSchema>(retained: T) => ({
