@@ -34,7 +34,7 @@ export function createServices() {
   });
   const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
   const windCache = new WindDataCache(WIND_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
-  const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
+  const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget, windCache);
   const gustCache = new WindDataCache(GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, preparationBudget);
   return {
     preparationBudget, requestLimits, forecastScheduler, api, windCache, mapCache, gustCache,

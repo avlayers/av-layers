@@ -94,7 +94,7 @@ export class WindTransport implements WindOwner {
   }
 
   /** Await a shared fill; an aborted caller drains the fill when no other owner references it. */
-  async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
+  async wait(pending: PendingBytes, signal: AbortSignal, allowMissing = true): Promise<WindReadResult> {
     // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
     if (this.foreground) { for (const handle of pending.handles) handle.promote(); for (const wake of [...pending.wake]) wake(); }
     signal.throwIfAborted();
@@ -104,8 +104,11 @@ export class WindTransport implements WindOwner {
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
     });
-    try { return await Promise.race([pending.promise, cancelled]); }
-    catch (error) {
+    try {
+      const result = await Promise.race([pending.promise, cancelled]);
+      if (!allowMissing && pending.entries.some(entry => entry.missing && this.held.has(entry))) throw new Error('Numeric chunk missing');
+      return result;
+    } catch (error) {
       if (signal.aborted && pending.entries.every(entry => !entry.references)) await pending.promise.catch(() => {});
       throw error;
     } finally { signal.removeEventListener('abort', abort); }
@@ -153,7 +156,7 @@ export class WindTransport implements WindOwner {
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
     const tasks: Array<WindChunkTask & { entry: CachedBytes }> = [];
     try {
-      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(`${root}/${item.kind}/${item.tile}`, item.bytes, expiresAtMs, this.foreground, true)) });
+      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(`${root}/${item.kind}/${item.tile}`, item.bytes, expiresAtMs, this.foreground, true, item.kind)) });
     } catch (error) {
       for (const { entry } of tasks) this.release(entry);
       throw error;
@@ -161,7 +164,6 @@ export class WindTransport implements WindOwner {
     const batches: Array<typeof tasks> = [];
     for (const item of coalesce ? [...tasks].sort((a, b) => a.kind.localeCompare(b.kind) || a.tile - b.tile) : tasks) {
       if (item.entry.used !== null || item.entry.pending) continue;
-      item.entry.missing = false;
       const batch = batches.at(-1), first = batch?.[0], last = batch?.at(-1);
       if (coalesce && first && last && first.kind === item.kind && last.tile + 1 === item.tile
         && Math.floor(item.tile / spanStripe(item.bytes)) === Math.floor(first.tile / spanStripe(item.bytes))) batch!.push(item);
@@ -203,7 +205,8 @@ export class WindTransport implements WindOwner {
           if (used === 'unsupported-span' || used === 'retry-single') {
             for (const item of batch) {
               const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
-              if (single === null && allowMissing) item.entry.missing = true;
+              // A shared fine span can cover tiles the other reader never asked for.
+              if (single === null && (allowMissing || item.kind === 'fine')) item.entry.missing = true;
               else check(single, item.bytes);
             }
           } else check(used, entries.length * first.bytes);
@@ -215,7 +218,7 @@ export class WindTransport implements WindOwner {
       lanes[lane] = pending.promise;
     }
     const pending = new Set(tasks.flatMap(item => item.entry.pending ? [item.entry.pending] : []));
-    try { await Promise.all([...pending].map(item => this.wait(item, signal))); }
+    try { await Promise.all([...pending].map(item => this.wait(item, signal, allowMissing))); }
     catch (error) {
       for (const { entry } of tasks) this.release(entry);
       const drained = new Set<PendingBytes>();

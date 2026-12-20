@@ -1,5 +1,8 @@
 import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { bytesResponse, deferred, fakeFetch, fetchInOrder } from '~tests/client-fetch.ts';
+import { WindTransport } from './client-wind-transport.ts';
+import type { ForecastRequestSpec } from './client-request-scheduler.ts';
 import { createPreparationBudget, type PreparationBudget } from './client-preparation-budget.ts';
 import { WIND_WINDOW_ENTRIES, WindDataCache, type CachedBytes } from './client-wind-cache.ts';
 
@@ -119,4 +122,81 @@ it('clearFailuresFor only lifts cooldowns for the matching build and frame', () 
   expect(cache.failureRemaining(prefixFrame, now)).toBeGreaterThan(0);
   expect(cache.failureRemaining(otherFrame, now)).toBeGreaterThan(0);
   expect(cache.failureRemaining(otherBuild, now)).toBeGreaterThan(0);
+});
+
+const root = 'https://api.test/v1/models/m/runs/b/data/f001';
+const fine = (tile: number) => ({ kind: 'fine', tile, bytes });
+const decode = (_kind: string, data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength);
+
+it.each(['wind', 'map'])('applies a fine 404 to just the readers of the missing tile, %s first', async first => {
+  // Native needs 0–2, map can draw any of 1–3. A span 404 retries its tiles individually.
+  for (const missing of [0, 1, 3]) {
+    const budget = createPreparationBudget(1024 * 1024), expires = later();
+    const windCache = new WindDataCache(undefined, undefined, budget), mapCache = new WindDataCache(undefined, undefined, budget, windCache);
+    const fetchImpl = fakeFetch(url => {
+      const [lo, hi = lo] = url.split('/').at(-1)!.split('-').map(Number);
+      return lo! <= missing && missing <= hi! ? new Response(null, { status: 404 }) : bytesResponse(new Uint8Array((hi! - lo! + 1) * bytes));
+    });
+    const options = { fetchImpl, coalesceSpans: true }, signal = new AbortController().signal;
+    const wind = new WindTransport(windCache, budget, options), map = new WindTransport(mapCache, budget, options);
+    const loadWind = () => wind.fetchChunks(root, expires, [0, 1, 2].map(fine), signal, decode);
+    const loadMap = () => map.fetchChunks(root, expires, [1, 2, 3].map(fine), signal, decode, true);
+    const result = first === 'wind' ? [loadWind(), loadMap()] : [loadMap(), loadWind()];
+    const [native, mosaic] = await Promise.allSettled(first === 'wind' ? result : result.reverse());
+    expect(native?.status).toBe(missing === 3 ? 'fulfilled' : 'rejected');
+    if (native?.status === 'rejected') expect(native.reason.message).toBe('Numeric chunk missing');
+    expect(mosaic?.status === 'fulfilled' && mosaic.value.map(item => item.tile)).toEqual([1, 2, 3].filter(tile => tile !== missing));
+    expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/fine/1')).length).toBeLessThanOrEqual(1);
+    wind.releaseAll(); map.releaseAll(); windCache.clear(); mapCache.clear();
+    expect(budget.used).toBe(0);
+  }
+});
+
+it('promotes a shared fine fill and cancels only after its last reader leaves, allowing immediate retry', async () => {
+  const budget = createPreparationBudget(1024 * 1024), expires = later();
+  const windCache = new WindDataCache(undefined, undefined, budget), mapCache = new WindDataCache(undefined, undefined, budget, windCache);
+  const started = deferred(), cancelled = deferred(), finish = deferred(), promote = vi.fn();
+  const request = vi.fn((spec: ForecastRequestSpec) => {
+    started.resolve();
+    const response = deferred<Response>();
+    return { response: response.promise, settled: finish.promise.finally(() => spec.responseLease?.lease.release()), promote, cancel(reason?: unknown) { cancelled.resolve(); response.reject(reason); } };
+  });
+  const map = new WindTransport(mapCache, budget, { request }, 'background');
+  const wind = new WindTransport(windCache, budget, { request });
+  const one = new AbortController(), two = new AbortController();
+  const a = map.fetchChunks(root, expires, [fine(1)], one.signal, decode, true);
+  await started.promise;
+  expect(request.mock.calls[0]![0].priority).toBe('background');
+  const b = wind.fetchChunks(root, expires, [fine(1)], two.signal, decode);
+  const settled = Promise.allSettled([a, b]);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(promote).toHaveBeenCalled();
+  expect([windCache.allocatedBytes, mapCache.allocatedBytes]).toEqual([0, bytes]);
+  one.abort();
+  await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+  expect(request.mock.calls[0]![0].init!.signal!.aborted).toBe(false);
+  two.abort();
+  await cancelled.promise;
+  const retry = new WindTransport(windCache, budget, { fetchImpl: fakeFetch(() => bytesResponse(new Uint8Array(bytes))) });
+  expect(await retry.fetchChunks(root, expires, [fine(1)], new AbortController().signal, decode)).toHaveLength(1);
+  expect(budget.snapshot()['wind-numeric']).toBe(2 * bytes);
+  finish.resolve();
+  expect((await settled).map(item => item.status)).toEqual(['rejected', 'rejected']);
+  expect(budget.used).toBe(bytes);
+  retry.releaseAll(); windCache.clear(); mapCache.clear();
+  expect(budget.used).toBe(0);
+});
+
+it('rejects a truncated shared fine span for both readers and retries without a cached prefix', async () => {
+  const cache = new WindDataCache(), peer = new WindDataCache(undefined, undefined, undefined, cache), expires = later();
+  const fetchImpl = fetchInOrder([bytesResponse(new Uint8Array(bytes)), bytesResponse(new Uint8Array(bytes * 2))]);
+  const options = { fetchImpl, coalesceSpans: true }, signal = new AbortController().signal;
+  const map = new WindTransport(cache, undefined, options), wind = new WindTransport(peer, undefined, options);
+  const load = () => map.fetchChunks(root, expires, [fine(0), fine(1)], signal, decode, true);
+  const results = await Promise.allSettled([load(), wind.fetchChunks(root, expires, [fine(0)], signal, decode)]);
+  expect(results.map(item => item.status)).toEqual(['rejected', 'rejected']);
+  expect(cache.allocatedBytes + peer.allocatedBytes).toBe(0);
+  expect(await load()).toHaveLength(2);
+  expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`${root}/fine/0-1`));
+  map.releaseAll();
 });
