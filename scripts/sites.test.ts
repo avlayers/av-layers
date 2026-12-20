@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
@@ -41,8 +42,8 @@ it('gives tiles wind directions and source ids as columns only where a row has o
     site('takeoff', 46.23456, 7.6, { wind: { N: 'unsuitable' } }),
     site('takeoff', 46.34567, 7.7, { source: 'openstreetmap', source_id: '99' })
   ] }).get(tileKey(46, 7))!;
-  // N good widens to NW possible.
-  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2 | 1 << 14, 0], ref: [123, 0] });
+  // NE is explicitly possible, so N good keeps NW excluded (Option B).
+  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2, 0], ref: [123, 0] });
   expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000] });
 });
 
@@ -187,9 +188,18 @@ it('keeps wind at sites with unrelated restrictions or mixed hang-gliding and pa
   }
 });
 
-it('widens every good sector to its neighbours, takes written directions, then the terrain, marking only the terrain as estimated', () => {
+it('skips widening when a source table names possible sectors, keeps widening otherwise, and prefers table over written then terrain', () => {
   const terrain = { altitudeM: 900, wind: 2 << 8 };
-  expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);
+  const mixed = launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain);
+  expect(levels(mixed.code)).toEqual([0, 0, 0, 0, 1, 0, 2, 0]);
+  expect(mixed.estimated).toBe(false);
+  // Regression for #608: NW stays excluded (0) for cross-fit/leeSide and tailWind.
+  const nw = { mps: 20 / 3.6, fromDeg: 315 };
+  expect(leeSide({ wind: mixed.code, windEstimated: mixed.estimated }, nw)).toBe(true);
+  expect(tailWind({ wind: mixed.code, windEstimated: mixed.estimated }, nw)).toBe(true);
+  expect(launchFit({ wind: mixed.code, ...(mixed.estimated ? { windEstimated: true } : {}) }, nw, nw, 0)).toBe(FIT_OFF);
+  // A table with no possible sectors still widens good neighbours.
+  expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable' } }, terrain).code)).toEqual([0, 0, 0, 0, 0, 1, 2, 1]);
   expect(launchWind({ wind: { N: 'possible' } }, terrain)).toEqual({ code: 1, estimated: false });
   expect(launchWind({ wind: { direction: 'E-SE' }, tags: {} }, terrain)).toEqual({ code: 1 << 2 | 2 << 4 | 2 << 6 | 1 << 8, estimated: false });
   // The table outranks the source's own text.

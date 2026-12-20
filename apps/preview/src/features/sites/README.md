@@ -71,7 +71,8 @@ rename in place and estimate facing sectors from basemap DEM tiles
   `ALTITUDE_CORRECTIONS`).
 - Wind sectors come from source tables, parsed text/OSM orientation tags, or
   steepest terrain fall (labelled "(from terrain)"). Adjacent sectors to a good
-  direction count as possible (45° cross-slope).
+  direction count as possible (45° cross-slope) unless the source table already
+  names a possible sector.
 - Output writes z6 Web Mercator tiles to `public/sites/<hash>/`, `index.json`,
   and [site-tiles.ts](site-tiles.ts). Named links load one of 16
   [slug shards](site-slug.ts) before the full search index arrives.
