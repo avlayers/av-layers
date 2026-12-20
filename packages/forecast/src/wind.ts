@@ -97,7 +97,52 @@ export function decodePackedWindChunk(bytes: Uint8Array): PackedWindChunk {
   return { view, count, levels };
 }
 
-export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (PackedWindChunk | undefined)[], offsets: ArrayLike<number>, height: number | 'surface', undergroundStatus = STATUS_UNAVAILABLE) {
+export interface RidgeWindLimits {
+  readonly strongMps: number;
+  readonly spreadMps: number;
+}
+
+const WEIGHT_50M = Math.log(50 / 10) / Math.log(100 / 10);
+/** One wind component at 50 m on the Ridge logarithmic profile. */
+export const wind50m = (surface: number, high: number) => surface + (high - surface) * WEIGHT_50M;
+
+/** Components between adjacent valid levels, with the lower height at pos. */
+function between(view: DataView, pos: number, height: number) {
+  const lo = view.getFloat32(pos, true);
+  const t = (height - lo) / (view.getFloat32(pos + 13, true) - lo);
+  const u = view.getFloat32(pos + 4, true), v = view.getFloat32(pos + 8, true);
+  return { u: u + t * (view.getFloat32(pos + 17, true) - u), v: v + t * (view.getFloat32(pos + 21, true) - v) };
+}
+
+/** Only after every column placed the requested height below its first wind. */
+function ridgeWind(plan: SamplePlan, chunks: readonly (PackedWindChunk | undefined)[], offsets: ArrayLike<number>, limits: RidgeWindLimits) {
+  let u = 0, v = 0, minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (let i = 0; i < chunks.length; i++) {
+    const { view, levels } = chunks[i]!, start = HEADER + offsets[i] * (9 + 13 * levels);
+    // normalizedWindColumn puts the 10 m anchor or a lower first native level in slot 0 or 1.
+    let pos = start + 9;
+    if (view.getUint8(pos + 12) !== STATUS_VALID) pos += 13;
+    const end = start + 9 + levels * 13;
+    if (pos >= end || view.getUint8(pos + 12) !== STATUS_VALID) return;
+    const target = view.getFloat32(pos, true) + 90;
+    do {
+      pos += 13;
+      if (pos >= end || view.getUint8(pos + 12) !== STATUS_VALID) return;
+    } while (view.getFloat32(pos, true) < target);
+    const high = between(view, pos - 13, target);
+    const lowU = view.getFloat32(start, true), lowV = view.getFloat32(start + 4, true);
+    const x = wind50m(lowU, high.u), y = wind50m(lowV, high.v);
+    if (x * x + y * y >= limits.strongMps ** 2) return;
+    minU = Math.min(minU, x); maxU = Math.max(maxU, x);
+    minV = Math.min(minV, y); maxV = Math.max(maxV, y);
+    u += high.u * plan.contributors[i].weight; v += high.v * plan.contributors[i].weight;
+  }
+  if ((maxU - minU) ** 2 + (maxV - minV) ** 2 < limits.spreadMps ** 2) {
+    return { u, v, status: STATUS_VALID, interpolated: chunks.length > 1, modelGround: true };
+  }
+}
+
+export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (PackedWindChunk | undefined)[], offsets: ArrayLike<number>, height: number | 'surface', undergroundStatus = STATUS_UNAVAILABLE, ridge?: RidgeWindLimits) {
   if (!plan.contributors.length || chunks.length !== plan.contributors.length || offsets.length !== chunks.length) throw new RangeError('Column count does not match plan');
   let u = 0, v = 0, validWeight = 0, validCount = 0, missing = false, nearest = 0, nearestStatus = STATUS_OUTSIDE, nearestU = 0, nearestV = 0;
   for (let i = 0; i < chunks.length; i++) {
@@ -125,8 +170,8 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
         if (nextValid) {
           const h1 = view.getFloat32(pos + 13, true);
           if (h0 < height && height < h1) {
-            const t = (height - h0) / (h1 - h0);
-            status = STATUS_VALID; cu = a + t * (view.getFloat32(pos + 17, true) - a); cv = b + t * (view.getFloat32(pos + 21, true) - b); break;
+            const wind = between(view, pos, height);
+            status = STATUS_VALID; cu = wind.u; cv = wind.v; break;
           }
         }
       }
@@ -138,6 +183,10 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
     }
   }
   if (missing || !validCount || validWeight <= 0) {
+    if (ridge && !missing && !validCount) {
+      const estimate = ridgeWind(plan, chunks, offsets, ridge);
+      if (estimate) return estimate;
+    }
     return { u: nearestStatus === STATUS_VALID ? nearestU : null, v: nearestStatus === STATUS_VALID ? nearestV : null, status: nearestStatus, interpolated: false };
   }
   const s = validCount === chunks.length ? 1 : 1 / validWeight;

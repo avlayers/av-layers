@@ -18,12 +18,12 @@ import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
 import type { RidgeWind } from './ridge-render';
 import { indexAt, pixel, type RidgeDisplay } from './ridge-readout';
 import { RIDGE_BUILD, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
-import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, MODEL_GROUND, LEE_MIN_MPS, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX, TOO_STRONG_MPS } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
 const ID = 'av-ridge', EARTH_M = 40_075_016.686;
-const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
-type Wind = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample' | 'overviewStride' | 'dispose'>;
+const limits = { strongMps: TOO_STRONG_MPS, spreadMps: LEE_MIN_MPS };
+type Wind = Pick<WindDataSource, 'load' | 'loadHeights' | 'sampleRidge' | 'overviewStride' | 'dispose'>;
 interface RidgeFieldOptions {
   readonly map: MapLibreMap;
   readonly services: Pick<Services, 'mapSource' | 'preparationBudget'>;
@@ -52,23 +52,24 @@ interface Hour {
   readonly geometry: ReturnType<typeof prepareGridGeometry> | undefined;
 }
 
-/** Blend model surface wind with wind 100 m above fine terrain on a log profile to estimate 50 m wind. */
+/** Sample 50 m wind alongside the hazards that gate terrain-relative estimates. */
 function lattice(current: Hour, { latitudes, longitudes }: WindSampleGrid): RidgeWind {
   const n = LATTICE * LATTICE, u = new Float32Array(n).fill(NaN), v = new Float32Array(n).fill(NaN), gust = new Float32Array(n).fill(NaN);
   const stable = new Uint8Array(n).fill(current.cloud ? STABLE_LOST : 0), night = new Uint8Array(n), { grid, geometry } = current;
   for (let j = 0; j < LATTICE; j++) for (let i = 0; i < LATTICE; i++) {
     const lat = latitudes[j]!, lon = longitudes[i]!, k = j * LATTICE + i;
     night[k] = solarPosition(lat, lon, current.validMs).isDaylight ? 0 : 1;
-    const low = current.wind.sample(lat, lon, 'surface'), high = current.wind.sample(lat, lon, 100);
-    if (low.status === 'valid' && high.status === 'valid' && low.u !== null && low.v !== null && high.u !== null && high.v !== null) {
-      u[k] = low.u + (high.u - low.u) * WIND_50M_T; v[k] = low.v + (high.v - low.v) * WIND_50M_T;
+    if (grid && geometry) {
+      if (current.gust) { const texel = mosaicTexelAt(current.gust, grid, geometry, lat, lon); const g = texel >= 0 ? fieldValue(current.gust, texel) : null; if (g !== null) gust[k] = g; }
+      if (current.cloud && current.cloud !== 'lost') {
+        const texel = mosaicTexelAt(current.cloud, grid, geometry, lat, lon), flags = texel >= 0 ? current.cloud.flags[texel]! : 0;
+        if (texel >= 0 && (flags & STATUS_MASK) === STATUS_VALID) stable[k] = (flags & STABLE_MASK) >> STABLE_SHIFT;
+      }
     }
-    if (!grid || !geometry) continue;
-    if (current.gust) { const texel = mosaicTexelAt(current.gust, grid, geometry, lat, lon); const g = texel >= 0 ? fieldValue(current.gust, texel) : null; if (g !== null) gust[k] = g; }
-    if (current.cloud && current.cloud !== 'lost') {
-      const texel = mosaicTexelAt(current.cloud, grid, geometry, lat, lon), flags = texel >= 0 ? current.cloud.flags[texel]! : 0;
-      if (texel >= 0 && (flags & STATUS_MASK) === STATUS_VALID) stable[k] = (flags & STABLE_MASK) >> STABLE_SHIFT;
-    }
+    const fallback = stable[k] && stable[k] !== STABLE_LOST && Number.isFinite(gust[k]) ? limits : undefined;
+    const wind = current.wind.sampleRidge(lat, lon, fallback);
+    if (wind.modelGround) stable[k] = stable[k]! | MODEL_GROUND;
+    u[k] = wind.u ?? NaN; v[k] = wind.v ?? NaN;
   }
   return { u, v, gust, stable, night };
 }

@@ -4,7 +4,7 @@
  */
 import { leeMask, MIN_ALIGNMENT } from './ridge-lee';
 import {
-  CLIFF_SLOPE, FACE_AVERAGE_M, FACE_SLOPE, CLIMB_COLOURS, hatchIndex, HIGHLIGHT, type RidgeImage, LATTICE, LEE_MIN_MPS, RELIEF_MIN_M, RidgeState, RIX_K, SINK_MPS,
+  CLIFF_SLOPE, FACE_AVERAGE_M, FACE_SLOPE, CLIMB_COLOURS, hatchIndex, HIGHLIGHT, type RidgeImage, LATTICE, LEE_MIN_MPS, MODEL_GROUND, RELIEF_MIN_M, RidgeState, RIX_K, SINK_MPS,
   STABLE_LOST, STABLE_MAX_MPS, TILE_PX, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS
 } from './ridge-rules';
 import { ridgeMetres, RIDGE_SIZE, RIDGE_ZOOM, type RidgeTile } from './ridge-tile';
@@ -15,7 +15,7 @@ export interface RidgeWind {
   readonly u: Float32Array; readonly v: Float32Array;
   /** 10 m gust (m/s); NaN where unknown. */
   readonly gust: Float32Array;
-  /** Stable-air class (`STABLE_*`). */
+  /** Stable-air class (`STABLE_*`) with the optional `MODEL_GROUND` flag. */
   readonly stable: Uint8Array;
   /** 1 where the sun is down: the Field runs to sunset. */
   readonly night: Uint8Array;
@@ -26,6 +26,11 @@ export interface RidgeWind {
  * load, null where the build has none (sea, or unknown beyond 70°).
  */
 export type RidgeTileAt = (x: number, y: number) => RidgeTile | 'flat' | 'unknown' | null;
+
+function span(values: Float32Array, i: number) {
+  const a = values[i]!, b = values[i + 1]!, c = values[i + LATTICE]!, d = values[i + LATTICE + 1]!;
+  return Math.max(a, b, c, d) - Math.min(a, b, c, d);
+}
 
 /** Beyond this latitude the build's land inventory is unchecked, so where it built nothing reads unknown. */
 const UNBUILT_CLEAR_LAT = 70;
@@ -65,6 +70,9 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
       const x0 = (x * TILE_PX + start) * scale, tile = tileAt(x0 >> 9, ty);
       const u0 = uRow[col]!, v0 = vRow[col]!, du = (uRow[col + 1]! - u0) / spacing, dv = (vRow[col + 1]! - v0) / spacing;
       const cell = row * LATTICE + col, dx = lee?.east[cell] ?? 0, dy = lee?.north[cell] ?? 0;
+      const m = wind.stable, estimated = (m[cell]! | m[cell + 1]! | m[cell + LATTICE]! | m[cell + LATTICE + 1]!) & MODEL_GROUND;
+      // Opposed corners can cancel below the speed that triggers the shelter check.
+      const conflict = estimated && span(wind.u, cell) ** 2 + span(wind.v, cell) ** 2 >= LEE_MIN_MPS ** 2;
       const major = Math.max(Math.abs(dx), Math.abs(dy));
       const upX = major ? -Math.round(dx / major) : 0, upY = major ? Math.round(dy / major) : 0;
       // Project the snapped neighbour's spacing onto the wind before averaging the segment.
@@ -73,18 +81,19 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
         const i = (py + drawY) * width + px + drawX, gx = x0 + (((px - start + 0.5) * scale) | 0), lx = gx & (RIDGE_SIZE - 1);
         const u = u0 + du * (px - start + 0.5), v = v0 + dv * (px - start + 0.5);
         const near = nearest + col + (px - start < spacing / 2 ? 0 : 1);
-        const speed = Math.sqrt(u * u + v * v), gust = wind.gust[near]!, stable = wind.stable[near]!;
+        const speed = Math.sqrt(u * u + v * v), gust = wind.gust[near]!, stable = wind.stable[near]! & ~MODEL_GROUND;
         const shelter = lee && speed >= LEE_MIN_MPS ? lee.mask[leeRow + (gx >> 1)] : 0;
         const hilly = typeof tile === 'object' && tile !== null && tile.relief[(ly >> 2) * 128 + (lx >> 2)]! >= RELIEF_MIN_M;
         let s: RidgeState;
         if (wind.night[near] || (tile === null && !polar) || (tile === 'flat' && !shelter)) s = RidgeState.Clear;
         else if (tile === null || tile === 'unknown' || Number.isNaN(speed)) s = RidgeState.Unknown;
         else if (hilly && (speed >= TOO_STRONG_MPS || gust >= TOO_STRONG_GUST_MPS)) s = RidgeState.TooStrong;
-        else if (hilly && Number.isNaN(gust)) s = RidgeState.Unknown;
+        else if (hilly && (Number.isNaN(gust) || (estimated && (!stable || stable === STABLE_LOST)))) s = RidgeState.Unknown;
         else if (speed >= LEE_MIN_MPS && dx * u + dy * v < MIN_ALIGNMENT * speed) s = RidgeState.Unknown;
         else if (shelter === RidgeState.Lee || shelter === RidgeState.Unknown) s = shelter;
         else if (!hilly) s = RidgeState.Clear;
         else if (speed <= STABLE_MAX_MPS[stable]!) s = RidgeState.Stable;
+        else if (conflict) s = RidgeState.Unknown;
         // Lost stability matters only in wind light enough for some class to hatch.
         else if (stable === STABLE_LOST && speed <= STABLE_MAX_MPS[STABLE_MAX_MPS.length - 1]!) s = RidgeState.Unknown;
         else {

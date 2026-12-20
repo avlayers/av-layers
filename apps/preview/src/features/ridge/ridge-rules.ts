@@ -35,7 +35,9 @@ export function leeMargin(wind: { u: Float32Array; v: Float32Array }, margin: nu
  */
 export const STABLE_MAX_MPS: readonly number[] = [-1, -1, 5.7, 8.1];
 /** Stable class where the hour's stability failed to load: ground with relief reads unknown, like a missing gust. */
-export const STABLE_LOST = 255;
+export const STABLE_LOST = 1 << 3;
+/** Bit above the two stability bits, set only with known stability and gust. */
+export const MODEL_GROUND = 1 << 2;
 
 export const RidgeState = { Clear: 0, Climb: 1, TooStrong: 2, Lee: 3, Stable: 4, Unknown: 5 } as const;
 export type RidgeState = (typeof RidgeState)[keyof typeof RidgeState];

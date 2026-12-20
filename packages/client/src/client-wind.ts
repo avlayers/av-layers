@@ -1,7 +1,7 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, OVERVIEW_TERRAIN_FIELD, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_FRAME_VERSION, WIND_HEIGHTS, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
-import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
+import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, wind50m, type PackedWindChunk, type RidgeWindLimits } from '@av/forecast/wind';
 import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -19,7 +19,7 @@ export { preparedBounds, preparedGridSerial, type WindPreparedGrid } from './cli
 
 type WindStatus = 'valid' | 'unavailable' | 'outside' | 'no-lift';
 /** `surface` marks a top-of-lift sample that reads surface wind where there is no lift. */
-interface WindSample { status: WindStatus; u: number | null; v: number | null; surface?: true }
+interface WindSample { status: WindStatus; u: number | null; v: number | null; surface?: true; modelGround?: true }
 type WindHeight = 'surface' | number | 'lift';
 export type WindReference = 'agl' | 'msl';
 const windKey = (height: WindHeight, reference: WindReference = 'agl'): string =>
@@ -66,6 +66,11 @@ function coreFeatherWeight(lat: number, lon: number, core: GeographicBounds): nu
   return smoothstep(tLon) * smoothstep(tLat);
 }
 const empty = (status: WindStatus): WindSample => ({ status, u: null, v: null });
+type WindPair = { u: number | null; v: number | null };
+function ridgeSample(low: WindPair, high: WindPair): WindSample {
+  if (low.u === null || low.v === null || high.u === null || high.v === null) return empty('unavailable');
+  return { status: 'valid', u: wind50m(low.u, high.u), v: wind50m(low.v, high.v), modelGround: 'modelGround' in high ? true : undefined };
+}
 const emptyStatus = (status: number) => empty(status === STATUS_NO_LIFT ? 'no-lift' : status === STATUS_OUTSIDE ? 'outside' : 'unavailable');
 const statusCode = (status: WindStatus) => status === 'valid' ? STATUS_VALID : status === 'no-lift' ? STATUS_NO_LIFT : status === 'outside' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
 const DETAIL_MAX_BYTES = WIND_NUMERIC_BYTES / 2 - WIND_FRAME_LIMIT, SINGLE_VIEW_MAX_BYTES = WIND_NUMERIC_BYTES - WIND_FRAME_LIMIT;
@@ -644,10 +649,24 @@ export class WindDataSource {
   }
 
   sample(lat: number, lon: number, height: WindHeight, reference: WindReference = 'agl'): WindSample {
+    return this.sampleAt(lat, lon, height, reference);
+  }
+
+  /** Pair surface and 100 m winds on one grid plan. Limits opt in to the model-ground estimate. */
+  sampleRidge(lat: number, lon: number, limits?: RidgeWindLimits): WindSample {
+    return this.sampleAt(lat, lon, 'ridge', 'agl', limits);
+  }
+
+  private sampleAt(lat: number, lon: number, height: WindHeight | 'ridge', reference: WindReference, limits?: RidgeWindLimits): WindSample {
     const current = this.current;
     if (!current || current.build.expiresAtMs <= Date.now()) { this.clearCurrent(); return empty('unavailable'); }
     if (!withinGeographicBounds(lat, lon, current.bounds) || !withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
-    if (current.overview) return this.sampleOverview(current, lat, lon, height, reference);
+    const ridge = height === 'ridge';
+    if (height === 'ridge') height = 100;
+    if (current.overview) {
+      const wind = this.sampleOverview(current, lat, lon, height, reference);
+      return ridge ? ridgeSample(this.sampleOverview(current, lat, lon, 'surface'), wind) : wind;
+    }
     const windPlan = samplingPlan(current.native, current.nativeGeometry, lat, lon, 0), finePlan = samplingPlan(current.fineGrid, current.fineGeometry, lat, lon, 1);
     if (!windPlan || !finePlan) return empty('outside');
     let nearest = 0, nearestOutput = 0;
@@ -684,8 +703,11 @@ export class WindDataSource {
       if (!chunks[i]) { chunks.length = 0; return empty('unavailable'); }
     }
     offsets.length = chunks.length;
-    const result = samplePackedWindColumns(windPlan, chunks, offsets, target, reference === 'msl' && typeof height === 'number' ? STATUS_NO_LIFT : STATUS_UNAVAILABLE);
+    const fallback = limits && finePlan.contributors.every((_, i) => flags[i] === STATUS_VALID) ? limits : undefined;
+    const result = samplePackedWindColumns(windPlan, chunks, offsets, target, reference === 'msl' && typeof height === 'number' ? STATUS_NO_LIFT : STATUS_UNAVAILABLE, fallback);
+    const low = ridge ? samplePackedWindColumns(windPlan, chunks, offsets, 'surface') : null;
     chunks.length = 0;
+    if (low) return ridgeSample(low, result);
     if (result.status === STATUS_VALID) return surface ? { status: 'valid', u: result.u, v: result.v, surface: true } : { status: 'valid', u: result.u, v: result.v };
     return emptyStatus(result.status);
   }

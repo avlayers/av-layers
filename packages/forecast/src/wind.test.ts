@@ -152,6 +152,26 @@ describe('wind columns', () => {
     const gapped = decodePackedWindChunk(encodeWindColumns([valley, midSlope, missingNearSurface, missingNearSurface]));
     expect(samplePackedWindColumns(uphill, [gapped, gapped, gapped, gapped], [0, 1, 2, 3], 1055)).toEqual({ u: null, v: null, status: STATUS_UNAVAILABLE, interpolated: false });
   });
+  it('estimates Ridge wind above each intact low level only below all local-height donors', () => {
+    const limits = { strongMps: 10, spreadMps: 15 / 3.6 };
+    const at = (height: number, u: number) => ({ height, wind: { u, v: -1 } });
+    const low = { surface: at(1800, 2).wind, levels: [at(1800, 2), at(1860, 3), at(1920, 5), null] };
+    const high = { surface: at(2400, 3).wind, levels: [null, at(2396, 2.9), at(2486, 6), null] };
+    const sample = (last: WindColumn | null, target = 1164) => {
+      const chunk = decodePackedWindChunk(encodeWindColumns([low, low, low, last]));
+      return samplePackedWindColumns(plan, plan.contributors.map(() => chunk), [0, 1, 2, 3], target, STATUS_UNAVAILABLE, limits);
+    };
+    expect(sample(high)).toMatchObject({ status: STATUS_VALID, u: 4.5, v: -1, modelGround: true });
+    expect(sample(high, 1860)).toEqual({ status: STATUS_VALID, u: 3, v: -1, interpolated: true });
+    for (const bad of [
+      null, { ...low, surface: null }, { ...low, levels: [at(1800, 2), null, at(1880, 3), at(1900, 4)] },
+      { ...low, levels: [null, null, at(1800, 2), at(1900, 3)] }, { ...low, levels: [at(1800, 2), at(1889, 3), null, null] },
+      { ...low, levels: [at(1800, 2), at(1890, -4), null, null] }
+    ]) expect(sample(bad).status).toBe(STATUS_UNAVAILABLE);
+    const strong = { surface: at(1800, 10).wind, levels: [at(1800, 10), at(1890, 10), null, null] };
+    const chunk = decodePackedWindChunk(encodeWindColumns([strong]));
+    expect(samplePackedWindColumns(plan, plan.contributors.map(() => chunk), [0, 0, 0, 0], 1164, STATUS_UNAVAILABLE, limits).status).toBe(STATUS_UNAVAILABLE);
+  });
   it('derives native and fine layout including partial pages', () => {
     const wind = windLayout(16 * 1025, 16, 16, 21), fine = windLayout(64, 64, 64);
     expect([wind.count, wind.chunkBytes, wind.pages, wind.pageCount(0), wind.pageCount(1)]).toEqual([1025, 12 + 256 * (9 + 13 * 21), 3, 512, 512]);

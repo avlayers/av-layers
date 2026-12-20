@@ -94,16 +94,27 @@ cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
 fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
-**Client v4 wind** ([#1256](https://github.com/avlayers/av-layers/issues/1256)).
+**Client v4.1 wind** ([#1256](https://github.com/avlayers/av-layers/issues/1256)).
 Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log
 profile between model surface wind (10 m) and wind 100 m above fine terrain.
 At source z11 and for a standalone pin, the [wind loader](../../packages/client/src/client-wind.ts)
 samples native columns at the local terrain height plus 100 m. It loads only
 the wind and terrain chunks that contribute to the lattice. Source z9–10
 and views that exceed detail coverage or capacity use the overview, which
-averages vectors sampled above fine terrain at native nodes. A missing
-wind leaves the adjacent lattice squares unknown. A pin on a cached image
+averages vectors sampled above fine terrain at native nodes. A pin on a cached image
 requires the same wind resolution for its unrounded reading.
+
+When the target falls below every native column, Ridge can estimate wind
+relative to each column's terrain. The [writer](../../packages/forecast/src/wind.ts)
+puts a 10 m anchor or a lower first native wind in slot 0 or 1. Sampling
+90 m higher gives a 90–100 m AGL proxy. Later starts, gaps, missing surface
+wind, incomplete terrain, gust or stability leave the square unknown.
+Reject a strong 50 m donor or a diagonal span of donor vectors at least as
+large as the lee threshold. Apply the same span limit to the four corners
+of any square using an estimate. The [shelter sweep](../../apps/preview/src/features/ridge/ridge-lee.ts)
+uses these estimates for direction only in blocks without a local-height
+wind strong enough to cast a wake. Valley flow below model terrain remains
+unresolved.
 
 The 10 m gust and the stable-air class come from their
 map fields on the same lattice. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
@@ -344,6 +355,17 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
   confirm it (tse04 at −1,424 m, the upwind crest).
+
+## Client v4.1 check
+
+Grindelwald (46.6243, 8.0414), ICON-EU 20 Dec 2026 12 UTC +24 h,
+z11/1069/723. The 1,164 m MSL target at town was below all four columns
+(1,800 to 2,963 m). Supported wind samples rose from 207 to 289 of 289.
+At z13 (900 × 635), wind gaps covered 33,433 of 35,775 visible samples
+before and zero after. Of those, 12 gained climb and 3,500 stayed unknown.
+The centre showed no climb. Across 60 production tile-hours the original
+climbs and hazard classes held. These checks measure coverage and state
+changes. Wind accuracy needs observations.
 
 ## Client v4 check
 

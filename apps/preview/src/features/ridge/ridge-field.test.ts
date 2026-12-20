@@ -9,7 +9,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { tileLat } from '../map/mercator';
 import { installRidgeField } from './ridge-field';
 import { RIDGE_BUILD } from './ridge-release';
-import { hatchIndex, RidgeState, STABLE_LOST } from './ridge-rules';
+import { hatchIndex, MODEL_GROUND, RidgeState, STABLE_LOST } from './ridge-rules';
 import { readRidgeManifest, responseTiles } from './ridge-tile';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
@@ -40,7 +40,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain }: {
+function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain, valley = false }: {
+  valley?: boolean;
   layer?: boolean; strides?: (number | null)[];
   fetchTerrain?: typeof fetch; zoom?: number; style?: boolean; cloud?: number | 'lost' | 'empty' | 'absent'; thread?(data: Sent): void;
 } = {}) {
@@ -86,7 +87,10 @@ function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, 
   const release = vi.fn(), dispose = vi.fn(), heights = vi.fn(async () => {});
   const load = vi.fn<ReturnType<Options['wind']>['load']>(async () => 'ready');
   const wind = vi.fn<Options['wind']>(() => ({
-    overviewStride: strides.shift() ?? null, load, loadHeights: heights, dispose, sample: (_lat, _lon, height) => ({ status: 'valid', u: height === 'surface' ? 5 : 8, v: 0 })
+    overviewStride: strides.shift() ?? null, load, loadHeights: heights, dispose, sampleRidge: (_lat, _lon, fallback) => {
+      if (valley && !fallback) return { status: 'unavailable', u: null, v: null };
+      return { status: 'valid', u: 5 + 3 * Math.log10(5), v: 0, modelGround: valley ? true : undefined };
+    }
   }));
   const field = vi.fn<Options['field']['load']>(async ({ build, frame, layer }) => {
     const stability = layer === 'surface-lcl-msl';
@@ -579,6 +583,19 @@ it.each([
   expect(t.heights).toHaveBeenCalledWith([100], expect.any(AbortSignal));
   t.finish(); await tick();
   expect(t.onFailed).toHaveBeenLastCalledWith(cloud === 'lost');
+});
+
+it.each([STABLE_STRONG << STABLE_SHIFT, STATUS_VALID, 'lost', 'absent'] as const)('requires known stability for a valley estimate (%s)', async cloud => {
+  const t = harness({ zoom: 11, valley: true, cloud });
+  await tick();
+  const { wind } = t.jobs[0]!.tiles[0]!;
+  if (cloud === STABLE_STRONG << STABLE_SHIFT) {
+    expect(wind.stable[0]).toBe(STABLE_STRONG | MODEL_GROUND);
+    expect(wind.u[0]).toBeCloseTo(5 + 3 * Math.log10(5));
+  } else {
+    expect(wind.stable[0]! & MODEL_GROUND).toBe(0);
+    expect(wind.u[0]).toBeNaN();
+  }
 });
 
 it('retries a failed worker and partial terrain at 30 s, holding the failure until a full image arrives', async () => {

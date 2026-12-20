@@ -217,6 +217,25 @@ it('loads once per view and samples surface, AGL, and lift without requests', as
   expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
 });
 
+it('keeps the Ridge estimate local to 100 m AGL and requires all fine terrain samples', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const limits = { strongMps: 10, spreadMps: 15 / 3.6 };
+  const terrain = fineTile(-10, 550);
+  setFine(new DataView(terrain.buffer), 65 * WIND_FINE_CELL_BYTES, 0, 550, 16 | STATUS_UNAVAILABLE);
+  const fetchImpl = fakeFetch(url => url.endsWith('/data/' + frame) ? jsonResponse(descriptor(frame)) : reply(url.includes('/wind/') ? wind : terrain));
+  const source = src({ fetchImpl });
+  expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  const u = 1 + 1.2 * Math.log10(5);
+  expect(source.sampleRidge(0, 0, limits)).toEqual({ status: 'valid', u: expect.closeTo(u), v: expect.closeTo(2 * u), modelGround: true });
+  expect(source.sampleRidge(0, 0).status).toBe('unavailable');
+  expect(source.sample(0, 0, 100).status).toBe('unavailable');
+  expect(source.sample(0, 0, 90, 'msl').status).toBe('no-lift');
+  expect(source.sampleRidge(0.1, 0.1, limits).status).toBe('unavailable');
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  pinned.expiresAtMs = Date.now() - 1;
+  expect(source.sampleRidge(0, 0, limits).status).toBe('unavailable');
+});
+
 it('accepts a compressed numeric chunk whose encoded length differs', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>(async url => {

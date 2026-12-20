@@ -1,6 +1,6 @@
 import type { RidgeTileAt, RidgeWind } from './ridge-render';
 import {
-  DESCENT_M, FACE_HEIGHT_M, FACE_SLOPE, LATTICE, LEE_CARRY, LEE_MAX_M, LEE_MIN_MPS, leeMargin, RidgeState, WAKE_DROP_M, WAKE_MAX_M
+  DESCENT_M, FACE_HEIGHT_M, FACE_SLOPE, LATTICE, LEE_CARRY, LEE_MAX_M, LEE_MIN_MPS, MODEL_GROUND, leeMargin, RidgeState, WAKE_DROP_M, WAKE_MAX_M
 } from './ridge-rules';
 import { ridgeMetres, RIDGE_SIZE } from './ridge-tile';
 
@@ -47,26 +47,31 @@ export function leeMask(x: number, y: number, grid: number, tileAt: RidgeTileAt,
   if (!wind.u.some((u, i) => u * u + wind.v[i]! ** 2 >= LEE_MIN_MPS ** 2)) return null;
   const field = terrain(x, y, grid, tileAt, wind), spacing = grid / (LATTICE - 1);
   const east = new Float32Array(LATTICE ** 2), north = new Float32Array(LATTICE ** 2);
-  function block(bx: number, by: number, size: number): void {
+  function block(bx: number, by: number, size: number, local = true): void {
     const half = size / 2, start = by / spacing * LATTICE + bx / spacing;
     const mid = start + half / spacing * (LATTICE + 1);
     // At z9 a final block's centre falls between its four corners.
     const centre = (a: Float32Array) => size === spacing
       ? (a[start]! + a[start + 1]! + a[start + LATTICE]! + a[start + LATTICE + 1]!) / 4 : a[mid]!;
-    const u = centre(wind.u), v = centre(wind.v), speed = Math.hypot(u, v);
+    const u = local && (wind.stable[mid]! & MODEL_GROUND) ? NaN : centre(wind.u), v = centre(wind.v), speed = Math.hypot(u, v);
     let dx = u / speed, dy = -v / speed;
-    let peak = 0, strongest = start, turns = false;
+    let peak = 0, strongest = start, turns = false, recovered = false;
     for (let j = by; j <= by + size; j += spacing) for (let i = bx; i <= bx + size; i += spacing) {
       const k = j / spacing * LATTICE + i / spacing, e = wind.u[k]!, n = wind.v[k]!, s = Math.hypot(e, n);
       if (s >= LEE_MIN_MPS) {
+        if (local && (wind.stable[k]! & MODEL_GROUND)) { recovered = true; continue; }
         if (s > peak) { peak = s; strongest = k; }
         if (!(e * dx - n * dy >= BLOCK_ALIGNMENT * s)) turns = true;
       }
     }
-    if (!peak) return;
+    // Keep the original sweep wherever local-height winds can cast a wake.
+    if (!peak) {
+      if (recovered) block(bx, by, size, false);
+      return;
+    }
     if (turns && half >= MIN_BLOCK) {
-      block(bx, by, half); block(bx + half, by, half);
-      block(bx, by + half, half); block(bx + half, by + half, half);
+      block(bx, by, half, local); block(bx + half, by, half, local);
+      block(bx, by + half, half, local); block(bx + half, by + half, half, local);
       return;
     }
     if (!speed) return;

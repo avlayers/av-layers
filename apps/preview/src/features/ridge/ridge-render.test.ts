@@ -6,7 +6,7 @@ import { sampleStops } from '../../themes/palette';
 import { ridgeLegend } from './ridge-key';
 import { RIDGE_STOPS } from './ridge-status';
 import { renderRidgeTile, type RidgeTileAt, type RidgeWind } from './ridge-render';
-import { colourRidge, ridgePalette, LATTICE, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { colourRidge, ridgePalette, LATTICE, MODEL_GROUND, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeTile } from './ridge-tile';
 
 const uniform = (east: number, rix = 0, relief = 300): RidgeTile => ({ x: 0, y: 0, step: 0.01, east: new Int8Array(512 * 512).fill(east * 100), north: new Int8Array(512 * 512), relief: new Float32Array(128 * 128).fill(relief), rix: new Float32Array(32 * 32).fill(rix) });
@@ -260,6 +260,35 @@ describe('renderRidgeTile', () => {
     const line = states(10, 500, 380, x => x === 499 ? 'unknown' : tile, wind(6));
     expect(line[1]).toBe(RidgeState.Unknown);
     expect(line[200]).toBe(RidgeState.Climb);
+  });
+
+  it('keeps the original wake beside an estimated wind and checks shelter in a fully estimated valley', () => {
+    const tile = profile([8, 16, -18], [16, 24, 30]), w = wind(6);
+    const mid = 8 * LATTICE + 8;
+    w.u[mid] = NaN;
+    const before = states(11, 1000, 760, () => tile, w);
+    w.u[mid] = 6; w.v[mid] = 0.3;
+    expect(states(11, 1000, 760, () => tile, w)[34]).toBe(RidgeState.Climb);
+    w.stable[mid] = STABLE_NONE | MODEL_GROUND;
+    const after = states(11, 1000, 760, () => tile, w);
+    expect(before[34]).toBe(RidgeState.Lee);
+    expect(after.some((s, i) => before[i] !== RidgeState.Unknown && s !== before[i])).toBe(false);
+    w.v[mid] = 0; w.stable.fill(STABLE_NONE | MODEL_GROUND);
+    expect(states(11, 1000, 760, () => tile, w)[34]).toBe(RidgeState.Lee);
+  });
+
+  it('keeps opposing local and estimated winds from cancelling into climb', () => {
+    const w = wind(6), tile = uniform(0.5);
+    for (const k of [1, 1 + LATTICE]) { w.u[k] = -6; w.stable[k] = STABLE_NONE | MODEL_GROUND; }
+    expect(states(11, 1000, 760, () => tile, w)[6]).toBe(RidgeState.Unknown);
+  });
+
+  it('keeps a mixed square unknown at a direct corner with missing stability', () => {
+    const w = wind(5), tile = uniform(0.4);
+    w.stable[1] = STABLE_NONE | MODEL_GROUND; w.stable[0] = STABLE_UNKNOWN;
+    const result = states(11, 1000, 760, () => tile, w);
+    expect(result[0]).toBe(RidgeState.Unknown);
+    expect(result[28]).toBe(RidgeState.Climb);
   });
 
   it('still checks shelter beside a gap in the wind lattice', () => {
