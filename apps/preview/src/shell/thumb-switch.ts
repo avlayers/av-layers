@@ -22,8 +22,6 @@ const HYSTERESIS_PX = STRIP_HYSTERESIS_PX;
 const CANCEL_PX = STRIP_CANCEL_PX;
 /** How long the strip stays after a lift, showing what was picked (thumb-switch.css holds it 300 ms, then fades it 150 ms). */
 export const LINGER_MS = STRIP_LINGER_MS;
-/** How long after a lift the browser's own click is still dropped. */
-const DROP_MS = GHOST_CLICK_MS;
 const PAD_PX = 3, GAP_PX = 20, EDGE_PX = 8;
 
 /** The segment under `x` on a strip whose first segment starts at `left`, keeping `hot` until `x` is clearly past its edge. */
@@ -41,7 +39,7 @@ export function placeStrip(x: number, index: number, count: number, pitch: numbe
 
 const centre = (r: DOMRect): number => (r.left + r.right) / 2;
 
-interface Seg { readonly key: string; readonly button: HTMLButtonElement; readonly el: HTMLElement }
+interface Seg { readonly key: string; readonly el: HTMLElement }
 
 interface Gesture {
   readonly id: number;
@@ -119,7 +117,7 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
       el.toggleAttribute('data-current', i === current);
       el.toggleAttribute('data-disabled', button.disabled);
       strip.append(el);
-      return { key: keyOf(button), button, el };
+      return { key: keyOf(button), el };
     });
     layer.append(strip);
     // The pitch as laid out (offsets ignore the rise animation's scale): thumb-switch.css narrows segments on the smallest phones.
@@ -158,16 +156,18 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
     end();
-    // The browser's own click follows the lift: route suppression through dismiss-stack.ts.
-    suppressNextClick(DROP_MS);
-    if (g.dim) { clearStrip(); return; }
-    const seg = g.segs[g.hot]!;
-    // The bar can be rebuilt while the finger is down: commit through the live button, or not at all.
-    const live = g.hot === g.current ? undefined : [...bar.querySelectorAll<HTMLButtonElement>(ALL_BUTTONS)].find(b => keyOf(b) === seg.key);
-    if (live && !live.disabled) {
-      live.click();
-      g.segs.forEach((s, i) => s.el.toggleAttribute('data-current', i === g.hot));
+    if (!g.dim && g.hot !== g.current) {
+      // The bar can be rebuilt while the finger is down.
+      const key = g.segs[g.hot]!.key;
+      const live = [...bar.querySelectorAll<HTMLButtonElement>(ALL_BUTTONS)].find(b => keyOf(b) === key);
+      if (live && !live.disabled) {
+        live.click();
+        g.segs.forEach((s, i) => s.el.toggleAttribute('data-current', i === g.hot));
+      }
     }
+    // Arm after the selected button's click so only the browser's follow-up is dropped.
+    suppressNextClick(GHOST_CLICK_MS);
+    if (g.dim) { clearStrip(); return; }
     g.strip.setAttribute('data-closing', '');
     lingerTimer = setTimeout(clearStrip, LINGER_MS);
   };
