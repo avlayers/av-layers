@@ -86,7 +86,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
   ]);
   try {
     signal.throwIfAborted();
-    if (!ready) throw new Error('Wind unavailable');
+    if (!ready) throw new Error();
     const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
     const validMs = Date.parse(build.manifest.frames.find(f => f.id === frame)!.validTime);
     const hour = { validMs, wind, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid && prepareGridGeometry(grid) };
@@ -113,6 +113,11 @@ function viewport(map: MapLibreMap, previous: RasterCrop | null | undefined) {
     return previous?.zoom === z && previous.bytes <= crop.bytes * 2 && contains(previous, bounds) ? previous : crop;
   }
   return null;
+}
+
+function overlaps(a: RasterCrop, b: RasterCrop) {
+  const shift = Math.round((a.left - b.left) / a.worldSize) * a.worldSize;
+  return a.zoom === b.zoom && a.top < b.bottom && b.top < a.bottom && a.left < b.right + shift && b.left + shift < a.right;
 }
 
 export function installRidgeField(options: RidgeFieldOptions): () => void {
@@ -169,16 +174,22 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           ? Math.min(maxTiles - (terrain?.bytes ?? 0) / slotBytes, Math.floor((spareBytes() - width * height) / slotBytes)) : undefined;
         target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare } satisfies RidgeJob);
       });
-      if (!result.image) throw new Error('Ridge failed');
+      if (!result.image) throw new Error();
       return { image: result.image, partial: partial || result.partial, terrainReady: result.terrainReady };
     } finally { signal.removeEventListener('abort', cancel!); }
   };
 
+  // The georeferenced display can outlive a crop. Its cache and readiness cannot.
+  const palette = computed(() => ridgePalette(ramp, options.hatches.value));
+  let painted: { build: PinnedBuild; frame: string; view: RasterCrop; colours: Uint32Array; image: ImageData } | undefined;
   const hide = () => {
+    painted = undefined;
     trace.clear();
     try { removeStyle(map, [ID], [ID]); } catch { /* between styles */ }
   };
-  const show = (build: PinnedBuild, frame: string, { coordinates }: RasterCrop, image: ImageData) => {
+  const show = () => {
+    if (!painted || painted.view !== crop.peek() || painted.build.expiresAtMs <= Date.now()) return;
+    const { build, frame, view: { coordinates }, image } = painted;
     try {
       if (!map.getSource(ID)) {
         map.addSource(ID, { type: 'image', coordinates });
@@ -198,31 +209,33 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   const stop = effect(() => {
     const view = crop.value, build = options.build.value;
     if (!options.active.value || !view || !build) {
-      endWorker();
+      hide(); endWorker();
       if (options.active.value && build && view === null) {
         untracked(() => options.onFailed(true));
         return () => options.onFailed(false);
       }
       return;
     }
+    const expired = () => build.expiresAtMs <= Date.now();
     const bytes = Math.min(32 << 20, preparationBudget.backgroundLimit / 5);
     const size = view.width * view.height, limit = Math.min(32, Math.floor(bytes / size));
     const cache = new BudgetedBitmapCache<{ image: RidgeImage; terrainReady?: boolean }>(limit, 'ridge-bitmap', preparationBudget);
     const slots = () => Math.min(limit, [...cache.keys()].length + Math.floor(spareBytes() / size));
     const ready = signal<string | null>(null);
     const current = signal<{ frame: string; image: RidgeImage } | null>(null);
-    const display = new ImageData(view.width, view.height);
-    const palette = computed(() => ridgePalette(ramp, options.hatches.value));
-    const restyle = () => {
-      const selected = current.peek();
-      if (selected && build.expiresAtMs > Date.now()) show(build, selected.frame, view, display);
-    };
-    map.on('style.load', restyle);
+    let image = painted?.image;
     const draw = effect(() => {
       const selected = current.value;
-      if (!selected) { hide(); return; }
-      colourRidge(selected.image.data, palette.value, display.data);
-      restyle();
+      if (!selected) {
+        if (painted && (painted.build !== build || painted.frame !== options.frame.value || painted.colours !== palette.value
+          || expired() || !overlaps(painted.view, view))) hide();
+        return;
+      }
+      const colours = palette.value;
+      if (image?.width !== view.width || image.height !== view.height) image = new ImageData(view.width, view.height);
+      colourRidge(selected.image.data, colours, image.data);
+      painted = { build, frame: selected.frame, view, colours, image };
+      show();
     });
     const report = (capacity = 1) => untracked(() => {
       const frames = new Set(cache.keys()), shown = ready.peek();
@@ -231,11 +244,11 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     });
     const select = effect(() => {
       const frame = options.frame.value;
-      if (!frame || build.expiresAtMs <= Date.now()) { current.value = null; return; }
+      if (!frame || expired()) { current.value = null; return; }
       const abort = new AbortController(), { signal } = abort;
       let retry: ReturnType<typeof setTimeout> | undefined;
       const commit = (result: { image: RidgeImage; partial?: boolean }) => {
-        if (signal.aborted || build.expiresAtMs <= Date.now()) return;
+        if (signal.aborted || expired()) return;
         current.value = { frame, image: result.image };
         options.onFailed(!!result.partial);
         if (result.partial) retry = setTimeout(load, 30_000);
@@ -245,7 +258,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       const load = async () => {
         try {
           const result = await paint(build, frame, view, 'foreground', signal);
-          if (!signal.aborted && build.expiresAtMs > Date.now() && !result.partial) cache.set(frame, result, frame);
+          if (!signal.aborted && !expired() && !result.partial) cache.set(frame, result, frame);
           commit(result);
         } catch {
           if (!signal.aborted) commit({ image: unknown(view), partial: true });
@@ -271,20 +284,22 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
         for (; i < frames.length && i < slots(); i++) {
           const frame = frames[i]!;
           if (cache.get(frame)) continue;
-          if (build.expiresAtMs <= Date.now()) return;
+          if (expired()) return;
           report(slots());
           const result = await paint(build, frame, view, 'background', signal);
-          if (signal.aborted || build.expiresAtMs <= Date.now() || result.partial || i >= slots() || !cache.set(frame, result, selected)) break;
+          if (signal.aborted || expired() || result.partial || i >= slots() || !cache.set(frame, result, selected)) break;
         }
       })().catch(() => {}).then(() => { if (!signal.aborted) report(i); });
       return () => abort.abort();
     });
     return () => {
-      warm(); select(); draw(); map.off('style.load', restyle); cache.clear(); hide(); options.onFailed(false); options.onReady(null);
+      if (current.peek() && !ready.peek()) hide();
+      warm(); select(); draw(); cache.clear(); trace.clear(); options.onFailed(false); options.onReady(null);
     };
   });
+  map.on('style.load', show);
   map.on('idle', idle);
-  return () => { stopView(); stop(); endWorker(); map.off('idle', idle); };
+  return () => { stopView(); stop(); hide(); endWorker(); map.off('style.load', show); map.off('idle', idle); };
 }
 
 function unknown({ width, height }: RasterCrop) {
