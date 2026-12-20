@@ -7,10 +7,12 @@ import { coveredPoint } from './smoke-api.js';
 export async function checkShell(origin: string, api: string, revision: string, local: boolean): Promise<void> {
   const client = new ApiClient({ baseUrl: api });
   const catalog = await client.catalog(), published = catalog.filter(item => item.available);
-  const model = (published.find(item => item.model === 'gfs') ?? published[0])?.model;
-  if (!model) return;
-  const build = await client.latest(model);
-  const run = build.retained?.find(item => item.buildId !== build.manifest.buildId && Date.parse(item.expiresAt) > Date.now() + 120_000)?.buildId
+  const entry = published.find(item => item.model === 'gfs') ?? published[0];
+  if (!entry) return;
+  const { model } = entry, build = await client.latest(model);
+  const excluded = new Set([build.manifest.buildId, ...(entry.rolledBackFrom ?? []), ...(build.rolledBackFrom ?? [])]);
+  const through = Date.now() + 120_000;
+  const run = build.retained?.find(item => !excluded.has(item.buildId) && Date.parse(item.expiresAt) > through)?.buildId
     ?? build.manifest.buildId;
   const held = await client.run(model, run);
   const { lat, lon } = await coveredPoint(client, held, held.manifest.surfaces[0].layers);
