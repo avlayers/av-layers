@@ -536,6 +536,55 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
   });
 });
 
+it('maps the latest scenario tap at its storm hour without moving departure', async () => {
+  const selectFrame = vi.fn();
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div>';
+  document.body.appendChild(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+    live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+  } as unknown as PreviewContext;
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame,
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const calm = (sample: Parameters<typeof delayedStorm>[0]) => {
+    const value = delayedStorm(sample);
+    return value && { ...value, windMps: 0 };
+  };
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(calm));
+  const cached = vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockImplementation((_, s) => ({ hit: true, value: calm(s) }));
+  const ground = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    const high = new Float32Array(groundAt.length).fill(500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
+  });
+  try {
+    session.restore(encodeRoute(northbound), false, { routeSpeed: 25, routeAt: departureBuild.manifest.frames[0]!.validTime });
+    const button = (delay: number) => root.querySelector<HTMLButtonElement>(`[data-scenario=delay${delay}]`)!;
+    await vi.waitFor(() => expect(button(60)?.getAttribute('aria-label')).toContain('Storm'));
+    selectFrame.mockClear();
+    button(30).click();
+    button(60).click();
+    await vi.waitFor(() => expect(selectFrame).toHaveBeenCalledExactlyOnceWith('f1'));
+    expect(root.querySelector('.route-hour-chip')?.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    session.restore(null, false);
+    read.mockRestore(); cached.mockRestore(); ground.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
 it.each([
   ['waits for the causal scan at km 7 and keeps its storm when selected', 'scan'],
   ['recovers background packs when shown without reloading the selected flight', 'pack'],

@@ -58,12 +58,44 @@ describe('route sensitivity & ground-average speed', () => {
       expect(s.verdict.kind).toBe('hazard');
       expect(s.limitingLeg).toBe(0);
       expect(s.focusAtM).not.toBeNull();
+      expect(s.focusFrame).toBe('f1');
     }
     const [d30, d60, slower] = result;
     expect(d30!.available && d30.startMs).toBe(profile.startMs + 30 * MINUTE);
     expect(d60!.available && d60.startMs).toBe(profile.startMs + 60 * MINUTE);
     expect(slower!.available && slower.startMs).toBe(profile.startMs);
     expect(slower!.available && d30!.available && slower.arrivalMs > profile.startMs + 1.1 * HOUR).toBe(true);
+  });
+
+  it('uses the frame that opened a storm span at a half-hour boundary', () => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, sample) => ({
+      hit: true, value: sample.frame ? { ...delayedStorm(sample)!, windMps: 0, hazard: sample.frame === 'f2' ? 'storm' : null } : null
+    }));
+    const result = evaluateSensitivity(forecast, departureBuild, makeProfile({ speedMps: 25 / 3.6 }), frames);
+    expect(result.map(s => s.available && s.focusFrame)).toEqual(['f2', 'f2', 'f2']);
+  });
+
+  it.each(['f1', 'f2'])('maps the rain interval %s touching delayed takeoff', frame => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true, value: s.frame ? { ...delayedStorm(s)!, windMps: 0, hazard: s.frame === frame ? 'rain' : null } : null
+    }));
+    const [, delayed] = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
+    expect(delayed).toMatchObject({ available: true, focusAtM: 0, focusFrame: frame });
+  });
+
+  it.each([true, false])('keeps a reached warning ahead of a later stall (storm %s)', storm => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true, value: s.frame ? { ...delayedStorm(s)!, windMps: s.atM > 30_000 ? 20 : 0,
+        hazard: storm && s.atM < 10_000 ? 'storm' : null } : null
+    }));
+    const [, delayed] = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
+    expect(delayed).toMatchObject({ available: true, stalled: true, focusFrame: storm ? 'f1' : null });
   });
 
   it('returns unavailable (muted —) when a shifted scenario crosses an unloaded pack boundary, without fetching', () => {

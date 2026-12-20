@@ -39,7 +39,7 @@ export interface RouteActions {
   speed(kmh: number): void;
   /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
   speedMode?(mode: SpeedMode): void;
-  scrub(atM: number | null): void;
+  scrub(atM: number | null, scenarioFrame?: string | null): void;
   sheet(next: Sheet): void;
   /** Switches between XC and Wave cross-section modes. */
   mode?(next: RouteMode): void;
@@ -548,7 +548,7 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
   canStepEarlier: boolean;
   canStepLater: boolean;
   onStep(deltaMin: number): void;
-  onPreview(atM: number | null): void;
+  onPreview: RouteActions['scrub'];
 }) {
   const [activeId, setActiveId] = useState<SensitivityId | null>(null);
   const hadPreview = useRef(false), previewCb = useRef(onPreview);
@@ -570,7 +570,8 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
     const next = activeId === item.id ? null : item.id;
     setActiveId(next);
     hadPreview.current = next !== null;
-    onPreview(next ? item.focusAtM : null);
+    if (next) onPreview(item.focusAtM, item.focusFrame);
+    else onPreview(null);
   };
   const activeBadge = active ? verdictBadge(active.verdict, units) : null;
   const length = profile.cumulative.at(-1) ?? 0;
