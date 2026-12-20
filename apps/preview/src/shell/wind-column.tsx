@@ -3,7 +3,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { register } from '../app/dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { controlsDisabled } from '../features/forecast/forecast-model';
-import { compactWindHeight, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
+import { compactWindHeight, isMslStopBelowGround, lowestAboveGroundMslStop, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
 import { WEATHER_CHANNELS } from '../layers/channels';
 import { isLiftLayer, liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
@@ -91,6 +91,9 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     if (now.windVisible) commands.setWind({ style: now.windStyle, visible: true, paused: now.windPaused, height: now.windHeight });
   };
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
+  const groundM = reference === 'msl' ? wind.groundM ?? null : null;
+  const isBelow = (stop: number) => isMslStopBelowGround(stop, groundM);
+  const lowestAbove = reference === 'msl' ? lowestAboveGroundMslStop(groundM) : undefined;
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
   const index = typeof height === 'number' ? Math.max(0, stops.findLastIndex(stop => stop <= height)) : -1;
   /** The height under the pointer: a rung, or past half a rung beyond the outer ones (over TOL or SFC), that end. */
@@ -99,7 +102,8 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     if (!held) return;
     // The rungs sit 8 px inside the track's ends (shell.css).
     const span = held.height - 16, pitch = span / (stops.length - 1), up = held.top + held.height - 8 - y;
-    const next: WindHeight = up >= span + pitch / 2 ? 'lift' : up < -pitch / 2 ? 'surface' : stops[Math.round(up / pitch)]!;
+    let next: WindHeight = up >= span + pitch / 2 ? 'lift' : up < -pitch / 2 ? 'surface' : stops[Math.round(up / pitch)]!;
+    if (typeof next === 'number' && isBelow(next)) next = lowestAbove ?? 'lift';
     if (next === held.at) return;
     held.at = next;
     set(next, true);
@@ -107,11 +111,24 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const ladder: readonly WindHeight[] = ['surface', ...stops, 'lift'];
   // A height from a link that is no stop of this ladder reads as the nearest rung below it.
   const place = Math.max(0, ladder.indexOf(height) >= 0 ? ladder.indexOf(height) : index + 1);
-  const step = (by: number) => { const next = ladder[Math.max(0, Math.min(ladder.length - 1, place + by))]; if (next !== undefined && next !== height) set(next); };
+  const step = (by: number) => {
+    if (Math.abs(by) > 1) {
+      const target = by > 0 ? 'lift' : 'surface';
+      if (target !== height) set(target);
+      return;
+    }
+    for (let i = place + by; i >= 0 && i < ladder.length; i += by) {
+      const candidate = ladder[i]!;
+      if (typeof candidate === 'number' && isBelow(candidate)) continue;
+      if (candidate !== height) set(candidate);
+      return;
+    }
+  };
   const unit = units === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
+  const undergroundNote = isBelow(stops[0]!) ? (lowestAbove === undefined ? 'Below terrain' : `${windStopLabel(lowestAbove, units)} ${unit}+`) : undefined;
   const channel = WEATHER_CHANNELS.wind;
   return (
     <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}
@@ -168,18 +185,23 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             // With the ladder in view the stub has no height: a key press on it opens nothing.
             onClick={event => { if (event.currentTarget.offsetHeight) setOpen(true); }} />
           <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
-            aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={place} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
+            aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={place} aria-valuetext={name}
+            aria-description={undergroundNote} aria-disabled={disabled || !wind.supported || undefined}
             onKeyDown={event => {
               const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : event.key === 'End' ? ladder.length : event.key === 'Home' ? -ladder.length : 0;
               if (!by || disabled) return;
               event.preventDefault(); event.stopPropagation(); step(by);
             }}>
             <i class="sh-wind-rail" aria-hidden="true" />
-            {stops.map((stop, rung) => (
-              <i key={stop} class="sh-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
-                {ticks.includes(rung) ? <span>{tick(stop)}</span> : null}
-              </i>
-            ))}
+            {stops.map((stop, rung) => {
+              const below = isBelow(stop);
+              return (
+                <i key={stop} class="sh-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} data-below={below ? '' : undefined}
+                  title={below ? 'Below terrain' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
+                  {ticks.includes(rung) ? <span>{tick(stop)}</span> : null}
+                </i>
+              );
+            })}
             {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
           </div>
           <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>

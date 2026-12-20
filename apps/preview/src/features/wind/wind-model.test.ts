@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
-import { compactWindHeight, parseWindPreferences, serializeWindPreferences, windLabelledTicks, windStopLabel, windStopsFor, windStopValue } from './wind-model';
+import { compactWindHeight, isMslStopBelowGround, lowestAboveGroundMslStop, parseWindPreferences, serializeWindPreferences, windLabelledTicks, windStopLabel, windStopsFor, windStopValue } from './wind-model';
 
 it('converts each sampled height to feet within its rounding step', () => {
   for (const metres of new Set([...WIND_HEIGHTS, ...WIND_MSL_HEIGHTS])) {
@@ -38,4 +38,22 @@ it('round-trips what it stores, and reads broken or foreign storage as nothing o
   expect(parseWindPreferences('{not json')).toBeNull();
   expect(parseWindPreferences(null)).toBeNull();
   expect(parseWindPreferences(JSON.stringify({ style: 'spirals', visible: 'yes', height: 'orbit' }))).toMatchObject({ style: undefined, visible: undefined, height: undefined });
+});
+
+it('identifies underground MSL stops and the lowest above-ground stop for terrain heights', () => {
+  const below = (groundM: number | null | undefined) => WIND_MSL_HEIGHTS.filter(stop => isMslStopBelowGround(stop, groundM));
+  expect(below(0)).toEqual([]);
+  expect(lowestAboveGroundMslStop(0)).toBe(100);
+  expect(below(1480)).toEqual([100, 250, 500, 750, 1000]);
+  expect(lowestAboveGroundMslStop(1480)).toBe(1500);
+  expect(below(1500)).toEqual([100, 250, 500, 750, 1000, 1500]);
+  expect(lowestAboveGroundMslStop(1500)).toBe(2000);
+  expect(below(2400)).toEqual([100, 250, 500, 750, 1000, 1500, 2000]);
+  expect(lowestAboveGroundMslStop(2400)).toBe(2500);
+  expect(below(5600)).toEqual([...WIND_MSL_HEIGHTS]);
+  expect(lowestAboveGroundMslStop(5600)).toBeUndefined();
+  for (const missing of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    expect(below(missing)).toEqual([]);
+    expect(lowestAboveGroundMslStop(missing)).toBe(100);
+  }
 });

@@ -83,6 +83,7 @@ interface WindView {
   readonly overview: boolean;
   readonly displayed: boolean;
   readonly supported: boolean;
+  readonly groundM?: number | null;
 }
 
 interface PointView {

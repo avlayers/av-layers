@@ -7,7 +7,7 @@ import type { WindHeight, WindStatus } from './wind-model';
 
 const keyOf = (height: WindHeight, ref: WindReference = 'agl') => typeof height === 'number' ? `${ref}:${height}` : String(height);
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', sampleStatus: 'valid' as 'valid' | 'no-lift' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<string>; heights: Set<string>; prepare: ReturnType<typeof vi.fn>; keepHeights: (heights: WindHeight[], ref?: WindReference) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; reference: WindReference; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', sampleStatus: 'valid' as 'valid' | 'no-lift' | 'unavailable', groundM: null as number | null, warmTerrainGate: null as Promise<void> | null, bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<string>; heights: Set<string>; prepare: ReturnType<typeof vi.fn>; keepHeights: (heights: WindHeight[], ref?: WindReference) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn>; warmTerrain: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; reference: WindReference; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
 
 vi.mock('@av/client/wind', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client/wind')>();
@@ -64,6 +64,8 @@ vi.mock('@av/client/wind', async importOriginal => {
       });
       readonly keepHeights = vi.fn<(heights: WindHeight[], ref?: WindReference) => void>();
       readonly warmHeight = vi.fn(async (height: WindHeight, signal: AbortSignal, reference: WindReference = 'agl') => { wind.warmed.push({ frame: this.frame, height, reference, signal }); await wind.gate; });
+      readonly groundAt = vi.fn(() => wind.groundM);
+      readonly warmTerrain = vi.fn(async () => { await wind.warmTerrainGate; });
     }
   };
 });
@@ -79,10 +81,10 @@ import { WindOverlay } from './wind-overlay';
 const opened: Array<{ destroy(): void }> = [];
 // Wi-Fi: the full horizon warms; off Wi-Fi is bounded by the frame intent (wind-session-workstream.test.ts).
 beforeEach(() => { vi.stubGlobal('navigator', { connection: { type: 'wifi' } }); });
-afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.useRealTimers(); });
+afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.groundM = null; wind.warmTerrainGate = null; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.useRealTimers(); });
 
 function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
-  wind.status = 'ready'; wind.sampleStatus = 'valid'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
+  wind.status = 'ready'; wind.sampleStatus = 'valid'; wind.groundM = null; wind.warmTerrainGate = null; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
     (build as { expiresAtMs: number }).expiresAtMs = Date.now() + 86_400_000;
@@ -98,7 +100,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   };
   const buildA = withWind('a'), buildB = withWind('b');
   const framesA = renderedFrames(buildA.manifest), framesB = renderedFrames(buildB.manifest);
-  const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [];
+  const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [], grounds: Array<number | null> = [], stepped: number[] = [];
   let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', reference: WindReference = 'agl', fixedHeight: number | undefined, failed = false, zoom = initialZoom;
   let shownHour: { build: typeof buildA; frame: string } | null = null;
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
@@ -112,7 +114,9 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
     field: overlay ?? { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
     publish: {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),
-      displayed: value => displayed.push(value), reservation: vi.fn(), pointWind
+      displayed: value => displayed.push(value), reservation: vi.fn(), pointWind,
+      groundM: value => grounds.push(value),
+      autoStep: next => { const previous = height; stepped.push(next); height = next; session.heightChanged(previous, 'msl'); }
     },
     state: () => ({ build, selectedFrame: frame, height, reference, fixedHeight, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
     shownHour: () => shownHour,
@@ -120,7 +124,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   });
   opened.push(session);
   return {
-    session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install, pointWind,
+    session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, grounds, stepped, clear, prepared, install, pointWind,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
     setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
     setHeight: (value: WindHeight) => { height = value; }, setReference: (value: WindReference) => { reference = value; }, setFixedHeight: (value: number | undefined) => { fixedHeight = value; },
@@ -788,5 +792,67 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(test.session.preparation.promised).toBe(1);
     expect(inflight.every(source => source.signal?.aborted)).toBe(true);
     for (const release of releases.values()) release();
+  });
+
+  it('publishes view-center ground height in MSL mode, auto-steps underground rungs, and keeps below-terrain above 5,500 m', async () => {
+    const test = harness();
+    test.setReference('msl');
+    test.setHeight(1000);
+    wind.groundM = 1480;
+    await ready(test);
+    expect(test.grounds.at(-1)).toBe(1480);
+    expect(test.stepped).toEqual([1500]);
+
+    // Pan settle into higher terrain auto-steps again.
+    wind.groundM = 2400;
+    test.session.update();
+    expect(test.grounds.at(-1)).toBe(2400);
+    expect(test.stepped).toEqual([1500, 2500]);
+
+    // Ground above every MSL rung keeps below-terrain without auto-stepping.
+    wind.groundM = 5600;
+    wind.sampleStatus = 'no-lift';
+    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
+    test.session.update();
+    await until(() => expect(test.statuses.at(-1)).toBe('below-terrain'));
+    expect(test.stepped).toEqual([1500, 2500]);
+
+    // Switching back to AGL clears groundM.
+    test.setReference('agl');
+    test.session.update();
+    expect(test.grounds.at(-1)).toBeNull();
+  });
+
+  it('samples antimeridian-crossing bounds near ±180° instead of 0°', async () => {
+    const test = harness();
+    test.setReference('msl');
+    test.setHeight(1500);
+    test.setBounds({ west: 179, east: -179, south: -17, north: -15 });
+    wind.groundM = 500;
+    await ready(test);
+    const source = wind.sources.find(s => s.frame === test.framesA[0]!.id)!;
+    const lastCall = source.groundAt.mock.calls.at(-1) as [number, number] | undefined;
+    expect(lastCall).toBeDefined();
+    expect(lastCall![0]).toBeCloseTo(-16, 4);
+    expect(Math.abs(lastCall![1])).toBeCloseTo(180, 4);
+  });
+
+  it('syncs groundM and auto-steps when warmTerrain resolves with higher terrain in MSL mode', async () => {
+    let release!: () => void;
+    wind.overview = true;
+    wind.warmTerrainGate = new Promise<void>(resolve => { release = resolve; });
+    const test = harness();
+    test.setReference('msl');
+    test.setHeight(1000);
+    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
+    wind.groundM = null;
+    await ready(test);
+    expect(test.grounds).toEqual([]);
+    expect(test.stepped).toEqual([]);
+
+    wind.groundM = 2200;
+    release();
+    await until(() => expect(test.grounds.at(-1)).toBe(2200));
+    expect(test.stepped).toEqual([2500]);
   });
 });

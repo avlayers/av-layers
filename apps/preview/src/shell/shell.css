@@ -146,6 +146,7 @@
   .sh-wind-rail { position: absolute; right: 8px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 8px; background: var(--av-text-muted); }
+  .sh-wind-rung[data-below] { opacity: .42; }
   .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-size: var(--av-type-1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
     position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;

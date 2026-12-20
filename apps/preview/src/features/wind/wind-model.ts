@@ -40,6 +40,15 @@ function snapWindHeight(value: unknown, reference: WindReference = 'agl'): numbe
     : undefined;
 }
 
+/** True when an MSL wind stop lies at or below `groundM` (m MSL). Absent or non-finite ground leaves every stop above ground. */
+export const isMslStopBelowGround = (stop: number, groundM: number | null | undefined): boolean =>
+  groundM != null && Number.isFinite(groundM) && stop <= groundM;
+
+/** Lowest MSL stop strictly above `groundM` (m MSL), or `undefined` when every stop lies at or below terrain. */
+export function lowestAboveGroundMslStop(groundM: number | null | undefined): number | undefined {
+  return WIND_MSL_HEIGHTS.find(stop => !isMslStopBelowGround(stop, groundM));
+}
+
 /**
  * Translates a numeric wind stop across `from -> to` using local `groundM` (m MSL) when available,
  * choosing the nearest MSL stop strictly above `groundM` so toggling `AGL -> MSL` over high terrain stays in open air.
