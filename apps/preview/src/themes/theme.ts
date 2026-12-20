@@ -69,10 +69,10 @@ export interface BasemapTokens {
   readonly baseHighlight: string;
   readonly baseAccent: string;
   readonly baseExaggeration: number;
-  readonly topShadow: string;
-  readonly topHighlight: string;
+  readonly topShadow: readonly [z12: string, z15: string];
+  readonly topHighlight: readonly [z12: string, z15: string];
   readonly topAccent: string;
-  readonly topExaggeration: number;
+  readonly topExaggeration: readonly [z12: number, z15: number];
   readonly roadMajor: string;
   readonly roadMinor: string;
   readonly roadCase: string;
