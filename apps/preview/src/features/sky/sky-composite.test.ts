@@ -527,26 +527,45 @@ describe('SkyComposite selection identity', () => {
   });
 });
 
-describe('SkyComposite rain warming', () => {
+describe('SkyComposite warming', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', () => {
+  it('resumes sky warming when the wheel returns before the next animation frame', () => {
+    vi.useFakeTimers();
+    const warm = vi.spyOn(sampler, 'warmHorizon');
+    const { sky } = create(), current = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    sky.select(current, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenCalledOnce();
+    sky.prepare(current, 'f8');
+    sky.prepare(current, 'f0');
+    // The Clock skips selection when the displayed hour never changed.
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenCalledTimes(2);
+    expect(warm).toHaveBeenLastCalledWith(current, 'f0', expect.anything(), expect.anything());
+  });
+
+  it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', async () => {
     vi.useFakeTimers();
     const warm = vi.spyOn(rain, 'warmHorizon'), pause = vi.spyOn(rain, 'pauseWarming');
+    const warmSky = vi.spyOn(sampler, 'warmHorizon'), pauseSky = vi.spyOn(sampler, 'pauseWarming');
     const { sky } = create({ rain: true }), b1 = build('b1');
     rain.cached.add('b1:f0');
     sky.select(b1, 'f0');
-    pause.mockClear();
+    pause.mockClear(); pauseSky.mockClear();
     sky.prepare(b1, 'f3');
-    vi.advanceTimersByTime(1_000);
-    // The shown hour's late paint or a pan re-arms its idle warm; it still leaves the prepared hour alone.
-    sky.select(b1, 'f0');
-    vi.advanceTimersByTime(1_000);
+    expect(pauseSky).toHaveBeenCalledWith('f3');
+    // A late paint of the shown hour leaves the prepared hour alone.
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warmSky).not.toHaveBeenCalled();
     expect(warm).toHaveBeenCalledOnce();
     expect(warm).toHaveBeenLastCalledWith(b1, 'f3', expect.anything(), ['f3']);
-    // Scrubbing back to the shown hour lets its walk run again.
-    sky.prepare(b1, 'f0'); sky.select(b1, 'f0');
+    // Reverse before f3 displays, with no further prepare.
+    sky.select(b1, 'f0');
     vi.advanceTimersByTime(1_000);
+    expect(warmSky).toHaveBeenCalledOnce();
     expect(warm).toHaveBeenLastCalledWith(b1, 'f0', expect.anything());
     sky.prepare(b1, 'f3');
     expect(pause).not.toHaveBeenCalled();

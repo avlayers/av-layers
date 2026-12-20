@@ -61,6 +61,7 @@ describe('SynopticSampler cloud cells', () => {
     expect(calls[1]!.layers).toEqual(['mslp-hpa']);
 
     // 4. The horizon warm batches several frames per request.
+    sampler.preferFrames(build.manifest.frames.map(frame => frame.id));
     sampler.warmHorizon(build, frame0, view, { needClouds: true, needMslp: false });
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(2));
     expect(calls[2]!.frames.length).toBeGreaterThanOrEqual(2);
@@ -195,6 +196,52 @@ describe('SynopticSampler warming', () => {
     expect(subject.findCached(hinted, 'f3', view, { needClouds: true })?.hasClouds).toBe(true);
   });
 
+  it('waits for the clock to settle instead of warming a stale or fallback horizon', () => {
+    const { calls, subject } = held();
+    subject.warmHorizon(hinted, 'f2', view, { needClouds: true });
+    subject.preferFrames(['f0', 'f1']);
+    expect(calls).toHaveLength(0);
+    subject.preferFrames(['f2', 'f3']);
+    expect(calls.map(c => c.frames)).toEqual([['f3']]);
+    subject.preferFrames([]);
+    expect(calls[0]!.signal.aborted).toBe(true);
+  });
+
+  it('holds nearby reads while stepping and aborts them immediately on a jump outside the window', async () => {
+    const { calls, subject } = held();
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    subject.pauseWarming('f1');
+    calls[0]!.resolve();
+    await tick();
+    expect(calls.map(c => c.signal.aborted)).toEqual([false, false, false]);
+    subject.pauseWarming('f5');
+    expect(calls.map(c => c.signal.aborted)).toEqual([false, true, true]);
+  });
+
+  it('drops obsolete batches, keeps overlap and lets only the new plan refill on reversal', async () => {
+    const { calls, subject } = held();
+    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4']);
+    subject.warmHorizon(paired, 'f0', view, { needClouds: true });
+    const load = subject.load(paired, 'f1', view, { needClouds: true });
+    subject.preferFrames(['f1', 'f2', 'f0']);
+    subject.warmHorizon(paired, 'f1', view, { needClouds: true });
+    expect(calls.map(c => c.frames)).toEqual([['f1', 'f2'], ['f3', 'f4'], ['f1'], ['f0']]);
+    expect(calls.map(c => c.signal.aborted)).toEqual([false, true, false, false]);
+    subject.preferFrames(['f0', 'f3', 'f4']);
+    subject.warmHorizon(paired, 'f0', view, { needClouds: true });
+    expect(calls.at(-1)!.frames).toEqual(['f3', 'f4']);
+    for (const call of calls.slice(0, 4)) call.resolve();
+    expect((await load)?.hasClouds).toBe(true);
+    await tick();
+    expect(subject.findCached(paired, 'f3', view)).toBeNull();
+    expect(calls).toHaveLength(5);
+    calls[4]!.resolve();
+    await tick();
+    expect(subject.findCached(paired, 'f3', view)?.hasClouds).toBe(true);
+  });
+
   it('counts requests, not hours, against the limit', async () => {
     const { calls, subject } = held();
     const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
@@ -216,6 +263,7 @@ describe('SynopticSampler warming', () => {
 
   it('drops warming in flight when paused, for a moved view or a new build', async () => {
     const { calls, subject } = held();
+    subject.preferFrames(['f0', 'f1']);
     subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
     await tick();
     subject.pauseWarming();

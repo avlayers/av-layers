@@ -8,7 +8,7 @@ import type { WindHeight } from './wind-model';
 interface Request { frame: string; bounds: [number, number, number, number]; core?: number[]; finerThan?: number; signal: AbortSignal; startedAt: number }
 interface Source {
   frame: string; disposed: number; prepared: Set<string | number>; fetchImpl: typeof fetch; settled: boolean;
-  requests: Request[]; readonly request: Request | undefined; numeric: number;
+  admitted?: Request['bounds']; requests: Request[]; readonly request: Request | undefined; numeric: number;
   resolve: ((status: 'ready' | 'unavailable') => void) | null; reject: ((error: Error) => void) | null;
   promote: () => void; setPriority: (priority: 'foreground' | 'background') => void;
   fields: Set<string | number>; fieldBuilds: number; memoryCalls: number;
@@ -324,6 +324,93 @@ it('off Wi-Fi warms only the frame intent, and the hour shown until one arrives'
   for (const source of wind.sources) if (!source.settled) source.resolve?.('ready');
   await run(5_000);
   expect(new Set(wind.sources.map(source => source.frame))).toEqual(new Set(f.frames.slice(0, 3)));
+});
+
+it('paces one background hour off Wi-Fi and promotes it on selection without restarting it', async () => {
+  vi.stubGlobal('navigator', {});
+  wind.deferred = true;
+  const f = harness();
+  f.session.preferFrames(f.frames);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  expect(wind.sources.map(source => source.frame)).toEqual(f.frames.slice(0, 2));
+  const next = wind.sources[1]!;
+  f.state.selectedFrame = next.frame;
+  f.session.update();
+  expect(next.promote).toHaveBeenCalled();
+  expect(next.request!.signal.aborted).toBe(false);
+  expect(loads(next.frame)).toBe(1);
+  next.resolve!('ready');
+  await run(100);
+  expect(f.session.current?.frame).toBe(next.frame);
+});
+
+it.each([true, false])('frees the background slot on a round trip when the selected hour loads before rest=%s', async beforeRest => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
+  wind.deferred = true;
+  const f = harness(), hours = f.frames.slice(3);
+  f.state.selectedFrame = hours[0]!;
+  f.session.preferFrames(hours, 3);
+  f.session.update();
+  f.state.selectedFrame = f.frames[0]!;
+  f.session.update();
+  const abandoned = wind.sources[1]!;
+  f.state.selectedFrame = hours[0]!;
+  f.session.update();
+  if (beforeRest) { wind.sources[0]!.resolve!('ready'); await run(100); }
+  f.session.preferFrames(hours, 3);
+  if (!beforeRest) wind.sources[0]!.resolve!('ready');
+  await run(100);
+  expect(abandoned.request!.signal.aborted).toBe(true);
+  expect(loads(hours[0]!)).toBe(1);
+  expect(loads(hours[1]!)).toBe(1);
+});
+
+it('counts a loading retry against the single background slot on return', async () => {
+  vi.stubGlobal('navigator', {});
+  wind.deferred = true;
+  const f = harness(), current = f.frames[0]!, next = f.frames[1]!, previous = f.frames[2]!;
+  f.session.preferFrames([current, next, previous]);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  wind.sources[1]!.resolve!('unavailable');
+  await run(30_001);
+  const stalled = wind.sources[2]!;
+  expect(stalled.frame).toBe(previous);
+  f.state.selectedFrame = next;
+  f.session.update();
+  const retry = wind.sources[3]!;
+  expect(retry.frame).toBe(next);
+  f.state.selectedFrame = current;
+  f.session.update();
+  f.session.preferFrames([current, next, previous]);
+  expect(retry.request!.signal.aborted).toBe(false);
+  expect(stalled.request!.signal.aborted).toBe(true);
+});
+
+it('skips a narrow plan and prunes the next wind load only when the Clock settles off Wi-Fi', async () => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
+  wind.deferred = true;
+  const f = harness();
+  f.session.preferFrames(f.frames);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(100);
+  const narrow = wind.sources[1]!;
+  narrow.admitted = [0, 0, 1, 1];
+  narrow.resolve!('ready');
+  await run(100);
+  expect(wind.sources.map(source => source.frame)).toEqual(f.frames.slice(0, 3));
+  f.state.selectedFrame = f.frames.at(-1)!;
+  f.session.update();
+  const loading = wind.sources[2]!.request!.signal;
+  expect(loading.aborted).toBe(false);
+  expect(wind.sources.at(-1)!.frame).toBe(f.state.selectedFrame);
+  f.session.preferFrames([f.state.selectedFrame, f.frames.at(-2)!]);
+  expect(loading.aborted).toBe(true);
+  expect(wind.sources.at(-1)!.request!.signal.aborted).toBe(false);
 });
 
 it('passes the actual camera as core before the optional pan halo', () => {
