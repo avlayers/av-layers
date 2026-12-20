@@ -755,6 +755,19 @@ it('consumes discovery only when its exact run matches the briefing', async () =
 });
 
 describe('staged model switches', () => {
+  it('keeps a switch to Auto when the pinned run expires during discovery', async () => {
+    const test = harness(), next = test.builds[1]!;
+    test.setRun(test.builds[0]!.manifest.buildId);
+    await test.session.load('gfs');
+    mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0]! });
+    const switching = test.session.load('auto', undefined, true);
+    test.session.expire();
+    expect(await switching).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().requestedRun).toBeNull();
+    test.session.dispose();
+  });
+
   it('preserves the committed build, label, and frame when switching to an unavailable model fails offline or on a weak link', async () => {
     const { ApiError } = await import('@av/client');
     const test = harness();

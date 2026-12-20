@@ -254,7 +254,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    autoAbort?.abort(); dropCatalog(); handedLatest = null;
+    dropCatalog(); handedLatest = null;
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
