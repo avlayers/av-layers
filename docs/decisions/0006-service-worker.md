@@ -60,10 +60,10 @@ patched `minimatch` override.
 
 ### Kill switch and boundaries
 
-- Setting `/sw-off.json` to `{"off": true}` makes the worker (checked 2 s after
-  load) and page (checked before downloads/refreshes) delete packs, clear
-  caches/IndexedDB, and unregister. A broken worker can be replaced by deploying
-  an unregistering `sw.js`.
+- The worker checks `/sw-off.json` as the navigation response settles. On
+  `{"off": true}` it waits 2 s for navigation to commit, deletes packs, clears
+  caches and IndexedDB, then unregisters. The page checks before downloads and
+  refreshes. A broken worker can be replaced by deploying an unregistering `sw.js`.
 - Only `apps/preview/src/sw` and `apps/preview/src/features/packs` may access
   `caches`, `indexedDB`, or `navigator.serviceWorker` (enforced by `pnpm lint`).
 

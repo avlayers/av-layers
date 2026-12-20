@@ -45,6 +45,8 @@ async function killSwitch(): Promise<void> {
   try {
     const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
     if (body.off !== true) return;
+    // Unregister only after the navigation commits. A healthy check must release a waiting worker.
+    await new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS));
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
@@ -113,16 +115,14 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.mode === 'navigate') {
-    const wait = () => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)).then(killSwitch);
     const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
     if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
-      event.waitUntil(wait());
+      event.waitUntil(killSwitch());
       return;
     }
     const page = launch ? launchPage(request) : shell(request);
     event.respondWith(page);
-    // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
-    event.waitUntil(page.then(wait, wait));
+    event.waitUntil(page.then(killSwitch, killSwitch));
   } else if (getCacheKeyForURL(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
   }

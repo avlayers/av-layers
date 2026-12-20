@@ -240,13 +240,9 @@ describe('service worker shell() precache-first', () => {
     const onlineHtml = await (await onlineNav.response!).text();
     expect(onlineHtml).toBe(OLD_SHELL);
     expect(onlineHtml).not.toContain(NEW_CHUNK);
-    // Network was not called for the navigation document itself.
-    expect(harness.fetchSpy).not.toHaveBeenCalled();
-
-    // killSwitch() still fires via event.waitUntil after KILL_DELAY_MS on a precache hit.
-    await vi.advanceTimersByTimeAsync(2_000);
+    // A healthy navigation releases a waiting worker without the shutdown delay.
+    expect(harness.fetchSpy).toHaveBeenCalledExactlyOnceWith('/sw-off.json', { cache: 'no-store' });
     await Promise.all(onlineNav.waitUntil);
-    expect(harness.fetchSpy).toHaveBeenCalledWith('/sw-off.json', { cache: 'no-store' });
 
     // 2. Cold offline restart after disconnect: network fails, active SW still serves matched precache shell + chunk.
     offline = true;
@@ -273,7 +269,10 @@ describe('service worker shell() precache-first', () => {
     const nav = harness.dispatchFetch(navigateRequest('/'));
     expect(await (await nav.response!).text()).toBe(OLD_SHELL);
 
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(harness.unregisterSpy).not.toHaveBeenCalled();
+    expect(harness.deletedCaches).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
     await Promise.all(nav.waitUntil);
 
     expect(harness.unregisterSpy).toHaveBeenCalledOnce();
@@ -326,7 +325,7 @@ describe('service worker shell() precache-first', () => {
 
     const nav = harness.dispatchFetch(navigateRequest('/'));
     expect(await (await nav.response!).text()).toBe(NEW_SHELL);
-    expect(harness.fetchSpy).toHaveBeenCalledTimes(1);
+    expect(harness.fetchSpy).toHaveBeenCalledTimes(2);
     // Network fallback does not overwrite precache.
     expect(precacheStore.has('/index.html')).toBe(false);
 
