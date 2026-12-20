@@ -28,12 +28,13 @@ it("requests the descriptor of the hour a model link opens on, for latest and ru
   }
 });
 
-it('requests no descriptor for Auto or under Save-Data', async () => {
+it('waits for the Auto probe and skips prefetch under Save-Data', async () => {
   const auto = setup();
-  startDiscovery(auto.services, 'auto');
+  expect(startDiscovery(auto.services, 'auto').prepare).toBeTypeOf('function');
   expect(await auto.settled()).toEqual([]);
   vi.stubGlobal('navigator', { connection: { saveData: true } });
   const saving = setup();
+  expect(startDiscovery(saving.services, 'auto').prepare).toBeUndefined();
   startDiscovery(saving.services, saving.build.manifest.model);
   expect(await saving.settled()).toEqual([]);
 });

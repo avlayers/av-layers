@@ -13,6 +13,8 @@ export interface DiscoveryHandoff {
   result: Promise<PinnedBuild | CatalogModelEntry[]>;
   run?: string;
   latest?: { model: ModelId; result: Promise<PinnedBuild> };
+  /** Overlap the first Auto coverage probe with its frame descriptor. */
+  prepare?: (build: PinnedBuild, frame: string, signal: AbortSignal) => Promise<void>;
   controller: AbortController;
 }
 
@@ -31,5 +33,8 @@ export function startDiscovery(services: Services, model: ModelId | 'auto', auto
     const frame = committedFrame(build, time, Date.now()).id;
     if (frame) return prefetchWindFrame(services.mapSource, build, frame, signal);
   }, () => undefined);
-  return { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
+  const handoff: DiscoveryHandoff = { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
+  if (auto && !constrainedNetwork()) handoff.prepare = (build, frame, probe) =>
+    prefetchWindFrame(services.mapSource, build, frame, AbortSignal.any([signal, probe]));
+  return handoff;
 }

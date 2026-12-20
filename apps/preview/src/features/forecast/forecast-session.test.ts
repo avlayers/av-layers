@@ -613,6 +613,26 @@ describe('discovery handoff cancellation', () => {
     expect(test.latest).not.toHaveBeenCalled();
   });
 
+  it.each(['winner', 'loser', 'device'])('prepares a single descriptor during the initial Auto probe (%s)', async outcome => {
+    const controller = new AbortController(), prepare = vi.fn(async () => {});
+    const test = harness({ model: 'auto', result: Promise.resolve([]), controller, prepare });
+    const candidate = { ...test.builds[0]!, fromDevice: outcome === 'device' };
+    const frame = renderedFrames(candidate.manifest)[0]!;
+    mocks.resolveAutoBuild.mockImplementationOnce(async (api: ApiClient) => {
+      await api.catalog();
+      for (const layer of ['precip-rate', 'usable-lift-agl'] as const) {
+        const loading = api.sample(candidate, { lat: 40, lon: -100, frames: [frame.id], layers: [layer] });
+        if (outcome !== 'device') expect(prepare).toHaveBeenCalledExactlyOnceWith(candidate, frame.id, expect.any(AbortSignal));
+        await loading;
+      }
+      return { build: outcome === 'loser' ? test.builds[1]! : candidate, frame };
+    });
+    await test.session.load('auto');
+    expect(test.session.build).toBeTruthy();
+    expect(prepare).toHaveBeenCalledTimes(outcome === 'device' ? 0 : 1);
+    expect(controller.signal.aborted).toBe(outcome === 'loser');
+  });
+
   it('fetches normally when the handed latest build fails', async () => {
     const result = Promise.reject(new Error('offline')); result.catch(() => undefined);
     const test = harness({ model: 'auto', result: Promise.resolve([]), latest: { model: 'gfs', result }, controller: new AbortController() });
