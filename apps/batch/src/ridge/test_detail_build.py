@@ -66,6 +66,13 @@ class PublisherTest(unittest.TestCase):
         publisher.main(["manifest", "--inventory", str(self.inventory), "--stats", str(self.path),
                         "--out", str(self.out)])
 
+    def test_high_latitude_memory_per_worker(self):
+        for gib, slots in ((4, 1), (8, 2), (16, 4), (32, 4)):
+            self.assertEqual(publisher._processes(4, gib << 30), slots)
+        self.assertEqual(publisher._processes(1, 16 << 30), 1)
+        with self.assertRaises(RuntimeError):
+            publisher._processes(4, 3 << 30)
+
     def test_exact_pins_and_scope(self):
         self.fetch.assert_called_once_with("production", publisher.BASE)
         self.source.assert_called_once_with(1)

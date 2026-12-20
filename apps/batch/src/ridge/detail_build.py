@@ -158,6 +158,14 @@ def _build_block(block, out):
     return stored, omitted, os.getpid(), metrics
 
 
+def _processes(limit, memory):
+    # A full-cache 70° window peaked at 2.33 GB. Leave 1 GiB for the host and coordinator.
+    slots = (memory - (1 << 30)) // (3 << 30)
+    if slots < 1:
+        raise RuntimeError("Insufficient memory for Ridge detail")
+    return min(limit, slots)
+
+
 def shard(args):
     inv = json.loads(args.inventory.read_bytes())
     if args.shards != inv["shards"] or not 0 <= args.shard < args.shards:
@@ -166,7 +174,9 @@ def shard(args):
     start = time.perf_counter()
     args.out.mkdir(parents=True)
     stored, omitted, workers = [], [], {}
-    pool = ProcessPoolExecutor(args.processes, initializer=_start)
+    memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    processes = _processes(args.processes, memory)
+    pool = ProcessPoolExecutor(processes, initializer=_start)
     try:
         for files, missing, pid, metrics in pool.map(_build_block, blocks, [args.out] * len(blocks)):
             stored.extend(files)
@@ -176,7 +186,8 @@ def shard(args):
         pool.shutdown(cancel_futures=True)
     stats = {"build": inv["build"], "shard": args.shard, "shards": args.shards, "workers": workers,
              "seconds": round(time.perf_counter() - start, 2),
-             "rss_bound_bytes": _rss() + sum(w["max_rss_bytes"] for w in workers.values())}
+             "processes": processes, "host_bytes": memory,
+             "rss_bound_bytes": _rss() + processes * max(w["max_rss_bytes"] for w in workers.values())}
     print(json.dumps(stats))
     (args.out / f"shard-{args.shard}.json").write_text(json.dumps({**stats, "stored": stored, "omitted": omitted}))
 

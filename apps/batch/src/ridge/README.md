@@ -52,7 +52,9 @@ the format across languages.
    from main with `ridge-v3`, `staging`, `fixtures`. Check the staged manifest
    and sample tile reads alongside the production parent.
 2. Check coverage, slowest shard, RSS, range reads, CPU, uploaded bytes and
-   storage for retained releases against the approved budget. Pass the staged
+   storage for retained releases against the approved budget. Compare the
+   coordinator plus one peak polar window per worker with runner memory.
+   Include R2 writes, verification reads and runner egress. Pass the staged
    id as `approved_fixture` with `production`, `global`.
 3. Check the production manifest digest, stored mask and sample tiles through
    the API before pinning the release. Revert the preview pin to roll back.
