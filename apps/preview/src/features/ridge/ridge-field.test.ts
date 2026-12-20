@@ -761,6 +761,28 @@ it('shows the selected map before detail, then warms hours and remembers the ref
   expect(t.onPoint).toHaveBeenLastCalledWith(null);
 });
 
+it('reserves the detail index once and keeps the replacement image clear of new terrain', async () => {
+  const t = harness({ zoom: 11, fetchTerrain: async () => new Response() });
+  await tick(); const { width, height } = baseWithDetail(t); await tick();
+  const size = width * height, index = 1 << 20;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - t.budget.used - size - index + 1)!;
+  t.fire('idle'); await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.request).toHaveBeenCalledOnce();
+  held.resize(held.bytes - 1);
+  t.fire('movestart'); t.fire('idle'); await tick();
+  expect(t.jobs[1]).toMatchObject({ detail: true, spare: 0 });
+  expect(t.budget.snapshot()['ridge-terrain']).toBe(index);
+  t.receive({ id: t.jobs[1]!.id, read: '11/200/736', detail: true });
+  await tick();
+  expect(t.sent.at(-1)?.keep).toBe(0);
+  t.finish(t.jobs[1], false, true, { detail: true });
+  await tick();
+  expect(t.uploads).toHaveLength(2);
+  t.stop(); held.release();
+  expect(t.budget.used).toBe(0);
+});
+
 it('aborts detail when dragging and resumes the same crop on release without reloading weather', async () => {
   const t = harness({ zoom: 11, fetchTerrain: async () => new Response() });
   await tick(); const base = baseWithDetail(t); await tick(); t.fire('idle'); await tick();

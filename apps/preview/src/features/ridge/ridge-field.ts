@@ -148,17 +148,18 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   const defer = () => { presented.value = false; };
   const settle = () => { crop.value = viewport(map, crop.peek()); };
   const idle = () => { trace.idle(); presented.value = true; };
-  let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null;
+  let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null, index: PreparationLease | null = null;
   // Charge the worker for up to 64 decoded tiles. Each slot holds two byte planes and two float planes.
   const slotBytes = TILE_PX ** 2 * 2 + 4 * (128 ** 2 + 32 ** 2);
   const spareBytes = () => preparationBudget.backgroundLimit - preparationBudget.used;
-  const capacity = () => {
-    terrain ??= preparationBudget.reserve('ridge-terrain', 0, 'background');
+  const reserve = (bytes: number) => preparationBudget.reserve('ridge-terrain', bytes, 'background');
+  const capacity = (hold: number) => {
+    terrain ??= reserve(0);
     if (!terrain) return 0;
-    if (terrain.bytes < RIDGE_MAX_TILES * slotBytes) terrain.resize(terrain.bytes + slotBytes);
+    if (terrain.bytes < RIDGE_MAX_TILES * slotBytes && spareBytes() >= hold + slotBytes) terrain.resize(terrain.bytes + slotBytes);
     return terrain.bytes / slotBytes;
   };
-  const endWorker = () => { worker?.terminate(); worker = undefined; terrain?.release(); terrain = null; };
+  const endWorker = () => { worker?.terminate(); worker = undefined; terrain?.release(); index?.release(); terrain = index = null; };
   const paint = async (build: PinnedBuild, frame: string, view: Crop, priority: RequestPriority, parent: AbortSignal, detail?: boolean, refine?: RidgeJob['tiles']) => {
     const signal = timeout(parent, 20_000);
     // A stalled neighbour must leave time to draw the tiles that arrived.
@@ -187,7 +188,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           if (!path) return resolve(data);
           const bytes = await (path === 'manifest' && manifest ? manifest : read(path, data.detail));
           if (signal.aborted || worker !== target) return;
-          const keep = bytes && path !== 'manifest' ? capacity() : undefined;
+          const keep = bytes && path !== 'manifest' ? capacity(detail ? width * height : 0) : undefined;
           target.postMessage({ id, path, bytes, keep } satisfies RidgeBytes, bytes ? [bytes] : []);
         };
         const sampleIndex = indexAt(view, point.value);
@@ -330,17 +331,16 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     });
     const stopPoint = followPoint(build, view, current);
     const warm = effect(() => {
-      const selected = shown.value;
+      const selected = shown.value, frames = preferred.value ? options.preferred.peek() : [];
       if (!selected || sampling.value || constrainedNetwork() || expired()) return;
       const base = cache.get(selected);
       if (!base?.terrainReady) return;
-      const refine = base.refine && online.value && !build.fromDevice && spareBytes() >= size;
+      const refine = base.refine && online.value && !build.fromDevice;
       if (refine && !presented.value) return;
-      const frames = preferred.value ? options.preferred.peek() : [];
       const abort = new AbortController(), { signal } = abort;
       let i = 1;
       void (async () => {
-        if (refine) {
+        if (refine && spareBytes() >= size + (index ? 0 : 1 << 20) && (index ??= reserve(1 << 20))) {
           const result = await paint(build, selected, view, 'background', signal, true, base.refine);
           if (signal.aborted || expired()) return;
           base.refine = undefined;
