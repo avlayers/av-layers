@@ -380,8 +380,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
         )}
         <div class="point-actions">
           {open && place && !canRename && launchHref && (
-            <a class="point-action point-launch-page" href={actionsOff ? undefined : launchHref} aria-disabled={actionsOff ? 'true' : undefined}
-              aria-label={`Launch page for ${place}`} title={actionsOff ?? undefined}>Launch page</a>
+            <a class="point-action point-launch-page" href={actionsOff ? undefined : launchHref}
+              role={actionsOff ? 'link' : undefined} tabIndex={actionsOff ? 0 : undefined}
+              aria-disabled={actionsOff ? 'true' : undefined} aria-label={`Launch page for ${place}`}
+              title={actionsOff ?? undefined} onClick={actionsOff ? event => event.preventDefault() : undefined}>Launch page</a>
           )}
           {POINT_ACTIONS.filter(action => !action.inMenu && !action.icon).map(actionButton)}
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>

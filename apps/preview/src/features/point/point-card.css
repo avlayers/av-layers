@@ -355,8 +355,9 @@
   }
   /* On wider phones put the two chart icons beside the text actions to keep the dock clear. */
   @media (max-width: 760px) and (not ((max-width: 400px) or (max-height: 420px))) {
-    .point-launch-page + .point-action::before { inset: -2px 0 -9px; }
+    .point-launch-page + .point-action::before { inset: -2px 0 -16px; }
     .point-launch-page ~ .point-action-icons { grid-area: 1 / 2 / 3; grid-template-columns: 44px; }
+    .point-launch-page ~ .point-action-icons > :first-child::before { inset: -5px -2px -2px; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
