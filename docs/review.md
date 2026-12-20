@@ -142,6 +142,8 @@ constraints](pilots.md#cross-cutting-constraints).
 - **Starts from:** Does the change reuse the existing pattern for its job and
   keep one hierarchy per view? Does it hold in every light condition, screen size, unit
   system, and input method, without colour, and for assistive technology?
+  Can one finger start on a label or icon, drag across several values and
+  reverse direction without lifting?
 - **Blocks:** a one-off where a pattern exists; words where a visual form
   works; lost contrast, touch size, or shape redundancy; no before and after
   pictures.
