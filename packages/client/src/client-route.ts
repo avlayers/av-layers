@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, checkedHour, type Advisory, type Hazard } from './client-assessment.ts';
+import { assessHour, completeHourChecks, type Advisory, type Hazard } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -81,7 +81,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const trailingChecksIncomplete = unresolved
     || (build?.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum' && missing(hour.gust.state))
     || (build?.manifest.descriptors.layers['precip-rate']?.timeSupport === 'interval-mean' && missing(hour.rain.state));
-  const hazardChecksIncomplete = unresolved || (hazard === null ? checkedHour(hour) !== 'clear' : hour.missing.includes('wind-profile'));
+  const hazardChecksIncomplete = hazard !== 'hazard-data-missing' && !completeHourChecks(hour);
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');

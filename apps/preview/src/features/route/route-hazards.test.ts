@@ -66,11 +66,13 @@ describe('route-hazards (#863)', () => {
     const length = cumulative.at(-1)!, speed = 20 / 3.6;
     const line = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500] };
     const plan = planFlight(build, route, routeFrames, cycleMs + 13 * HOUR + minute * 60_000, speed);
+    const clearLayers = {
+      'usable-lift-msl': 2500, 'usable-lift-agl': 2000, 'thermal-velocity': 3, 'storm-level': 0,
+      'bl-mean-wind-u': 0, 'bl-mean-wind-v': 0, 'precip-rate': 0
+    };
     const at = (factor: 'climb' | 'wind-low' | 'rain', checks = 0) => routeSampleValues(starHour(
-      factor === 'climb' ? 2 : 'hazard', factor, factor === 'rain' ? STAR_FLAG_WET : 0, {
-        'usable-lift-msl': 2500, 'usable-lift-agl': 2000, 'thermal-velocity': 3, 'storm-level': 0,
-        'bl-mean-wind-u': 0, 'bl-mean-wind-v': 0, 'precip-rate': factor === 'rain' ? 2 : 0
-      }, checks), build);
+      factor === 'climb' ? 2 : 'hazard', factor, factor === 'rain' ? STAR_FLAG_WET : 0,
+      { ...clearLayers, 'precip-rate': factor === 'rain' ? 2 : 0 }, checks), build);
     const clear = at('climb');
     const check = async (current: RouteSampleValues, next: RouteSampleValues, crossed = current) => {
       const forecast = new RouteForecast({ routePack: vi.fn() });
@@ -80,6 +82,15 @@ describe('route-hazards (#863)', () => {
       const columns = applyHazardSpans(flight.samples, flight.values, length, flight.hazardSpans);
       return { ...flightScore(line, flight, speed), columns: [...new Set(columns.map(v => v?.hazard))] };
     };
+    // Dropping an expired warning must preserve the missing snapshot checks.
+    for (const value of [
+      routeSampleValues(starHour('hazard', 'gusts', 0, { ...clearLayers, 'storm-level': null }, STAR_CHECK_GUSTS), build),
+      routeSampleValues(starHour(2, null, 0, { ...clearLayers, 'precip-rate': 2 }), build)
+    ]) {
+      const result = await check(value, clear);
+      if (minute === 0) expect(result.shown.kind).toBe('hazard');
+      else expect(result).toMatchObject({ shown: { kind: 'unchecked' }, chip: { condition: 'none', hazard: false } });
+    }
     const combined = at('wind-low', STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS);
     expect(await check(clear, combined)).toMatchObject({
       shown: { kind: 'hazard', factor: 'gusts' }, chip: { condition: 'hazard', hazard: true }, columns: ['gusts']

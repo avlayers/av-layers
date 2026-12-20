@@ -172,14 +172,19 @@ export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 1 | 2 | 
   return storm?.id === 'storm' ? storm.level : null;
 };
 
-/** A verified clear hour includes every weather check, even at night and at zero stars. */
-export function checkedHour(a: HourAssessment): 'warning' | 'clear' | 'unknown' {
-  if (a.status === 'hazard' || a.hazards.length) return 'warning';
+/** A route may drop a trailing warning after its interval ends. The snapshot still needs every check. */
+export function completeHourChecks(a: HourAssessment): boolean {
   const certified = a.hazardInputs === 'read';
   const rawOk = a.hazardInputs !== 'missing'
     && (a.gust.state === 'value' || (certified && a.gust.state === 'unread'))
     && (a.rain.state === 'value' || (certified && a.rain.state === 'unread'))
     && (a.cape.state === 'value' || (certified && a.cape.state === 'unread'));
-  return a.status === 'valid' && a.factor && a.factor !== 'hazard-data-missing' && !a.missing.length &&
-    a.windChecks === 'read' && rawOk && a.stormLevel.kind === 'level' ? 'clear' : 'unknown';
+  return a.status !== 'unavailable' && a.factor !== null && a.factor !== 'hazard-data-missing' && !a.missing.length &&
+    a.windChecks === 'read' && rawOk && a.stormLevel.kind === 'level';
+}
+
+/** A verified clear hour includes every weather check, even at night and at zero stars. */
+export function checkedHour(a: HourAssessment): 'warning' | 'clear' | 'unknown' {
+  if (a.status === 'hazard' || a.hazards.length) return 'warning';
+  return completeHourChecks(a) ? 'clear' : 'unknown';
 }
