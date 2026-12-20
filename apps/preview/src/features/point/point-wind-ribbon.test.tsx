@@ -167,6 +167,32 @@ describe('PointCard + PointWindRibbon', () => {
     }
   });
 
+  it('keeps the launch above model ground when site terrain and the map DEM are missing', () => {
+    const w = makeHourlyWorld(true);
+    const series = w.store.view.point.value.series!;
+    const frames = series.frames.map(frame => {
+      const profile = frame.profile!;
+      const levels = profile.levels.map(level => level.heightM === 1900 ? { ...level, heightM: 1650 } : level);
+      return { ...frame, profile: { ...profile, modelTerrainM: 500, levels } };
+    });
+    w.store.writer.intent({ reference: 'msl', windHeight: 750 });
+    w.store.writer.point({
+      site: { lat: 40, lon: -105, altitude: 900, wind: 2 }, elevationM: 500,
+      series: { ...series, siteTerrain: null, frames }
+    });
+    for (const elevationModel of [true, false, true]) {
+      w.store.writer.point({ elevationModel });
+      render(<>
+        <PointCard store={w.store} commands={w.as} ribbonMounted />
+        <PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />
+      </>, host);
+      expect(host.querySelector('.pw-sky .pw-val')!.getAttribute('data-status')).toBe(elevationModel ? 'below-terrain' : 'valid');
+      expect(host.querySelector('[data-wind-rung="750"]')!.hasAttribute('data-below')).toBe(elevationModel);
+      expect(host.querySelector('.pw-val[data-row="sfc"]')!.hasAttribute('data-hazard')).toBe(elevationModel);
+      expect(host.querySelector('#point-ambient-sfc stop')!.getAttribute('stop-color') === 'var(--av-hazard)').toBe(elevationModel);
+    }
+  });
+
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
     const w = makeHourlyWorld();
     const show = () => render(<>
