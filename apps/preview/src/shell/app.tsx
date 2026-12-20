@@ -227,10 +227,13 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
       <PointPanel store={store} commands={commands} />
       <div class="sh-place-bar" ref={bar} hidden={!point.expanded}>
         <button type="button" class="sh-quick-btn" aria-pressed={quickWind} aria-label="Hourly wind" title="Hourly wind"
-          onPointerEnter={event => {
-            if (event.pointerType === 'mouse') { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setQuickWind(true), HOVER_PEEK_MS); }
+          // Releasing chart capture over this button also fires pointerenter.
+          onPointerMove={event => {
+            if (event.pointerType === 'mouse' && !event.buttons && !quickWind) {
+              hoverTimer.current ??= setTimeout(() => setQuickWind(true), HOVER_PEEK_MS);
+            }
           }}
-          onPointerLeave={event => { if (event.pointerType === 'mouse') clearTimeout(hoverTimer.current); }}
+          onPointerLeave={() => { clearTimeout(hoverTimer.current); hoverTimer.current = undefined; }}
           onClick={() => { if (performance.now() - quickClosedAt.current < 250) return; setQuickWind(on => !on); }}>
           <Glyph id="wind" width={15} height={15} />
         </button>

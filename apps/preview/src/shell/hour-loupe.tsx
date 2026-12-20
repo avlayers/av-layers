@@ -7,13 +7,10 @@ import type { PreviewStore } from '../stores/app-store';
 import { STRIP_LINGER_MS } from './gesture-tokens';
 import './hour-loupe.css';
 
-/**
- * Big Hour Glance Loupe (#1021): appears above the thumb during Clock / Ribbon / Windgram scrubbing
- * with launch wind, gust, direction arrow, and sky/precip icon, then lingers 450 ms on lift.
- */
+/** Surface conditions while scrubbing the clock or hourly wind strip. */
 export function HourLoupe({ store }: { readonly store: PreviewStore }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
-  const [source, setSource] = useState<'clock' | 'ribbon' | 'chart' | null>(null);
+  const [source, setSource] = useState<'clock' | 'ribbon' | null>(null);
   const [closing, setClosing] = useState(false);
   const activePointer = useRef<number | null>(null);
   const lingerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -27,12 +24,9 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
       if (!event.isPrimary) return;
       const target = event.target instanceof Element ? event.target : null;
       const next = target?.closest('#clock .ck-tape, #clock .ck-week') ? 'clock'
-        : target?.closest('.pw-track') ? 'ribbon'
-        : target?.closest('.av-windgram-host, .av-windgram-meteogram') ? 'chart'
-        : null;
-      if (!next) return;
+        : target?.closest('.pw-track') ? 'ribbon' : null;
       clearLinger();
-      activePointer.current = event.pointerId;
+      activePointer.current = next ? event.pointerId : null;
       setClosing(false);
       setSource(next);
     };

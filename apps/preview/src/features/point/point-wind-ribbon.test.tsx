@@ -222,16 +222,41 @@ describe('PointCard + PointWindRibbon', () => {
     expect(host.querySelector('.pw-weather [data-selected]')).toBeNull();
   });
 
-  it('holds the point time and moon in the scrub loupe outside the day ribbon', () => {
+  it('shows the point time and moon on the clock and clears the preview on a chart press', () => {
     const w = makeHourlyWorld();
     const series = w.store.view.point.value.series!;
     const night = { ...series.frames[0]!, id: 'night', validTime: '2026-07-15T08:00:00.000Z' };
     w.store.writer.point({ validMs: Date.parse(night.validTime), series: { ...series, frames: [night, ...series.frames] } });
-    act(() => render(<><div class="av-windgram-host" /><HourLoupe store={w.store} /></>, host));
-    act(() => { pointer(host.querySelector('.av-windgram-host')!, 'pointerdown', {}); });
+    act(() => render(<><div id="clock"><div class="ck-tape" /></div><div class="av-windgram-host" /><HourLoupe store={w.store} /></>, host));
+    const tape = host.querySelector('.ck-tape')!;
+    act(() => { pointer(tape, 'pointerdown', {}); });
     expect(host.querySelector('.hour-loupe-time')?.textContent).toContain('02:00');
     expect(host.querySelector('.hour-loupe-sky [aria-label="Clear"] path')).not.toBeNull();
     expect(host.querySelector('.hour-loupe-sky circle')).toBeNull();
+    act(() => { pointer(tape, 'pointerup', { buttons: 0 }); });
+    act(() => { pointer(host.querySelector('.av-windgram-host')!, 'pointerdown', {}); });
+    expect(host.querySelector('.hour-loupe')).toBeNull();
+  });
+
+  it('opens hourly wind on mouse hover, not when a chart drag releases over its button', () => {
+    const w = makeHourlyWorld();
+    w.store.writer.point({ expanded: true });
+    act(() => render(<App store={w.store} commands={w.as} />, host));
+    const button = host.querySelector('.sh-quick-btn[aria-label="Hourly wind"]')!;
+    vi.useFakeTimers();
+    try {
+      const move = (type: string, buttons: number) => act(() => {
+        pointer(button, type, { pointerType: 'mouse', buttons });
+        vi.runOnlyPendingTimers();
+      });
+      move('pointerenter', 0);
+      move('pointermove', 1);
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      move('pointermove', 0);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('links the preview to the rose only while day wind can open', () => {
