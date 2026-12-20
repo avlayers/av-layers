@@ -18,7 +18,7 @@ import {
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
 import { readCompactionCheckpoint } from './compact-checkpoint.js';
-import { resolveLatestCompactionCatalog } from './compact.js';
+import { compactPointGenerations, resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
 import { restoreGridSample } from './grids.js';
 import { createMemoryArchiveStore, sha256Hex } from './storage.js';
@@ -294,6 +294,20 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     const snap = await readArchivedRosterCoordinates(archive, 'production', summary.rosterHash!);
     expect(snap.coordinateCount).toBeGreaterThan(1);
 
+    // A prior manual partition can lock a generation outside the discovery window.
+    const key = [...archive.raw.keys()].find(k => k.startsWith(`runs/production/gfs/${gfsBuildId}/`) && k.endsWith('/manifest.json'))!;
+    const partitionKey = '2026-12-01';
+    await compactPointGenerations({
+      archiveStore: archive, environment: 'production', model: 'gfs', partitionKey, sourceManifestKeys: [key],
+      spatialCellByCoordId: new Map(snap.coordinates.map(c => [c.coordId, c.spatialCellId]))
+    });
+    const repeat = await runArchiveCycle({
+      liveStore: live, archiveStore: archive, environment: 'production', models: ['gfs'],
+      includeLaunches: false, compactDate: partitionKey, now: () => Date.parse('2026-12-14T13:37:00Z')
+    });
+    expect(repeat.failures).toEqual([]);
+    expect(repeat.compactions).toEqual([expect.objectContaining({ partitionKey, seq: 1 })]);
+
     // Verify adding a station at the exact same coordinate as an existing probe (wrf-va-1km luray: 38.665, -78.459)
     // updates attribution without triggering a 412 conflict on the identical coords/{rosterHash}.json.zst object!
     const prevRosterHash = summary.rosterHash!;
@@ -493,6 +507,34 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(second.permanentlyLostBuilds).toBe(1);
     expect(second.newlyPermanentlyLostBuilds).toBe(0);
     expect(second.failures).toEqual([]);
+  });
+
+  it.each(['legacy', '2026-1214T060000Z', '202612-14T060000Z', '20260230T060000Z-22222222-2222-4222-8222-222222222222'])('lists the shared date window and undated ledger entry %s', async id => {
+    const archive = createMemoryArchiveStore();
+    const options = {
+      liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs'],
+      extractPoints: false, autoCompactYesterday: true
+    } as const;
+    const prefix = 'runs/production/gfs/';
+    await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-14T06:35:00Z') });
+    for (const stamp of ['20251215T', '20261212T', '20261214T', '2026-12-18T', '20261219T']) {
+      archive.raw.set(`${prefix}${stamp}000000Z-old/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
+    }
+    seedSyntheticLiveModelBuild(options.liveStore, 'gfs', id, '2026-12-14T06:00:00Z', '2026-12-17T06:00:00Z',
+      { lon0: -1, lat0: 6, dx: 1, dy: -1 });
+    archive.raw.set(`${prefix}${id}/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
+    const returned: string[] = [];
+    const list = archive.list;
+    archive.list = async (...args) => {
+      const result = await list(...args);
+      if (!args[2]?.delimiter) {
+        returned.push(...result.filter(i => i.key.startsWith(prefix)).map(i => i.key.slice(prefix.length).split(/[T/]/)[0]!));
+      }
+      return result;
+    };
+    const cycle = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-16T06:35:00Z') });
+    expect(cycle.failures).toEqual([]);
+    expect(returned.sort()).toEqual(['2026-12-18', '20261212', '20261214', id.split('T')[0]].sort());
   });
 
   it('persists compaction checkpoints for daily compaction, multi-day catch-up across empty days, bounded catch-up, failures, and idempotent re-runs', async () => {

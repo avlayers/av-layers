@@ -68,12 +68,13 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
     },
     async list(prefix, signal, window) {
       const results: { key: string }[] = [];
-      const walk = async (dir: string): Promise<void> => {
+      const walk = async (dir: string, namePrefix = ''): Promise<void> => {
         signal?.throwIfAborted();
         let entries;
         try { entries = await readdir(dir, { withFileTypes: true }); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
         for (const entry of entries) {
+          if (!entry.name.startsWith(namePrefix)) continue;
           const full = join(dir, entry.name);
           if (entry.isDirectory()) await walk(full);
           else if (entry.isFile()) {
@@ -82,7 +83,8 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
           }
         }
       };
-      await walk(safePath(prefix.slice(0, prefix.lastIndexOf('/') + 1)));
+      const base = prefix.slice(0, prefix.lastIndexOf('/') + 1);
+      await walk(safePath(base), prefix.slice(base.length));
       const listed = listedObjects(results, prefix, window);
       if (window?.delimiter) return listed;
       for (const item of listed) {
