@@ -92,8 +92,8 @@ more than the class.
 | narrow | `(max-width: 400px)` |
 | zoom | `(max-width: 299px)`: 200% zoom or the largest text on a phone |
 | short | `(max-height: 560px)` |
-| zoom short | `(max-height: 420px)`, with zoom |
-| zoom tall | `(min-height: 330px)`, with zoom: the place card's head takes two rows |
+| zoom short | `(max-height: 420px)`, with zoom (overlaps zoom tall at 330–420 px) |
+| zoom tall | `(min-height: 330px)`, with zoom: the place card's head takes two rows (overlaps zoom short at 330–420 px) |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |
