@@ -100,6 +100,7 @@ of the installed packages at the pinned versions.
   workbox-precaching 7.x                   MIT
   zod 4.x                                  MIT
   hono 4.x                                 MIT
+  @modelcontextprotocol/server 2.x         Apache-2.0
   pmtiles 4.x                              BSD-3-Clause
   lru-cache 11.x                           BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
   fresh 2.x                                MIT

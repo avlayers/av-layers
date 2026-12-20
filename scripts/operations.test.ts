@@ -20,7 +20,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -850,5 +850,69 @@ describe('API deployment', () => {
     expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'healthz not ready']);
     expect(error.mock.calls.flat().join('\n')).toMatch(/failed twice: lost gfs[\s\S]*rolling the Worker back[\s\S]*rollback failed: healthz not ready/);
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('MCP origin', () => {
+  it('is each environment\'s custom domain', () => {
+    expect(mcpOrigin('production')).toBe('https://mcp.windmark.app');
+    expect(mcpOrigin('staging')).toBe('https://mcp-staging.windmark.app');
+  });
+});
+
+describe('MCP deploy', () => {
+  const steps = (verify: () => Promise<void>, live: LiveWorker = { version: 'v1' }) => {
+    const calls: string[] = [];
+    return { calls, steps: { live: async () => live, deploy: async () => { calls.push('deploy'); }, verify, rollback: async (version: string) => { calls.push(`rollback ${version}`); }, againAfterMs: 0 } };
+  };
+
+  // The live version before a deploy, then the one it left live.
+  const wentLive = () => { let reads = 0; return async (): Promise<LiveWorker> => ({ version: reads++ ? 'v2' : 'v1' }); };
+
+  it('rolls a failed check back, warns and stays green', async () => {
+    const { calls, steps: failing } = steps(async () => { throw new Error('tools missing: point'); });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = join(mkdtempSync(join(tmpdir(), 'mcp-')), 'output');
+    vi.stubEnv('GITHUB_OUTPUT', output);
+    await expect(deployMcp('production', failing)).resolves.toBe(false);
+    expect(calls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toBe('mcp_failed=tools missing: point\n');
+    expect(log).toHaveBeenCalledWith('::warning title=MCP Worker deploy failed::tools missing: point');
+    const unknown = steps(async () => {}, 'unknown');
+    await expect(deployMcp('production', unknown.steps)).resolves.toBe(false);
+    expect(unknown.calls).toEqual([]);
+    await expect(deployMcp('staging', steps(async () => {}).steps)).resolves.toBe(true);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_deployed=true\n');
+    // A deploy that failed after going live (a custom domain it could not attach) is checked, rolled back and reported.
+    const { calls: domainCalls, steps: domain } = steps(async () => { throw new Error('fetch failed'); });
+    await expect(deployMcp('production', { ...domain, live: wentLive(), deploy: async () => { domainCalls.push('deploy'); throw new Error('custom domain: no zone access'); } })).resolves.toBe(false);
+    expect(domainCalls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=custom domain: no zone access\n');
+    // Also when the check passes: the unchecked deploy does not stay live.
+    const { calls: passCalls, steps: passing } = steps(async () => {});
+    await expect(deployMcp('production', { ...passing, live: wentLive(), deploy: async () => { passCalls.push('deploy'); throw new Error('100% failed'); } })).resolves.toBe(false);
+    expect(passCalls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=100% failed\n');
+    // A rollback that fails after a failed deploy is what the warning names.
+    const { steps: stuck } = steps(async () => {});
+    await expect(deployMcp('production', { ...stuck, live: wentLive(), deploy: async () => { throw new Error('domain'); }, rollback: async () => { throw new Error('rollback refused'); } })).resolves.toBe(false);
+    expect(readFileSync(output, 'utf8')).toContain('the rollback to v1 failed (Error: rollback refused)');
+    // A deploy that failed before going live is reported at once: nothing to check or roll back.
+    const { calls: earlyCalls, steps: early } = steps(async () => { throw new Error('unreached'); });
+    await expect(deployMcp('production', { ...early, deploy: async () => { earlyCalls.push('deploy'); throw new Error('auth failed'); } })).resolves.toBe(false);
+    expect(earlyCalls).toEqual(['deploy']);
+    expect(readFileSync(output, 'utf8')).toContain('mcp_failed=auth failed\n');
+    for (const live of ['first-deploy', 'unknown'] as const) {
+      const { calls: firstCalls, steps: first } = steps(async () => { throw new Error('unreached'); }, live);
+      const reads = [live === 'first-deploy' ? live : { version: 'v1' } as const, live];
+      await expect(deployMcp('staging', { ...first, live: async () => reads.shift()!, deploy: async () => { firstCalls.push('deploy'); throw new Error(`no token ${live}`); } })).resolves.toBe(false);
+      expect(firstCalls).toEqual(['deploy']);
+      expect(readFileSync(output, 'utf8')).toContain(`mcp_failed=no token ${live}\n`);
+    }
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 });

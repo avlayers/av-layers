@@ -314,7 +314,8 @@ export class ForecastClient {
     return result;
   }
 
-  pointSeries(build: PinnedBuild, point: GeoPoint): PointSeriesLoader {
+  /** `terrain: false` skips the fine terrain read: a server answering at model ground has no use for it. */
+  pointSeries(build: PinnedBuild, point: GeoPoint, { terrain = true }: { terrain?: boolean } = {}): PointSeriesLoader {
     validatePoint(point);
     const location = { ...point };
     const pinned = build.manifest, { model, buildId, cycle, expiresAt } = pinned;
@@ -328,7 +329,7 @@ export class ForecastClient {
           || pinned.method.id !== methodId || pinned.method.hash !== methodHash) throw new InvalidApiResponseError('Point series pinned build changed');
         assertNotExpired(expiresAt, this.now());
       },
-      hasCompanionFineTiles ? signal => this.pointTerrain(build, location, { signal }) : undefined,
+      terrain && hasCompanionFineTiles ? signal => this.pointTerrain(build, location, { signal }) : undefined,
     );
   }
 

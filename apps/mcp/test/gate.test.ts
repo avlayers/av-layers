@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Ledger } from '../src/budget.ts';
+import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
+import { admit, callerKey } from '../src/http.ts';
+import { upstreamClient } from '../src/upstream.ts';
+import { memory } from './memory-storage.ts';
+
+const at = Date.parse('2026-12-18T10:00:00Z');
+const caps = { month: 10_000, day: 1_000, ipShare: 0.5 };
+
+function setup(now = () => at, limits = caps) {
+  const ledger = new Ledger(memory()), pending: Promise<unknown>[] = [], refused = new Map();
+  const calls = { reserve: vi.spyOn(ledger, 'reserve'), settle: vi.spyOn(ledger, 'settle') };
+  const gate = (caller: string) => spendGate({ ledger, caps: limits, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now, refused });
+  return { calls, gate, settled: () => Promise.all(pending) };
+}
+
+describe('spendGate', () => {
+  it('charges what a call spent and at least one unit, also when it throws', async () => {
+    const { calls, gate, settled } = setup();
+    expect(await gate('a')(async meter => { meter.units = 3; return 'ok'; })).toEqual({ value: 'ok' });
+    await expect(gate('a')(async meter => { meter.units = 2; throw new Error('boom'); })).rejects.toThrow('boom');
+    expect(await gate('a')(async () => 'nothing read')).toEqual({ value: 'nothing read' });
+    await settled();
+    expect(calls.settle.mock.calls.map(call => call[1])).toEqual([3, 2, 1]);
+  });
+
+  it('asks the ledger again a minute after its refusal, however often it is called meanwhile', async () => {
+    let now = at, release = () => {};
+    const { calls, gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    const held = [gate('a')(() => running), gate('a')(() => running)];
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    now = at + 50_000;
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    release();
+    await Promise.all(held);
+    now = at + 61_000;
+    calls.reserve.mockClear();
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+    expect(calls.reserve).toHaveBeenCalled();
+  });
+
+  it('forgets a caller refusal at 00:00 UTC, as its text says', async () => {
+    let now = Date.parse('2026-12-18T23:59:30Z'), release = () => {};
+    const { gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    const held = [gate('a')(() => running), gate('a')(() => running)];
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    now = Date.parse('2026-12-19T00:00:01Z');
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+    release();
+    await Promise.all(held);
+  });
+
+  it('forgets a month refusal when the month turns', async () => {
+    let now = Date.parse('2026-12-31T23:59:30Z'), release = () => {};
+    const { calls, gate } = setup(() => now, { month: 300, day: 300, ipShare: 1 }), running = new Promise<void>(resolve => { release = resolve; });
+    const held = gate('a')(() => running);
+    expect(await gate('b')(async () => 'ok')).toEqual({ refused: expect.stringContaining('This month') });
+    now = Date.parse('2027-01-01T00:00:01Z');
+    calls.reserve.mockClear();
+    expect(await gate('b')(async () => 'ok')).toEqual({ value: 'ok' });
+    expect(calls.reserve).toHaveBeenCalled();
+    release();
+    await held;
+  });
+
+  it('reports an unreachable ledger as a transient failure, running nothing', async () => {
+    const { calls, gate } = setup(), work = vi.fn(async () => 'ok');
+    calls.reserve.mockRejectedValueOnce(new Error('Durable Object reset'));
+    await expect(gate('a')(work)).rejects.toBeInstanceOf(LedgerUnavailableError);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('holds units while calls run, and remembers a refusal for a minute without asking the ledger again', async () => {
+    let now = at, release = () => {};
+    const { calls, gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    // Two calls in flight hold 400 of the caller's 500.
+    const first = gate('a')(() => running.then(() => 'ok')), second = gate('a')(() => running.then(() => 'ok'));
+    const refused = await gate('a')(async () => 'ok');
+    expect(refused).toEqual({ refused: expect.stringContaining('for callers from this network is used up') });
+    expect(refused).toEqual({ refused: expect.stringContaining('https://windmark.app') });
+    release();
+    await Promise.all([first, second]);
+    calls.reserve.mockClear();
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    expect(calls.reserve).not.toHaveBeenCalled();
+    expect(await gate('b')(async () => 'ok')).toEqual({ value: 'ok' });
+    now = at + 60_001;
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+  });
+});
+
+describe('admit', () => {
+  const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
+  const post = (body: string, ip = '203.0.113.7', type = 'application/json; charset=utf-8') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip, 'content-type': type } });
+
+  it('counts IPv6 callers by their /64 and lets one message through', async () => {
+    const gate = limiter(), call = '{"jsonrpc":"2.0","id":1,"method":"tools/call"}';
+    expect(await admit(post(call, '2001:db8:1:2:aaaa::1'), gate)).toEqual({ ip: '2001:db8:1:2:aaaa::1', caller: '2001:db8:1:2::/64', body: JSON.parse(call) });
+    expect(gate.limit).toHaveBeenCalledWith({ key: '2001:db8:1:2::/64' });
+    expect(callerKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(callerKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+  });
+
+  it('limits only tool calls, so a shared address never breaks the handshake', async () => {
+    for (const message of ['{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":4,"method":"initialize"}', '{"jsonrpc":"2.0","id":5,"method":"tools/list"}']) {
+      expect(await admit(post(message), limiter(false))).toMatchObject({ body: JSON.parse(message) });
+    }
+    const broken = { limit: vi.fn(async () => { throw new Error('limiter down'); }) };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await admit(post('{"jsonrpc":"2.0","id":6,"method":"tools/call"}'), broken)).toHaveProperty('body');
+    vi.restoreAllMocks();
+  });
+
+  it('passes the parsed message on, and leaves other content types to the SDK\'s 415', async () => {
+    expect(await admit(post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'), limiter())).toMatchObject({ body: { method: 'tools/list' } });
+    expect(await admit(post('{}', '203.0.113.7', 'text/plain'), limiter())).toEqual({ ip: '203.0.113.7', caller: '203.0.113.7' });
+    const broken = (await admit(post('{'), limiter())) as Response;
+    expect([broken.status, (await broken.json() as { error: { code: number } }).error.code]).toEqual([400, -32700]);
+  });
+
+  it('refuses batches, bodies past the cap and unknown callers', async () => {
+    const batch = (await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response;
+    expect([batch.status, (await batch.json() as { error: { message: string } }).error.message]).toEqual([400, expect.stringContaining('Batches')]);
+    const chunked = new ReadableStream({ start(controller) { for (let i = 0; i < 70; i++) controller.enqueue(new Uint8Array(1024).fill(32)); controller.close(); } });
+    const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' }, duplex: 'half' } as RequestInit);
+    expect(((await admit(large, limiter())) as Response).status).toBe(413);
+    expect(((await admit(new Request('https://mcp.test/mcp', { method: 'POST', body: '{}' }), limiter())) as Response).status).toBe(400);
+  });
+
+  it('answers a limited tool call as a tool error the assistant can read', async () => {
+    const limited = (await admit(post('{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"point"}}'), limiter(false))) as Response;
+    expect([limited.status, limited.headers.get('access-control-allow-origin')]).toEqual([200, '*']);
+    expect(await limited.json()).toMatchObject({ id: 9, result: { resultType: 'complete', isError: true, content: [{ text: expect.stringContaining('Try again in a minute') }] } });
+  });
+});
+
+describe('upstreamClient', () => {
+  it('retries a lost binding once as the caller, counting both requests', async () => {
+    const seen: (string | null)[] = [];
+    let attempts = 0;
+    const api = { fetch: async (request: Request) => {
+      seen.push(`${new URL(request.url).origin} ${request.headers.get('cf-connecting-ip')}`);
+      if (attempts++ === 0) throw new Error('internal error; reference = abc');
+      return Response.json({ models: [] });
+    } } as unknown as Fetcher;
+    const meter = { units: 0, closed: false };
+    expect(await upstreamClient(api, '203.0.113.7', meter, 'https://api.example').catalog()).toEqual([]);
+    expect([seen, meter.units]).toEqual([['https://api.example 203.0.113.7', 'https://api.example 203.0.113.7'], 2]);
+  });
+
+  it('makes no request once the call is settled or past its limit', async () => {
+    const api = { fetch: vi.fn(async () => Response.json({ models: [] })) } as unknown as Fetcher;
+    await expect(upstreamClient(api, '203.0.113.7', { units: 0, closed: true }).catalog()).rejects.toThrow('at most 200');
+    await expect(upstreamClient(api, '203.0.113.7', { units: 200, closed: false }).catalog()).rejects.toThrow('at most 200');
+    expect(api.fetch).not.toHaveBeenCalled();
+  });
+});

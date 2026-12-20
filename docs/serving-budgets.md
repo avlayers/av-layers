@@ -29,6 +29,11 @@ apply across all grids touched by a request.
   including Worker cache hits): `NUMERIC_RATE_LIMITER` (200k req / 10 s) and
   `SAMPLE_RATE_LIMITER` (100k req / 10 s). Clients retry once after
   `Retry-After` or back off.
+- **MCP spend cap**: the [MCP Worker](../apps/mcp/README.md#spend-cap) counts
+  its API requests against monthly, daily and per-address caps.
+  `CALL_LIMITER` ([apps/mcp/wrangler.json](../apps/mcp/wrangler.json)) allows
+  about 120 tool calls a minute per caller (staging 30); the binding counts per
+  Cloudflare location and settles over seconds.
 - **Map-data frame descriptor**: capped at 32 KiB
   ([wind-data.ts](../packages/contracts/src/wind-data.ts); GFS reserves
   22,544 B with 9 fields; HRDPS 29,256 B).
@@ -85,6 +90,8 @@ prior 96 MiB gate):
 Worker bundle: 168 KB gzip, 5.6 MiB Node heap.
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 (770 KB measured) or if classic zod enters the bundle.
+`pnpm --filter @av/mcp build` fails above 667,000 B minified `dist/index.js`
+(615 KB measured; the MCP SDK brings classic zod).
 
 ## Runtime and load checks
 

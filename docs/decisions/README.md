@@ -16,3 +16,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0007](0007-profile-groups-follow-shards.md) | Keep atmospheric profiles in their build shard's frame groups |
 | [0008](0008-one-shell.md) | Replace the preview's controls with one shell: Clock, Field dock, wind column, sheets |
 | [0009](0009-ridge-tiles-are-r2-objects.md) | Store ridge response tiles as one R2 object per z10 tile under a build id, manifest written once and last |
+| [0010](0010-mcp-server.md) | Serve assistant tools from a separate MCP Worker under a spend cap |

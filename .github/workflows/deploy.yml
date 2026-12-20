@@ -30,6 +30,8 @@ jobs:
     outputs:
       airspace_stale: ${{ steps.airspace.outputs.stale }}
       deployed: ${{ steps.release.outputs.deployed }}
+      mcp_failed: ${{ steps.release.outputs.mcp_failed }}
+      mcp_deployed: ${{ steps.release.outputs.mcp_deployed }}
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET_ENV: ${{ inputs.environment || 'production' }}
@@ -56,9 +58,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm operations deploy
   # One open issue per fault: opened (assigned to the pusher) on the first failed deploy, or the first green one serving
-  # stale airspace (an older release than the newest, or past 21 days); commented on while it lasts; closed by the next
-  # green deploy without it. Green means released and serving: a run that skipped its release closes nothing. GitHub
-  # notifies the assignee and repository watchers.
+  # stale airspace (an older release than the newest, or past 21 days) or with a failed MCP Worker deploy; commented on
+  # while it lasts; closed by the next green deploy without it. Green means released and serving: a run that skipped its
+  # release closes nothing. GitHub notifies the assignee and repository watchers.
   alert:
     needs: [verify, deploy]
     if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}
@@ -71,6 +73,8 @@ jobs:
       FAILED: ${{ contains(needs.*.result, 'failure') }}
       SUCCEEDED: ${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}
       AIRSPACE_STALE: ${{ needs.deploy.outputs.airspace_stale }}
+      MCP_FAILED: ${{ needs.deploy.outputs.mcp_failed }}
+      MCP_DEPLOYED: ${{ needs.deploy.outputs.mcp_deployed }}
       ACTOR: ${{ github.actor }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -84,7 +88,7 @@ jobs:
               if [ -n "$open" ]; then
                 gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$2" --silent
               else
-                number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$1" -f body="$2. Closes on the next green deploy without it." --jq .number)
+                number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$1" -f body="$2. Closes on the next deploy that proves it fixed." --jq .number)
                 gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=$ACTOR" --silent || true
               fi
             elif [ "$3" = true ] && [ -n "$open" ]; then
@@ -96,3 +100,7 @@ jobs:
           stale=; [ "$SUCCEEDED" = true ] && [ -n "$AIRSPACE_STALE" ] && stale="Deploy of \`$GITHUB_SHA\` serves airspace $AIRSPACE_STALE: $RUN_URL"
           track 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED"
           track 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED"
+          mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` may have left the MCP Worker on an unchecked, earlier or no version ($MCP_FAILED): $RUN_URL"
+          # Closes only when the MCP Worker itself deployed, not on a run that skipped it.
+          mcpok=false; [ "$SUCCEEDED" = true ] && [ "$MCP_DEPLOYED" = true ] && mcpok=true
+          track 'fix(api-ops): MCP deploy failing' "$mcp" "$mcpok"
