@@ -11,7 +11,7 @@ export const DEFAULT_THEME: MapTheme = THEME_PICKER[0].id;
 
 const LIFT = { stone: stoneLift, slate: slateLift, chart: chartLift, classic: classicLift };
 const PAINT = { stone, slate, chart, classic };
-export const THEME_OPTIONS = /* @__PURE__ */ MAP_THEMES.map(themeOption);
+export const THEME_OPTIONS: readonly ReturnType<typeof themeOption>[] = /* @__PURE__ */ MAP_THEMES.map(themeOption);
 
 /** Retired theme ids still found in shared links and saved preferences. */
 const RETIRED_THEMES: ReadonlyMap<string, MapTheme> = new Map([
@@ -40,9 +40,9 @@ export function themeChrome(theme: MapTheme) {
 
 /** The raster worker reads only the lift ramp and its encoding. */
 export function themeLift(theme: MapTheme) {
-  return Object.hasOwn(LIFT, theme) ? LIFT[theme] : stoneLift;
+  return Object.hasOwn(LIFT, theme) ? LIFT[theme] : LIFT[DEFAULT_THEME];
 }
 
 export function themeOption(theme: MapTheme) {
-  return Object.hasOwn(PAINT, theme) ? PAINT[theme] : stone;
+  return Object.hasOwn(PAINT, theme) ? PAINT[theme] : PAINT[DEFAULT_THEME];
 }
