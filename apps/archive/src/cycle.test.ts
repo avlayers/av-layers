@@ -509,7 +509,7 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(second.failures).toEqual([]);
   });
 
-  it('lists only the shared date window for two pending dates, including legacy timestamp prefixes', async () => {
+  it.each(['legacy', '20260230T060000Z-22222222-2222-4222-8222-222222222222'])('lists the shared date window and undated ledger entry %s', async id => {
     const archive = createMemoryArchiveStore();
     const options = {
       liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs'],
@@ -520,9 +520,9 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     for (const stamp of ['20251215T', '20261212T', '20261214T', '2026-12-18T', '20261219T']) {
       archive.raw.set(`${prefix}${stamp}000000Z-old/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
     }
-    seedSyntheticLiveModelBuild(options.liveStore, 'gfs', 'legacy', '2026-12-14T06:00:00Z', '2026-12-17T06:00:00Z',
+    seedSyntheticLiveModelBuild(options.liveStore, 'gfs', id, '2026-12-14T06:00:00Z', '2026-12-17T06:00:00Z',
       { lon0: -1, lat0: 6, dx: 1, dy: -1 });
-    archive.raw.set(`${prefix}legacy/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
+    archive.raw.set(`${prefix}${id}/hash/points.bin`, { bytes: new Uint8Array(), etag: 'x' });
     const returned: string[] = [];
     const list = archive.list;
     archive.list = async (...args) => {
@@ -534,7 +534,7 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     };
     const cycle = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-16T06:35:00Z') });
     expect(cycle.failures).toEqual([]);
-    expect(returned.sort()).toEqual(['2026-12-18', '20261212', '20261214', 'legacy']);
+    expect(returned.sort()).toEqual(['2026-12-18', '20261212', '20261214', id.split('T')[0]].sort());
   });
 
   it('persists compaction checkpoints for daily compaction, multi-day catch-up across empty days, bounded catch-up, failures, and idempotent re-runs', async () => {

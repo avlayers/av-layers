@@ -473,7 +473,7 @@ async function listCompactionRuns(
     prefixes.add(`${date}T`);
   }
   for (const { buildId } of ledger?.builds ?? []) {
-    if (!/^(?:\d{8}|\d{4}-\d{2}-\d{2})T/.test(buildId)) prefixes.add(`${buildId}/`);
+    if (parseBuildIdTimestampDayMs(buildId) === null) prefixes.add(`${buildId}/`);
   }
   const manifests = await pMap(prefixes, async suffix => {
     const objects = await store.list(prefix + suffix, signal);
