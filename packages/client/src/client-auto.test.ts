@@ -732,3 +732,36 @@ it('keeps finer probed-valid late builds over coarser late builds, unprobed/offs
   });
   expect(keptFreshLift?.build.manifest.model).toBe('hrdps');
 });
+
+it('drops a device fallback that expires during the next stalled probe', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(autoTime(0)));
+  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async input =>
+    pathOf(input).endsWith('/catalog') ? Response.json({ models: models.slice(1, 3) }) : new Promise(() => {}) });
+  const first = { ...regionA, fromDevice: true, expiresAtMs: Date.now() + 1_500 };
+  vi.spyOn(api, 'latest').mockImplementation(async model => model === regionA.manifest.model ? first : { ...regional, fromDevice: true });
+  const selection = resolveAt(api, {});
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect((await selection)?.build.manifest.model).toBe('icon-eu');
+});
+
+it('shares one device deadline between a negative Field probe and stalled Lift', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(autoTime(0)));
+  const build = autoBuild('av-wrf', REGION_A_BOUNDS, [1, 18, 36], 3, ['usable-lift-agl', 'precip-rate']);
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    if (pathOf(input).endsWith('/catalog')) return Response.json({ models: [models[2]!] });
+    if (!String(input).includes('precip-rate')) return new Promise(() => {});
+    await new Promise(done => setTimeout(done, 750));
+    const payload = fixturePointSample(build, String(input));
+    blank('unavailable')(payload);
+    return Response.json(payload);
+  });
+  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
+  vi.spyOn(api, 'latest').mockResolvedValue({ ...build, fromDevice: true });
+  const selection = resolveAt(api, { field: 'precip-rate' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+  expect((await selection)?.build.manifest.model).toBe('av-wrf');
+});

@@ -221,20 +221,14 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   const runPass = async (clampTime: boolean, onlyKeys?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
     const tried = new Set<string>();
-    let fallbackSelection: AutoForecastSelection | null = null;
-    let fallbackTier = 0, fallbackLate = false, fallbackSpacing = 0;
+    const fallbacks: { selection: AutoForecastSelection; tier: number; late: boolean; spacing: number }[] = [];
     let best: ProbedCandidate | null = null;
     const hasLocation = point !== null || hasViewport;
     // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `best`. Any probed-valid build
     // still stands ahead of every fallback, one that keeps the Field included.
-    const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, fbLate: boolean, spacing: number): void => {
+    const recordFallback = (build: PinnedBuild, frame: FrameLike, tier: number, late: boolean, spacing: number): void => {
       if (field && !build.manifest.layers.includes(field)) spacing *= 2;
-      if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && (Number(fbLate) < Number(fallbackLate) || (fbLate === fallbackLate && spacing < fallbackSpacing)))) {
-        fallbackSelection = { build, frame };
-        fallbackTier = fbTier;
-        fallbackLate = fbLate;
-        fallbackSpacing = spacing;
-      }
+      fallbacks.push({ selection: { build, frame }, tier, late, spacing });
     };
     for (let index = 0; index < candidates.length; index += 1) {
       const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[index]!;
@@ -245,6 +239,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         deferredFutureOnly.add(key);
         continue;
       }
+      if (best && best.selection.build.expiresAtMs <= clock()) best = null;
       if (best) {
         if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
         if (!best.late) {
@@ -327,12 +322,16 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           buildId: build.manifest.buildId,
           model,
         };
-        if (!best || isBetterProbed(probedCandidate, best, globe, hasLocation)) best = probedCandidate;
+        if (!best || best.selection.build.expiresAtMs <= clock() || isBetterProbed(probedCandidate, best, globe, hasLocation)) best = probedCandidate;
         if (!best.late && best.hasField) return best.selection;
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
-    return best?.selection ?? fallbackSelection;
+    // A run can expire while a later candidate is being probed.
+    const now = clock();
+    if (best && best.selection.build.expiresAtMs > now) return best.selection;
+    return fallbacks.sort((a, b) => a.tier - b.tier || Number(a.late) - Number(b.late) || a.spacing - b.spacing)
+      .find(item => item.selection.build.expiresAtMs > now)?.selection ?? null;
   };
 
   const primary = await runPass(false);
