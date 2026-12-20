@@ -777,17 +777,19 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
 
   // Record each model's first pending date before extraction can exhaust the cycle budget.
   const plans: { model: ModelId; checkpoint: Awaited<ReturnType<typeof readCompactionCheckpoint>>; targetDates: string[] }[] = [];
+  const reachedCompactionHour = new Date(startedAt).getUTCHours() >= 6;
+  const latestEligibleDate = new Date(startedAt - (reachedCompactionHour ? 1 : 2) * 86_400_000).toISOString().slice(0, 10);
+  const automatic = autoCompactYesterday && reachedCompactionHour;
   if (compactDate !== undefined) {
     for (const model of models) plans.push({ model, checkpoint: null, targetDates: [compactDate] });
-  } else if (autoCompactYesterday && new Date(startedAt).getUTCHours() >= 6) {
-    const yesterday = new Date(startedAt - 86_400_000).toISOString().slice(0, 10);
+  } else if (automatic) {
     for (const model of models) {
       signal?.throwIfAborted();
       try {
         const checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
-        const first = checkpoint?.lastCompactedDate ?? await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
+        const first = checkpoint?.lastCompactedDate ?? await initialCompactionDate(archiveStore, environment, model, latestEligibleDate, signal);
         const completed = checkpoint && !checkpoint.retry ? checkpoint.lastCompactedDate : null;
-        const targetDates = planCompactionDates(completed, yesterday, maxCompactDaysPerCycle, first);
+        const targetDates = planCompactionDates(completed, latestEligibleDate, maxCompactDaysPerCycle, first);
         if (targetDates.length) plans.push({ model, checkpoint, targetDates });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -835,6 +837,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   const pointsExtracted: { model: ModelId; buildId: string; rowCount: number; readMode: string }[] = [];
   const profilesExtracted: { model: ModelId; buildId: string; donorCount: number; readMode: string }[] = [];
   const pointExtractionFailedModels = new Set<ModelId>();
+  const lateCycles = new Map<ModelId, Set<string>>();
   let deferredBuilds = 0;
   const deferredByModel = new Map<ModelId, number>();
   const markDeferred = (model: ModelId): void => {
@@ -912,6 +915,12 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         const alreadyExtracted = Boolean(await archiveStore.head(pointManKey, signal))
           || (cand.status === 'archived' && await hasPointGenerationManifest(archiveStore, environment, model, buildId, signal));
         if (!alreadyExtracted) {
+          const date = manifest.cycle.slice(0, 10);
+          if (compactDate === undefined && date <= latestEligibleDate) {
+            const dates = lateCycles.get(model) ?? new Set<string>();
+            dates.add(date);
+            lateCycles.set(model, dates);
+          }
           const genMan = await extractBuildPoints({
             liveStore,
             archiveStore,
@@ -973,6 +982,22 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   }
 
   // Phase 4: Optional (or checkpointed catch-up through yesterday >= 06:00 UTC) cycle-date compaction.
+  // A new extraction can land on a completed day between automatic runs.
+  for (const [model, dates] of lateCycles) {
+    try {
+      const plan = plans.find(p => p.model === model);
+      const checkpoint = automatic ? plan?.checkpoint : await readCompactionCheckpoint(archiveStore, environment, model, signal);
+      if (!checkpoint || checkpoint.retry || !dates.has(checkpoint.lastCompactedDate)) continue;
+      if (!plan) {
+        await deferCompactionRecheck(archiveStore, checkpoint, signal);
+      } else if (plan.targetDates[0] !== checkpoint.lastCompactedDate) {
+        plan.targetDates = planCompactionDates(null, latestEligibleDate, maxCompactDaysPerCycle, checkpoint.lastCompactedDate);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      failures.push(`compact(${model}/checkpoint): ${msg}`);
+    }
+  }
   const compactions: { model: ModelId; partitionKey: string; seq: number; totalRows: number }[] = [];
   if (plans.length) {
     const isPointExtractionIncomplete = (model: ModelId): boolean =>

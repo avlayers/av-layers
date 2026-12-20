@@ -734,9 +734,11 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
   });
 
   it.each([
-    ['empty', '2026-12-15T19:35:00Z', 7, 1],
-    ['compacted', '2026-12-16T01:35:00Z', 1, 2]
-  ] as const)('retries a late extraction on a previously %s day across rollover', async (status, recovery, maxDays, seq) => {
+    ['empty', '18:35', '2026-12-15T19:35:00Z', 7, 1],
+    ['compacted', '18:35', '2026-12-16T01:35:00Z', 1, 2],
+    ['empty', '19:35', '2026-12-15T20:35:00Z', 7, 1],
+    ['compacted', null, '2026-12-15T20:35:00Z', 1, 2]
+  ] as const)('compacts late rows on a previously %s day (failure at %s)', async (status, failure, recovery, maxDays, seq) => {
     const live = createMemoryArchiveStore(), archive = createMemoryArchiveStore();
     const run = (at: string, autoCompactYesterday = true, compactDate?: string) => runArchiveCycle({
       liveStore: live, archiveStore: archive, environment: 'production', models: ['gfs'], includeLaunches: false,
@@ -751,18 +753,23 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     if (status === 'compacted') seedSyntheticLiveModelBuild(live, 'gfs', initial, day + 'T06:00:00Z', expiresAt, grid);
     expect((await run('2026-12-15T06:35:00Z')).failures).toEqual([]);
     expect(await checkpoint()).toMatchObject({ lastCompactedDate: day, status });
+    if (failure !== '18:35') expect((await run('2026-12-15T18:35:00Z')).failures).toEqual([]);
 
     seedSyntheticLiveModelBuild(live, 'gfs', late, day + 'T18:00:00Z', expiresAt, grid, seq);
-    const key = `builds/gfs/${late}/surfaces/fine/samples/g0-b0.bin`;
-    const shard = live.raw.get(key)!;
-    live.raw.delete(key);
-    const failed = await run('2026-12-15T18:35:00Z');
-    expect(failed.failures).toEqual([expect.stringContaining(`points(gfs/${late})`)]);
+    if (failure) {
+      const key = `builds/gfs/${late}/surfaces/fine/samples/g0-b0.bin`;
+      const shard = live.raw.get(key)!;
+      live.raw.delete(key);
+      const failed = await run(`2026-12-15T${failure}:00Z`, failure === '18:35');
+      expect(failed.failures).toEqual([expect.stringContaining(`points(gfs/${late})`)]);
+      expect(await checkpoint()).toMatchObject({ lastCompactedDate: day, status, retry: true });
+      live.raw.set(key, shard);
+    }
+    const recovered = await run(recovery, false);
+    expect(recovered).toMatchObject({ failures: [], compactions: [] });
+    expect(recovered.pointsExtracted).toEqual([expect.objectContaining({ buildId: late, rowCount: 1 })]);
     const pending = await checkpoint();
     expect(pending).toMatchObject({ lastCompactedDate: day, status, retry: true });
-    live.raw.set(key, shard);
-    const recovered = await run(recovery, false);
-    expect(recovered.pointsExtracted).toEqual([expect.objectContaining({ buildId: late, rowCount: 1 })]);
     const rawKey = [...archive.raw.keys()].find(k => k.startsWith(`runs/production/gfs/${late}/`) && k.endsWith('/points.json.zst'))!;
     const raw = sha256Hex(archive.raw.get(rawKey)!.bytes);
     expect((await run('2026-12-16T04:35:00Z', false, '2026-12-11')).failures).toEqual([]);
@@ -781,6 +788,36 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(await checkpoint()).toEqual(caughtUp);
     expect(await resolveLatestCompactionCatalog(archive, 'production', 'gfs', day)).toMatchObject({ seq });
     expect(sha256Hex(archive.raw.get(rawKey)!.bytes)).toBe(raw);
+  });
+
+  it('reuses the automatic checkpoint on a late first extraction and skips lookups for ordinary hourly runs', async () => {
+    const live = createMemoryArchiveStore(), archive = createMemoryArchiveStore();
+    const run = (at: string, autoCompactYesterday = false) => runArchiveCycle({
+      liveStore: live, archiveStore: archive, environment: 'production', models: ['gfs'], includeLaunches: false,
+      autoCompactYesterday, maxCompactDaysPerCycle: 1, now: () => Date.parse(at)
+    });
+    await run('2026-12-15T06:35:00Z', true);
+    let reads = 0;
+    const list = archive.list;
+    archive.list = async (prefix, ...args) => {
+      if (prefix.startsWith('compacted/v1/production/gfs/checkpoints/')) reads++;
+      return list(prefix, ...args);
+    };
+    const grid = { lon0: -118, lat0: 34, dx: 1, dy: -1 };
+    const expiresAt = '2026-12-17T06:00:00Z';
+    seedSyntheticLiveModelBuild(live, 'gfs', '20261215T180000Z-15151515-1111-4111-8111-111111111111', '2026-12-15T18:00:00Z', expiresAt, grid);
+    expect((await run('2026-12-16T01:35:00Z')).pointsExtracted).toHaveLength(1);
+    expect(reads).toBe(0);
+    seedSyntheticLiveModelBuild(live, 'gfs', '20261216T050000Z-16161616-1111-4111-8111-111111111111', '2026-12-14T18:00:00Z', expiresAt, grid, 2);
+    const next = await run('2026-12-16T06:35:00Z', true);
+    expect(next.failures).toEqual([]);
+    expect(next.compactions).toEqual([{ model: 'gfs', partitionKey: '2026-12-14', seq: 1, totalRows: 1 }]);
+    expect(reads).toBe(1);
+    expect((await run('2026-12-16T07:35:00Z')).pointsExtracted).toEqual([]);
+    expect(reads).toBe(1);
+    expect((await run('2026-12-16T18:35:00Z', true)).compactions).toEqual([
+      { model: 'gfs', partitionKey: '2026-12-15', seq: 1, totalRows: 1 }
+    ]);
   });
 
   it('keeps a deferred recheck and rejects an unverified retry before moving the checkpoint', async () => {
