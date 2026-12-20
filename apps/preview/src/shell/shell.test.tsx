@@ -65,6 +65,36 @@ describe('FieldDock', () => {
     expect(w.commands.selectLayer).toHaveBeenCalledWith('bl-convergence');
   });
 
+  it('ignores a pointer sweep, prepares a settled hover and starts a touch immediately', () => {
+    vi.useFakeTimers();
+    const w = world(['usable-lift-agl', 'bl-convergence', 'star-rating']);
+    w.build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 512 };
+    w.store.writer.forecast({ layers: layerOptions(w.build) });
+    const dock = mount(w);
+    const mouse = { pointerType: 'mouse' };
+    pointer(dock.field('bl-convergence'), 'pointerenter', mouse);
+    vi.advanceTimersByTime(40);
+    pointer(dock.field('bl-convergence'), 'pointerleave', mouse);
+    vi.advanceTimersByTime(300);
+    expect(w.commands.prepareLayer).not.toHaveBeenCalled();
+    const leave = vi.fn(), cancel = vi.fn(), commit = vi.fn();
+    w.commands.prepareLayer.mockReturnValueOnce(leave).mockReturnValueOnce(cancel).mockReturnValueOnce(commit);
+    const stars = dock.field('star-rating'), convergence = dock.field('bl-convergence');
+    pointer(stars, 'pointerenter', mouse);
+    vi.advanceTimersByTime(300);
+    expect(w.commands.prepareLayer).toHaveBeenCalledExactlyOnceWith('star-rating');
+    pointer(stars, 'pointerleave', mouse);
+    expect(leave).toHaveBeenCalledOnce();
+    pointer(convergence, 'pointerdown');
+    expect(w.commands.prepareLayer).toHaveBeenLastCalledWith('bl-convergence');
+    pointer(convergence, 'pointercancel');
+    expect(cancel).toHaveBeenCalledOnce();
+    pointer(stars, 'pointerdown'); pointer(stars, 'pointerup'); pointer(stars, 'pointerleave', { buttons: 0 });
+    expect(commit).not.toHaveBeenCalled();
+    stars.click();
+    expect(w.commands.selectLayer).toHaveBeenCalledBefore(commit);
+  });
+
   it('shows a saved Dry climb on Layers', () => {
     mount(world(undefined, { requestedLayer: 'thermal-velocity', customLayer: 'thermal-velocity' }));
     expect(host.querySelector('#layers-open[aria-pressed="true"]')?.getAttribute('aria-label')).toBe('Layers · Dry climb');

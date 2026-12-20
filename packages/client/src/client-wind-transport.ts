@@ -47,7 +47,7 @@ export class WindTransport implements WindOwner {
   foreground: boolean;
   readonly held = new Set<CachedBytes>();
   private readonly promoted = new Set<() => void>();
-  constructor(private readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
+  constructor(private readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority, private readonly preferBackground = false) {
     this.foreground = priority !== 'background';
   }
 
@@ -285,7 +285,7 @@ export class WindTransport implements WindOwner {
       reqSig.throwIfAborted();
       const init: RequestInit = { signal: reqSig, redirect: 'error' };
       if (this.options.request) {
-        handle = this.options.request({ url, kind: type === 'application/json' ? 'json' : 'wind', priority: foreground ? 'foreground' : 'background', maxResponseBytes: limit,
+        handle = this.options.request({ url, kind: type === 'application/json' ? 'json' : 'wind', priority: foreground ? 'foreground' : 'background', preferBackground: this.preferBackground, maxResponseBytes: limit,
           ...(type === 'application/json' ? {} : { exactResponseBytes: limit }),
           ...(responseLease && this.budget ? { responseLease: { budget: this.budget, lease: responseLease } } : {}), init });
         responseLease = undefined;

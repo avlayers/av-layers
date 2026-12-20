@@ -93,10 +93,10 @@ export class LiftRouter implements LiftSurface {
     return this.surface(this.targetFor(build, layer, frame)).isPrepared(build, layer, frame);
   }
 
-  prepare(layer: LayerId, frame: string): void {
+  prepare(layer: LayerId, frame: string) {
     if (this.hidden) return;
     const target = this.last ? this.targetFor(this.last.build, layer, frame) : this.target;
-    if (target === this.target) this.surface(target).prepare(layer, frame);
+    if (target === this.target) return this.surface(target).prepare(layer, frame);
   }
 
   preferPreviewFrames(frames: readonly string[], near = frames.length): void {

@@ -1058,6 +1058,7 @@ it('warms no other Field while hidden or on a constrained network, nor while the
   const hidden = fixture({ otherLayers });
   hidden.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
   await hidden.start();
+  hidden.overlay.prepare('star-rating', frames[0]!);
   expect(hidden.warms).toEqual([]);
   // Showing the Field again warms the drawn hour.
   hidden.overlay.update({ liftVisible: true, peeking: false, opacity: 1, theme: 'classic' } as never);
@@ -1065,13 +1066,80 @@ it('warms no other Field while hidden or on a constrained network, nor while the
   const budget = { canReserve: vi.fn((bytes: number) => bytes < 1000) } as unknown as LiftMapOverlayOptions['budget'];
   const busy = fixture({ otherLayers, budget, protectedBytes: () => 1000 });
   await busy.start();
+  busy.overlay.prepare('star-rating', frames[0]!);
   expect(busy.warms).toEqual([]);
   vi.stubGlobal('navigator', { connection: { effectiveType: '2g' } });
   try {
     const slow = fixture({ otherLayers });
     await slow.start();
+    slow.overlay.prepare('star-rating', frames[0]!);
     expect(slow.warms).toEqual([]);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('prepares only the intended preview chunks, leaving the current group and its hour load alone', async () => {
+  const f = fixture({}, true), frame = frames[0]!;
+  const active = await f.start();
+  f.overlay.prepare('usable-lift-agl', frames[1]!);
+  const hour = f.of(frames[1]).request;
+  const leave = f.overlay.prepare('star-rating', frame);
+  f.overlay.prepare('star-rating', frame);
+  expect(f.warms).toHaveLength(1);
+  expect(f.warms[0]).toMatchObject({ build, layer: 'star-rating', frame, bounds: hour.bounds, metresPerPixel: hour.metresPerPixel, coarsen: 4, priority: 'background' });
+  expect(hour.signal.aborted).toBe(false);
+  expect(f.overlay.isPrepared(build, 'star-rating', frame)).toBe(false);
+  expect(f.last()?.mosaic).toBe(active);
+  const release = f.overlay.prepare('thermal-velocity', frame);
+  expect(f.warms[0]!.signal.aborted).toBe(true);
+  leave?.();
+  f.overlay.select(build, 'thermal-velocity', frame);
+  release?.();
+  expect(f.warms[1]!.signal.aborted).toBe(false);
+  expect(f.of(frame).request).toMatchObject({ layer: 'thermal-velocity', priority: 'foreground' });
+  expect(f.last()?.mosaic).toBe(active);
+  f.of(frame).resolve(field(frame)); await f.settle();
+  expect(f.warms[1]!.signal.aborted).toBe(true);
+});
+
+it('cancels an abandoned preview even after an earlier warmup settles late', async () => {
+  const f = fixture(), frame = frames[0]!;
+  await f.start();
+  f.overlay.prepare('star-rating', frame);
+  f.source.warm.mockImplementationOnce(() => new Promise<void>(() => {}));
+  const leave = f.overlay.prepare('thermal-velocity', frame);
+  await f.settle();
+  expect(f.warms[0]!.signal.aborted).toBe(true);
+  const next = f.source.warm.mock.calls[1]![0];
+  expect(next.signal.aborted).toBe(false);
+  leave?.();
+  expect(next.signal.aborted).toBe(true);
+  expect(f.state().displayed?.layer).toBe('usable-lift-msl');
+});
+
+it.each(['hour', 'build', 'camera', 'hold'])('retires a Field preview on %s change', async change => {
+  const f = fixture(), frame = frames[0]!;
+  await f.start();
+  f.overlay.prepare('star-rating', frame);
+  const signal = f.warms[0]!.signal;
+  expect(signal.aborted).toBe(false);
+  if (change === 'hour') f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  if (change === 'build') f.overlay.select({ ...build }, 'star-rating', frame);
+  if (change === 'hold') f.overlay.hold();
+  if (change === 'camera') {
+    f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  }
+  expect(signal.aborted).toBe(true);
+});
+
+it('skips intent for a different hour, a pending selection or an offline device', async () => {
+  const f = fixture(), frame = frames[0]!;
+  f.overlay.select(build, 'usable-lift-msl', frame);
+  f.overlay.prepare('star-rating', frame);
+  f.of(frame).resolve(mosaic(frame)); await f.settle(); await f.draw();
+  f.overlay.prepare('star-rating', frames[1]!);
+  vi.stubGlobal('navigator', { onLine: false });
+  f.overlay.prepare('star-rating', frame);
+  expect(f.warms).toEqual([]);
 });
 
 function fieldRequests() {
@@ -1135,6 +1203,32 @@ it('drops superseded chunks behind a shared descriptor and in the scheduler queu
   expect(requests.filter(path => path.includes('/data/' + late + '/') || path.includes('/data/' + queued + '/'))).toEqual([]);
   await prefetchWindFrame(options, build, late, reader);
   expect(requests.filter(path => path.endsWith('/data/' + late))).toHaveLength(1);
+  overlay.destroy(); scheduler.dispose();
+});
+
+it('promotes the queued Field preview through the group reset without a second fetch', async () => {
+  const { map, requests, fetchImpl } = fieldRequests(), frame = frames[1]!;
+  const scheduler = createForecastRequestScheduler({ fetchImpl }), request = vi.fn(scheduler.request);
+  const source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), request, coalesceSpans: true });
+  const host: LiftLayerHost = { show(props) { if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); return true; }, destroy() {} };
+  const overlay = new LiftMapOverlay(map, [fieldKind(source)], () => {}, { host });
+  overlay.select(build, 'thermal-velocity', frame);
+  await vi.waitFor(() => expect(overlay.scene()?.coarse).toBe(false));
+  expect(request.mock.calls.some(([spec]) => spec.preferBackground)).toBe(false);
+  scheduler.setForegroundPending(1, true);
+  request.mockClear();
+  const release = overlay.prepare('star-rating', frame);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  const preview = request.mock.calls[0]![0], handle = request.mock.results[0]!.value;
+  expect(preview).toMatchObject({ priority: 'background', preferBackground: true });
+  expect(handle.started).toBe(false);
+  const promote = vi.spyOn(handle, 'promote');
+  overlay.select(build, 'star-rating', frame); release?.();
+  await vi.waitFor(() => expect(overlay.scene()).toMatchObject({ layer: 'star-rating', frame, coarse: false }));
+  expect(promote).toHaveBeenCalledOnce();
+  expect(request.mock.calls.filter(([spec]) => spec.preferBackground)).toHaveLength(1);
+  expect(request.mock.calls.filter(([spec]) => spec.url === preview.url)).toHaveLength(1);
+  expect(requests.filter(path => preview.url.endsWith(path))).toHaveLength(1);
   overlay.destroy(); scheduler.dispose();
 });
 

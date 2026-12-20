@@ -44,7 +44,7 @@ export interface PreviewCommands {
   pointElsewhere(): { readonly Windy: ElsewhereLink; readonly Meteoblue: ElsewhereLink; readonly 'Google Maps': ElsewhereLink } | null;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
-  prepareLayer(layer: 'lift' | LayerId): void;
+  prepareLayer(layer: 'lift' | LayerId): void | (() => void);
   prepareWeatherChannel(channel: WeatherChannel): void;
   setTheme(theme: MapTheme): void;
   /** Chart theme for the Windgram and the route. Stored in the browser, not the link. */

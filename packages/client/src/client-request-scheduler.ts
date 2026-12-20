@@ -18,6 +18,8 @@ export type RequestPriority = 'foreground' | 'background';
 export interface ForecastRequestSpec {
   url: string;
   priority: RequestPriority;
+  /** Start before other queued background reads, within the same limits. */
+  preferBackground?: boolean;
   kind: 'raster' | 'wind' | 'json';
   /** Hard ceiling for the response body. */
   maxResponseBytes: number;
@@ -89,7 +91,7 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
         if (!responseLease) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
       }
       return schedule(spec.url, { ...spec.init, priority: spec.priority === 'background' ? 'low' : 'high' } as RequestInit,
-        { foreground: spec.priority === 'foreground', maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
+        { foreground: spec.priority === 'foreground', preferBackground: spec.preferBackground, maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
     }
   };
 }
@@ -148,7 +150,7 @@ function createScheduler(options: SchedulerOptions) {
     }
   }
 
-  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, spec?: { foreground: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
+  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, spec?: { foreground: boolean; preferBackground?: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
     const signal = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
     let settleResponse!: () => void, resolveResponse!: (value: Response) => void, rejectResponse!: (reason: unknown) => void;
     const settled = new Promise<void>(resolve => { settleResponse = resolve; });
@@ -358,7 +360,7 @@ function createScheduler(options: SchedulerOptions) {
       }
       queued[evict]!.controller.abort(abortError());
     }
-    queued.push(task);
+    if (!foreground && spec?.preferBackground) queued.unshift(task); else queued.push(task);
     pump();
     return {
       response, settled, promote,

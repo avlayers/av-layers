@@ -457,6 +457,23 @@ it('defaults to twenty background bodies and reserves four starts and four MiB',
   } finally { await teardown(scheduler, ...handles); }
 });
 
+it('gives intent the next background slot after the foreground gate opens', async () => {
+  const fetchImpl = streamFetch(streams(3));
+  const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 4, maxBackgroundActive: 1 });
+  scheduler.setForegroundPending(1, true);
+  const walk = scheduler.request(spec('walk', { priority: 'background' }));
+  const intent = scheduler.request(spec('intent', { priority: 'background', preferBackground: true }));
+  const selected = scheduler.request(spec('selected'));
+  try {
+    expect(selected.started).toBe(true);
+    expect(intent.started).toBe(false);
+    scheduler.setForegroundPending(2, false);
+    expect(intent.started).toBe(true);
+    expect(walk.started).toBe(false);
+    expect(scheduler.detail()).toMatchObject({ active: 2, backgroundActive: 1, queued: 1 });
+  } finally { await teardown(scheduler, walk, intent, selected); }
+});
+
 it.each(['queued', 'active', 'body'] as const)('promotes the same %s handle and promise without a duplicate transfer', async phase => {
   const item = streamResponse(), headers = deferred<Response>();
   const fetchImpl = vi.fn<typeof fetch>((input, init) => String(input).endsWith('/hold') ? untilAbort(init) : headers.promise);

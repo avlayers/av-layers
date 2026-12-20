@@ -10,7 +10,8 @@ import type { MapChannel } from './channel';
 export interface LiftSurface extends MapChannel {
   select(build: PinnedBuild, layer: LayerId, frame: string): void;
   isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean;
-  prepare(layer: LayerId, frame: string): void;
+  /** Returns a way to drop an unselected Field's speculative read. */
+  prepare(layer: LayerId, frame: string): void | (() => void);
   /** Frames to prepare, most urgent first; the first `near` at full detail (see `frameIntent`). */
   preferPreviewFrames(frames: readonly string[], near?: number): void;
   refresh(): void;

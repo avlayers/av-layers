@@ -25,6 +25,25 @@ function fieldRamp(store: PreviewStore, field: 'lift' | LayerId): string | null 
   return legend ? spectrumGradientCss(legend.stops) : null;
 }
 
+type Prepare = () => ReturnType<PreviewCommands['prepareLayer']>;
+
+/** Cancel a sweep before it fetches, and a longer hover or press when abandoned. */
+export function useFieldIntent() {
+  const stop = useRef<ReturnType<Prepare>>(undefined);
+  const cancel = () => { stop.current?.(); stop.current = undefined; };
+  useEffect(() => cancel, []);
+  const press = (prepare?: Prepare) => { cancel(); stop.current = prepare?.(); };
+  return {
+    enter(event: PointerEvent, prepare?: Prepare) {
+      if (event.pointerType === 'touch' || !prepare) return;
+      cancel();
+      const timer = setTimeout(() => press(prepare), 80);
+      stop.current = () => clearTimeout(timer);
+    },
+    press, cancel
+  };
+}
+
 /** Both pickers select Ridge independently of the scalar Field retained underneath it. */
 export function fieldChoice(store: PreviewStore, commands: PreviewCommands, field: Choice, missing: string) {
   const intent = store.view.intent.value, record = fieldButton(field);
@@ -63,20 +82,22 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
   const shown = intent.ridge ? null : fieldOf(intent.requestedLayer ?? null);
   const expert = shown && !ROW_FIELDS.some(field => field === shown) ? fieldChoice(store, commands, shown, notes.field) : null;
   const why = (expert && drawsNothing(store)) || undefined;
+  const fields = useFieldIntent();
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
   const endPress = () => { if (press.current) clearTimeout(press.current.timer); };
-  const pressHandlers = (key: Choice | 'clouds' | 'rain', tip: string, prepare?: () => void) => ({
+  const pressHandlers = (key: Choice | 'clouds' | 'rain', tip: string, prepare?: Prepare) => ({
     onPointerDown: (event: PointerEvent) => {
-      press.current = null;
+      endPress(); press.current = null;
       if (disabled || event.pointerType !== 'touch') return;
-      prepare?.();
-      const held = { key, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(tip); }, PRESS_MS) };
+      fields.press(prepare);
+      const held = { key, shown: false, timer: setTimeout(() => { fields.cancel(); held.shown = true; commands.hint(tip); }, PRESS_MS) };
       press.current = held;
     },
     onPointerUp: endPress,
-    onPointerCancel: () => { endPress(); press.current = null; },
-    onPointerLeave: endPress,
+    onPointerCancel: () => { endPress(); fields.cancel(); press.current = null; },
+    // Touch leaves on release, before the click can claim the preview.
+    onPointerLeave: (event: PointerEvent) => { endPress(); if (event.pointerType !== 'touch' || event.buttons) fields.cancel(); },
     onContextMenu: (event: Event) => event.preventDefault()
   });
 
@@ -115,12 +136,13 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
             <button key={field} type="button" class="sh-dock-btn" data-field={field} data-key={selected ? '' : undefined} data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-haspopup={selected ? 'dialog' : undefined} aria-label={selected ? `${record.title} · ${action}` : record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
               aria-description={note} aria-keyshortcuts={record.shortcut} aria-busy={selected && loading === 'key' || undefined} disabled={disabled}
-              onPointerEnter={event => { if (event.pointerType !== 'touch') prepare?.(); }}
+              onPointerEnter={event => fields.enter(event, prepare)}
               {...pressHandlers(field, tip, prepare)}
               onClick={() => {
                 const held = press.current; press.current = null;
                 if (held?.shown && held.key === field) return;
                 if (selected) onKey(); else choose();
+                fields.cancel();
               }}>
               {field === 'star-rating' ? <Glyph id="star" width={22} height={22} /> : record.glyph && <Glyph id={record.glyph} width={22} height={22} />}
               <span class="sh-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
