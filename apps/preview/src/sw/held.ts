@@ -8,7 +8,7 @@ import { ASSET_CACHE, assetKey, buildCache, keptUntil, readPacks, readPoint, rea
 type Target =
   | { readonly type: 'tiles'; readonly model: string; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
   | { readonly type: 'point'; readonly model: string; readonly buildId: string; readonly route: PointRoute; readonly lat: number; readonly lon: number; readonly frames: readonly string[]; readonly layers: readonly string[] }
-  | { readonly type: 'build'; readonly model: string; readonly buildId: string }
+  | { readonly type: 'build' | 'run'; readonly model: string; readonly buildId: string }
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog'; readonly model?: never };
 
@@ -37,7 +37,7 @@ function target(url: URL): Target | null {
     if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', model, buildId, route: rest, lat, lon, frames: frames.split(','), layers: layers.split(',') };
   }
   const tiles = rest ? TILES.exec(rest) : null;
-  if (!tiles) return { type: 'build', model, buildId };
+  if (!tiles) return { type: rest ? 'build' : 'run', model, buildId };
   const first = +tiles[3]!, last = tiles[4] === undefined ? first : +tiles[4];
   return last < first ? null : { type: 'tiles', model, buildId, frame: dec(tiles[1]!), kind: tiles[2]!, first, last };
 }
@@ -119,8 +119,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let loading: Promise<unknown> = load().catch(() => { track([]); assets = new Map(); });
 
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
-  const activeBuild = (state: Held, item: Extract<Target, { buildId: string }>, at: number): PackBuild | undefined => {
-    const build = state.builds.get(item.buildId);
+  const activeBuild = (item: Pick<PackBuild, 'model' | 'buildId'>, at = now()): PackBuild | undefined => {
+    const build = current(at)!.builds.get(item.buildId);
     return build?.model === item.model && expiryOf(build) > at ? build : undefined;
   };
 
@@ -198,30 +198,17 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   }
 
   const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
-  const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
-    const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
-    if (hit) return hit;
-    const run = MODEL.exec(url.pathname);
-    if (run?.[3] && !run[4] && keptUntil(build) > now()) {
-      const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
-      if (stored?.ok) return heldLatest(stored, build, true);
-    }
-    return undefined;
-  };
 
-  const legacyRoutePack = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
-    if (!url.pathname.endsWith('/route-pack') || url.searchParams.get('version') !== '2') return undefined;
-    const legacy = new URL(url); legacy.searchParams.delete('version');
-    return (await openBuild(build)).match(legacy.href, { ignoreVary: true });
-  };
-
-  /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
-  async function heldLatest(response: Response | undefined, build: PackBuild, manifestOnly = false): Promise<Response> {
-    if (!response?.ok) return response ?? deviceMiss();
-    const body = await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { buildId: string; expiresAt: string } };
-    if (body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return deviceMiss();
-    const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
-    if (manifestOnly) return fromDevice(body.manifest);
+  /** A pin can use any active run. Discovery follows a replacement once if it changed during the read. */
+  async function heldLatest(build: PackBuild, url: string, pinned?: Cache, retry = true): Promise<Response | undefined> {
+    const response = await (pinned ?? await openBuild(build)).match(url, { ignoreVary: true });
+    const body = response?.ok && await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { buildId: string; expiresAt: string } };
+    const live = pinned ? activeBuild(build) : current()!.latest.get(build.model);
+    if (!live) return;
+    if (live.buildId !== build.buildId) return retry ? heldLatest(live, url, undefined, false) : undefined;
+    if (!body || body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return;
+    const expiresAt = body.manifest.expiresAt = new Date(keptUntil(live)).toISOString();
+    if (pinned) return fromDevice(body.manifest);
     delete body.pointer.rolledBackFrom;
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
     return fromDevice(body);
@@ -244,7 +231,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     handles(url) {
       const at = now(), state = current(at), item = target(url);
       if (!state || !item) return !!item;
-      if ('buildId' in item) return activeBuild(state, item, at) !== undefined;
+      if ('buildId' in item) return activeBuild(item, at) !== undefined;
       return pending.size > 0 || (item.model ? state.latest.has(item.model) : state.latest.size > 0);
     },
     async respond(request, url) {
@@ -257,10 +244,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         const build = state.latest.get(item.model);
         if (build) return network(request, async () => {
           const live = current()!.latest.get(item.model);
-          return live ? heldLatest(await cached(live, url), live) : deviceMiss();
+          return live && await heldLatest(live, url.href) || deviceMiss();
         }, { wait: build.held ? undefined : BEGUN_WAIT_MS, discovery: item });
       }
-      const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
+      const build = item && 'buildId' in item ? activeBuild(item, at) : undefined;
       // After the last run is withdrawn, discovery still retries its outstanding write.
       if (!build || !item) { await persist(); return deps.fetch(request); }
       // A stored copy that cannot be read is a miss: the network answers.
@@ -272,10 +259,17 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
           if (body) return new Response(body, { headers: { 'content-type': 'application/json', [DEVICE_HEADER]: '1' } });
         } else {
-          const hit = await cached(build, url);
+          const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
           if (hit) return markDevice(hit);
-          const legacy = await legacyRoutePack(build, url);
-          if (legacy) return network(request, async () => markDevice(legacy), { okOnly: true });
+          if (item.type === 'run') {
+            const manifest = await heldLatest(build, `${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, cache);
+            if (manifest) return manifest;
+          }
+          if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
+            const legacy = new URL(url); legacy.searchParams.delete('version');
+            const stored = await cache.match(legacy.href, { ignoreVary: true });
+            if (stored) return network(request, async () => markDevice(stored), { okOnly: true });
+          }
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
