@@ -397,18 +397,20 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
-  it('accepts Latest on a withdrawn launch when the same build has been restored', async () => {
+  it.each(['network', 'device'])('accepts Latest when the same launch build returns via %s', async source => {
     const { api, catalog, latest } = createMockApi();
-    const ctrl = createForecastController({ api });
+    const disk: Decision[] = [];
+    const ctrl = createForecastController({ api, readWithdrawals: async () => disk });
     const b = makeBuild('gfs', 'b');
     latest.mockResolvedValueOnce(b).mockResolvedValueOnce(b)
-      .mockResolvedValueOnce({ ...b, rolledBackFrom: ['a'], activation: [1, 3] });
+      .mockResolvedValueOnce(source === 'network' ? { ...b, rolledBackFrom: ['a'], activation: [1, 3] } : { ...b, fromDevice: true });
     expect(await ctrl.load({ model: 'gfs' })).toBe(true);
     catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: 'a', rolledBackFrom: ['b'], activation: [1, 2] }]);
     await ctrl.checkNewRun();
     expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'withdrawn' });
     const request = { model: 'gfs', run: null, replacing: 'b' };
     expect(await ctrl.load(request)).toBe(false);
+    if (source === 'device') disk.push(['b', BASE_MS + 3_600_000, 'gfs', [1, 3], 'b']);
     expect(await ctrl.load(request)).toBe(true);
     expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: b });
     ctrl.dispose();

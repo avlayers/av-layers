@@ -330,7 +330,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
 
       if (stale()) return false;
       if (!nextBuild) return failLoad();
-      if (!checkCandidate(nextBuild)) return false;
+      if (replacing && withdrawn.has(nextBuild.manifest.buildId)) await readDevice(request.signal);
+      if (stale() || !checkCandidate(nextBuild)) return false;
 
       const frames = nextBuild.manifest.frames;
       if (!frames.length) return failLoad(null, false, Boolean(withBuild()?.build && staging));
