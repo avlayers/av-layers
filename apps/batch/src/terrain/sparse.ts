@@ -3,6 +3,7 @@ import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCR
 import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
 import { sha256 } from '../local-file.js';
+import { validateStoredTerrain } from './stage-assets.js';
 import { createTerrainReadBudget, createTerrainReader, TERRAIN_READ_LIMITS, type TerrainReadStats } from './reader.js';
 import { TERRAIN_INVENTORY_BYTES, verifyTerrainCatalogInventory } from './source.js';
 import { restoreTerrainCheckpoint, writeTerrainCheckpoint, TERRAIN_CHECKPOINT_CELLS as WINDOW_POINTS } from './checkpoint.js';
@@ -46,6 +47,7 @@ export interface SparseTerrainProgress {
 export interface SparseTerrainOptions {
   catalog: TerrainCatalog; storage: TerrainStorage; grid: Grid; coverage: SparseCoverage; coverageDescriptor: Uint8Array; signal?: AbortSignal;
   cacheOnly?: boolean;
+  stageDir?: string;
   reuseFrom?: (signal?: AbortSignal) => Promise<Pick<SparseTerrainRef, 'key' | 'sha256'> | undefined>;
   checkpoints?: boolean;
   prefetchSources?: (keys: readonly string[], signal?: AbortSignal) => Promise<() => void>;
@@ -126,6 +128,17 @@ export async function readSparsePreparedTerrain(ref: SparseTerrainRef, read: (as
   return { descriptor: result.descriptor, elevationM: result.elevationM!, valid: result.valid! };
 }
 
+export async function validateStoredSparseTerrain(options: Pick<SparseTerrainOptions, 'grid' | 'coverage' | 'coverageDescriptor' | 'signal'> & {
+  storage: Pick<TerrainStorage, 'get'>; ref: SparseTerrainRef; out?: string; manifest?: Uint8Array; dataId?: string;
+}) {
+  const { ref, grid, coverage, coverageDescriptor, signal } = options;
+  return validateStoredTerrain(options, 'Sparse terrain', async read => {
+    const { descriptor } = await validateSparsePreparedTerrain(ref, read, grid, coverage, coverageDescriptor, signal);
+    if (options.dataId !== undefined && descriptor.dataId !== options.dataId) throw new Error('Sparse terrain source identity mismatch');
+    return descriptor;
+  });
+}
+
 async function reuseSparseTerrain(options: SparseTerrainOptions, target: ReturnType<typeof identity>, catalog: TerrainCatalog, prefix: string, signal?: AbortSignal): Promise<SparseTerrainRef | undefined> {
   const candidate = await options.reuseFrom?.(signal);
   signal?.throwIfAborted();
@@ -198,16 +211,12 @@ export async function prepareSparseTerrain(options: SparseTerrainOptions): Promi
   let inventoryReadBytesBound = TERRAIN_INVENTORY_BYTES;
   await verifyTerrainCatalogInventory(catalog, options.storage, signal, () => { inventoryReadBytesBound += TERRAIN_INVENTORY_BYTES; });
   checkDeadline();
+  const validateStored = (ref: SparseTerrainRef, manifest?: Uint8Array) =>
+    validateStoredSparseTerrain({ ...options, ref, signal, out: options.stageDir, manifest, dataId: catalog.dataId });
   if (existing) {
     progress('cache-validation', 0, () => ({ cacheHit: true }));
     const ref = sparseTerrainRefSchema.parse({ key: manifestKey, bytes: existing.bytes.length, sha256: sha256(existing.bytes), arrayBytes });
-    const loaded = await validateSparsePreparedTerrain(ref, async asset => {
-      if (asset.key === manifestKey) return existing.bytes;
-      const result = await options.storage.get(asset.key, undefined, asset.bytes, signal);
-      if (!result) throw new Error(`Sparse terrain asset missing: ${asset.key}`);
-      return result.bytes;
-    }, target.grid, target.coverage, options.coverageDescriptor, signal);
-    if (loaded.descriptor.dataId !== catalog.dataId) throw new Error('Sparse terrain source identity mismatch');
+    await validateStored(ref, existing.bytes);
     checkDeadline();
     options.onReport?.({ cacheHit: true, cells: target.cells, arrayBytes, inventoryReadBytesBound, elapsedMs: Date.now() - started });
     progress('complete', target.cells, () => ({ cacheHit: true }));
@@ -216,6 +225,7 @@ export async function prepareSparseTerrain(options: SparseTerrainOptions): Promi
   const reused = await reuseSparseTerrain(options, target, catalog, prefix, signal);
   checkDeadline();
   if (reused) {
+    if (options.stageDir !== undefined) await validateStored(reused);
     progress('cache-reuse', target.cells, () => ({ cacheHit: true }));
     options.onReport?.({ cacheHit: true, cells: target.cells, arrayBytes, inventoryReadBytesBound, elapsedMs: Date.now() - started });
     progress('complete', target.cells, () => ({ cacheHit: true }));
@@ -357,6 +367,7 @@ export async function prepareSparseTerrain(options: SparseTerrainOptions): Promi
   }
   progress('upload', target.cells, () => ({ sourceBlocks, sourceAssets }));
   const ref = await writePreparedTerrain({ storage: options.storage, target, source: catalog.source, dataId: catalog.dataId, heights, valid, check: checkDeadline, signal });
+  if (options.stageDir !== undefined) await validateStored(ref);
   progress('complete', target.cells, () => ({ cacheHit: false, sourceBlocks, sourceAssets }));
   return ref;
 }

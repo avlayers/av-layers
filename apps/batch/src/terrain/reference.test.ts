@@ -8,7 +8,7 @@ import { writeSparsePreparedTerrain } from './sparse.js';
 import {
   loadTerrainReference,
   prepareTerrainReference,
-  stageTerrainReference,
+  validateStoredTerrainReference,
   terrainReferenceIdentity,
   validateTerrainReference,
   writeTerrainReference
@@ -88,7 +88,7 @@ describe('static terrainReference asset', () => {
     });
     expect(ref).toBeDefined();
 
-    await stageTerrainReference({
+    await validateStoredTerrainReference({
       ref: ref!,
       storage: f.storage,
       out: f.out,
