@@ -266,6 +266,7 @@ interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
   deploy(): Promise<string>;
   pages(): Promise<Pages>;
   revision(): Promise<string>;
+  workerRevision(): Promise<string | undefined>;
   compatible(revision: string, local: boolean): Promise<void>;
   promote(): Promise<void>;
   verifyPages(revision: string): Promise<void>;
@@ -358,7 +359,19 @@ export async function deployPair(environment: Environment, revision: string, ste
       ...steps, live: async () => worker, rollback,
       deploy: async () => {
         await owned(prior.id, worker);
-        candidate = await steps.deploy();
+        try { candidate = await steps.deploy(); }
+        catch (error) {
+          // Wrangler can lose its version line after promotion. Bind the served marker to a stable single live version.
+          const live = await steps.live();
+          if (sameWorker(worker, live)) throw error;
+          if (typeof live !== 'object') throw new Error('Cannot confirm promoted Worker version', { cause: error });
+          await retryProbe('Reconcile Worker', async () => {
+            if (await steps.workerRevision() !== revision) throw new Error('Cannot confirm Worker deployment marker', { cause: error });
+          }, steps.retry);
+          await checkLive(prior.id, live);
+          candidate = live.version;
+          console.warn(`Deployment: confirmed Worker version ${candidate} after ambiguous Wrangler output`);
+        }
       }
     });
     if (!candidate) throw new Error('Unknown candidate Worker');
@@ -574,6 +587,7 @@ export async function runOperation(command: string): Promise<void> {
   const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
     pages: () => verifyPagesProduction(cloud),
+    workerRevision: async () => (await apiHealth(new URL(cloud.apiBaseUrl), { retries: 0 })).deploymentId,
     revision: async () => {
       const response = await fetch(pages.url, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
       const marker = /name="build-deployment" content="([^"]+)"/.exec(new TextDecoder().decode(await readResponseBytes(response)))?.[1];

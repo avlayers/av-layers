@@ -438,6 +438,7 @@ describe('paired Worker and Pages release', () => {
       live: async () => worker, available: async () => new Map(),
       pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
       revision: async () => 'prior',
+      workerRevision: vi.fn(async (): Promise<string | undefined> => 'revision'),
       deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
       verify: vi.fn(async () => {}),
       compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
@@ -461,6 +462,40 @@ describe('paired Worker and Pages release', () => {
     expect(steps.report.mock.calls).toEqual([
       ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
     ]);
+  });
+  function ambiguousRelease(after?: LiveWorker) {
+    const pair = release();
+    const deploy = pair.steps.deploy;
+    pair.steps.deploy = async () => {
+      await deploy();
+      if (after) pair.replaceWorker(after);
+      throw new Error('Missing Worker version in Wrangler output');
+    };
+    return pair;
+  }
+  it('verifies a promoted Worker with a lost CLI version before promoting Pages', async () => {
+    const { steps, deploy, writes } = ambiguousRelease();
+    await expect(deploy()).resolves.toBe(true);
+    expect(steps.workerRevision).toHaveBeenCalledOnce();
+    expect(steps.verify).toHaveBeenCalledOnce();
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('restores the previous Worker if the reconciled promotion fails both checks', async () => {
+    const { steps, deploy, writes } = ambiguousRelease();
+    steps.verify.mockRejectedValue(new Error('lost model'));
+    await expect(deploy()).rejects.toThrow('lost model');
+    expect(steps.verify).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual(['worker', 'rollback:before']);
+  });
+  it.each(['unchanged', 'unknown', 'wrong marker', 'unmarked', 'takeover'])('leaves an ambiguous Worker alone on %s', async cause => {
+    const after = cause === 'unchanged' ? { version: 'before' } : cause === 'unknown' ? 'unknown' : undefined;
+    const { steps, deploy, writes, replaceWorker } = ambiguousRelease(after);
+    if (cause === 'wrong marker') steps.workerRevision.mockResolvedValue('other');
+    if (cause === 'unmarked') steps.workerRevision.mockResolvedValue(undefined);
+    if (cause === 'takeover') steps.workerRevision.mockImplementation(async () => { replaceWorker(); return 'revision'; });
+    await expect(deploy()).rejects.toThrow();
+    expect(writes).toEqual(['worker']);
+    expect(steps.verify).not.toHaveBeenCalled();
   });
   it('stops an incompatible new shell before either write', async () => {
     const { steps, deploy, writes } = release();
