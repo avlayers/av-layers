@@ -40,8 +40,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function harness({ zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain }: {
-  layer?: boolean;
+function harness({ strides = [], zoom = 10, style = true, cloud = STATUS_VALID, layer = true, thread, fetchTerrain }: {
+  layer?: boolean; strides?: (number | null)[];
   fetchTerrain?: typeof fetch; zoom?: number; style?: boolean; cloud?: number | 'lost' | 'empty' | 'absent'; thread?(data: Sent): void;
 } = {}) {
   const build = signal<PinnedBuild | null>(forecast), frame = signal<string | null>(b), active = signal(layer), hatches = signal(false);
@@ -86,7 +86,7 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, layer = true, 
   const release = vi.fn(), dispose = vi.fn(), heights = vi.fn(async () => {});
   const load = vi.fn<ReturnType<Options['wind']>['load']>(async () => 'ready');
   const wind = vi.fn<Options['wind']>(() => ({
-    load, loadHeights: heights, dispose, sample: (_lat, _lon, height) => ({ status: 'valid', u: height === 'surface' ? 5 : 8, v: 0 })
+    overviewStride: strides.shift() ?? null, load, loadHeights: heights, dispose, sample: (_lat, _lon, height) => ({ status: 'valid', u: height === 'surface' ? 5 : 8, v: 0 })
   }));
   const field = vi.fn<Options['field']['load']>(async ({ build, frame, layer }) => {
     const stability = layer === 'surface-lcl-msl';
@@ -158,7 +158,7 @@ it('reads the raw net climb for just the settled pin and hour with the map layer
   expect(t.wind).not.toHaveBeenCalled();
   await tick(20);
   await vi.waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
-  expect(t.load.mock.calls.map(([r]) => r.frame)).toEqual([c]);
+  expect(t.load.mock.calls.map(([r]) => [r.frame, r.overview])).toEqual([[c, false]]);
   expect(t.wind.mock.calls.flat()).toEqual(['background']);
   expect(t.jobs).toMatchObject([{ width: 1, height: 1, sampleIndex: 0, tiles: [{ x: 201, y: 736, drawX: -86, drawY: -310 }] }]);
   expect(t.uploads).toHaveLength(0);
@@ -178,6 +178,33 @@ it('reads the raw net climb for just the settled pin and hour with the map layer
   expect(t.budget.used).toBe(0);
   expect(t.worker.terminate).toHaveBeenCalledOnce();
 });
+
+it.each([[9, true], [10.49, true], [10.5, false], [12.02, false]] as const)(
+  'requests the same wind resolution for selected and warm hours at zoom %s', async (zoom, overview) => {
+    const t = harness({ zoom });
+    t.preferred.value = [b, c];
+    await tick(); t.finish(); await tick();
+    expect(t.load.mock.calls.map(([r]) => [r.frame, r.overview])).toEqual([[b, overview], [c, overview]]);
+  });
+
+it.each([[null, 2], [2, null], [4, 2], [2, 2], [null, null]] as const)(
+  'checks a moved pin against the cached map wind stride %s when the pin loads %s', async (mapStride, pinStride) => {
+    const t = harness({ zoom: 12, strides: [null, mapStride, pinStride] });
+    t.preferred.value = [b, c];
+    await tick(); t.finish(); await tick();
+    const { id, width, height } = t.jobs[1]!;
+    t.receive({ id, terrainReady: true, image: { width, height, data: new Uint8ClampedArray(width * height).fill(30) } });
+    await tick();
+    t.frame.value = c;
+    t.point.value = pin;
+    await tick(120);
+    expect(t.load.mock.calls[2]![0].overview).toBe(mapStride !== null);
+    if (t.jobs.length === 3) {
+      t.receive({ id: t.jobs[2]!.id, image: { width: 1, height: 1, data: Uint8ClampedArray.of(30), sample: { index: 0, mps: 0.6 } } });
+      await tick();
+    }
+    expect(t.onPoint).toHaveBeenLastCalledWith(mapStride === pinStride ? 0.6 : null);
+  });
 
 it('shares completed map samples, waits for a partial retry and drops stale pin replies', async () => {
   const t = harness();

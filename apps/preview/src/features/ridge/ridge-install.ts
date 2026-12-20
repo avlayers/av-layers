@@ -41,7 +41,7 @@ export function installRidge({ live, state, services, store: { view, writer } }:
       if (shown) visible();
       updatePreparation();
     },
-    preferred, wind: priority => new WindDataSource(source.baseUrl, { ...source, priority }),
+    preferred, wind: priority => new WindDataSource(source.baseUrl, { ...source, priority, overviewForHorizon: true }),
     hatches: computed(() => view.intent.value.ridgeHatches),
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     field: new FieldMapSource(services.mapSource)
