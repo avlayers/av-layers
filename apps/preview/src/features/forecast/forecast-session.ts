@@ -254,7 +254,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    dropCatalog(); handedLatest = null;
+    autoAbort?.abort(); dropCatalog(); handedLatest = null;
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
@@ -269,7 +269,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     if (chosen) chosenRequest = request;
-    const initial = handoff;
+    const prepare = handoff?.prepare;
+    let descriptor: Promise<void> | undefined;
     let preparing: PinnedBuild | undefined, preparedFrame: string | undefined;
     const raw = options.center();
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
@@ -287,9 +288,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
       sample: (targetBuild, reqOptions) => {
         const frame = reqOptions.frames?.[0];
-        if (initial?.prepare && !preparing && frame && !targetBuild.fromDevice && numericAvailable()) {
+        if (prepare && !descriptor && frame && !targetBuild.fromDevice && numericAvailable()) {
           preparing = targetBuild; preparedFrame = frame;
-          void initial.prepare(targetBuild, frame, request.signal);
+          descriptor = prepare(targetBuild, frame, request.signal);
         }
         return api.sample(targetBuild, reqOptions);
       }
@@ -354,9 +355,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return true;
     } finally {
       if (chosenRequest === request) chosenRequest = null;
-      // Once the probe settles, only the selected descriptor still has a consumer.
-      if (preparing) initial?.controller.abort();
-      if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); }
+      if (preparing) request.abort();
+      if (autoAbort === request) {
+        // Keep a winning read cancellable through suspend or a pan until the map takes over.
+        if (descriptor && !request.signal.aborted) void descriptor.then(() => { if (autoAbort === request) autoAbort = null; });
+        else autoAbort = null;
+        writer.forecast({ resolving: false });
+      }
     }
   }
 

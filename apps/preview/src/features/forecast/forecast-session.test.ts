@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '@av/client';
+import type { ApiClient, PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
@@ -614,8 +614,10 @@ describe('discovery handoff cancellation', () => {
   });
 
   it.each(['winner', 'loser', 'device'])('prepares a single descriptor during the initial Auto probe (%s)', async outcome => {
-    const controller = new AbortController(), prepare = vi.fn(async () => {});
-    const test = harness({ model: 'auto', result: Promise.resolve([]), controller, prepare });
+    const controller = new AbortController();
+    const prepare = vi.fn((_build: PinnedBuild, _frame: string, _signal: AbortSignal) => new Promise<void>(() => {}));
+    const latest = { model: 'gfs', result: new Promise<PinnedBuild>(() => {}) };
+    const test = harness({ model: 'auto', result: Promise.resolve([]), latest, controller, prepare });
     const candidate = { ...test.builds[0]!, fromDevice: outcome === 'device' };
     const frame = renderedFrames(candidate.manifest)[0]!;
     mocks.resolveAutoBuild.mockImplementationOnce(async (api: ApiClient) => {
@@ -630,7 +632,13 @@ describe('discovery handoff cancellation', () => {
     await test.session.load('auto');
     expect(test.session.build).toBeTruthy();
     expect(prepare).toHaveBeenCalledTimes(outcome === 'device' ? 0 : 1);
-    expect(controller.signal.aborted).toBe(outcome === 'loser');
+    expect(controller.signal.aborted).toBe(false);
+    if (outcome !== 'device') {
+      const descriptor = prepare.mock.calls[0]![2];
+      expect(descriptor.aborted).toBe(outcome === 'loser');
+      test.session.suspend();
+      expect(descriptor.aborted).toBe(true);
+    }
   });
 
   it('fetches normally when the handed latest build fails', async () => {

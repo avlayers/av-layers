@@ -34,7 +34,6 @@ export function startDiscovery(services: Services, model: ModelId | 'auto', auto
     if (frame) return prefetchWindFrame(services.mapSource, build, frame, signal);
   }, () => undefined);
   const handoff: DiscoveryHandoff = { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
-  if (auto && !constrainedNetwork()) handoff.prepare = (build, frame, probe) =>
-    prefetchWindFrame(services.mapSource, build, frame, AbortSignal.any([signal, probe]));
+  if (auto && !constrainedNetwork()) handoff.prepare = (build, frame, probe) => prefetchWindFrame(services.mapSource, build, frame, probe);
   return handoff;
 }
