@@ -114,6 +114,15 @@ describe('bounded /transect API', () => {
     assertReleased(f);
   });
 
+  it('keeps the incoming tangent when a station rounds onto the next turnpoint', async () => {
+    const f = makeFixture();
+    const mid = await readTransect(await f.request(path(f, 'points=57,8;57,8.125;57,8.25&columns=7')));
+    expect(mid.columns[3]!.bearingDeg).toBe(90.1);
+    const equator = await readTransect(await f.request(path(f, 'points=0,8;0,8.05;0,8.47')));
+    expect(equator.columns[5]!.bearingDeg).toBe(90);
+    assertReleased(f);
+  });
+
   it('defaults to 48 columns, caps at 64, and validates single-frame and query bounds', async () => {
     const f = makeFixture();
     const a = nativePoint(2, 8), b = nativePoint(18, 8);

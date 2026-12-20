@@ -89,9 +89,10 @@ function sampleStations(points: readonly Pt[], count: number): { stations: Stati
     const d = i === count - 1 ? lengthM : lengthM * i / (count - 1);
     while (leg < clean.length - 2 && d > cum[leg + 1]!) leg++;
     const from = clean[leg]!, to = clean[leg + 1]!, end = cum[leg + 1]!;
-    const at = d === end ? to : slerp(from, to, (d - cum[leg]!) / (end - cum[leg]!));
-    // At a turnpoint retain the incoming leg, reversing the bearing back to its start.
-    const tangent = d === end ? (bearingDeg(to, from) + 180) % 360 : bearingDeg(at, to);
+    const fraction = (d - cum[leg]!) / (end - cum[leg]!);
+    const at = d === end ? to : slerp(from, to, fraction);
+    // Use the farther endpoint. Interpolation can round onto the nearer one.
+    const tangent = fraction > 0.5 ? (bearingDeg(at, from) + 180) % 360 : bearingDeg(at, to);
     stations.push({ distanceM: rnd(d, 10), lat: rnd(at.lat, 1e5), lon: rnd(at.lon, 1e5), bearingDeg: rnd(tangent, 10) % 360 });
   }
   return { stations, lengthM: rnd(lengthM, 10) };
