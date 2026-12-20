@@ -200,7 +200,7 @@
   border: 0; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-ink);
   font: 700 0.75rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
-.route-hour-chip:not([data-condition]) { color: var(--av-text); }
+.route-hour-chip:not([data-condition]), .route-hour-chip[data-condition="none"] { color: var(--av-text); }
 .route-hour-chip[data-hazard] { box-shadow: inset 0 -5px 0 var(--av-hazard); }
 .route-hour-chip[data-hazard][aria-pressed="true"] { box-shadow: inset 0 -5px 0 var(--av-hazard), 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
 .route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
