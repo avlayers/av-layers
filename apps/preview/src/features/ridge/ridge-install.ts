@@ -14,7 +14,6 @@ export function installRidge({ live, state, services, store: { view, writer } }:
   const preferred = signal<readonly string[]>([]);
   const ramp = new Uint8Array(256 * 4), active = signal(false);
   for (let i = 0; i < 256; i++) sampleStops(RIDGE_STOPS, i / 255 * RIDGE_TOP_MPS, ramp, i * 4);
-  const source = { ...services.mapSource, cache: services.windCache };
   const frame = signal<string | null>(null);
   let capacity = 0;
   const targets = () => {
@@ -39,7 +38,7 @@ export function installRidge({ live, state, services, store: { view, writer } }:
       if (shown) visible();
       updatePreparation();
     },
-    preferred, wind: priority => new WindDataSource(source.baseUrl, { ...source, priority, overviewForHorizon: true }),
+    preferred, wind: priority => new WindDataSource(services.mapSource.baseUrl, { ...services.mapSource, cache: services.windCache, priority, overviewForHorizon: true }),
     hatches: computed(() => view.intent.value.ridgeHatches),
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     field: new FieldMapSource(services.mapSource)

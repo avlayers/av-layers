@@ -49,26 +49,26 @@ interface RidgeFieldOptions {
   readonly spawn?: () => Worker;
 }
 
-type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'> & { mapStride?: number | null };
+type Crop = Pick<RasterCrop, 'zoom' | 'worldSize' | 'left' | 'top' | 'tiles' | 'width' | 'height'> & { stride?: number | null };
 
 /** Clip the same terrain and weather calculation to one pixel when no prepared image holds its reading. */
-function pointCrop(at: GeoPoint, zoom: number, mapStride?: number | null): Crop {
+function pointCrop(at: GeoPoint, zoom: number, stride?: number | null): Crop {
   const worldSize = TILE_PX * 2 ** zoom;
   const { x: left, y: top } = pixel(at, worldSize);
   const x = Math.floor(left / TILE_PX), y = Math.floor(top / TILE_PX);
-  return { zoom, worldSize, left, top, mapStride, width: 1, height: 1,
+  return { zoom, worldSize, left, top, stride, width: 1, height: 1,
     tiles: [{ x, y, z: zoom, canonicalX: x, drawX: x * TILE_PX - left, drawY: y * TILE_PX - top }] };
 }
 
 /** The lattice includes both edges of every source tile, even at deep overzoom. */
 async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: string, crop: Crop, priority: RequestPriority, signal: AbortSignal) {
-  const { zoom, tiles, mapStride } = crop, n = 2 ** zoom, first = tiles[0]!, last = tiles.at(-1)!;
-  const lon = (x: number) => lonNear(x / n * 360 - 180, 0);
-  const bounds: GeographicBounds = [lon(first.x), tileLat(last.y + 1, n), lon(last.x + 1), tileLat(first.y, n)];
+  const { zoom, tiles, stride: mapStride } = crop, n = 2 ** zoom;
   const grids: WindSampleGrid[] = tiles.map(({ canonicalX, y }) => ({
     latitudes: offsets.map(t => tileLat(y + t, n)),
     longitudes: offsets.map(t => (canonicalX + t) / n * 360 - 180)
   }));
+  const first = grids[0]!, last = grids.at(-1)!;
+  const bounds: GeographicBounds = [lonNear(first.longitudes[0]!, 0), last.latitudes.at(-1)!, lonNear(last.longitudes.at(-1)!, 0), first.latitudes[0]!];
   const request = { build, frame, bounds, priority, signal, metresPerPixel: EARTH_M / crop.worldSize };
   const field = (layer: string) => options.field.load({ ...request, layer }).then(value => value === 'unavailable' ? null : value, () => undefined);
   const wind = options.wind(priority);
@@ -83,18 +83,18 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
     }).catch(() => false)
   ]);
   try {
-    if (!ready || signal.aborted) throw new Error();
+    if (!ready || signal.aborted) return;
     const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
     const validMs = Date.parse(build.manifest.frames.find(f => f.id === frame)!.validTime);
     const geometry = grid && prepareGridGeometry(grid);
 
     // Estimate 50 m wind from surface and 100 m wind on a log profile.
     const sampled = tiles.map((tile, i) => {
-      const { latitudes, longitudes } = grids[i]!;
+      const positions = grids[i]!;
       const u = plane(), v = plane(), gust = plane();
       const stable = new Uint8Array(cells).fill(cloud === null ? 0 : STABLE_LOST), night = new Uint8Array(cells);
       let k = -1;
-      for (const lat of latitudes) for (const lon of longitudes) {
+      for (const lat of positions.latitudes) for (const lon of positions.longitudes) {
         k++;
         night[k] = solarPosition(lat, lon, validMs).isDaylight ? 0 : 1;
         const low = wind.sample(lat, lon, 'surface'), high = wind.sample(lat, lon, 100);
@@ -142,11 +142,10 @@ function overlaps(a: RasterCrop, b: RasterCrop) {
 }
 
 export function installRidgeField(options: RidgeFieldOptions): () => void {
-  const { map, active, point, frame: hour, onPoint, onFailed, ramp, rampTopMps, services: { preparationBudget, mapSource } } = options;
+  const { map, active, point, frame: hour, onPoint, onFailed, onDisplay, onReady, ramp, rampTopMps, services: { preparationBudget, mapSource } } = options;
   const trace = new SelectionTrace(), crop = signal<RasterCrop | null | undefined>();
   const presented = signal(false);
   const defer = () => { presented.value = false; };
-  const settle = () => { crop.value = viewport(map, crop.peek()); };
   const idle = () => { trace.idle(); presented.value = true; };
   let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null, index: PreparationLease | null = null;
   // Charge the worker for up to 64 decoded tiles. Each slot holds two byte planes and two float planes.
@@ -154,8 +153,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   const spareBytes = () => preparationBudget.backgroundLimit - preparationBudget.used;
   const reserve = (bytes: number) => preparationBudget.reserve('ridge-terrain', bytes, 'background');
   const capacity = (hold: number) => {
-    terrain ??= reserve(0);
-    if (!terrain) return 0;
+    if (!(terrain ??= reserve(0))) return 0;
     if (terrain.bytes < RIDGE_MAX_TILES * slotBytes && spareBytes() >= hold + slotBytes) terrain.resize(terrain.bytes + slotBytes);
     return terrain.bytes / slotBytes;
   };
@@ -175,9 +173,9 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     try {
       // Overlap the cold terrain index with the two wind heights and hazard fields.
       const manifest = !worker && read('manifest');
-      const { tiles, stride, partial } = refine ? { tiles: refine } : await weather(options, build, frame, view, priority, signal);
-      if (signal.aborted) return;
-      const id = ++nextId, { zoom: z, width, height } = view;
+      const { tiles, stride, partial } = refine ? { tiles: refine } : await weather(options, build, frame, view, priority, signal) ?? {};
+      if (!tiles || signal.aborted) return;
+      const id = ++nextId, { zoom: z, width, height } = view, size = width * height;
       const target = worker ??= options.spawn?.() ?? new Worker(new URL('./ridge.worker.ts', import.meta.url), { type: 'module' });
       const result = await new Promise<RidgeReply>((resolve, reject) => {
         signal.onabort = () => { target.postMessage(null); reject(); };
@@ -188,13 +186,12 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           if (!path) return resolve(data);
           const bytes = await (path === 'manifest' && manifest ? manifest : read(path, data.detail));
           if (signal.aborted || worker !== target) return;
-          const keep = bytes && path !== 'manifest' ? capacity(detail ? width * height : 0) : undefined;
+          const keep = bytes && path !== 'manifest' ? capacity(detail ? size : 0) : undefined;
           target.postMessage({ id, path, bytes, keep } satisfies RidgeBytes, bytes ? [bytes] : []);
         };
-        const sampleIndex = indexAt(view, point.value);
-        const spare = priority === 'background' && width * height > 1
-          ? Math.floor((spareBytes() - width * height) / slotBytes) : undefined;
-        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare, sampleIndex, detail } satisfies RidgeJob);
+        const spare = priority === 'background' && size > 1
+          ? Math.floor((spareBytes() - size) / slotBytes) : undefined;
+        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare, sampleIndex: indexAt(view, point.value), detail } satisfies RidgeJob);
       });
       if (result.image) return { ...result, image: result.image, stride, partial: partial || result.partial, refine: result.refine ? tiles : undefined };
     } catch { /* failed or superseded */ }
@@ -202,7 +199,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   };
 
   const sampling = signal(false);
-  type Prepared = { image: RidgeImage; stride?: number | null; partial?: boolean; terrainReady?: boolean; detail?: boolean; refine?: RidgeJob['tiles'] };
+  type Prepared = { image: Pick<RidgeImage, 'data' | 'sample'>; stride?: number | null; partial?: boolean; terrainReady?: boolean; detail?: boolean; refine?: RidgeJob['tiles'] };
   type Selected = Prepared & { frame: string };
   function followPoint(build: PinnedBuild, view?: RasterCrop, current?: ReadonlySignal<Selected | null>) {
     return effect(() => {
@@ -220,10 +217,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       }
       // One worker. The selected map goes first, the pin goes next, then warm hours.
       sampling.value = true;
-      const abort = new AbortController();
+      const abort = new AbortController(), { signal } = abort;
       const timer = setTimeout(async () => {
-        const result = await paint(build, frame, pointCrop(at, view?.zoom ?? RIDGE_MAX_ZOOM, source?.stride), 'background', abort.signal, source?.detail);
-        if (abort.signal.aborted) return;
+        const result = await paint(build, frame, pointCrop(at, view?.zoom ?? RIDGE_MAX_ZOOM, source?.stride), 'background', signal, source?.detail);
+        if (signal.aborted) return;
         if (result && !result.partial && build.expiresAtMs > Date.now()) onPoint(result.image.sample?.mps ?? null);
         sampling.value = false;
       }, 120);
@@ -242,6 +239,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
 
   const stopView = effect(() => {
     if (!active.value) return;
+    const settle = () => { crop.value = viewport(map, crop.peek()); };
     settle();
     return onSettle(map, settle);
   });
@@ -293,17 +291,17 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           map.setPaintProperty(ID, 'raster-resampling', detail ? 'nearest' : 'linear');
           map.getSource<ImageSource>(ID)!.updateImage({ image: image!, coordinates });
           trace.mark('av:uploaded', { build, frame, layer: 'ridge' });
-        } catch { options.onDisplay(null); return; } // style.load retries
-        options.onDisplay({ build, frame, view, pixels });
+        } catch { onDisplay(null); return; } // style.load retries
+        onDisplay({ build, frame, view, pixels });
       };
       map.on('style.load', show);
       show();
-      return () => { map.off('style.load', show); options.onDisplay(null); };
+      return () => { map.off('style.load', show); onDisplay(null); };
     });
     const report = (capacity = 1) => untracked(() => {
       const frames = new Set(cache.keys()), frame = shown.peek();
       if (frame) frames.add(frame);
-      options.onReady(frames, capacity, frame);
+      onReady(frames, capacity, frame);
     });
     const select = effect(() => {
       const frame = hour.value;
@@ -314,7 +312,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       const load = async () => {
         let result = hit ?? await paint(build, frame, view, 'foreground', signal);
         if (signal.aborted || expired()) return;
-        result ??= { image: unknown(view), partial: true };
+        result ??= { image: unknown(width, height), partial: true };
         if (!hit && !result.partial) retain(frame, result);
         if (result.refine) defer();
         current.value = { frame, ...result, refine: undefined };
@@ -367,17 +365,17 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     });
     return () => {
       if (current.peek()?.partial) hide();
-      warm(); stopPoint(); onPoint(null); select(); draw(); cache.clear(); trace.clear(); onFailed(false); options.onReady(null);
+      warm(); stopPoint(); onPoint(null); select(); draw(); cache.clear(); trace.clear(); onFailed(false); onReady(null);
     };
   });
   map.on('idle', idle); map.on('movestart', defer);
   return () => { stopView(); stop(); hide(); endWorker(); map.off('idle', idle); map.off('movestart', defer); };
 }
 
-function unknown({ width, height }: RasterCrop) {
+function unknown(width: number, height: number) {
   const index = hatchIndex(RidgeState.Unknown), data = new Uint8ClampedArray(width * height).fill(index);
   for (let y = 0; y < height; y++) if (y % 6 < 2) {
     for (let x = 0; x < width; x += 6) data.fill(index + 1, y * width + x, y * width + Math.min(x + 2, width));
   }
-  return { width, height, data };
+  return { data };
 }
