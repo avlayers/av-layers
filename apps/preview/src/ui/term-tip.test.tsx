@@ -13,11 +13,6 @@ afterEach(() => {
   abort?.abort(); abort = null;
 });
 
-async function flush() {
-  await Promise.resolve();
-  await new Promise(resolve => setTimeout(resolve, 10));
-}
-
 describe('TermTip', () => {
   it('names an icon while the glossary loads and after an offline first tap', async () => {
     vi.resetModules();
@@ -31,9 +26,8 @@ describe('TermTip', () => {
       details.open = true;
       details.dispatchEvent(new Event('toggle'));
       expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
-      await flush();
+      await vi.waitFor(() => expect(details.querySelector('.term-tip-body span')?.textContent).toBe('Unavailable offline'));
       expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
-      expect(details.querySelector('.term-tip-body span')?.textContent).toBe('Unavailable offline');
     } finally {
       vi.doUnmock('../content/term-glossary');
     }
@@ -54,19 +48,18 @@ describe('TermTip', () => {
     // Open the disclosure and fire toggle as browsers do.
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
-    await flush();
 
     const body = details.querySelector<HTMLElement>('.term-tip-body')!;
     expect(body.getAttribute('role')).toBe('region');
+    await vi.waitFor(() => expect(body.querySelector('span')?.textContent).toBe(TERMS['dry-top'].plain));
     expect(body.textContent).toContain(TERMS['dry-top'].label);
-    expect(body.textContent).toContain(TERMS['dry-top'].plain);
 
     // Pressing Escape / closeTop via dismiss-stack closes the popover.
     expect(stack.closeTop(body)).toBe(true);
     expect(details.open).toBe(false);
   });
 
-  it('closes an open TermTip when pressing outside via dismiss-stack', async () => {
+  it('closes an open TermTip when pressing outside via dismiss-stack', () => {
     host = document.createElement('div');
     const outside = document.createElement('button');
     document.body.append(host, outside);
@@ -77,7 +70,6 @@ describe('TermTip', () => {
     const details = host.querySelector<HTMLDetailsElement>('details.pop.term-tip')!;
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
-    await flush();
 
     expect(details.querySelector('summary')?.classList.contains('point-sheared')).toBe(true);
     expect(stack.pressOutside(outside)).toBe(true);
