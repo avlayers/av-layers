@@ -31,7 +31,7 @@ same code the app runs. Every tool is read-only.
 | Tool | Answers |
 |---|---|
 | `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
-| `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain; app link |
+| `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
 | `column` | The sounding at a place and hour |
 
 Each day names its run, and `runs` holds each run's model, data age, next cycle
