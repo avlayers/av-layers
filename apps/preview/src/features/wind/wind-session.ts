@@ -160,16 +160,14 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     return `${frame}:${camera.join(',')}:${padded.join(',')}`;
   };
   const refOf = (s = state()): WindReference => s.reference === 'msl' ? 'msl' : 'agl';
-  const centerGroundM = (job: WindJob | null | undefined): number | null => {
-    if (!job || typeof job.source.groundAt !== 'function') return null;
-    const [west, south, east, north] = cameraBounds(map);
-    const span = east >= west ? east - west : east + 360 - west;
-    const value = job.source.groundAt((south + north) * 0.5, normalizeLon(west + span * 0.5));
-    return value !== null && Number.isFinite(value) ? value : null;
-  };
   const syncGroundM = (job: WindJob | null | undefined = selected() ?? installed): void => {
-    const next = refOf() === 'msl' ? centerGroundM(job) : null;
-    if (Object.is(settledGroundM, next)) return;
+    let next: number | null = null;
+    if (refOf() === 'msl' && job && typeof job.source.groundAt === 'function') {
+      const [west, south, east, north] = cameraBounds(map);
+      const v = job.source.groundAt((south + north) * 0.5, normalizeLon(west + (east >= west ? east - west : east + 360 - west) * 0.5));
+      if (v !== null && Number.isFinite(v)) next = v;
+    }
+    if (settledGroundM === next) return;
     settledGroundM = next;
     publish.groundM?.(next);
   };
@@ -367,7 +365,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       parked.clear(); narrowPlans.clear();
       displayFailure = null;
       jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = '';
-      if (settledGroundM !== null) { settledGroundM = null; publish.groundM?.(null); }
+      syncGroundM(null);
       setPending(false); options.overlay.setWindActive(false, false); publish.status('unavailable'); publish.reservation();
     }
   }
@@ -541,17 +539,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function reconcile(): void {
     if (destroyed) return;
     const s = state(), ref = refOf(s), key = slotKey(s.height, ref), shown = options.shownHour(), job = selected();
-    if (ref !== 'msl') {
-      if (settledGroundM !== null) { settledGroundM = null; publish.groundM?.(null); }
-    } else if (settledGroundM === null && (job || installed)) {
-      syncGroundM(job ?? installed);
-    }
-    if (ref === 'msl' && typeof s.height === 'number' && isMslStopBelowGround(s.height, settledGroundM)) {
+    if (ref !== 'msl') syncGroundM(null);
+    else if (settledGroundM === null && (job || installed)) syncGroundM(job ?? installed);
+    if (ref === 'msl' && typeof s.height === 'number' && isMslStopBelowGround(s.height, settledGroundM) && publish.autoStep) {
       const next = lowestAboveGroundMslStop(settledGroundM);
-      if (next !== undefined && next !== s.height && publish.autoStep) {
-        publish.autoStep(next);
-        return;
-      }
+      if (next !== undefined && next !== s.height) { publish.autoStep(next); return; }
     }
     if (installed && (slotKey(installedHeight, installedReference) !== key || !live(installed))) clearPresentation(job, s.height, ref);
     const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;
