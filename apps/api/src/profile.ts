@@ -14,7 +14,7 @@ import {
   nativeColumnHumidityAtHeight, nativeColumnWindAtHeight
 } from '@av/soaring';
 import { openPointCoverage, type ResolvedSparseCoverage } from './coverage';
-import { ByteCache, countCacheHit, ISOLATE_CACHE_BUDGETS, perBucket, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { ByteCache, countCacheHit, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, perBucket, reserveAllocation, waitFor, type WaitContext } from './resources';
 import { cached, canonicalRequest, response } from './http';
 import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
@@ -155,7 +155,9 @@ async function readDonorFrames(
       } });
     }
     jobs.push(...profileJobs);
-    await readPackedRanges(bucket, ctx, signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes));
+    // The fine terrain lookup uses one slot alongside the donor ranges.
+    const reads = MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST - (m.mapData ? 1 : 0);
+    await readPackedRanges(bucket, ctx, signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes), MAX_SAMPLE_RANGE_BYTES, reads);
   }
   return buildDonorFrames(frames, values, allValues, columns, storedCloudFlags);
 }
@@ -195,12 +197,13 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
           donorFrames = hit;
           fineTerrainM = await readPointFineTerrainM(bucket, m, lat, lon, ctx, request.signal);
         } else {
+          const failed = new AbortController(), signal = AbortSignal.any([request.signal, failed.signal]);
           const loadDonor = async (): Promise<readonly CachedDonorFrame[]> => {
             const storageKey = ctx.responseCacheEnabled !== false && ctx.cacheOrigin
-              ? `profile:${await waitFor(sha256Hex(new TextEncoder().encode(donorKey)), request.signal)}`
+              ? `profile:${await waitFor(sha256Hex(new TextEncoder().encode(donorKey)), signal)}`
               : undefined;
             if (storageKey) {
-              const shared = await matchStorageBytes(storageKey, MAX_POINT_RESPONSE_BYTES, ctx, request.signal);
+              const shared = await matchStorageBytes(storageKey, MAX_POINT_RESPONSE_BYTES, ctx, signal);
               if (shared && shared.until === until) {
                 const parsed = decodeDonorFrames(shared.bytes, frames.length);
                 if (parsed) {
@@ -210,7 +213,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
                 }
               }
             }
-            const loaded = await readDonorFrames(bucket, ctx, request.signal, m, surface, coverage, frames, layers, plan);
+            const loaded = await readDonorFrames(bucket, ctx, signal, m, surface, coverage, frames, layers, plan);
             const bytes = new TextEncoder().encode(JSON.stringify(loaded));
             cache.set(donorKey, bytes, bytes.byteLength, until);
             if (storageKey && bytes.byteLength <= MAX_POINT_RESPONSE_BYTES) {
@@ -218,10 +221,14 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
             }
             return loaded;
           };
-          [donorFrames, fineTerrainM] = await Promise.all([
-            loadDonor(),
-            readPointFineTerrainM(bucket, m, lat, lon, ctx, request.signal)
-          ]);
+          const pending = [loadDonor(), readPointFineTerrainM(bucket, m, lat, lon, ctx, signal, 1)] as const;
+          try {
+            [donorFrames, fineTerrainM] = await Promise.all(pending);
+          } catch (error) {
+            failed.abort(error);
+            await Promise.allSettled(pending);
+            throw error;
+          }
         }
       } else {
         donorFrames = await readDonorFrames(bucket, ctx, request.signal, m, surface, coverage, frames, layers, null);
