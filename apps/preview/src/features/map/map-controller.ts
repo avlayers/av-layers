@@ -53,7 +53,7 @@ export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
  */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
-  if (!options.offlineFixture) map.once('style.load', () => refineTerrain(map));
+  if (!options.offlineFixture) refineTerrain(map);
   const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: MAPLIBRE_CREDIT });
   map.addControl(credits, 'bottom-right');
   controls.set(map, credits);
@@ -87,13 +87,32 @@ export function createMap(options: MapOptions): maplibregl.Map {
 
 /** Mapterhorn's finest archives reach z18. Step up only over decoded parents so a miss leaves relief on screen. */
 function refineTerrain(map: maplibregl.Map): void {
-  const tiles = map.style.tileManagers[TERRAIN_SOURCE_ID]!, source = tiles.getSource();
-  map.on('movestart', () => { source.maxzoom = DEM_BASE_ZOOM; });
+  let stopped = false;
+  const reset = () => {
+    stopped = false;
+    const source = map.getSource(TERRAIN_SOURCE_ID);
+    if (source) source.maxzoom = DEM_BASE_ZOOM;
+  };
+  map.on('style.load', reset);
+  map.on('movestart', reset);
   map.on('idle', () => {
-    if (source.maxzoom >= Math.min(18, Math.round(map.getZoom())) || !navigator.onLine || constrainedNetwork()) return;
-    const ids = tiles.getIds();
-    if (!ids.length || !ids.every(id => tiles.getTileByID(id)?.dem)) return;
-    source.maxzoom++;
+    if (stopped) return;
+    const target = Math.min(18, Math.round(map.getZoom()));
+    if (target <= DEM_BASE_ZOOM) return;
+    const tiles = map.style?.tileManagers[TERRAIN_SOURCE_ID];
+    if (!tiles) return;
+    const source = tiles.getSource(), ids = tiles.getIds();
+    if (!ids.length) return;
+    if (ids.some(id => !tiles.getTileByID(id)?.dem)) {
+      // An empty success counts as loaded to MapLibre and displaces the decoded parent.
+      if (source.maxzoom === DEM_BASE_ZOOM) return;
+      stopped = true;
+      source.maxzoom--;
+    } else {
+      if (source.maxzoom >= target) { stopped = true; return; }
+      if (!navigator.onLine || constrainedNetwork()) return;
+      source.maxzoom++;
+    }
     // Recompute the visible tiles without reloading the parents.
     map._update();
   });

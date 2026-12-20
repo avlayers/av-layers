@@ -113,41 +113,76 @@ describe('map credits', () => {
   });
 });
 
-it('refines decoded terrain at rest, stopping on missing parents, weak links and movement', () => {
-  const map = createMap({ container: {} as HTMLElement, offlineFixture: false, camera: null });
-  const source = { maxzoom: 15 }, connection = { saveData: false, effectiveType: '4g' };
-  vi.stubGlobal('navigator', { onLine: true, connection });
-  let zoom = 15.49, decoded = true;
-  const update = vi.fn();
-  const tiles = { getSource: () => source, getIds: () => ['a', 'b'], getTileByID: (id: string) => ({ dem: id === 'a' || decoded }) };
-  Object.assign(map, { _update: update, style: { tileManagers: { 'terrain-dem': tiles } }, getZoom: () => zoom });
-  try {
-    map.fire('style.load');
-    const idle = () => { map.fire('idle'); return source.maxzoom; };
-    expect(idle()).toBe(15);
-    zoom = 15.5;
-    expect(idle()).toBe(16);
-    expect(idle()).toBe(16);
-    zoom = 22;
-    decoded = false;
-    expect(idle()).toBe(16);
-    decoded = true;
-    expect([idle(), idle(), idle()]).toEqual([17, 18, 18]);
-    map.fire('movestart');
-    expect(source.maxzoom).toBe(15);
-    connection.saveData = true;
-    expect(idle()).toBe(15);
-    connection.saveData = false;
-    connection.effectiveType = '2g';
-    expect(idle()).toBe(15);
-    connection.effectiveType = '4g';
-    vi.stubGlobal('navigator', { onLine: false });
-    expect(idle()).toBe(15);
-    expect(update).toHaveBeenCalledTimes(3);
-  } finally {
-    map.fire('remove');
-    vi.unstubAllGlobals();
+describe('terrain at rest', () => {
+  function terrain() {
+    const map = createMap({ container: {} as HTMLElement, offlineFixture: false, camera: null });
+    const connection = { saveData: false, effectiveType: '4g' };
+    vi.stubGlobal('navigator', { onLine: true, connection });
+    const load = () => {
+      const source = { maxzoom: 15 }, child = { dem: true };
+      const tiles = { getSource: () => source, getIds: () => ['a', 'b'], getTileByID: (id: string) => id === 'a' ? { dem: true } : child };
+      Object.assign(map, { getSource: tiles.getSource, style: { tileManagers: { 'terrain-dem': tiles } } });
+      map.fire('style.load');
+      return { source, child };
+    };
+    const idle = (zoom = 22) => {
+      Object.assign(map, { getZoom: () => zoom });
+      map.fire('idle');
+      return map.getSource('terrain-dem')!.maxzoom;
+    };
+    Object.assign(map, { _update: vi.fn() });
+    return { map, load, idle, connection };
   }
+
+  it('refines by one decoded level, capped at z18, and stays at z15 in motion or on weak links', () => {
+    const { map, load, idle, connection } = terrain();
+    try {
+      const { source } = load();
+      expect([idle(15.49), idle(15.5), idle(15.5)]).toEqual([15, 16, 16]);
+      map.fire('movestart');
+      expect([idle(), idle(), idle(), idle()]).toEqual([16, 17, 18, 18]);
+      map.fire('movestart');
+      expect(source.maxzoom).toBe(15);
+      connection.saveData = true;
+      expect(idle()).toBe(15);
+      connection.saveData = false;
+      connection.effectiveType = '2g';
+      expect(idle()).toBe(15);
+      connection.effectiveType = '4g';
+      vi.stubGlobal('navigator', { onLine: false });
+      expect(idle()).toBe(15);
+      expect(map._update).toHaveBeenCalledTimes(4);
+    } finally {
+      map.fire('remove');
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([16, 18])('restores the parent on an empty z%i without retrying until movement or a new style', zoom => {
+    const { map, load, idle } = terrain();
+    try {
+      const { source, child } = load();
+      child.dem = false;
+      expect(idle()).toBe(15);
+      child.dem = true;
+      for (let level = 16; level <= zoom; level++) expect(idle()).toBe(level);
+      child.dem = false;
+      expect(idle()).toBe(zoom - 1);
+      child.dem = true;
+      expect(idle()).toBe(zoom - 1);
+      const replacement = load();
+      expect(idle()).toBe(16);
+      expect(source.maxzoom).toBe(zoom - 1);
+      replacement.child.dem = false;
+      expect(idle()).toBe(15);
+      map.fire('movestart');
+      replacement.child.dem = true;
+      expect(idle()).toBe(16);
+    } finally {
+      map.fire('remove');
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 it('uses the bounded per-source tile cache on every memory class', () => {
