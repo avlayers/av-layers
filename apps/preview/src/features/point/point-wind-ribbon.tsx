@@ -129,7 +129,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const uid = useMemo(() => `pwr-${++nextUid}`, []);
   const colsRef = useRef<HTMLDivElement>(null);
-  const scrubRef = useRef<{ id: number; x0: number; y0: number; locked: boolean; dirty: boolean; lastId: string | null } | null>(null);
+  const scrubRef = useRef<{ id: number; x0: number; y0: number; locked: boolean; lastId: string | null } | null>(null);
 
   const build = point.seriesBuild ?? forecast.build;
   const fallbackMs = forecast.selectedFrame && build
@@ -159,15 +159,14 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
     if (!state || !id) return;
     if (id === (state.lastId ?? model.cells[model.selectedIndex]?.id)) return;
     state.lastId = id;
-    state.dirty = true;
     commands.selectFrameId(id, 'none');
   };
 
-  const commitScrub = (pointerId?: number) => {
+  const commitScrub = (pointerId: number) => {
     const state = scrubRef.current;
-    if (!state || (pointerId !== undefined && state.id !== pointerId)) return;
+    if (!state || state.id !== pointerId) return;
     scrubRef.current = null;
-    if (state.dirty && state.lastId) commands.selectFrameId(state.lastId, 'replace');
+    if (state.lastId) commands.selectFrameId(state.lastId, 'replace');
   };
 
   const onTrackKeyDown = (event: KeyboardEvent) => {
@@ -206,7 +205,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
           aria-valuenow={model.sliderNow} aria-valuetext={sliderText}
           onPointerDown={event => {
             if (event.button !== 0 || scrubRef.current) return;
-            scrubRef.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, locked: false, dirty: false, lastId: null };
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { return; }
+            scrubRef.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, locked: false, lastId: null };
           }}
           onPointerMove={event => {
             const state = scrubRef.current;
@@ -215,10 +215,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
             if (!state.locked) {
               const dx = event.clientX - state.x0, dy = event.clientY - state.y0;
               if (Math.hypot(dx, dy) < SLOP_PX) return;
-              // Vertical pull yields to parent Place sheet drag instead of scrubbing hours.
               if (Math.abs(dy) > Math.abs(dx)) { scrubRef.current = null; return; }
               state.locked = true;
-              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture optional */ }
             }
             scrubTo(event.clientX);
           }}
@@ -229,7 +227,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
             if (event.pointerType === 'mouse') event.currentTarget.blur();
           }}
           onPointerCancel={event => commitScrub(event.pointerId)}
-          onLostPointerCapture={event => commitScrub(event.pointerId)}
+          // A touched label or icon can lose its implicit capture to this track mid-drag.
+          onLostPointerCapture={event => { if (event.target === event.currentTarget) commitScrub(event.pointerId); }}
           onKeyDown={onTrackKeyDown}>
           {!model.surfaceMode ? (
             <div class="pw-sky" aria-hidden="true">

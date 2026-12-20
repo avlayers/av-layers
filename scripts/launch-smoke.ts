@@ -7,7 +7,7 @@ async function targets(page: Page) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
 }
 
-async function touchDrag(cdp: CDPSession, x0: number, y0: number, x1: number, y1: number, steps = 8) {
+export async function touchDrag(cdp: CDPSession, x0: number, y0: number, x1: number, y1: number, steps = 8) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;

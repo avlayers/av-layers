@@ -14,7 +14,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
-import { checkLaunchLargeText, checkLaunches } from './launch-smoke.js';
+import { checkLaunchLargeText, checkLaunches, touchDrag } from './launch-smoke.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
@@ -164,6 +164,19 @@ try {
   check('an iPhone-profile first visit downloads no lazy precache',
     !iphoneRequests.includes('/sw.js') && iphoneState.registrations === 0 && iphoneState.caches.length === 0,
     JSON.stringify({ sw: iphoneRequests.includes('/sw.js'), ...iphoneState }));
+  // Start on a nested hour label. The first movement stays inside it, before crossing into the second hour.
+  await iphonePage.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat},${LAUNCH.lon}&t=${data.frames[0]!.validTime}`);
+  await iphonePage.locator('.point-rose-btn').tap();
+  const ribbon = iphonePage.locator('.pw-track');
+  await ribbon.locator('.pw-hr').nth(1).waitFor();
+  const [first, second] = await ribbon.locator('.pw-hr').evaluateAll(hours => hours.map(hour => {
+    const r = hour.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }));
+  const initial = await ribbon.getAttribute('aria-valuenow');
+  await touchDrag(await iphone.newCDPSession(iphonePage), first!.x, first!.y, second!.x, second!.y);
+  const moved = await iphonePage.locator('.pw-track[aria-valuenow="1"]').waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  check('one continuous touch scrubs between wind hours', initial === '0' && moved);
   await iphone.close();
 
   // A browser tab without a pack on Wi-Fi. Each open is a new page after the last one closed, as a pilot's morning open is.

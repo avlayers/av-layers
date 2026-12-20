@@ -257,6 +257,40 @@ describe('PointCard + PointWindRibbon', () => {
     expect([...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent)).toEqual(gustValsBefore);
   });
 
+  function mountScrubber() {
+    const w = makeHourlyWorld();
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    const slider = host.querySelector<HTMLElement>('.pw-track')!;
+    slider.querySelector('.pw-grid .pw-cols')!.getBoundingClientRect = () => new DOMRect(0, 0, 300, 80);
+    return { slider, commands: w.commands };
+  }
+
+  it('keeps a finger drag through child capture loss, reverses, and commits only the final hour', () => {
+    const { slider, commands } = mountScrubber();
+    const icon = slider.querySelector('.pw-weather svg')!;
+    pointer(icon, 'pointerdown', { clientX: 25 });
+    pointer(icon, 'pointermove', { clientX: 75 });
+    pointer(icon, 'lostpointercapture', { clientX: 75 });
+    pointer(slider, 'pointermove', { clientX: 275 });
+    pointer(slider, 'pointermove', { clientX: 175 });
+    expect(commands.selectFrameId.mock.calls).toEqual([['f015', 'none'], ['f019', 'none'], ['f017', 'none']]);
+    commands.selectFrameId.mockClear();
+    pointer(slider, 'pointerup', { clientX: 175, buttons: 0 });
+    pointer(slider, 'lostpointercapture', { clientX: 175 });
+    expect(commands.selectFrameId).toHaveBeenCalledExactlyOnceWith('f017', 'replace');
+  });
+
+  it('accepts a new drag after a failed capture and settles once when the track loses it', () => {
+    const { slider, commands } = mountScrubber();
+    vi.spyOn(slider, 'setPointerCapture').mockImplementationOnce(() => { throw new DOMException('Inactive pointer'); });
+    pointer(slider, 'pointerdown', { clientX: 25, pointerId: 2 });
+    pointer(slider, 'pointerdown', { clientX: 25 });
+    pointer(slider, 'pointermove', { clientX: 275 });
+    pointer(slider, 'lostpointercapture', { clientX: 275 });
+    pointer(slider, 'pointerup', { clientX: 125, buttons: 0 });
+    expect(commands.selectFrameId.mock.calls).toEqual([['f019', 'none'], ['f019', 'replace']]);
+  });
+
   it('scrubs smoothly with history "none" during drag and commits "replace" once on pointer release', () => {
     const w = makeHourlyWorld();
     w.store.writer.point({ windOpen: true });
@@ -269,12 +303,11 @@ describe('PointCard + PointWindRibbon', () => {
     render(<PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />, host);
     const cols = host.querySelector<HTMLElement>('.pw-grid .pw-cols')!;
     cols.getBoundingClientRect = () => ({ left: 100, right: 400, top: 0, bottom: 80, width: 300, height: 80, x: 100, y: 0, toJSON: () => ({}) });
-    slider.setPointerCapture = () => {};
-    slider.hasPointerCapture = () => true;
     const blurSpy = vi.spyOn(slider, 'blur');
 
     w.commands.selectFrameId.mockClear();
     pointer(slider, 'pointerdown', { clientX: 120, pointerType: 'mouse' });
+    expect(slider.hasPointerCapture(1)).toBe(true);
     pointer(slider, 'pointermove', { clientX: 122, pointerType: 'mouse' });
     expect(w.commands.selectFrameId).not.toHaveBeenCalled();
 
