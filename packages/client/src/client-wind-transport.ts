@@ -100,18 +100,19 @@ export class WindTransport implements WindOwner {
     signal.throwIfAborted();
     let abort!: () => void;
     const cancelled = new Promise<never>((_, reject) => {
+      if (!allowMissing) (pending.onMissing ??= new Map()).set(this, () => {
+        reject(new Error('Numeric chunk missing'));
+        for (const entry of pending.entries) this.release(entry);
+      });
       abort = () => reject(signal.reason);
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
     });
-    try {
-      const result = await Promise.race([pending.promise, cancelled]);
-      if (!allowMissing && pending.entries.some(entry => entry.missing && this.held.has(entry))) throw new Error('Numeric chunk missing');
-      return result;
-    } catch (error) {
+    try { return await Promise.race([pending.promise, cancelled]); }
+    catch (error) {
       if (signal.aborted && pending.entries.every(entry => !entry.references)) await pending.promise.catch(() => {});
       throw error;
-    } finally { signal.removeEventListener('abort', abort); }
+    } finally { pending.onMissing?.delete(this); signal.removeEventListener('abort', abort); }
   }
 
   /** Stream `url` into `targets` in order, retrying transient failures and demotions. */
@@ -204,10 +205,14 @@ export class WindTransport implements WindOwner {
           }
           if (used === 'unsupported-span' || used === 'retry-single') {
             for (const item of batch) {
-              const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
-              // A shared fine span can cover tiles the other reader never asked for.
-              if (single === null && (allowMissing || item.kind === 'fine')) item.entry.missing = true;
-              else check(single, item.bytes);
+              const single = item.kind === 'fine' && !item.entry.references ? null
+                : await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
+              if (single === null && (allowMissing || item.kind === 'fine')) {
+                // Stop native readers at their first miss. Other readers still need their own tiles.
+                item.entry.missing = true;
+                for (const reader of item.entry.owners) owner.onMissing?.get(reader)?.();
+                owner.controller.signal.throwIfAborted();
+              } else check(single, item.bytes);
             }
           } else check(used, entries.length * first.bytes);
           for (const item of batch) if (!item.entry.missing) item.entry.decoded = decode(item.kind, item.entry.bytes);

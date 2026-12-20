@@ -32,7 +32,7 @@ export interface CachedBytes {
   owners: Set<WindOwner>;
   expiresAt: number;
   decoded?: PackedWindChunk | DataView;
-  /** This fill found no such chunk (404). */
+  /** No bytes for this slot after a 404 or release during span fallback. */
   missing?: boolean;
   /** A descriptor entry's validated layout. */
   layout?: FrameLayout;
@@ -46,6 +46,7 @@ export interface PendingBytes {
   handles: Set<ForecastRequestHandle>;
   revoke: Map<ForecastRequestHandle, () => void>;
   wake: Set<() => void>;
+  onMissing?: Map<WindOwner, () => void>;
   entries: CachedBytes[];
   responseLease?: PreparationLease;
 }
@@ -261,7 +262,7 @@ export class WindDataCache {
   take(url: string, limit: number, expiresAt: number, foreground = true, lazy = false, kind?: string): CachedBytes {
     const now = Date.now();
     for (const e of this.byUrl.get(url) ?? []) {
-      if (e.expiresAt <= now || e.capacity !== limit || (e.missing && !e.pending)) continue;
+      if (e.expiresAt <= now || e.capacity !== limit || e.missing) continue;
       // A cancelled fill still settling gives way to a fresh entry; its own cleanup finds it gone.
       if (e.pending?.controller.signal.aborted) { this.remove(e); break; }
       e.references++; e.expiresAt = Math.min(e.expiresAt, expiresAt);
@@ -271,7 +272,7 @@ export class WindDataCache {
     // Both readers decode fine cells in place. The cache that started the fill keeps its bytes and lease.
     if (kind === 'fine' && this.finePeer && this.finePeer.budget === this.budget && expiresAt > now) {
       for (const e of this.finePeer.byUrl.get(url) ?? []) {
-        if (e.capacity === limit && e.expiresAt === expiresAt && e.pending && !e.pending.controller.signal.aborted) {
+        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.controller.signal.aborted) {
           e.references++;
           return e;
         }

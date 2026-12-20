@@ -200,3 +200,51 @@ it('rejects a truncated shared fine span for both readers and retries without a 
   expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`${root}/fine/0-1`));
   map.releaseAll();
 });
+
+it.each([404, 503])('stops native singles at the first 404 before a later %i', async status => {
+  const cache = new WindDataCache();
+  const fetchImpl = fakeFetch(url => new Response(null, { status: url.endsWith('/fine/2') ? status : 404 }));
+  const wind = new WindTransport(cache, undefined, { fetchImpl, coalesceSpans: true, retries: 0 });
+  const tiles = Array.from({ length: 8 }, (_, i) => fine(i + 1));
+  await expect(wind.fetchChunks(root, later(), tiles, new AbortController().signal, decode)).rejects.toThrow('Numeric chunk missing');
+  expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${root}/fine/1-8`, `${root}/fine/1`]);
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it.each(['wind', 'map'])('falls back before a later map tile fails, %s first', async first => {
+  const windCache = new WindDataCache(), mapCache = new WindDataCache(undefined, undefined, undefined, windCache);
+  const last = deferred<Response>();
+  const fetchImpl = fakeFetch(url => url.endsWith('/fine/3') ? last.promise : new Response(null, { status: 404 }));
+  const options = { fetchImpl, coalesceSpans: true, retries: 0 }, signal = new AbortController().signal, expires = later();
+  const wind = new WindTransport(windCache, undefined, options), map = new WindTransport(mapCache, undefined, options);
+  const native = () => wind.fetchChunks(root, expires, [1, 2, 3].map(fine), signal, decode);
+  const mosaic = () => map.fetchChunks(root, expires, [1, 3].map(fine), signal, decode, true);
+  const a = first === 'wind' ? native() : mosaic(), b = first === 'wind' ? mosaic() : native();
+  await expect(first === 'wind' ? a : b).rejects.toThrow('Numeric chunk missing');
+  if (first === 'wind') expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${root}/fine/1-3`, `${root}/fine/1`, `${root}/fine/3`]);
+  last.resolve(new Response(null, { status: 503 }));
+  await expect(first === 'wind' ? b : a).rejects.toThrow('Transient numeric response 503');
+  expect(windCache.allocatedBytes + mapCache.allocatedBytes).toBe(0);
+});
+
+it('lets foreground wind resume a map fill parked at the background budget', async () => {
+  const reserve = WIND_FRAME_LIMIT + 2 * bytes;
+  const budget = createPreparationBudget(3 * reserve, { foregroundReserveBytes: reserve }), expires = later();
+  const pressure = budget.reserve('busy', budget.backgroundLimit)!;
+  const windCache = new WindDataCache(undefined, undefined, budget), mapCache = new WindDataCache(undefined, undefined, budget, windCache);
+  const parked = vi.spyOn(budget, 'onRelease'), charged = vi.spyOn(budget, 'reserve');
+  const fetchImpl = fakeFetch(() => bytesResponse(new Uint8Array(2 * bytes)));
+  const options = { fetchImpl, coalesceSpans: true }, signal = new AbortController().signal;
+  const wind = new WindTransport(windCache, budget, options), map = new WindTransport(mapCache, budget, options, 'background');
+  const mosaic = map.fetchChunks(root, expires, [fine(1), fine(2)], signal, decode, true);
+  await vi.waitFor(() => expect(parked).toHaveBeenCalled());
+  expect(fetchImpl).not.toHaveBeenCalled();
+  const native = wind.fetchChunks(root, expires, [fine(2)], signal, decode);
+  const [tiles, shared] = await Promise.all([mosaic, native]);
+  expect(tiles[1]!.decoded).toBe(shared[0]!.decoded);
+  expect(charged).toHaveBeenCalledWith('response', 2 * bytes, 'foreground');
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(budget.used).toBe(pressure.bytes + 2 * bytes);
+  map.releaseAll(); wind.releaseAll(); mapCache.clear(); windCache.clear(); pressure.release();
+  expect(budget.used).toBe(0);
+});
