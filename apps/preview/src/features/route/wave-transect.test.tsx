@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as transects from '@av/client/transect';
 import type { PinnedBuild } from '@av/client';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectResponse } from '@av/contracts/transect';
@@ -376,6 +377,29 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     expect(buttons[1]!.getAttribute('aria-pressed')).toBe('false');
     buttons[1]!.click();
     expect(mode).toHaveBeenCalledWith('wave');
+  });
+
+  it('aborts a collapsed Wave and reopens only at the current route and hour', async () => {
+    const host = mount(), build = pinnedBuild(true);
+    const fetch = vi.spyOn(transects, 'fetchTransect').mockImplementation(() => new Promise(() => {}));
+    const draw = (sheet: 'half' | 'peek', frameId: string, lon: number) => render(
+      <RouteStrip points={[{ lat: 46, lon: 7.8 }, { lat: 46, lon }]} profile={null} verdict={null}
+        current={false} taskBlocked={false} loading={false} speedKmh={25} units="metric" theme="paper"
+        airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet={sheet}
+        hours={{ day: null, days: [], hours: [] }} selectedFrame={frameId} hourConditions={null} hoursStale={false}
+        mode="wave" waveAvailable wave={{ build, frameId, baseUrl: '' }} actions={stubActions()} />, host
+    );
+    draw('half', 'h001', 8);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    const first = fetch.mock.calls[0]![2];
+    draw('peek', 'h001', 8);
+    expect(first.signal?.aborted).toBe(true);
+    draw('peek', 'h002', 8);
+    draw('peek', 'h003', 8.1);
+    expect(fetch).toHaveBeenCalledOnce();
+    draw('half', 'h003', 8.1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]![2]).toMatchObject({ frame: 'h003', points: [{ lon: 7.8 }, { lon: 8.1 }] });
   });
 
   it('aborts in-flight fetch on frame/route change and unmount, and clears stale data on failed reload with retry', async () => {
