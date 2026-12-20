@@ -12,7 +12,7 @@ Ranks the paragliding sites near you for the week: each site and hour gets a
 
 **Choose AV Layers** for thermal strength and tops across the map,
 convergence, cloud base and storms, a route profile with XCTrack export,
-1–3 km WRF runs, offline use, and no account.
+regional 1–3 km WRF runs, offline use, and no account.
 
 **Choose Fickle Sports** for a ranked list of sites within a drive, a score
 per site and hour that rates ridge soaring and sled rides as well as
@@ -36,7 +36,7 @@ ridge soaring: 18 km/h south at flying height, 5 at launch.
 scores the 14:00 column 55, Marginal, a sled ride. AV Layers gives ½★ with a low-top
 (TOL) mark and 7 G14 km/h at launch on WRF Caucasus 3 km.
 
-| Fickle Sports · Open-Meteo Auto | AV Layers · WRF Caucasus 3 km |
+| Fickle Sports · Open-Meteo Auto (Best Match) | AV Layers · WRF Caucasus 3 km |
 |---|---|
 | ![Fickle Sports hourly scores, Aparan, Sat 19 Dec](img/fickle-am-phone.webp) | ![AV Layers launch card, Aparan, 14:00 Sat 19 Dec](img/av-am-phone.webp) |
 
@@ -47,9 +47,8 @@ Windgram, Sounding, Meteogram and Models.
 
 ![Fickle Sports thermal sky profile, Aparan, Tue 22 Dec](img/fickle-am-sky.webp)
 
-On 19 Dec 00:00 UTC Aparan's badge
-read "Updated 40 h ago" while its model list showed runs refreshed within the
-hour.
+On 19 Dec 00:00 UTC Aparan's badge read "Updated 40 h ago" while its model
+list showed model runs refreshed within the past hour.
 
 **Portland West (UK coast), Sun 20 Dec, 12:00.** Both say no: Fickle Sports
 scores 0 for gust spread (27 G48 km/h NW); AV Layers shows 28 G47 km/h in red
@@ -74,7 +73,7 @@ and [Fickle Sports](https://ficklesports.com/map?range=week&site=Portland+West&s
 | Drive and distance | – | Drive time and km per site, home base |
 | Map | Climb, tops, stars, convergence, cloud base, CAPE, wind by height | GFS 10 m wind, rain radar, wind stations, kk7 thermals and skyways, webcams, satellite, 3D terrain |
 | Point charts | Windgram, Sounding, Meteogram, Models | Cross-section, emagram, Stüve, sky profile, model wind |
-| Models | GFS 28 km, ICON-EU 7 km, RRFS 3 km, HRDPS 2.5 km, ICON 13 km, WRF 1–3 km | Via Open-Meteo: Best Match (blended), ICON-EU 7 km, GFS 13 km, ECMWF IFS 25 km |
+| Models | GFS 28 km, ICON-EU 7 km, RRFS 3 km, HRDPS 2.5 km, ICON 13 km, WRF 1–3 km | Via Open-Meteo: Auto (Best Match, blended), ICON-EU 7 km, GFS 13 km, ECMWF IFS 25 km |
 | Horizon | Maps 1½–3½ days; GFS points 7 | Scores 7 days, hourly or 3-hourly |
 | Sites | ParaglidingEarth and OpenStreetMap launches; any point | ParaglidingEarth plus community sites with wind limits, hazards, parking, notes, photos and reviews |
 | Route | Profile, arrival times, XCTrack, `.cup`, `.gpx`, `.kml` | – |
@@ -113,7 +112,7 @@ alerts when a favourite site fits.
 
 **GlideOrNot's Whiskey Peak site, Wyoming, Sat 19 Dec, 14:00 MST.** Both say
 no. GlideOrNot shows SW 54 G87 km/h at 10 m, failing the default wind, gust
-and temperature limits. AV Layers shows 41 G71 km/h at the surface on HRDPS
+and temperature limits. AV Layers shows 41 G71 km/h at 10 m on HRDPS
 2.5 km in red, with a low-top (TOL) mark and no usable lift. GlideOrNot's
 soaring table, captured for Fri 18, reads "Little" or "Weak" thermals topping
 at 3,100 m, 300 m over the site.
