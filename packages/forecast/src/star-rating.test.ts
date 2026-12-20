@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
@@ -6,7 +6,8 @@ import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { decodeStarReason, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
-import { starRatingModel } from './star-rating.js';
+import { starRatingModel, starRatingPass, starRatingWorkingBytes } from './star-rating.js';
+import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField } from './inputs.js';
 
@@ -39,6 +40,28 @@ function row(hour = 12, dx = 0.1, intervalHours = 1, lat0 = 0.05, cycle = '2026-
 }
 
 describe('star rating pass', () => {
+  it.each([
+    { grid: 'sparse grid', active: 10, ready: 10 },
+    { grid: 'dense grid with a missing column', active: 12, ready: 11 },
+    { grid: 'complete grid', active: 12, ready: 12 }
+  ])('budgets the pass buffers for a $grid', ({ active, ready }) => {
+    const grid = latlon({ width: 4, height: 3 });
+    const indices = Uint32Array.from({ length: active }, (_, i) => i);
+    const frame = normalizedFixtureFrame(grid, indices, '2026-06-21T00:00:00Z', 12, 1);
+    neighbourhood(grid, indices); // Shared geometry is budgeted by convergence.
+    const buffers = [vi.spyOn(globalThis, 'Float32Array'), vi.spyOn(globalThis, 'Uint8Array'), vi.spyOn(globalThis, 'Int8Array')];
+    try {
+      const pass = starRatingPass(frame, { ...PARAMETERISED, convectionResolving: true });
+      for (let i = 0; i < ready; i++) pass.record(i, { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0, reachM: NaN });
+      pass.finish(() => {});
+      const bytes = buffers.reduce((sum, spy) => sum + spy.mock.results.reduce((n, result) => n + result.value.byteLength, 0), 0);
+      const reserve = ready === 12 ? active + grid.width * grid.height + 8 * grid.height : 0;
+      expect(starRatingWorkingBytes(active, grid)).toBe(bytes + reserve);
+    } finally {
+      for (const spy of buffers) spy.mockRestore();
+    }
+  });
+
   it('rates daytime cells, marks calm night as night, and evaluates dark-interval wind, rain and storm hazards', () => {
     const day = row().derive();
     expect(day.map(cell => cell.status)).toEqual(day.map(() => STATUS_VALID));

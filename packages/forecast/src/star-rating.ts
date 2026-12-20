@@ -8,7 +8,7 @@
  * model lightning nearby. Used by `prepareNativeFields`.
  */
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
+import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type Grid, type ProductDefinition } from '@av/contracts';
 import { dryLightningBolt, finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
@@ -35,8 +35,11 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 }
 
 const READY = 1;
-/** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (7 * 4 + 8);
+/** Even a dense frame can need the boundary masks and row minima when a column is missing. */
+export function starRatingWorkingBytes(active: number, { width, height }: Pick<Grid, 'width' | 'height'>): number {
+  const columns = active * (7 * 4 + 8);
+  return columns + active + width * height + 2 * height * Float32Array.BYTES_PER_ELEMENT;
+}
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
