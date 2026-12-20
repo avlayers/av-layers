@@ -16,7 +16,7 @@ function build(buildId?: string) {
   return fixtureBuild({ expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString(), ...buildId ? { buildId } : {} });
 }
 
-function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'] & { model: string }) {
+function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'] & { model: string }, bounds?: Parameters<typeof createForecastSession>[0]['bounds']) {
   const builds = [build(), build()];
   const calls: string[] = [];
   const intent: PreviewIntent = {
@@ -43,7 +43,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
       notices: update => { calls.push(`notices:${JSON.stringify(update)}`); }
     },
     intent: () => current,
-    center: () => center,
+    center: () => center, bounds,
     globe: () => globe,
     mapFailed: () => false,
     aborted: () => false,
@@ -908,6 +908,39 @@ describe('Auto discovery across a rollback', () => {
     expect(test.session.build).toBe(replacement);
     expect(test.current()).toMatchObject({ model: 'auto', requestedRun: null });
     expect(test.catalog).toHaveBeenCalledTimes(1);
+    test.session.dispose();
+  });
+
+  it('keeps a cached withdrawal when the next poll omits rollback history', async () => {
+    const test = harness();
+    test.setRun(stale.manifest.buildId);
+    test.run.mockResolvedValue(stale);
+    await test.session.load('gfs');
+    test.catalog.mockResolvedValueOnce([{ ...row, latestBuildId: stale.manifest.buildId }])
+      .mockResolvedValueOnce([rollback]).mockResolvedValueOnce([row]);
+    expect(await test.session.checkNewRun()).toBe(true);
+    vi.setSystemTime(now + 299_000);
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(replacement);
+    expect(await test.session.load('auto', undefined, true)).toBe(false);
+    expect(test.current().requestedRun).toBe(stale.manifest.buildId);
+    vi.setSystemTime(now + 300_000);
+    expect(await test.session.checkNewRun()).toBe(true);
+    expect(await test.session.load('auto', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(replacement);
+    expect(test.current()).toMatchObject({ model: 'auto', requestedRun: null });
+    expect(test.latest).toHaveBeenCalledTimes(2);
+    test.session.dispose();
+  });
+
+  it('skips a withdrawn latest on the second pass for a requested hour', async () => {
+    const test = harness({ model: 'auto', result: Promise.resolve([rollback]), controller: new AbortController() }, () => [-101, 39, -99, 41]);
+    const frame = stale.manifest.frames[0]!;
+    test.session.commitFrame(frame.id, frame.validTime);
+    test.latest.mockResolvedValue(stale);
+    await test.session.load('auto');
+    expect(test.latest).toHaveBeenCalledTimes(1);
+    expect(test.sample).not.toHaveBeenCalled();
+    expect(test.session.build).toBeNull();
     test.session.dispose();
   });
 

@@ -203,7 +203,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
     return untilAborted(sharedCatalog, reqOptions?.signal);
   }
-  async function latestForAuto(model: ModelId, resolvedCatalog: readonly CatalogModelEntry[] | null, fresh: boolean, reqOptions?: { signal?: AbortSignal }): Promise<PinnedBuild> {
+  async function latestForAuto(model: ModelId, resolvedCatalog: readonly CatalogModelEntry[] | null, fresh: boolean, reqOptions?: { signal?: AbortSignal }): Promise<PinnedBuild | null> {
     const now = options.now();
     const models = resolvedCatalog ?? (cachedCatalog && cachedCatalog.expiresAtMs > now ? cachedCatalog.models : null);
     const catalogEntry = models?.find(entry => entry.model === model);
@@ -219,7 +219,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       } catch (error) { if (reqOptions?.signal?.aborted) throw error; }
     }
     const fetched = await api.latest(model, reqOptions);
-    if (withdrawn(fetched, catalogEntry)) throw new Error('Run unavailable');
+    if (withdrawn(fetched, catalogEntry)) return null;
     if (!fresh && !reqOptions?.signal?.aborted) cacheBuild(fetched, catalogEntry?.latestBuildId);
     return fetched;
   }
@@ -292,10 +292,21 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     // A deliberate switch ranks the manual run only if the same discovery still allows it.
     const switchCatalog = staging && chosen ? autoCatalog({ signal: request.signal }) : null;
     let resolvedCatalog: readonly CatalogModelEntry[] | null = null;
+    const displaced = (candidate: PinnedBuild) => withdrawn(candidate, resolvedCatalog?.find(row => row.model === candidate.manifest.model));
+    // Both time passes share a withdrawn answer. A new selection can retry.
+    let rejected: Set<ModelId> | undefined;
     const tracked: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
       catalog: reqOptions => (switchCatalog ?? autoCatalog(reqOptions)).then(models => { resolvedCatalog = models; return models; }, failedRequest),
-      latest: (model, reqOptions) => latestForAuto(model, resolvedCatalog, fresh, reqOptions)
-        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
+      latest: async (model, reqOptions) => {
+        const next = rejected?.has(model) ? null : await latestForAuto(model, resolvedCatalog, fresh, reqOptions)
+          .catch((error: unknown) => { lost ||= unreachable(error); return failedRequest(error); });
+        if (!next) {
+          (rejected ??= new Set()).add(model);
+          return failedRequest(new Error('Run unavailable'));
+        }
+        reached = true;
+        return next;
+      },
       sample: (targetBuild, reqOptions) => {
         const frame = reqOptions.frames?.[0];
         if (prepare && !descriptor && frame && !targetBuild.fromDevice && numericAvailable()) {
@@ -306,19 +317,19 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       }
     };
     try {
-      if (switchCatalog) await switchCatalog.catch(() => request.signal.throwIfAborted());
+      if (switchCatalog) resolvedCatalog = await switchCatalog.catch(() => { request.signal.throwIfAborted(); return null; });
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
       const next = await resolveAutoBuild(tracked, {
         ...(located ? normalizePoint(raw.lat, raw.lon) : {}),
         ...(viewBounds ? { bounds: viewBounds } : {}),
-        ...(!expired && build && !fresh && !(switchCatalog && withdrawn(build)) ? { currentBuild: build } : {}),
+        ...(!expired && build && !fresh && !(switchCatalog && displaced(build)) ? { currentBuild: build } : {}),
         globe: options.globe?.() ?? false, mapStartup: !build && !fresh && !staging,
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
       // A poll can withdraw a candidate during its probe. Panning keeps the open run.
-      if (next && ((!switchCatalog && next.build === build) || !withdrawn(next.build))) {
+      if (next && ((!switchCatalog && next.build === build) || !displaced(next.build))) {
         if (next.build === preparing && next.frame.id === preparedFrame) preparing = undefined;
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
