@@ -20,9 +20,10 @@ export class WindCapacityError extends Error {
 export type WindReadResult = number | null | 'product-unavailable' | 'unsupported-span' | 'retry-single';
 
 /** A cache entry holder; any foreground owner keeps a shared fill at foreground priority. */
-export interface WindOwner { readonly foreground: boolean }
+export interface WindOwner { readonly foreground: boolean; readonly cache: WindDataCache }
 
 export interface CachedBytes {
+  readonly cache: WindDataCache;
   url: string;
   bytes: Uint8Array;
   capacity: number;
@@ -31,7 +32,7 @@ export interface CachedBytes {
   owners: Set<WindOwner>;
   expiresAt: number;
   decoded?: PackedWindChunk | DataView;
-  /** The last fill found no such chunk (404). Cleared when a fill starts. */
+  /** This fill found no such chunk (404). */
   missing?: boolean;
   /** A descriptor entry's validated layout. */
   layout?: FrameLayout;
@@ -45,6 +46,10 @@ export interface PendingBytes {
   handles: Set<ForecastRequestHandle>;
   revoke: Map<ForecastRequestHandle, () => void>;
   wake: Set<() => void>;
+  /** A predecessor in this lane must finish before this fill can be promoted. */
+  queued?: boolean;
+  /** Stop borrowing a span before the originating reader retries individual tiles. */
+  split?: AbortController;
   entries: CachedBytes[];
   responseLease?: PreparationLease;
 }
@@ -65,9 +70,17 @@ export class WindDataCache {
   /** Called when a retain count reaches zero; capacity owners may re-plan. */
   onRelease: (() => void) | null = null;
 
+  private finePeer?: () => WindDataCache | undefined;
+
   constructor(private readonly budgetBytes = WIND_NUMERIC_BYTES, private readonly entryLimit = WIND_WINDOW_ENTRIES, private budget?: PreparationBudget) {
     if (!Number.isSafeInteger(budgetBytes) || budgetBytes < WIND_FRAME_LIMIT || budgetBytes > WIND_WINDOW_BYTES
       || !Number.isSafeInteger(entryLimit) || entryLimit < 1 || entryLimit > WIND_WINDOW_ENTRIES) throw new RangeError('Invalid wind cache budget');
+  }
+
+  /** Pair the map and wind caches only for fine chunks in flight. */
+  shareFineWith(peer: WindDataCache, enabled: () => boolean = () => true): void {
+    this.finePeer = () => enabled() ? peer : undefined;
+    peer.finePeer = () => enabled() ? this : undefined;
   }
 
   bindBudget(budget: PreparationBudget): void {
@@ -255,22 +268,32 @@ export class WindDataCache {
     finally { this.release(entry); }
   }
 
-  take(url: string, limit: number, expiresAt: number, foreground = true, lazy = false): CachedBytes {
+  take(url: string, limit: number, expiresAt: number, foreground = true, lazy = false, kind?: string): CachedBytes {
     const now = Date.now();
     for (const e of this.byUrl.get(url) ?? []) {
-      if (e.expiresAt <= now || e.capacity !== limit) continue;
+      if (e.expiresAt <= now || e.capacity !== limit || e.missing) continue;
       // A cancelled fill still settling gives way to a fresh entry; its own cleanup finds it gone.
       if (e.pending?.controller.signal.aborted) { this.remove(e); break; }
       e.references++; e.expiresAt = Math.min(e.expiresAt, expiresAt);
       this.entries.delete(e); this.entries.add(e);
       return e;
     }
+    // Both readers decode fine cells in place. The cache that started the fill keeps its bytes and lease.
+    const peer = kind === 'fine' && this.finePeer?.();
+    if (peer && peer.budget === this.budget && expiresAt > now) {
+      for (const e of peer.byUrl.get(url) ?? []) {
+        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.queued && !e.pending.split?.signal.aborted && !e.pending.controller.signal.aborted) {
+          e.references++;
+          return e;
+        }
+      }
+    }
     for (const e of this.entries) {
       if ((lazy || this.bytes + limit <= this.budgetBytes) && this.entries.size < this.entryLimit) break;
       if (!e.references && !e.pending) this.remove(e);
     }
     if ((!lazy && this.bytes + limit > this.budgetBytes) || this.entries.size >= this.entryLimit) throw new WindCapacityError(undefined, 'numeric');
-    const entry: CachedBytes = { url, bytes: new Uint8Array(0), capacity: limit, used: null, references: 1, owners: new Set(), expiresAt };
+    const entry: CachedBytes = { cache: this, url, bytes: new Uint8Array(0), capacity: limit, used: null, references: 1, owners: new Set(), expiresAt };
     this.entries.add(entry); this.byUrl.set(url, [...this.byUrl.get(url) ?? [], entry]);
     try { if (!lazy) this.allocate(entry, foreground); } catch (error) { this.remove(entry); throw error; }
     return entry;
@@ -296,6 +319,7 @@ export class WindDataCache {
   }
 
   release(entry: CachedBytes): void {
+    if (entry.cache !== this) return entry.cache.release(entry);
     if (--entry.references) return;
     if (entry.pending) {
       if (entry.pending.entries.every(item => !item.references)) entry.pending.controller.abort();

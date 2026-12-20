@@ -9,8 +9,9 @@ import type { ForecastRequestHandle, ForecastRequestSpec } from './client-reques
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
+import { LiftMapSource } from './client-lift-map.ts';
 import { WindTransport } from './client-wind-transport.ts';
-import { bytesResponse, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
+import { bytesResponse, deferred, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
 
 const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
 
@@ -114,9 +115,9 @@ function row128(pinned: ReturnType<typeof build>, frame: string) {
   return metadata;
 }
 /** Repeated global tiles for a chunk or span URL ending in `/<first>[-<last>]`. */
-function spanReply(path: string) {
+function spanReply(path: string, fineChunk: Uint8Array = globalFine) {
   const [first, last = first] = path.split('/').at(-1)!.split('-').map(Number);
-  const tile = path.includes('/wind/') ? globalWind : globalFine, bytes = new Uint8Array((last! - first! + 1) * tile.length);
+  const tile = path.includes('/wind/') ? globalWind : fineChunk, bytes = new Uint8Array((last! - first! + 1) * tile.length);
   for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
   return reply(bytes);
 }
@@ -1493,6 +1494,54 @@ it('does not allocate or fetch overlapping pending tiles twice across spans', as
     expect(sources[0]!.sample(0, 50, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
     expect(sources[1]!.sample(0, 50, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
   } finally { release(); sources.forEach(source => source.dispose()); await Promise.allSettled(loads); cache.clear(); }
+});
+
+it.each([
+  ['wind', 'nested', ['0-2']], ['map', 'nested', ['0-1', '2']],
+  ['wind', 'partial', ['0-2', '3']], ['map', 'partial', ['1-3', '0']]
+] as const)('shares fine cells with %s first and %s spans', async (first, overlap, expected) => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  pinned.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+  const metadata = layoutDescriptor(pinned, { ...JSON.parse(descriptor(frame)), version: 5 });
+  const budget = createPreparationBudget(4 * 1024 * 1024), windCache = budgetCache(budget);
+  const mapCache = new WindDataCache(undefined, undefined, budget);
+  mapCache.shareFineWith(windCache);
+  const started = deferred(), gate = deferred(), spans: string[] = [], planar = toBytePlanes(globalFine, WIND_FINE_CELL_BYTES);
+  let bytes = 0;
+  const fetchImpl = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
+    if (path.includes('/wind/')) return spanReply(path);
+    spans.push(path.split('/').at(-1)!);
+    started.resolve();
+    await gate.promise;
+    const response = spanReply(path, planar);
+    const body = await response.clone().arrayBuffer();
+    bytes += body.byteLength;
+    return response;
+  });
+  const wind = src({ cache: windCache, fetchImpl, coalesceSpans: true });
+  const map = new LiftMapSource({ baseUrl: API, cache: mapCache, fetchImpl, coalesceSpans: true });
+  const loadWind = () => wind.load({ build: pinned, frame, bounds: [4, 0, 92, 1] });
+  const loadMap = () => map.load({ build: pinned, frame, bounds: overlap === 'nested' ? [4, 0, 60, 1] : [36, 0, 124, 1],
+    metresPerPixel: 100, priority: 'foreground', signal: new AbortController().signal });
+  const take = vi.spyOn(first === 'wind' ? mapCache : windCache, 'take');
+  const leading = first === 'wind' ? loadWind() : loadMap();
+  await started.promise;
+  const trailing = first === 'wind' ? loadMap() : loadWind();
+  await vi.waitFor(() => expect(take.mock.calls.some(([url]) => url.endsWith('/fine/1'))).toBe(true));
+  gate.resolve();
+  const [status, mosaic] = await Promise.all(first === 'wind' ? [leading, trailing] : [trailing, leading]);
+  expect(status).toBe('ready');
+  if (typeof mosaic === 'string') throw new Error(mosaic);
+  expect(spans).toEqual(expected);
+  expect(bytes).toBe((overlap === 'nested' ? 3 : 4) * globalFine.length);
+  expect(decodeLift(mosaic.msl[80 - mosaic.originX]!)).toBe(550);
+  expect(wind.groundAt(0, 40)).toBe(100);
+  expect(wind.sample(0, 40, 'lift')).toEqual({ status: 'valid', u: 3, v: 6 });
+  expect(budget.used).toBe(windCache.allocatedBytes + mapCache.allocatedBytes + mosaic.bytes);
+  mosaic.release(); map.dispose(); wind.dispose(); mapCache.clear(); windCache.clear();
+  expect(budget.used).toBe(0);
 });
 
 it('charges shared numeric backing once and retains prepared arrays while callers hold them', async () => {

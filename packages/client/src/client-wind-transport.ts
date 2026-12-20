@@ -47,7 +47,7 @@ export class WindTransport implements WindOwner {
   foreground: boolean;
   readonly held = new Set<CachedBytes>();
   private readonly promoted = new Set<() => void>();
-  constructor(private readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
+  constructor(readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
     this.foreground = priority !== 'background';
   }
 
@@ -153,7 +153,7 @@ export class WindTransport implements WindOwner {
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
     const tasks: Array<WindChunkTask & { entry: CachedBytes }> = [];
     try {
-      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(`${root}/${item.kind}/${item.tile}`, item.bytes, expiresAtMs, this.foreground, true)) });
+      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(`${root}/${item.kind}/${item.tile}`, item.bytes, expiresAtMs, this.foreground, true, item.kind)) });
     } catch (error) {
       for (const { entry } of tasks) this.release(entry);
       throw error;
@@ -161,7 +161,6 @@ export class WindTransport implements WindOwner {
     const batches: Array<typeof tasks> = [];
     for (const item of coalesce ? [...tasks].sort((a, b) => a.kind.localeCompare(b.kind) || a.tile - b.tile) : tasks) {
       if (item.entry.used !== null || item.entry.pending) continue;
-      item.entry.missing = false;
       const batch = batches.at(-1), first = batch?.[0], last = batch?.at(-1);
       if (coalesce && first && last && first.kind === item.kind && last.tile + 1 === item.tile
         && Math.floor(item.tile / spanStripe(item.bytes)) === Math.floor(first.tile / spanStripe(item.bytes))) batch!.push(item);
@@ -176,8 +175,9 @@ export class WindTransport implements WindOwner {
       && batches.reduce((sum, batch) => sum + batch[0]!.bytes * batch.length, 0) <= WIND_PACK_MAX_BYTES;
     const lanes: Promise<unknown>[] = Array.from({ length: pack ? 3 : this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
     let failure: unknown;
-    for (const [index, batch] of (packed ? [batches.flat()] : batches).entries()) {
-      const first = batch[0]!, entries = batch.map(item => item.entry), lane = index % lanes.length;
+    let index = 0;
+    const start = (batch: typeof tasks, singles = false) => {
+      const first = batch[0]!, entries = batch.map(item => item.entry), lane = index++ % lanes.length;
       const previous = lanes[lane]!;
       const pending = this.cache.start(entries, async owner => {
         try {
@@ -189,18 +189,23 @@ export class WindTransport implements WindOwner {
           });
         } catch (error) { owner.controller.signal.throwIfAborted(); failure ??= error; }
         owner.controller.signal.throwIfAborted();
+        owner.queued = false;
         if (failure !== undefined && entries.every(entry => entry.references <= (this.held.has(entry) ? 1 : 0))) throw failure;
         try {
           let used: WindReadResult = 'retry-single';
           if (packed) {
             const spans = batches.map(span => `${span[0]!.kind}:${span[0]!.tile}${span.length > 1 ? '-' + span.at(-1)!.tile : ''}`).join(',');
             used = await this.read(`${root}/pack?spans=${spans}`, 'application/octet-stream', entries, owner);
-          } else if (batch.length > 1 && !this.cache.spansUnsupported) {
+          } else if (!singles && batch.length > 1 && !this.cache.spansUnsupported) {
             used = await this.read(`${root}/${first.kind}/${first.tile}-${batch.at(-1)!.tile}`, 'application/octet-stream', entries, owner);
             if (used === 'unsupported-span') this.cache.recordSpanResult(false);
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);
           }
           if (used === 'unsupported-span' || used === 'retry-single') {
+            if (batch.length > 1 && first.kind === 'fine') {
+              (owner.split ??= new AbortController()).abort();
+              if (entries.every(entry => [...entry.owners].every(reader => reader.cache !== this.cache))) owner.controller.abort();
+            }
             for (const item of batch) {
               const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
               if (single === null && allowMissing) item.entry.missing = true;
@@ -212,10 +217,32 @@ export class WindTransport implements WindOwner {
           return entries.length * first.bytes;
         } catch (error) { failure ??= error; throw error; }
       });
+      pending.queued = index > lanes.length;
       lanes[lane] = pending.promise;
-    }
-    const pending = new Set(tasks.flatMap(item => item.entry.pending ? [item.entry.pending] : []));
-    try { await Promise.all([...pending].map(item => this.wait(item, signal))); }
+    };
+    for (const batch of packed ? [batches.flat()] : batches) start(batch);
+    const fills = (items: typeof tasks) => new Set(items.flatMap(item => item.entry.pending ? [item.entry.pending] : []));
+    const pending = fills(tasks);
+    const borrow = async (fill: PendingBytes) => {
+      const split = (fill.split ??= new AbortController()).signal;
+      try { await this.wait(fill, AbortSignal.any([signal, split])); }
+      catch (error) {
+        // Failed spans and their single-tile retries belong to the originating reader.
+        signal.throwIfAborted();
+        const retry = tasks.filter(item => fill.entries.includes(item.entry));
+        for (const item of retry) {
+          if (!this.held.has(item.entry)) throw error;
+          this.release(item.entry);
+          item.entry = this.hold(this.cache.take(item.entry.url, item.bytes, expiresAtMs, this.foreground, true));
+        }
+        const fresh = retry.filter(item => item.entry.used === null && !item.entry.pending);
+        if (fresh.length) start(fresh, true);
+        await Promise.all([...fills(retry)].map(item => { pending.add(item); return this.wait(item, signal); }));
+        return;
+      }
+      if (!allowMissing && fill.entries.some(entry => entry.missing && this.held.has(entry))) throw new Error('Numeric chunk missing');
+    };
+    try { await Promise.all([...pending].map(item => item.entries[0]!.cache === this.cache ? this.wait(item, signal) : borrow(item))); }
     catch (error) {
       for (const { entry } of tasks) this.release(entry);
       const drained = new Set<PendingBytes>();

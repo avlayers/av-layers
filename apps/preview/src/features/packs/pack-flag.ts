@@ -9,3 +9,9 @@ export function hasPacks(): boolean {
 
 /** Whether this browser can hold packs: a production build's worker serves them, from its caches and database. */
 export const packsSupported = (): boolean => import.meta.env.PROD && 'serviceWorker' in navigator && typeof caches === 'object' && typeof indexedDB === 'object';
+
+/** A controlling worker can serve a smaller tile span from a pack while a larger one needs the network. */
+export function withoutPackWorker(): boolean {
+  try { return !navigator.serviceWorker?.controller; }
+  catch { return false; }
+}
