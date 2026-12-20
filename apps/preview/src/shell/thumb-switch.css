@@ -1,6 +1,25 @@
 /* The thumb strip (thumb-switch.ts), loaded with it apart from the entry. */
 @layer shell {
   .sh-place-bar :is(.wg-views, .day-views) { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+  .sh-place-bar { container-type: inline-size; }
+  @container (max-width: 480px) {
+    .day-view {
+      padding: 0 4px;
+      & > * { display: none; }
+      &::after { content: attr(data-short); }
+    }
+  }
+  /* Fit all nine buttons beside the day switch on a narrow bar. */
+  @container (max-width: 380px) {
+    .sh-place-bar {
+      .day-view { padding-inline: 2px; }
+      .av-windgram-bar { gap: 3px; }
+      .wg-chip span { display: none; }
+      :is(.sh-quick-btn, .wg-view-btn, .wg-models-btn, .av-windgram-key-btn, .wg-chip) {
+        width: 8cqw; padding-inline: 0; justify-content: center;
+      }
+    }
+  }
   .thumb-strip {
     position: fixed; z-index: var(--av-z-pop); display: flex; gap: 3px; padding: 3px; border-radius: 19px;
     background: var(--av-surface); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); pointer-events: none;

@@ -87,8 +87,7 @@
 
   .av-windgram-bar[hidden],
   .wg-height[hidden],
-  .wg-models-btn[hidden],
-  .wg-chip[hidden] {
+  .wg-models-btn[hidden] {
     display: none !important;
   }
 
@@ -165,6 +164,9 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+
+  /* Blurring the chart hides Top of Lift between mouse down and up. Keep its space. */
+  .av-windgram-bar > .wg-chip[hidden] { visibility: hidden; }
 
   button.wg-chip.is-alt {
     cursor: pointer;
