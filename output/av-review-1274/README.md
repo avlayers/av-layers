@@ -23,3 +23,14 @@ With no saved build, load the shell and block forecast requests at 390 × 844. T
 | Auto retry | ![Before](clock/auto-retry-before.png) | ![After](clock/auto-retry-after.png) |
 | GFS offline | ![Before](clock/gfs-offline-before.png) | ![After](clock/gfs-offline-after.png) |
 | GFS retry | ![Before](clock/gfs-retry-before.png) | ![After](clock/gfs-retry-after.png) |
+
+## [Airspace source date](https://github.com/avlayers/av-layers/issues/1279)
+
+Both builds used the December 14 release tag. The launch credit already showed the date. The map credit gains the date and licence, and the launch date stays on one line.
+
+| View | Before | After |
+| --- | --- | --- |
+| Map · 390 px | ![Before](airspace/about-390-before.png) | ![After](airspace/about-390-after.png) |
+| Launches · 390 px | ![Before](airspace/launch-390-before.png) | ![After](airspace/launch-390-after.png) |
+| Map · 1280 px | ![Before](airspace/about-1280-before.png) | ![After](airspace/about-1280-after.png) |
+| Launches · 1280 px | ![Before](airspace/launch-1280-before.png) | ![After](airspace/launch-1280-after.png) |
