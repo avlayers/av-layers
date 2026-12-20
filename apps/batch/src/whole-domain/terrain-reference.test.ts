@@ -5,6 +5,7 @@ import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense
 import { getProduct } from '@av/contracts/models';
 import * as forecast from '@av/forecast';
 import { describeSparseCoverage } from '../coverage.js';
+import * as localFiles from '../local-file.js';
 import { sha256 } from '../local-file.js';
 import * as staging from '../terrain/staging.js';
 import { prepareWholeDomain } from './prepare.js';
@@ -244,7 +245,31 @@ describe('frames.ts static terrainReference integration and deploy-order safety'
     expect(gfs.mapEndHour).toBeDefined();
   });
 
-  it('skips downloading fine DEM chunks in buildShard on non-map tail shards when terrainReference is precomputed', async () => {
+  it('stages warm arrays once, proves them remotely and reads each once on a fresh map shard', async () => {
+    const f = await fixture();
+    const cycle = '2026-06-15T00:00:00Z';
+    const product = { ...f.product, frameHours: [12] };
+    const provider = syntheticProvider(product.grid, { cycle, intervalHours: product.intervalHours });
+    const inputs = { product, mask: f.mask, provider, cycle };
+    const wholeDomain = { catalogRef: f.catalogRef, storage: f.storage, fine: f.fine };
+    await prepareWholeDomain({ ...inputs, out: f.out, maxLevels: provider.maxLevels, wholeDomain });
+    const get = vi.spyOn(f.storage, 'get');
+    const out = await temp.dir('av-warm-plan-');
+    const plan = await createBuildPlan({ ...inputs, out, store: f.storage, shards: 1, numericWind: true,
+      wholeDomain: { ...wholeDomain, cacheOnly: true } });
+    const arrays = plan.dependencies!.filter(({ key }) => key.startsWith('terrain/prepared/') && !key.endsWith('.json'));
+    expect(arrays).toHaveLength(4);
+    for (const { key, bytes } of arrays) {
+      expect(get.mock.calls.filter(([name]) => name === key).map(([, range]) => range))
+        .toEqual([undefined, { offset: 0, length: bytes }]);
+    }
+    await rm(join(out, 'terrain'), { recursive: true });
+    const read = vi.spyOn(localFiles, 'readLocalFile');
+    await buildShard({ ...inputs, out, plan, shard: 0, store: shardStorage(f.storage, plan, product) });
+    for (const { key } of arrays) expect(read.mock.calls.filter(([path]) => path === join(out, key))).toHaveLength(1);
+  });
+
+  async function tailShard() {
     const f = await fixture();
     const product: ProductDefinition = {
       ...f.product,
@@ -267,19 +292,21 @@ describe('frames.ts static terrainReference integration and deploy-order safety'
     });
     expect(plan.wholeDomain.terrainReference).toBeDefined();
     expect(plan.groups).toEqual([[12], [15]]);
+    return { product, mask: f.mask, provider, plan, shard: 1, out: planOut, store: f.storage };
+  }
 
-    const getSpy = vi.spyOn(f.storage, 'get');
+  it('requires fine DEM receipts even on a reference-only tail shard', async () => {
+    const inputs = await tailShard();
+    inputs.plan.dependencies = inputs.plan.dependencies!.filter(({ key }) => !key.endsWith('/valid-0.u8'));
+    await expect(buildShard(inputs)).rejects.toThrow('Forecast dependency receipt set mismatch');
+  });
+
+  it('skips downloading fine DEM chunks in buildShard on non-map tail shards when terrainReference is precomputed', async () => {
+    const inputs = await tailShard();
+    const getSpy = vi.spyOn(inputs.store, 'get');
     vi.mocked(forecast.terrainReference).mockClear();
     vi.mocked(staging.loadSparsePreparedTerrain).mockClear();
-    await buildShard({
-      product,
-      mask: f.mask,
-      provider,
-      plan,
-      shard: 1, // tail shard: hours = [15], mapFrames = 0
-      out: planOut,
-      store: shardStorage(f.storage, plan, product)
-    });
+    await buildShard({ ...inputs, store: shardStorage(inputs.store, inputs.plan, inputs.product) });
     const fetchedKeys = getSpy.mock.calls.map(([key]) => key);
     expect(fetchedKeys.some(key => /\/(?:elevation|valid)-\d+\.(?:f32|u8)$/.test(key))).toBe(false);
     expect(fetchedKeys.some(key => key.startsWith('terrain/prepared/reference/'))).toBe(true);

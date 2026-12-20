@@ -9,8 +9,8 @@ import * as terrainReader from './reader';
 import { ASSET_MAX_BYTES, dataIdentity, encodeJson, TERRAIN_BATCH_POINTS, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainCatalog, type TerrainGeometry, type TerrainTile } from './contract';
 import { sha256 } from '../local-file.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
-import { PREPARED_TERRAIN_METHOD, prepareSparseTerrain, readSparsePreparedTerrain, validateSparsePreparedTerrain } from './sparse';
-import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './staging';
+import { PREPARED_TERRAIN_METHOD, prepareSparseTerrain, readSparsePreparedTerrain, validateSparsePreparedTerrain, validateStoredSparseTerrain } from './sparse';
+import { loadSparsePreparedTerrain } from './staging';
 import * as terrainSource from './source.js';
 import { localTerrainStorage } from './local-store.js';
 
@@ -339,7 +339,7 @@ describe('native terrain reader', () => {
       head.mockClear();
       const tampered = encodeJson({ ...packed.descriptor, sourceIntegrity: 'unverified' });
       await expect(readSparsePreparedTerrain({ ...ref, bytes: tampered.length, sha256: sha256(tampered) }, async asset => asset.key === ref.key ? tampered : (await input.storage.get(asset.key, undefined, asset.bytes))!.bytes, grid, coverage, coverageDescriptor)).rejects.toThrow();
-      await stageSparsePreparedTerrain({ ref, storage: input.storage, out, grid, coverage, coverageDescriptor });
+      await validateStoredSparseTerrain({ ref, storage: input.storage, out, grid, coverage, coverageDescriptor });
       expect((await loadSparsePreparedTerrain({ ref, out, grid, coverage, coverageDescriptor })).elevationM).toEqual(packed.elevationM);
       expect(await prepareSparseTerrain({ ...input, grid, coverage, coverageDescriptor, onReport: report })).toEqual(ref);
       expect(head).not.toHaveBeenCalled();
@@ -354,7 +354,7 @@ describe('native terrain reader', () => {
       const corrupted = input.storage.bytes(packed.descriptor.files.valid[0].key)!; corrupted[0] ^= 1;
       await expect(prepareSparseTerrain({ ...input, grid, coverage, coverageDescriptor })).rejects.toThrow('integrity mismatch');
       const rejectedOut = await mkdtemp(join(tmpdir(), 'av-sparse-rejected-'));
-      try { await expect(stageSparsePreparedTerrain({ ref, storage: input.storage, out: rejectedOut, grid, coverage, coverageDescriptor })).rejects.toThrow('integrity mismatch'); }
+      try { await expect(validateStoredSparseTerrain({ ref, storage: input.storage, out: rejectedOut, grid, coverage, coverageDescriptor })).rejects.toThrow('integrity mismatch'); }
       finally { await rm(rejectedOut, { recursive: true, force: true }); }
     } finally { await rm(out, { recursive: true, force: true }); }
   });
@@ -463,7 +463,7 @@ describe('native terrain reader', () => {
       expect(checked.valid).toBeUndefined();
       expect(checked.descriptor.files.elevationM).toHaveLength(2);
       expect(await prepareSparseTerrain({ ...input, grid, coverage, coverageDescriptor })).toEqual(ref);
-      await stageSparsePreparedTerrain({ ref, storage: input.storage, out, grid, coverage, coverageDescriptor });
+      await validateStoredSparseTerrain({ ref, storage: input.storage, out, grid, coverage, coverageDescriptor });
       const loaded = await loadSparsePreparedTerrain({ ref, out, grid, coverage, coverageDescriptor });
       expect(loaded.valid.length).toBe(cells);
       expect(loaded.elevationM[0]).toBe(42.5);
