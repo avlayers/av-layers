@@ -1,6 +1,6 @@
 import { isHazard, routePackHazardValues, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import type { RouteForecast } from './route-forecast';
-import { flightHazards, hazardStartFrame, traverseRouteHazardCells } from './route-hazards';
+import { flightHazards, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight } from './route-hours';
 import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
 import type { ParentReading } from '../point/parent-forecast';
@@ -74,7 +74,7 @@ export function evaluateSensitivity(
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps, parent);
     const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.stallAtM);
     const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
-    const focusFrame = eta === null ? null : span ? hazardStartFrame(traversal, span) : nearestFrame(frames, eta);
+    const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
       ? shown.leg
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;

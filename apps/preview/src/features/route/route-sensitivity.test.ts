@@ -77,6 +77,16 @@ describe('route sensitivity & ground-average speed', () => {
     expect(result.map(s => s.available && s.focusFrame)).toEqual(['f2', 'f2', 'f2']);
   });
 
+  it.each(['f1', 'f2'])('maps the rain interval %s touching delayed takeoff', frame => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true, value: s.frame ? { ...delayedStorm(s)!, windMps: 0, hazard: s.frame === frame ? 'rain' : null } : null
+    }));
+    const [, delayed] = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
+    expect(delayed).toMatchObject({ available: true, focusAtM: 0, focusFrame: frame });
+  });
+
   it.each([true, false])('keeps a reached warning ahead of a later stall (storm %s)', storm => {
     const forecast = new RouteForecast({ routePack: vi.fn() });
     const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));

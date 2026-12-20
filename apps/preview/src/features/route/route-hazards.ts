@@ -15,6 +15,8 @@ const HOUR_MS = 3_600_000;
 
 /** One reached distance span `[startM, endM]` carrying an evaluated hazard or missing/unread hazard data. */
 export interface RouteHazardSpan {
+  /** First contributing forecast frame, including trailing intervals that start at the same distance. */
+  readonly startFrame?: string | null;
   readonly startM: number;
   readonly endM: number;
   /** Evaluated hazard factor, or `'hazard-data-missing'` when the cell was unread, uncovered, or budget-truncated. */
@@ -485,14 +487,6 @@ function isTrailingHazard(
   return false;
 }
 
-/** The frame that opened the span owns the hazard, even on a time boundary or a trailing interval. */
-export function hazardStartFrame(traversal: HazardTraversal, span: RouteHazardSpan): string | null {
-  const trailing = isTrailingHazard(span.hazard, traversal);
-  const cell = (trailing ? traversal.trailingSpans : traversal.spans).find(s => s.startM === span.startM)
-    ?? (trailing ? traversal.spans.find(s => s.keepTrailing && s.startM === span.startM) : undefined);
-  return cell ? traversal.samples[cell.sampleIndex]?.frame ?? null : null;
-}
-
 type TimeSupport = 'snapshot' | 'trailing' | 'all';
 
 function supportedHazard(value: RouteSampleValues, traversal: HazardTraversal, support: TimeSupport) {
@@ -542,26 +536,27 @@ export function collectHazardSpans(
 ): RouteHazardSpan[] {
   const out: RouteHazardSpan[] = [];
   const lastByHazard = new Map<StarFactor | 'unknown', number>();
-  const push = (startM: number, endM: number, hazard: StarFactor | 'unknown') => {
+  const push = (startM: number, endM: number, hazard: StarFactor | 'unknown', sampleIndex = -1) => {
+    const startFrame = traversal.samples[sampleIndex]?.frame ?? null;
     const prevIdx = lastByHazard.get(hazard);
     const prev = prevIdx !== undefined ? out[prevIdx] : undefined;
     if (prev && startM <= prev.endM + 1e-6 && endM >= prev.startM - 1e-6) {
-      out[prevIdx!] = { startM: Math.min(prev.startM, startM), endM: Math.max(prev.endM, endM), hazard };
+      out[prevIdx!] = { startM: Math.min(prev.startM, startM), endM: Math.max(prev.endM, endM), hazard, startFrame: startM < prev.startM ? startFrame : prev.startFrame ?? null };
     } else {
       lastByHazard.set(hazard, out.length);
-      out.push({ startM, endM, hazard });
+      out.push({ startM, endM, hazard, startFrame });
     }
   };
   const check = (span: NativeCellSpan, support: TimeSupport) => {
     const value = values[span.sampleIndex];
     if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
-      push(span.startM, span.endM, 'hazard-data-missing');
+      push(span.startM, span.endM, 'hazard-data-missing', span.sampleIndex);
       return;
     }
     const hazard = supportedHazard(value, traversal, support);
-    if (hazard) push(span.startM, span.endM, hazard);
+    if (hazard) push(span.startM, span.endM, hazard, span.sampleIndex);
     else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
-      push(span.startM, span.endM, 'rain');
+      push(span.startM, span.endM, 'rain', span.sampleIndex);
     }
   };
   for (const span of traversal.spans) check(span, span.keepTrailing ? 'all' : 'snapshot');
