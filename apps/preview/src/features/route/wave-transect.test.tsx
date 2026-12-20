@@ -72,6 +72,21 @@ function mount(): HTMLElement {
   hosts.push(el);
   return el;
 }
+async function showWave(payload: TransectResponse) {
+  const host = mount(), scrub = vi.fn();
+  render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }]} frameId="h001"
+    baseUrl="https://api.example.com" units="metric" theme="paper" onScrub={scrub} fetchImpl={async () => Response.json(payload)} />, host);
+  await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+  const svg = host.querySelector<SVGSVGElement>('svg.wave-svg')!;
+  const bounds = vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
+  const move = async (clientX: number, clientY: number) => {
+    svg.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY, bubbles: true }));
+    await Promise.resolve();
+    return svg.querySelector('text[y="13"]')!.textContent;
+  };
+  return { svg, scrub, bounds, move };
+}
+
 afterEach(() => {
   for (const el of hosts.splice(0)) { render(null, el); el.remove(); }
 });
@@ -235,6 +250,56 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     expect(host.querySelector('[data-wave-capable="false"]')).not.toBeNull();
     expect(host.querySelectorAll('[data-wave-rotor]').length).toBe(0);
     expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('1.0 km');
+  });
+
+  it('limits interpolation to adjacent values while preserving independent measurements and observed reversals', async () => {
+    const wave = waveTransectFixture(true);
+    const columns = wave.columns.map((c, i) => ({
+      ...c, terrainM: 0, z: [100, i === 1 ? null : 600, 1400, 1500, 2000],
+      w: [0.5, null, -1, 1, 0], theta: [290, 296, 302, 304, 306],
+      uAlong: [6, null, i === 0 ? -3 : 15, i === 2 ? 6 : null, null]
+    }));
+    const payload = { ...wave, columns };
+    // Column 0 reverses across the gap. Column 2 has adjacent shear. The other gaps prove neither.
+    expect(detectLeeRotorBands(payload)).toHaveLength(2);
+    const { move } = await showWave(payload);
+    const hover = (column: number, z: number) => move(44 + column / 47 * 586, 194 - z / 2000 * 172);
+    const missingW = await hover(0, 600);
+    expect(missingW).not.toContain('m/s');
+    expect(missingW).toContain('296 K');
+    expect(await hover(0, 950)).not.toContain('m/s');
+    expect(await hover(1, 600)).not.toContain(' K');
+    expect(await hover(0, 1400)).toContain('-1.0 m/s');
+    expect(await hover(0, 1475)).toContain('+0.5 m/s');
+  });
+
+  it('clips clouds at the top and retains thin visible layers', async () => {
+    const wave = waveTransectFixture(true);
+    const { svg } = await showWave({ ...wave, columns: wave.columns.map(c => ({
+      ...c, terrainM: 0, z: [2999, 3000, 3001, 5700, 6100, 8500], rh: [0, 95, 0, 0, 95, 95],
+      theta: [...c.theta, 330], w: [...c.w, 0], uAlong: [...c.uAlong, 0], vCross: [...c.vCross, 0]
+    })) });
+    const clouds = svg.querySelectorAll('[data-wave-cloud]');
+    expect(clouds).toHaveLength(2 * wave.columns.length);
+    expect(clouds[0]!.getAttribute('height')).toBe('1');
+    expect(clouds[1]!.getAttribute('y')).toBe('22');
+    expect(Number(clouds[1]!.getAttribute('height'))).toBeCloseTo(100 / 6000 * 172);
+  });
+
+  it('scrubs the same top gridline through phone and desktop padding, and clears outside the plot', async () => {
+    const wave = waveTransectFixture(true);
+    const { bounds, move, scrub } = await showWave({ ...wave, columns: wave.columns.map(c => ({ ...c, z: [1500, 2200, 3000, 4000, 6000] })) });
+    for (const [width, height, x, y] of [[640, 216, 44, 22], [360, 200, 24.75, 51.625], [1040, 216, 244, 22]]) {
+      bounds.mockReturnValue(new DOMRect(10, 20, width, height));
+      expect(await move(x + 10, y + 20)).toContain('6,000 m');
+      expect(scrub).toHaveBeenLastCalledWith(0);
+      expect(await move(11, 21)).toBe('Rotor');
+      expect(scrub).toHaveBeenLastCalledWith(null);
+    }
+    scrub.mockClear();
+    bounds.mockReturnValue(new DOMRect(0, 0, 0, 0));
+    await move(0, 0);
+    expect(scrub).not.toHaveBeenCalled();
   });
 
   it('formats Wave hover vertical velocity with formatClimbRate in metric and imperial (RT-09)', async () => {
