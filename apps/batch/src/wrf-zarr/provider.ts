@@ -119,7 +119,7 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
               moistureSourceOfTruth: contract.moistureSourceOfTruth, capeParcel: contract.capeParcelDefinition, lowCloud: contract.lowCloudDefinition,
               windReference: 'earth-relative', gust: 'ifs-cy43r1-instantaneous-turbulent-gust', omega: 'moist-hydrostatic-proxy-minus-rho-g-w' } } };
       };
-      return { cycle: run.cycle, stats,
+      return { cycle: run.cycle, forcingCycle: run.forcingCycle, forcingModel: run.forcingModel, stats,
         async acquire(hour, target) {
           if (closed || pending) throw new Error('WRF session is closed or acquisition is already running');
           pending = acquire(hour, target);
