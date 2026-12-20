@@ -122,18 +122,19 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   const idle = () => trace.idle();
   let worker: Worker | undefined, nextId = 0, terrain: PreparationLease | null = null;
   // Charge the worker for up to 64 decoded tiles. Each slot holds two byte planes and two float planes.
-  const slotBytes = TILE_PX ** 2 * 2 + 4 * (128 ** 2 + 32 ** 2);
+  const maxTiles = 64, slotBytes = TILE_PX ** 2 * 2 + 4 * (128 ** 2 + 32 ** 2);
+  const spareBytes = () => preparationBudget.backgroundLimit - preparationBudget.used;
   const capacity = () => {
     terrain ??= preparationBudget.reserve('ridge-terrain', 0, 'background');
     if (!terrain) return 0;
-    if (terrain.bytes < 64 * slotBytes) terrain.resize(terrain.bytes + slotBytes);
+    if (terrain.bytes < maxTiles * slotBytes) terrain.resize(terrain.bytes + slotBytes);
     return terrain.bytes / slotBytes;
   };
   const endWorker = () => { worker?.terminate(); worker = undefined; terrain?.release(); terrain = null; };
   const read = async (path: string, priority: RequestPriority, signal: AbortSignal) => {
     const url = `${mapSource.baseUrl}/v1/terrain/ridge/${RIDGE_BUILD}/${path}`;
     try {
-      const response = await mapSource.request({ url, priority, init: { signal }, kind: 'raster', maxResponseBytes: 1 << 20 }).response;
+      const response = await mapSource.request({ url, priority, init: { signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]) }, kind: 'raster', maxResponseBytes: 1 << 20 }).response;
       if (response.ok) return await response.arrayBuffer();
       await response.body?.cancel();
     } catch { /* unknown terrain */ }
@@ -141,8 +142,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   };
   const paint = async (build: PinnedBuild, frame: string, view: RasterCrop, priority: RequestPriority, parent: AbortSignal) => {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
+    // A stalled neighbour must leave time to draw the tiles that arrived.
+    const terrainSignal = AbortSignal.any([signal, AbortSignal.timeout(16_000)]);
     // Overlap the cold terrain index with the two wind heights and hazard fields.
-    const manifest = worker ? undefined : read('manifest', priority, signal);
+    const manifest = worker ? undefined : read('manifest', priority, terrainSignal);
     const { tiles, partial } = await weather(options, build, frame, view, priority, signal);
     signal.throwIfAborted();
     const id = ++nextId, { zoom: z, width, height } = view;
@@ -157,15 +160,17 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
           if (data.id !== id || signal.aborted) return;
           const path = data.read;
           if (!path) { resolve(data); return; }
-          const bytes = await (path === 'manifest' && manifest ? manifest : read(path, priority, signal));
+          const bytes = await (path === 'manifest' && manifest ? manifest : read(path, priority, terrainSignal));
           if (signal.aborted || worker !== target) return;
           const keep = bytes && path !== 'manifest' ? capacity() : undefined;
           target.postMessage({ id, path, bytes, keep } satisfies RidgeBytes, bytes ? [bytes] : []);
         };
-        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps } satisfies RidgeJob);
+        const spare = priority === 'background'
+          ? Math.min(maxTiles - (terrain?.bytes ?? 0) / slotBytes, Math.floor((spareBytes() - width * height) / slotBytes)) : undefined;
+        target.postMessage({ id, z, width, height, tiles, ramp, rampTopMps, spare } satisfies RidgeJob);
       });
       if (!result.image) throw new Error('Ridge failed');
-      return { image: result.image, partial: partial || result.partial };
+      return { image: result.image, partial: partial || result.partial, terrainReady: result.terrainReady };
     } finally { signal.removeEventListener('abort', cancel!); }
   };
 
@@ -201,8 +206,9 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       return;
     }
     const bytes = Math.min(32 << 20, preparationBudget.backgroundLimit / 5);
-    const limit = Math.max(1, Math.min(32, Math.floor(bytes / (view.width * view.height))));
-    const cache = new BudgetedBitmapCache<{ image: RidgeImage }>(limit, 'ridge-bitmap', preparationBudget);
+    const size = view.width * view.height, limit = Math.min(32, Math.floor(bytes / size));
+    const cache = new BudgetedBitmapCache<{ image: RidgeImage; terrainReady?: boolean }>(limit, 'ridge-bitmap', preparationBudget);
+    const slots = () => Math.min(limit, [...cache.keys()].length + Math.floor(spareBytes() / size));
     const ready = signal<string | null>(null);
     const current = signal<{ frame: string; image: RidgeImage } | null>(null);
     const display = new ImageData(view.width, view.height);
@@ -218,10 +224,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       colourRidge(selected.image.data, palette.value, display.data);
       restyle();
     });
-    const report = () => untracked(() => {
+    const report = (capacity = 1) => untracked(() => {
       const frames = new Set(cache.keys()), shown = ready.peek();
       if (shown) frames.add(shown);
-      options.onReady(frames, limit, shown ?? undefined);
+      options.onReady(frames, capacity, shown ?? undefined);
     });
     const select = effect(() => {
       const frame = options.frame.value;
@@ -255,18 +261,22 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     });
     const warm = effect(() => {
       const selected = ready.value;
-      if (!selected || !preferred.value || options.preferred.peek()[0] !== selected || !cache.get(selected)) return;
+      if (!selected || !preferred.value || options.preferred.peek()[0] !== selected || !cache.get(selected)?.terrainReady) return;
       const abort = new AbortController(), { signal } = abort;
-      // Touch retained targets before admitting misses so a reversal keeps its adjacent hours.
-      const frames = options.preferred.peek().slice(1, limit).filter(frame => !cache.get(frame));
+      // Evict off-axis hours first, then the far end of the new axis under pressure.
+      const frames = options.preferred.peek();
+      for (let j = Math.min(frames.length, slots()) - 1; j > 0; j--) cache.get(frames[j]!);
+      let i = 1;
       void (async () => {
-        for (const frame of frames) {
+        for (; i < frames.length && i < slots(); i++) {
+          const frame = frames[i]!;
+          if (cache.get(frame)) continue;
           if (build.expiresAtMs <= Date.now()) return;
+          report(slots());
           const result = await paint(build, frame, view, 'background', signal);
-          if (signal.aborted || build.expiresAtMs <= Date.now() || result.partial || !cache.set(frame, result, selected)) return;
-          report();
+          if (signal.aborted || build.expiresAtMs <= Date.now() || result.partial || i >= slots() || !cache.set(frame, result, selected)) break;
         }
-      })().catch(() => {});
+      })().catch(() => {}).then(() => { if (!signal.aborted) report(i); });
       return () => abort.abort();
     });
     return () => {

@@ -215,6 +215,14 @@ describe('renderRidgeTile', () => {
     }
   });
 
+  it('keeps the lower slope in lee when the wind turns 4° farther downwind', () => {
+    const tile = profile([56, 64, -20], [64, 72, 35]), w = wind(6);
+    tile.north.fill(30);
+    // The wind stays due east through pixel 96. At pixel 128 the turn flattens the projected drop to 0.179.
+    for (let k = 4; k < w.v.length; k += LATTICE) w.v[k] = 6 * Math.tan(4 * Math.PI / 180);
+    expect(states(10, 500, 380, () => tile, w)[64]).toBe(RidgeState.Lee);
+  });
+
   it('never shows climb in a wake when only the wind farther downwind turns', () => {
     const tile = profile([56, 64, -20], [64, 72, 35]), w = wind(6);
     expect(states(10, 500, 380, () => tile, w)[64]).toBe(RidgeState.Lee);

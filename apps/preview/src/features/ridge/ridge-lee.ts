@@ -4,7 +4,8 @@ import {
 } from './ridge-rules';
 import { ridgeMetres, RIDGE_SIZE } from './ridge-tile';
 
-/** The painter withholds shelter beyond the same turn that splits a sweep. */
+/** Split early to limit how far a downwind turn can move a wake. */
+const BLOCK_ALIGNMENT = Math.cos(3 * Math.PI / 180);
 export const MIN_ALIGNMENT = Math.cos(10 * Math.PI / 180);
 // The smallest world-aligned block spans one z9 weather lattice cell.
 const BLOCK = 128, MIN_BLOCK = RIDGE_SIZE / (LATTICE - 1);
@@ -33,7 +34,12 @@ function terrain(x: number, y: number, grid: number, tileAt: RidgeTileAt, wind: 
       col = end;
     }
   }
-  return { east, north, width, pad, origin: pad.north * width + pad.west, mask: new Uint8Array(width * height) };
+  const span = BLOCK + margin;
+  return {
+    east, north, width, pad, origin: pad.north * width + pad.west, mask: new Uint8Array(width * height),
+    offsets: new Int16Array(span), cells: new Int32Array(span), heights: new Float64Array(span),
+    ceiling: new Float64Array(span), expires: new Int16Array(span)
+  };
 }
 
 /** Shelter on a global half-resolution z10 grid. Subdivide where the forecast turns within a block. */
@@ -54,7 +60,7 @@ export function leeMask(x: number, y: number, grid: number, tileAt: RidgeTileAt,
       const k = j / spacing * LATTICE + i / spacing, e = wind.u[k]!, n = wind.v[k]!, s = Math.hypot(e, n);
       if (s >= LEE_MIN_MPS) {
         if (s > peak) { peak = s; strongest = k; }
-        if (!(e * dx - n * dy >= MIN_ALIGNMENT * s)) turns = true;
+        if (!(e * dx - n * dy >= BLOCK_ALIGNMENT * s)) turns = true;
       }
     }
     if (!peak) return;
@@ -82,22 +88,21 @@ export function leeMask(x: number, y: number, grid: number, tileAt: RidgeTileAt,
 
 /** March parallel lines downwind. Round the crosswind offset against the world origin so diagonal lines join. */
 function sweep(field: ReturnType<typeof terrain>, origin: number, x: number, y: number, size: number, dx: number, dy: number): void {
-  const { east, north, width, mask } = field;
+  const { east, north, width, mask, offsets, cells, heights, ceiling, expires } = field;
   const across = Math.abs(dx) >= Math.abs(dy), major = across ? dx : dy, minor = across ? dy : dx;
   const sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1, col = sx > 0 ? 0 : size - 1, row = sy > 0 ? 0 : size - 1;
   const start = across ? sx * (x + col) : sy * (y + row), ratio = Math.abs(minor / major);
   const stepM = cellMetres(y) / Math.abs(major);
   const decay = stepM / LEE_CARRY, face = Math.floor(DESCENT_M / stepM), reach = Math.floor(WAKE_MAX_M / stepM), margin = face + reach;
-  const offsets = new Int16Array(margin + size), cells = new Int32Array(offsets.length), heights = new Float64Array(offsets.length);
-  const ceiling = new Float64Array(offsets.length), expires = new Int16Array(offsets.length);
+  const span = margin + size;
   const along = across ? sx : sy * width, cross = across ? sy * width : sx;
-  for (let i = 0; i < offsets.length; i++) {
+  for (let i = 0; i < span; i++) {
     const shift = Math.round((start + i - margin) * ratio) - Math.round(start * ratio);
     offsets[i] = shift;
     cells[i] = origin + row * width + col + (i - margin) * along + shift * cross;
   }
   // As each line moves across the block both intersections move towards the start.
-  let first = offsets.length - 1, end = offsets.length;
+  let first = span - 1, end = span;
   for (let b = -offsets[first]!; b < size; b++) {
     while (first > margin && b + offsets[first - 1]! >= 0) first--;
     while (b + offsets[end - 1]! >= size) end--;
@@ -107,20 +112,29 @@ function sweep(field: ReturnType<typeof terrain>, origin: number, x: number, y: 
       let slope = dx * east[cell]! - dy * north[cell]!;
       if (Number.isNaN(slope)) { missing = i + margin; head = tail; slope = 0; }
       // Integrate one uninterrupted descent. Bound the lookback on long faces.
-      heights[i] = height;
-      if (slope >= 0) { crest = i + 1; steep = -face; }
-      if (slope <= -FACE_SLOPE) steep = i;
       const rise = slope * stepM;
-      height += rise;
-      climb = rise > 0 ? climb + rise : 0;
-      const drop = steep > i - face ? heights[Math.max(crest, i - face + 1)]! - height : 0;
+      let drop = 0;
+      if (slope >= 0) {
+        crest = i + 1; steep = -face;
+        height += rise;
+        climb = rise > 0 ? climb + rise : 0;
+      } else {
+        heights[i] = height;
+        height += rise;
+        climb = 0;
+        if (slope <= -FACE_SLOPE) steep = i;
+        if (steep > i - face) drop = heights[Math.max(crest, i - face + 1)]! - height;
+      }
       // Add the common 1:5 descent to ground height so each wake has a constant ceiling.
       // Keep overlapping wakes highest first. Ground contact removes every ceiling it crosses.
       if (head < tail && expires[head]! < i) head++;
-      const ground = height + i * decay, detach = drop >= WAKE_DROP_M;
-      const level = detach ? ground + drop : ground;
-      while (head < tail && ceiling[tail - 1]! <= level) tail--;
-      if (detach) { ceiling[tail] = level; expires[tail++] = i + reach; }
+      if (drop >= WAKE_DROP_M) {
+        const level = height + i * decay + drop;
+        while (head < tail && ceiling[tail - 1]! <= level) tail--;
+        ceiling[tail] = level; expires[tail++] = i + reach;
+      } else {
+        while (head < tail && ceiling[tail - 1]! <= height + i * decay) tail--;
+      }
       if (i >= first) {
         if (head < tail || (slope <= -FACE_SLOPE && drop >= FACE_HEIGHT_M)) mask[cell] = RidgeState.Lee;
         else if (i <= missing) mask[cell] = RidgeState.Unknown;

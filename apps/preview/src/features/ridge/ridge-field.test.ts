@@ -70,11 +70,11 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, thread, fetchT
     onmessage(_event: { data: RidgeReply }) {}, onerror() {}, terminate: vi.fn()
   };
   const receive = (data: RidgeReply) => worker.onmessage({ data });
-  const finish = (job = jobs.at(-1)!, partial = false) => {
+  const finish = (job = jobs.at(-1)!, partial = false, terrainReady = true) => {
     const image = { width: job.width, height: job.height, data: new Uint8ClampedArray(job.width * job.height) };
     image.data[0] = job.id;
     image.data[1] = hatchIndex(RidgeState.Lee);
-    receive({ id: job.id, image, partial });
+    receive({ id: job.id, image, partial, terrainReady });
     return job.id;
   };
   const budget = createPreparationBudget(128 << 20, { foregroundReserveBytes: 24 << 20 });
@@ -106,16 +106,24 @@ function harness({ zoom = 10, style = true, cloud = STATUS_VALID, thread, fetchT
     worker, receive, finish, jobs, sent, cancel, stop };
 }
 
-it('draws the builder’s terrain through the real worker and scheduler in one georeferenced image', async () => {
-  const index = await manifest([[100, 368]]);
+async function golden(stalled = false) {
+  const index = await manifest(stalled ? [[100, 368], [99, 368]] : [[100, 368]]);
   const terrain = readFileSync(new URL('../../../../batch/src/ridge/golden.ridge', import.meta.url));
   const thread = { onmessage: (_event: { data: Sent }) => {}, postMessage: (reply: RidgeReply) => t.receive(reply) };
   vi.stubGlobal('self', thread);
+  vi.resetModules();
   await import('./ridge.worker');
   const t = harness({
     thread: data => thread.onmessage({ data }),
-    fetchTerrain: async url => new Response(String(url).endsWith('/manifest') ? index : terrain)
+    fetchTerrain: async (url, init) => String(url).endsWith('/99/368')
+      ? new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
+      : new Response(String(url).endsWith('/manifest') ? index : terrain)
   });
+  return t;
+}
+
+it('draws the builder’s terrain through the real worker and scheduler in one georeferenced image', async () => {
+  const t = await golden();
   expect(t.request.mock.calls[0]![0].url).toMatch(/\/manifest$/);
   expect(t.jobs).toHaveLength(0);
   await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
@@ -131,6 +139,22 @@ it('draws the builder’s terrain through the real worker and scheduler in one g
   t.active.value = false;
   expect(t.budget.used).toBe(0);
   expect(t.addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: 'av-ridge', paint: expect.objectContaining({ 'raster-fade-duration': 0 }) }), undefined);
+});
+
+it('keeps climb on known ground when the upwind terrain stalls', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  onTestFinished(() => timeout.mockRestore());
+  const t = await golden(true);
+  await vi.waitFor(() => expect(t.sent.some(reply => reply.path.endsWith('/100/368'))).toBe(true));
+  await tick(5_000);
+  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  expect(t.onFailed).toHaveBeenLastCalledWith(true);
+  expect(t.uploads[0]!.image.data.some((byte, i) => i % 4 === 3 && byte === 255)).toBe(true);
+  expect(t.sent.find(reply => reply.path.endsWith('/99/368'))?.bytes).toBeUndefined();
 });
 
 it('warms in Clock order, one image at a time, and swaps cached hours synchronously without weather or worker work', async () => {
@@ -214,11 +238,57 @@ it('shows the selected image without using the foreground reserve for cached pix
   const held = t.budget.reserve('other fields', t.budget.backgroundLimit)!;
   t.preferred.value = [b, c, d];
   await tick(); t.finish(); await tick();
-  if (t.jobs.length === 2) { t.finish(); await tick(); }
   expect(t.uploads).toHaveLength(1);
-  expect(t.jobs.length).toBeLessThanOrEqual(2);
+  expect(t.jobs).toHaveLength(1);
   expect(t.budget.snapshot()['ridge-bitmap']).toBeUndefined();
-  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), expect.any(Number), b);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  held.release();
+});
+
+it.each([1, 2])('protects the selected and nearest hours when only %i fits', async count => {
+  const t = harness();
+  t.preferred.value = [b, c, a, d];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - width * height * count)!;
+  for (let i = 0; i < count; i++) { t.finish(); await tick(); }
+  expect(t.jobs).toHaveLength(count);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c].slice(0, count)), count, b);
+  t.frame.value = d;
+  t.frame.value = b;
+  expect(t.mounted()).toBe(true);
+  expect(t.uploads.at(-1)!.image.data[0]).toBe(1);
+  held.release();
+});
+
+it('stops preparing on terrain eviction or a wind turn outside the decoded footprint', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a];
+  await tick(); t.finish(undefined, false, false); await tick();
+  expect(t.jobs).toHaveLength(1);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b]), 1, b);
+  t.frame.value = c;
+  t.preferred.value = [c, a, d];
+  await tick(); t.finish(); await tick();
+  expect(t.jobs[2]!.spare).toBe(64);
+  t.receive({ id: t.jobs[2]!.id, terrainReady: false }); await tick();
+  expect(t.jobs).toHaveLength(3);
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c]), 1, c);
+  expect(t.onFailed).not.toHaveBeenCalledWith(true);
+});
+
+it('evicts the hour that leaves the axis before retained hours on a reversal', async () => {
+  const t = harness();
+  t.preferred.value = [b, c, a];
+  await tick();
+  const { width, height } = t.jobs[0]!;
+  const held = t.budget.reserve('other fields', t.budget.backgroundLimit - width * height * 3)!;
+  for (let i = 0; i < 3; i++) { t.finish(); await tick(); }
+  t.frame.value = c;
+  t.preferred.value = [c, d, b];
+  await tick(); t.finish(); await tick();
+  expect(t.onReady).toHaveBeenLastCalledWith(new Set([b, c, d]), 3, c);
+  expect(t.jobs).toHaveLength(4);
   held.release();
 });
 

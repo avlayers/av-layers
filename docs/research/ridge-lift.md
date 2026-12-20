@@ -100,7 +100,8 @@ linear theory wants). The 10 m gust and the stable-air class come from their
 map fields on the same lattice. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
 decodes response tiles and paints the visible part of each 512 px tile at z9–11.
 [Ridge](../../apps/preview/src/features/ridge/ridge-field.ts) prepares one hour
-at a time in Clock order. A single indexed image holds the climb and hazard
+at a time in Clock order while the terrain and nearer hours fit in memory.
+A single indexed image holds the climb and hazard
 pattern for a view. The selected hour and hatch switch choose the colours.
 A new build or crop drops the prepared hours.
 
@@ -109,7 +110,8 @@ A new build or crop drops the prepared hours.
 The terrain planes approximate the gradient of the smoothed, background-removed
 surface. Integrating their mean over each 2 × 2 pixel cell along the wind gives
 a local height change. The [worker sweep](../../apps/preview/src/features/ridge/ridge-lee.ts)
-uses world-aligned lines and reads up to 8 km upwind. It subdivides turns
+uses world-aligned lines and reads up to 8 km upwind. It splits a block
+when wind at or above the lee threshold differs by more than 3° from the centre,
 down to 32 cells across at every zoom. Where shelter applies, a local
 direction more than 10° from the sweep reads unknown.
 
@@ -424,7 +426,8 @@ Decided by the owner on 2026-12-17:
    allow coefficients of 0.8 to 3.8. [Client v3 checks](#client-v3-checks)
    cover the change to a gentler penalty and a local cliff test.
 
-**Accepted risks**. A second ridge can remain sheltered beyond the hatch.
+**Accepted risks**. Small wind turns can shift the wake edge within a block.
+A second ridge can remain sheltered beyond the hatch.
 Pilot tracks will test both the wake extent and the climb scale.
 
 ## Review
