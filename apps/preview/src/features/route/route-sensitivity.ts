@@ -2,7 +2,7 @@ import { isHazard, routePackHazardValues, type PinnedBuild, type RouteSampleValu
 import type { RouteForecast } from './route-forecast';
 import { flightHazards, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight } from './route-hours';
-import { flightMs, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
+import { etaAt, flightMs, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
 import type { ParentReading } from '../point/parent-forecast';
 import type { RouteProfile } from './route-profile';
 import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './route-reading';
@@ -18,6 +18,7 @@ export type SensitivityScenario =
     readonly startMs: number;
     readonly arrivalMs: number;
     readonly focusAtM: number | null;
+    readonly focusEtaMs: number | null;
     readonly limitingLeg: number | null;
     readonly unforecastM: number;
     readonly stalled: boolean;
@@ -71,12 +72,13 @@ export function evaluateSensitivity(
     const arrivalMs = stalled ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps, parent);
+    const focusEtaMs = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.stallAtM);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
       ? shown.leg
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
 
     return {
-      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
+      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusEtaMs, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
       ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
     };
   });

@@ -224,7 +224,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     host.changed(edited);
   }
 
-  let scrubAt: number | null = null, scrubFrame = 0;
+  let scrubAt: number | null = null, scenarioEtaMs: number | null | undefined, scrubFrame = 0;
   const actions: RouteActions = {
     undo() { const last = undo.pop(); canUndo.value = undo.length > 0; if (last) { points.value = last; host.changed(); } },
     add() {
@@ -266,9 +266,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       writeStored(SPEED_MODE_KEY, mode);
       host.changed();
     },
-    scrub(atM: number | null) {
+    scrub(atM, etaMs) {
       // One map update per frame however fast the finger moves.
-      scrubAt = atM;
+      scrubAt = atM; scenarioEtaMs = etaMs;
       if (scrubFrame) return;
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
@@ -276,7 +276,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         if (mode.peek() === 'wave') return;
         // The app's time follows the pilot along the route.
-        const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
+        const eta = scrubAt === null || !ready ? null : scenarioEtaMs !== undefined ? scenarioEtaMs
+          : etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM);
+        const at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
         if (at && at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
       });
     },

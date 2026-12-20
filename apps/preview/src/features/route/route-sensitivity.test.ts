@@ -58,6 +58,8 @@ describe('route sensitivity & ground-average speed', () => {
       expect(s.verdict.kind).toBe('hazard');
       expect(s.limitingLeg).toBe(0);
       expect(s.focusAtM).not.toBeNull();
+      expect(s.focusEtaMs).toBeGreaterThan(s.startMs);
+      expect(s.focusEtaMs).toBeLessThan(s.arrivalMs);
     }
     const [d30, d60, slower] = result;
     expect(d30!.available && d30.startMs).toBe(profile.startMs + 30 * MINUTE);
