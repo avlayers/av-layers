@@ -132,11 +132,14 @@ describe('service worker shell() precache-first', () => {
     await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
   });
 
+  const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>
+    bootWorker(input => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false })) : fetchPage(input as Request));
+
   it('preserves online launch HTML and real 404s, using only the launch shell on disconnect', async () => {
     let online = true;
-    const worker = await bootWorker(async input => {
+    const worker = await launchWorker(async input => {
       if (!online) throw new TypeError('offline');
-      return new Response('site', { status: (input as Request).url.endsWith('/unknown') ? 404 : 200 });
+      return new Response('site', { status: input.url.endsWith('/unknown') ? 404 : 200 });
     });
     expect(precacheSpy).toHaveBeenCalledWith([{ url: '/index.html', revision: 'rev-old' }, { url: OLD_CHUNK, revision: null }]);
     precacheStore.set('/launches.html', 'directory');
@@ -155,7 +158,7 @@ describe('service worker shell() precache-first', () => {
 
   it('falls back to the precached launch shell after 3 s on a stalled fetch, and cleans up late settlements', async () => {
     const pending: Array<{ resolve: (response: Response) => void; reject: (error: unknown) => void }> = [];
-    const worker = await bootWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
+    const worker = await launchWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
     precacheStore.set('/launches.html', 'saved-launch-shell');
 
     const nav = worker.dispatchFetch(navigateRequest('/launches/annecy'));
@@ -196,8 +199,8 @@ describe('service worker shell() precache-first', () => {
       '/launches/missing': async () => new Response('not found', { status: 404 }),
       '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', { status: 200 })), 1_000))
     };
-    const worker = await bootWorker(input => {
-      const path = new URL((input as Request).url).pathname;
+    const worker = await launchWorker(input => {
+      const path = new URL(input.url).pathname;
       return responses[path]!();
     });
     precacheStore.set('/launches.html', 'saved-launch-shell');
