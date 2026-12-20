@@ -331,32 +331,40 @@ export async function heldBuilds(db: PackStore, now = Date.now()) {
 /** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
 export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
 
-/** Discovery commits the exclusions immediately. Pack sync removes the data references in the same transaction. */
-async function recordWithdrawals(db: PackStore, now: number, ids?: readonly string[]) {
-  const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
-  const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
+function activeWithdrawals(text: string | undefined, now: number) {
   const blocked = withdrawn(text);
   for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
+  return blocked;
+}
+
+// Runs missing from a tab's registry may still be arriving elsewhere. Reserve seven days plus the held hour.
+function blockUnseen(blocked: Map<string, number>, now: number, ids: readonly string[]) {
+  for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+}
+
+/** Discovery cannot know the final set of stored hours until the next pack sweep. */
+export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<void> {
+  const tx = db.transaction('meta', 'readwrite');
+  const text = await tx.store.get('withdrawn'), blocked = activeWithdrawals(text, now);
+  blockUnseen(blocked, now, ids);
+  const next = JSON.stringify([...blocked]);
+  if (next !== text) await tx.store.put(next, 'withdrawn');
+  await tx.done;
+}
+
+/** Record withdrawals atomically with removing held and begun runs from every pack. */
+export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
+  const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
+  const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
+  const blocked = activeWithdrawals(text, now);
   if (ids) {
     for (const pack of packs) for (const build of pack.builds) {
       if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));
     }
-    // A run unseen by this tab can still be arriving elsewhere. Allow the seven-day forecast plus its held hour.
-    for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+    blockUnseen(blocked, now, ids);
   }
   const nextText = JSON.stringify([...blocked]);
   if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');
-  return { tx, store, packs, blocked };
-}
-
-/** Discovery invalidates held runs before the next pack sweep reclaims the space. */
-export async function withdrawHeld(db: PackStore, now: number, ids: readonly string[]): Promise<void> {
-  const { tx } = await recordWithdrawals(db, now, ids);
-  await tx.done;
-}
-
-export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
-  const { tx, store, packs, blocked } = await recordWithdrawals(db, now, ids);
   const served = servedBuilds(packs, now, blocked);
   for (const [i, pack] of packs.entries()) {
     const valid = pack.builds.filter(build => !blocked.has(build.buildId) && keptUntil(build) > now);

@@ -1,4 +1,4 @@
-import { MAX_RETAINED_BUILDS } from '@av/contracts/format';
+import { BUILD_ID_PATTERN, MAX_RETAINED_BUILDS } from '@av/contracts/format';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
@@ -117,12 +117,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       && manifest.buildId === pointer.latestBuildId && Array.isArray(pointer.retained)
       && pointer.retained.some(entry => entry?.buildId === pointer.latestBuildId) ? [pointer] : [];
     if (!Array.isArray(rows)) return;
+    const valid = (id: unknown) => typeof id === 'string' && BUILD_ID_PATTERN.test(id) && !id.includes('..');
     const ids = rows.flatMap(row => {
       const list = row?.rolledBackFrom;
       if (!Array.isArray(list) || list.length > MAX_RETAINED_BUILDS || (!model && row.available !== true)
-        || typeof row.latestBuildId !== 'string' || !row.latestBuildId || list.includes(row.latestBuildId)
-        || list.some(id => typeof id !== 'string' || !id)) return [];
-      return list.filter(id => held!.packs.some(p => p.builds.some(b => b.buildId === id && b.model === row.model)));
+        || !held!.latest.has(row.model) || !valid(row.latestBuildId) || list.includes(row.latestBuildId) || !list.every(valid)) return [];
+      // A sync may still be planning a displaced run, or have registered it before its refresh arrives.
+      return list.filter(id => !held!.packs.some(p => p.builds.some(b => b.buildId === id && b.model !== row.model)));
     });
     if (!ids.length) return;
     ++loads;

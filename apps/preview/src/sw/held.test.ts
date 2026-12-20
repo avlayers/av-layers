@@ -108,6 +108,9 @@ it.each([
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: 'build-a' }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, model: 'icon-eu' }] }],
   [catalogUrl, { models: [{ ...rollback, available: false }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, latestBuildId: 'bad/id' }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: ['build-a', '..'] }] }],
+  [latestUrl, { pointer: { ...pointer, latestBuildId: 'bad/id', retained: [{ buildId: 'bad/id' }] }, manifest: { ...replacement, buildId: 'bad/id' } }],
   [latestUrl, { pointer, manifest: { ...replacement, buildId: 'wrong' } }],
   [latestUrl, { pointer: { ...pointer, rolledBackFrom: ['build-a', 'build-b'] }, manifest: replacement }]
 ] as const)('leaves the held pack intact without a valid withdrawal in %s', async (url, body) => {
@@ -115,6 +118,19 @@ it.each([
   await get(held, url);
   expect(await db.get('meta', 'withdrawn')).toBeUndefined();
   expect(held.handles(new URL(RUN))).toBe(true);
+});
+
+it.each([true, false])('blocks a sync racing a rollback before worker refresh (registered: %s)', async registered => {
+  const pending = build({ buildId: 'begun', held: false });
+  const worker = responder(async () => Response.json({ models: [{ ...rollback, available: true, rolledBackFrom: ['begun'] }] }));
+  await worker.refresh();
+  if (registered) await db.put('packs', pack([build(), pending]));
+  await get(worker, catalogUrl);
+  expect(await db.get('meta', 'withdrawn')).toContain('begun');
+  await db.put('packs', pack([{ ...pending, held: true }]));
+  await worker.refresh();
+  expect(worker.handles(new URL(latestUrl))).toBe(false);
+  expect((await heldBuilds(db)).latest.size).toBe(0);
 });
 
 it('drops a begun run before it can replace the active one, even if the pack is written back', async () => {
