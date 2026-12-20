@@ -18,6 +18,7 @@ import { getProduct, MODEL_IDS, PRODUCTS, type Environment } from '@av/contracts
 import {
   advanceCompactionCheckpoint,
   DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
+  initialCompactionDate,
   isValidUtcDateString,
   planCompactionDates,
   readCompactionCheckpoint
@@ -978,16 +979,14 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       } else {
         try {
           checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
+          const yesterday = autoCompactYesterdayDate!;
+          const first = checkpoint ? undefined : await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
+          targetDates = planCompactionDates(checkpoint?.lastCompactedDate ?? null, yesterday, maxCompactDaysPerCycle, first);
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           failures.push(`compact(${model}/checkpoint): ${msg}`);
           continue;
         }
-        targetDates = planCompactionDates(
-          checkpoint?.lastCompactedDate ?? null,
-          autoCompactYesterdayDate!,
-          maxCompactDaysPerCycle
-        );
       }
       if (targetDates.length === 0) continue;
 
