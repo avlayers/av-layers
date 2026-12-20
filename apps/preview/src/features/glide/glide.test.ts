@@ -7,6 +7,7 @@ import { installGlide } from './glide';
 import { launchHours } from './glide-hours';
 import { glideMap } from './glide-map';
 import { loadTerrain } from './glide-terrain';
+import { metresPerPixel } from '../map/mercator';
 import { DEM_TILE_SIZE as TILE } from '../map/dem';
 
 vi.mock('./glide-map', () => ({
@@ -193,50 +194,6 @@ it('clears cached area and shows Retry when transitioning from a loaded hour to 
   }
 });
 
-it('expands the glide grid dynamically when reach clips the initial 12 km edge', async () => {
-  const win = new Window(), controller = new AbortController();
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('document', win.document);
-  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  vi.stubGlobal('ImageData', class {
-    data: Uint8ClampedArray;
-    constructor(w: number, h: number) { this.data = new Uint8ClampedArray(w * h * 4); }
-  });
-  try {
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="map-controls"></div>';
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // Launch on a 3500 m plateau ~22 m west of lon 0, with a 1000 m plain east of lon 0 (~20 km still-air glide at 8:1).
-    const at = { name: 'Cliff', lat: 0, lon: -0.0002 };
-    const highTile = new Int16Array(TILE * TILE).fill(3500);
-    const lowTile = new Int16Array(TILE * TILE).fill(1000);
-    const groundTile = vi.fn(async (key: string) => {
-      const [z, x] = key.split('/').map(Number);
-      return x! < 2 ** (z! - 1) ? highTile : lowTile;
-    });
-    const glide = installGlide({
-      root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
-      units: signal('metric'), build: signal(null), frame: signal(null), resolving: signal(false),
-      groundTile, source: vi.fn(), forecast: vi.fn(), close: vi.fn()
-    }, at);
-    glide.open(at);
-    // Switch to Still air so solve runs without forecast wind.
-    [...root.querySelectorAll('button')].find(b => b.textContent === 'Still air')?.click();
-    const overlay = vi.mocked(glideMap).mock.results.at(-1)!.value;
-    await vi.waitFor(() => {
-      const drawnRadii = overlay.draw.mock.calls.map(([grid]: [{ size: number; stepM: number }]) => (grid.size >> 1) * grid.stepM);
-      expect(drawnRadii).toContain(12000);
-      expect(drawnRadii).toContain(24000);
-    }, { timeout: 2000 });
-    const lastGrid = overlay.draw.mock.calls.at(-1)![0] as { size: number; stepM: number };
-    expect((lastGrid.size >> 1) * lastGrid.stepM).toBe(24000);
-  } finally {
-    controller.abort();
-    await win.happyDOM.close();
-  }
-});
-
 it('defers auto-fit until 48 km expansion settles rather than fitting during 24 km -> 48 km load', async () => {
   const win = new Window(), controller = new AbortController();
   vi.stubGlobal('window', win);
@@ -300,7 +257,13 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
   }
 });
 
-it('shrinks the glide grid back down when reach drops well below half the expanded span', async () => {
+interface Draw { radius: number; extent: number; limit: number | null }
+
+async function withStillAir(
+  at: { lat: number; lon: number },
+  groundTile: Parameters<typeof installGlide>[0]['groundTile'],
+  check: (draws: Draw[], setRatio: (ratio: number) => Promise<void>) => Promise<void>
+) {
   const win = new Window(), controller = new AbortController();
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', win.document);
@@ -311,46 +274,87 @@ it('shrinks the glide grid back down when reach drops well below half the expand
     constructor(w: number, h: number) { this.data = new Uint8ClampedArray(w * h * 4); }
   });
   try {
+    const draws: Draw[] = [];
     const root = document.createElement('div');
+    Object.defineProperty(root, 'clientWidth', { value: 1200 });
+    Object.defineProperty(root, 'clientHeight', { value: 800 });
     root.innerHTML = '<div id="map-controls"></div>';
+    root.querySelector('#map-controls')!.getBoundingClientRect = () => ({ top: 700 } as DOMRect);
     const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // A 2 km drop gives about 16 km at 8:1 and 8 km at 4:1, below the 9.6 km shrink threshold.
-    const at = { name: 'Ridge', lat: 0, lon: -0.0002 };
-    const highTile = new Int16Array(TILE * TILE).fill(3000);
-    const lowTile = new Int16Array(TILE * TILE).fill(1000);
-    const groundTile = vi.fn(async (key: string) => {
-      const [z, x] = key.split('/').map(Number);
-      return x! < 2 ** (z! - 1) ? highTile : lowTile;
-    });
     const glide = installGlide({
       root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
       units: signal('metric'), build: signal(null), frame: signal(null), resolving: signal(false),
-      groundTile, source: vi.fn(), forecast: vi.fn(), close: vi.fn()
+      // Cut off a regression before an unbounded sequence of terrain requests can stall the test.
+      groundTile: (key, signal) => draws.length >= 6 ? Promise.resolve(null) : groundTile(key, signal),
+      source: vi.fn(), forecast: vi.fn(), close: vi.fn()
     }, at);
     glide.open(at);
+    root.querySelector('.glide-panel')!.getBoundingClientRect = () => ({ top: 20, right: 340, width: 320 } as DOMRect);
     [...root.querySelectorAll('button')].find(b => b.textContent === 'Still air')?.click();
     const overlay = vi.mocked(glideMap).mock.results.at(-1)!.value;
-    await vi.waitFor(() => {
-      const lastGrid = overlay.draw.mock.calls.at(-1)?.[0] as { size: number; stepM: number } | undefined;
-      expect(lastGrid && (lastGrid.size >> 1) * lastGrid.stepM).toBe(24000);
-    }, { timeout: 2000 });
-    // Open wing settings and reduce glide ratio to 4:1 so reach drops to ~8 km.
-    root.querySelector<HTMLButtonElement>('button[aria-label="Wing settings"]')?.click();
-    const ratioInput = await vi.waitFor(() => {
-      const el = root.querySelector<HTMLInputElement>('input[aria-label="Glide ratio"]');
-      expect(el).not.toBeNull();
-      return el!;
+    overlay.draw.mockImplementation((grid: { size: number; stepM: number }, area: { extentM: number; limit: number | null }) => {
+      draws.push({ radius: (grid.size >> 1) * grid.stepM, extent: area.extentM, limit: area.limit });
     });
-    ratioInput.value = '4';
-    ratioInput.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
-    await vi.waitFor(() => {
-      const lastGrid = overlay.draw.mock.calls.at(-1)?.[0] as { size: number; stepM: number } | undefined;
-      expect(lastGrid && (lastGrid.size >> 1) * lastGrid.stepM).toBe(12000);
-    }, { timeout: 2000 });
+    await check(draws, async ratio => {
+      root.querySelector<HTMLButtonElement>('button[aria-label="Wing settings"]')?.click();
+      const ratioInput = await vi.waitFor(() => {
+        const el = root.querySelector<HTMLInputElement>('input[aria-label="Glide ratio"]');
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      ratioInput.value = String(ratio);
+      ratioInput.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+    });
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
   } finally {
     controller.abort();
     await win.happyDOM.close();
   }
+}
+
+function cliff(plateauM: number) {
+  const high = new Int16Array(TILE * TILE).fill(plateauM), low = new Int16Array(TILE * TILE).fill(1000);
+  return async (key: string) => {
+    const [z, x] = key.split('/').map(Number);
+    return x! < 2 ** (z! - 1) ? high : low;
+  };
+}
+
+it('expands to 24 km when reach clips the initial 12 km edge', async () => {
+  await withStillAir({ lat: 0, lon: -0.0002 }, cliff(3500), async draws => {
+    await vi.waitFor(() => expect(draws.map(d => d.radius)).toEqual([12000, 24000]));
+  });
+});
+
+it('shrinks the grid after a wing setting reduces reach below 40% of the expanded span', async () => {
+  await withStillAir({ lat: 0, lon: -0.0002 }, cliff(3000), async (draws, setRatio) => {
+    await vi.waitFor(() => expect(draws.at(-1)?.radius).toBe(24000));
+    await setRatio(4);
+    await vi.waitFor(() => expect(draws.at(-1)?.radius).toBe(12000));
+  });
+});
+
+it('settles on the finer clipped reach if a coarser grid loses the launch clearance', async () => {
+  const at = { lat: 0, lon: -78.75 };
+  await withStillAir(at, async key => {
+    const [z, x] = key.split('/').map(Number);
+    const pixelM = metresPerPixel(at.lat, z!), centre = (at.lon + 180) / 360 * TILE * 2 ** z!;
+    const row = Int16Array.from({ length: TILE }, (_, i) => {
+      const d = Math.abs(x! * TILE + i + 0.5 - centre) * pixelM;
+      return Math.max(1000, Math.round(3250 - 0.225 * d - 0.095 * Math.max(0, d - 120)));
+    });
+    const tile = new Int16Array(TILE * TILE);
+    for (let y = 0; y < TILE; y++) tile.set(row, y * TILE);
+    return tile;
+  }, async (draws, setRatio) => {
+    await vi.waitFor(() => expect(draws.length).toBeGreaterThanOrEqual(3));
+    expect(draws.map(d => d.radius)).toEqual([12000, 24000, 12000]);
+    expect(draws.at(-1)).toMatchObject({ extent: 12000, limit: 12000 });
+    draws.length = 0;
+    await setRatio(10);
+    await vi.waitFor(() => expect(draws.some(d => d.radius === 24000)).toBe(true));
+    expect(draws.length).toBeLessThan(6);
+  });
 });
 
 it('opens with zero extra sink and marks the launch hazards with no pin', async () => {
