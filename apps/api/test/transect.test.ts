@@ -91,6 +91,38 @@ describe('bounded /transect API', () => {
     assertReleased(f);
   });
 
+  it('projects wind on the local great-circle tangent in both directions', async () => {
+    const grid = { kind: 'regular-latlon' as const, width: 32, height: 18, lon0: -131, lat0: 62, dx: 0.25, dy: -0.25, wrapLongitude: false, earthRadiusM: 6371229 };
+    const f = makeFixture({ grid, bounds: [-131, 57, -123, 62] }, {
+      levels: 2, profile: () => ({
+        status: 'valid', modelTerrainM: 500, surfacePressureHpa: 950,
+        levels: [
+          { pressureHpa: 940, heightM: 600, temperatureC: 12, dewPointC: 3, uWindMps: 2, vWindMps: 10, omegaPaS: 0 },
+          { pressureHpa: 850, heightM: 1400, temperatureC: 7, dewPointC: 1, uWindMps: -1, vWindMps: -10, omegaPaS: 0 }
+        ]
+      })
+    });
+    const across = async (points: string) => readTransect(await f.request(path(f, `points=${points}&columns=3`)));
+    const east = await across('60,-130;60,-124'), west = await across('60,-124;60,-130');
+    expect(east.lengthM).toBe(west.lengthM);
+    expect(east.columns.map(c => c.bearingDeg)).toEqual([87.4, 90, 92.6]);
+    expect(west.columns.map(c => c.bearingDeg)).toEqual([272.6, 270, 267.4]);
+    expect(east.columns[2]!.uAlong).toEqual([1.54, -0.55]);
+    expect(west.columns[0]!.uAlong).toEqual([-1.54, 0.55]);
+    expect(east.columns[1]!.vCross).toEqual([-10, 10]);
+    expect(west.columns[1]!.vCross).toEqual([10, -10]);
+    assertReleased(f);
+  });
+
+  it('keeps the incoming tangent when a station rounds onto the next turnpoint', async () => {
+    const f = makeFixture();
+    const mid = await readTransect(await f.request(path(f, 'points=57,8;57,8.125;57,8.25&columns=7')));
+    expect(mid.columns[3]!.bearingDeg).toBe(90.1);
+    const equator = await readTransect(await f.request(path(f, 'points=0,8;0,8.05;0,8.47')));
+    expect(equator.columns[5]!.bearingDeg).toBe(90);
+    assertReleased(f);
+  });
+
   it('defaults to 48 columns, caps at 64, and validates single-frame and query bounds', async () => {
     const f = makeFixture();
     const a = nativePoint(2, 8), b = nativePoint(18, 8);
