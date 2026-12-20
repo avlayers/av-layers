@@ -2,6 +2,7 @@
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectResponse } from '@av/contracts/transect';
 import { RouteStrip, type RouteActions } from './route-strip';
 import { detectLeeRotorBands, extractCloudCells, extractIsentropes, isRouteWaveCapable, WaveTransect, wFillColor } from './wave-transect';
@@ -330,39 +331,72 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       } as unknown as PinnedBuild['manifest']
     };
 
+    let late!: (response: Response) => void;
+    const scrub = vi.fn();
     let call = 0;
     const fetchImpl = vi.fn<typeof fetch>((_url, init) => {
       if (init?.signal) signals.push(init.signal);
       call++;
       if (call === 1) return Promise.resolve(new Response(JSON.stringify(h1), { status: 200 }));
-      if (call === 2) return new Promise<Response>(() => {}); // stays pending so we can verify abort on next frame/unmount
+      if (call === 2) return new Promise<Response>(resolve => { late = resolve; });
       if (call === 3) return Promise.reject(new Error('network error'));
       return Promise.resolve(new Response(JSON.stringify(h2), { status: 200 }));
     });
 
     // 1) Initial load succeeds
-    render(<WaveTransect build={build2} points={pts} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    render(<WaveTransect build={build2} points={pts} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={scrub} fetchImpl={fetchImpl} />, host);
     await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
 
+    const old = host.querySelector('svg.wave-svg')!;
+    vi.spyOn(old, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
+    const move = () => old.dispatchEvent(new PointerEvent('pointermove', { clientX: 110, clientY: 90 }));
+    move();
+    expect(scrub).toHaveBeenLastCalledWith(expect.any(Number));
+
     // 2) Switch to h002 (pending) then change route points -> pending h002 signal must abort
-    render(<WaveTransect build={build2} points={pts} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    render(<WaveTransect build={build2} points={pts} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={scrub} fetchImpl={fetchImpl} />, host);
+    expect(host.querySelector('svg.wave-svg')).toBeNull();
+    expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(scrub).toHaveBeenLastCalledWith(null);
+    scrub.mockClear();
+    move();
+    expect(scrub).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(signals).toHaveLength(2));
     expect(signals[1]!.aborted).toBe(false);
 
     // 3) Trigger failing reload (call 3) -> aborts call 2, clears stale SVG, shows Retry button
     const pts2 = [{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.1 }];
-    render(<WaveTransect build={build2} points={pts2} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    render(<WaveTransect build={build2} points={pts2} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={scrub} fetchImpl={fetchImpl} />, host);
     await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true));
     await vi.waitFor(() => expect(host.querySelector('button[aria-label="Retry transect"]')).not.toBeNull());
+    expect(host.querySelector('svg.wave-svg')).toBeNull();
+
+    late(Response.json(h2));
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(host.querySelector('svg.wave-svg')).toBeNull();
 
     // 4) Click Retry -> call 4 succeeds and renders new transect
     (host.querySelector('button[aria-label="Retry transect"]') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
 
+    expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('Rotor');
+
     // 5) Unmount aborts active signal
     render(null, host);
     await vi.waitFor(() => expect(signals[3]!.aborted).toBe(true));
+  });
+
+  it('offers retry when a transect never responds', async () => {
+    const host = mount();
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    vi.useFakeTimers();
+    try {
+      render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }]} frameId="h001"
+        baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      expect(fetchImpl.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+      expect(host.querySelector('button[aria-label="Retry transect"]')).not.toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('splits terrain silhouette into contiguous subpaths across outside-domain gaps', async () => {
