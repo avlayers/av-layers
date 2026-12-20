@@ -187,7 +187,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
     // The star rating shares the convergence pass's cached grid neighbourhood.
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
-    starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
+    starRating: stars ? starRatingWorkingBytes(nativeActive, input.plan.native) : 0,
     // deriveFrame's storm level beside the dense precip-rate field.
     stormLevels: mapFrames && stars ? nativeCells : 0,
     // Map frames' Cloud base bits beside the packed surface-LCL field, counted per active cell as the packed fields are,
