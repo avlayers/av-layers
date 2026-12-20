@@ -509,7 +509,7 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(second.failures).toEqual([]);
   });
 
-  it.each(['legacy', '20260230T060000Z-22222222-2222-4222-8222-222222222222'])('lists the shared date window and undated ledger entry %s', async id => {
+  it.each(['legacy', '2026-1214T060000Z', '202612-14T060000Z', '20260230T060000Z-22222222-2222-4222-8222-222222222222'])('lists the shared date window and undated ledger entry %s', async id => {
     const archive = createMemoryArchiveStore();
     const options = {
       liveStore: createMemoryArchiveStore(), archiveStore: archive, environment: 'production', models: ['gfs'],

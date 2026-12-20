@@ -442,9 +442,9 @@ function totalProfileAndNativeShardBytes(manifest: ManifestV5): number {
 }
 
 function parseBuildIdTimestampDayMs(buildId: string): number | null {
-  const m = /^(\d{4})-?(\d{2})-?(\d{2})T/.exec(buildId);
+  const m = /^(\d{4})(-?)(\d{2})\2(\d{2})T/.exec(buildId);
   if (!m) return null;
-  const isoDay = `${m[1]}-${m[2]}-${m[3]}`;
+  const isoDay = `${m[1]}-${m[3]}-${m[4]}`;
   if (!isValidUtcDateString(isoDay)) return null;
   return Date.parse(`${isoDay}T00:00:00.000Z`);
 }
