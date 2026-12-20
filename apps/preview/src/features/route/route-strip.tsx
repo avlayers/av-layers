@@ -39,7 +39,7 @@ export interface RouteActions {
   speed(kmh: number): void;
   /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
   speedMode?(mode: SpeedMode): void;
-  scrub(atM: number | null, scenarioEtaMs?: number | null): void;
+  scrub(atM: number | null, scenarioFrame?: string | null): void;
   sheet(next: Sheet): void;
   /** Switches between XC and Wave cross-section modes. */
   mode?(next: RouteMode): void;
@@ -570,7 +570,7 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
     const next = activeId === item.id ? null : item.id;
     setActiveId(next);
     hadPreview.current = next !== null;
-    if (next) onPreview(item.focusAtM, item.focusEtaMs);
+    if (next) onPreview(item.focusAtM, item.focusFrame);
     else onPreview(null);
   };
   const activeBadge = active ? verdictBadge(active.verdict, units) : null;

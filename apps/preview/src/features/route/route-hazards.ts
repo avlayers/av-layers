@@ -485,6 +485,14 @@ function isTrailingHazard(
   return false;
 }
 
+/** The frame that opened the span owns the hazard, even on a time boundary or a trailing interval. */
+export function hazardStartFrame(traversal: HazardTraversal, span: RouteHazardSpan): string | null {
+  const trailing = isTrailingHazard(span.hazard, traversal);
+  const cell = (trailing ? traversal.trailingSpans : traversal.spans).find(s => s.startM === span.startM)
+    ?? (trailing ? traversal.spans.find(s => s.keepTrailing && s.startM === span.startM) : undefined);
+  return cell ? traversal.samples[cell.sampleIndex]?.frame ?? null : null;
+}
+
 type TimeSupport = 'snapshot' | 'trailing' | 'all';
 
 function supportedHazard(value: RouteSampleValues, traversal: HazardTraversal, support: TimeSupport) {

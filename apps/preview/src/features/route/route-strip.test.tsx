@@ -806,7 +806,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
   const delay30: Extract<SensitivityScenario, { available: true }> = {
     id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
     startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000 + 17 * 60_000,
-    focusAtM: 25_000, focusEtaMs: startMs + 90 * 60_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+    focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
   };
   const scenarios: SensitivityScenario[] = [
     delay30,
@@ -814,7 +814,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     {
       id: 'slower', available: true, verdict: { kind: 'low', clearanceM: 120 },
       startMs, arrivalMs: startMs + 150 * 60_000,
-      focusAtM: 18_000, focusEtaMs: startMs + 54 * 60_000, limitingLeg: 0, unforecastM: length * 0.6, stalled: false, stepHours: 3, speedMode: 'air'
+      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: length * 0.6, stalled: false, stepHours: 3, speedMode: 'air'
     }
   ];
   const actions = { stepStart: vi.fn(), scrub: vi.fn(), speedMode: vi.fn() } as unknown as RouteActions;
@@ -854,7 +854,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     const d30 = host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!;
     act(() => { d30.click(); });
     expect(d30.getAttribute('aria-pressed')).toBe('true');
-    expect(actions.scrub).toHaveBeenLastCalledWith(25_000, delay30.focusEtaMs);
+    expect(actions.scrub).toHaveBeenLastCalledWith(25_000, delay30.focusFrame);
     const preview = host.querySelector('.route-sensitivity > .route-sens-preview')!;
     expect(preview).not.toBeNull();
     expect(preview.textContent).toContain('+30m');
@@ -936,13 +936,13 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     {
       id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
       startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000,
-      focusAtM: 25_000, focusEtaMs: startMs + 90 * 60_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+      focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
     },
     { id: 'delay60', available: false },
     {
       id: 'slower', available: true, verdict: { kind: 'ceiling', m: 2100, cloudBase: false },
       startMs, arrivalMs: startMs + 165 * 60_000,
-      focusAtM: 18_000, focusEtaMs: startMs + 54 * 60_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
     }
   ];
   const actions = { stepStart: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
