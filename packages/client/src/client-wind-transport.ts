@@ -189,6 +189,7 @@ export class WindTransport implements WindOwner {
           });
         } catch (error) { owner.controller.signal.throwIfAborted(); failure ??= error; }
         owner.controller.signal.throwIfAborted();
+        owner.queued = false;
         if (failure !== undefined && entries.every(entry => entry.references <= (this.held.has(entry) ? 1 : 0))) throw failure;
         try {
           let used: WindReadResult = 'retry-single';
@@ -213,6 +214,7 @@ export class WindTransport implements WindOwner {
           return entries.length * first.bytes;
         } catch (error) { failure ??= error; throw error; }
       });
+      pending.queued = index > lanes.length;
       lanes[lane] = pending.promise;
     };
     for (const batch of packed ? [batches.flat()] : batches) start(batch);

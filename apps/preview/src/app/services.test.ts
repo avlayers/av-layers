@@ -37,12 +37,15 @@ it('pairs only live matching map and wind fine fills within one service', async 
   services.forecastScheduler.dispose();
 });
 
-it('stops joining fine spans as soon as the pack worker controls the page', async () => {
+it.each(['controlled', 'denied'])('keeps independent fine reads when worker access is %s', async state => {
   const services = createServices(), { windCache, mapCache } = services;
   const expires = Date.now() + 60_000, url = 'https://api.test/v1/models/rrfs/runs/build/data/f008/fine/';
   const entries = [0, 1, 2].map(tile => windCache.take(url + tile, 8, expires));
   const fill = windCache.start(entries, async () => null);
-  vi.stubGlobal('navigator', { onLine: true, serviceWorker: { controller: {} } });
+  vi.stubGlobal('navigator', { onLine: true, get serviceWorker() {
+    if (state === 'denied') throw new DOMException('Storage denied', 'SecurityError');
+    return { controller: {} };
+  } });
   try {
     const subset = [0, 1].map(tile => mapCache.take(url + tile, 8, expires, true, true, 'fine'));
     for (const entry of subset) {

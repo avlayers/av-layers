@@ -46,6 +46,8 @@ export interface PendingBytes {
   handles: Set<ForecastRequestHandle>;
   revoke: Map<ForecastRequestHandle, () => void>;
   wake: Set<() => void>;
+  /** A predecessor in this lane must finish before this fill can be promoted. */
+  queued?: boolean;
   /** Stop borrowing a span before the originating reader retries individual tiles. */
   split?: AbortController;
   entries: CachedBytes[];
@@ -280,7 +282,7 @@ export class WindDataCache {
     const peer = kind === 'fine' && this.finePeer?.();
     if (peer && peer.budget === this.budget && expiresAt > now) {
       for (const e of peer.byUrl.get(url) ?? []) {
-        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.split?.signal.aborted && !e.pending.controller.signal.aborted) {
+        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.queued && !e.pending.split?.signal.aborted && !e.pending.controller.signal.aborted) {
           e.references++;
           return e;
         }

@@ -258,6 +258,28 @@ it('lets foreground wind resume a map fill parked at the background budget', asy
   expect(budget.used).toBe(0);
 });
 
+it('keeps foreground fine reads independent of a lane queued behind a parked background fill', async () => {
+  const budget = createPreparationBudget(1024 * 1024, { foregroundReserveBytes: 256 * 1024 }), expires = later();
+  const pressure = budget.reserve('busy', budget.backgroundLimit)!;
+  const windCache = new WindDataCache(undefined, undefined, budget), mapCache = new WindDataCache(undefined, undefined, budget);
+  mapCache.shareFineWith(windCache);
+  const parked = vi.spyOn(budget, 'onRelease'), fetchImpl = fakeFetch(() => bytesResponse(new Uint8Array(bytes)));
+  const wind = new WindTransport(windCache, budget, { fetchImpl }), map = new WindTransport(mapCache, budget, { fetchImpl }, 'background');
+  const signal = new AbortController().signal;
+  const mosaic = map.fetchChunks(root, expires, [0, 45, 90, 135, 180].map(fine), signal, decode, true);
+  await vi.waitFor(() => expect(parked).toHaveBeenCalledTimes(4));
+  const native = wind.fetchChunks(root, expires, [fine(180)], signal, decode);
+  try {
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    expect((await native)[0]!.tile).toBe(180);
+  } finally {
+    pressure.release();
+    await Promise.all([native, mosaic]);
+    map.releaseAll(); wind.releaseAll(); mapCache.clear(); windCache.clear();
+  }
+  expect(budget.used).toBe(0);
+});
+
 it.each(['map', 'wind'])('releases a valid borrowed tile before the %s span’s last retry fails', async first => {
   const primary = new WindDataCache(), peer = new WindDataCache(), expires = later();
   primary.shareFineWith(peer);
