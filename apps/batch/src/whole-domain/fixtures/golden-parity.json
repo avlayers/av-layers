@@ -23,7 +23,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "077524163c927f06453a10b224e332d0f1b1bb81ca7d6c46c18c38c86dd89fe2",
+      "descriptorSha256": "2b0e1b36743608b8072248164b3f15aaab432840943ea176551c1a8b4b8555e5",
       "storedMsl": true,
       "surfaces": [
         {
@@ -72,7 +72,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "adbbf7d8eb909111783a93762678283b7427eccf26b944246c78cbddcfbdf609",
+      "descriptorSha256": "74e328f613660d927b2f839f243d4375a681fc6a5c64af88fa6b755c379d14e8",
       "storedMsl": true,
       "surfaces": [
         {
@@ -121,7 +121,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "8a74cab1908823b8adf07ccbed239786d6251ce7bbcde83ba357dbade630942d",
+      "descriptorSha256": "923b8cb069ec3c18bdb407f87a538533f9415aafd9298b0422a646c7ede5ac1c",
       "storedMsl": true,
       "surfaces": [
         {

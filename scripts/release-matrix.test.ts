@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { createWholeDomainDescriptors, manifestV5Schema } from '@av/contracts';
 import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './release-matrix.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
 const WRITERS: Record<string, string> = { '8454aff4': 'v7', '0dd512a2': 'v9' };
@@ -14,12 +15,42 @@ it.each(index)('classifies the retained writer $file', entry => {
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product }), writer = WRITERS[entry.sourceRevision.slice(0, 8)]!;
-  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyStormLevel: 'v1', legacyCloudSupport: true, liftRaster: true });
+  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyStormLevel: 'v1', legacyClearance: true, legacyCloudSupport: true, liftRaster: true });
+});
+
+it.each(['gfs', 'icon'])('checks each %s terrain column against its own clearance version', model => {
+  const product = getProduct(model)!;
+  const descriptors = createWholeDomainDescriptors(product);
+  const manifest = fixtureManifestV5({ model, layers: [...product.layers], descriptors });
+  const { layers, methods } = manifest.descriptors;
+  const id = layers['usable-lift-msl'].methodId;
+  expect(id).toMatch(/-v4$/);
+  expect(classify(manifest)).toMatchObject({ legacyClearance: false, legacyCloudSupport: false });
+  const method = methods[id]!;
+  const previous = id.replace(/-v4$/, '-v3');
+  const fallback = method.caveats.findIndex(text => text.includes('native-lift-terrain-clearance-v3'));
+  expect(fallback).toBeGreaterThanOrEqual(0);
+  const current = method.caveats[fallback]!;
+  method.caveats[fallback] = current.replace('clearance-v3', 'clearance-v2');
+  expect(() => classify(manifest)).toThrow('descriptors match no variant');
+  function rename(to: string) {
+    for (const layer of Object.values(layers)) if (layer.methodId === method.id) layer.methodId = to;
+    manifest.method.id = manifest.method.id.replace(method.id, to);
+    delete methods[method.id];
+    method.id = to;
+    methods[to] = method;
+  }
+  rename(previous);
+  expect(classify(manifestV5Schema.parse(manifest))).toMatchObject({ legacyClearance: true, legacyCloudSupport: false });
+  method.caveats[fallback] = current;
+  expect(() => classify(manifest)).toThrow('descriptors match no variant');
+  rename(id.replace(/-v4$/, '-v03'));
+  expect(() => classify(manifest)).toThrow('descriptors match no variant');
 });
 
 const build = (model: string, buildId: string, uses: { star?: string; legacyStormLevel?: 'v1'; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
   model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
-  legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
+  legacyClearance: false, legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
@@ -101,15 +132,10 @@ it('parses --api flags cleanly', () => {
 });
 
 it('handles catalog unavailability: skips publication-unavailable, checks not-retained runs, and aborts on invalid/incomplete', async () => {
-  const latestFixture = index.find(e => e.sourceRevision.startsWith('0dd512a2'))!;
-  const corpus = JSON.parse(gunzipSync(readFileSync(new URL(`../tests/fixtures/retained-writers/${latestFixture.file}`, import.meta.url))).toString()) as {
-    model: string; responses: { manifest: { bytes: string } };
-  };
-  const rawManifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
-  const fixtureManifest = {
-    ...rawManifest,
-    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyStormLevel: 'v1', legacyLiftDelivery: true })
-  };
+  const product = getProduct('gfs')!, model = product.modelId;
+  const fixtureManifest = fixtureManifestV5({
+    model, layers: [...product.layers], descriptors: createWholeDomainDescriptors(product, { legacyStar: 'v9' })
+  });
 
   const requested: string[] = [];
   const res = await collectBuilds('https://api.example.com', async url => {
@@ -119,19 +145,19 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
         models: [
           { model: 'icon', available: false, error: 'publication-unavailable' },
           { model: 'hrrr', available: false, error: 'not-retained' },
-          { model: corpus.model, available: false, error: 'not-retained' }
+          { model, available: false, error: 'not-retained' }
         ]
       };
     }
     if (url.endsWith('/v1/models/hrrr/runs')) return { retained: [] };
-    if (url.endsWith(`/v1/models/${corpus.model}/runs`)) return { retained: [{ buildId: fixtureManifest.buildId }] };
-    if (url.endsWith(`/v1/models/${corpus.model}/runs/${fixtureManifest.buildId}`)) return fixtureManifest;
+    if (url.endsWith(`/v1/models/${model}/runs`)) return { retained: [{ buildId: fixtureManifest.buildId }] };
+    if (url.endsWith(`/v1/models/${model}/runs/${fixtureManifest.buildId}`)) return fixtureManifest;
     throw new Error(`Unexpected URL: ${url}`);
   });
   expect(requested).not.toContain('https://api.example.com/v1/models/icon/runs');
   expect(res.idle).toEqual(['icon', 'hrrr']);
   expect(res.builds).toHaveLength(1);
-  expect(res.builds[0]).toMatchObject({ model: corpus.model, buildId: fixtureManifest.buildId, star: 'v9' });
+  expect(res.builds[0]).toMatchObject({ model, buildId: fixtureManifest.buildId, star: 'v9' });
 
   for (const error of ['publication-invalid', 'publication-incomplete', undefined]) {
     await expect(collectBuilds('https://api.example.com', async () => ({

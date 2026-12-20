@@ -97,7 +97,7 @@ hydrostatically):
 
 ## Terrain clearance
 
-`native-lift-terrain-clearance-v2` ([clearance-cell.ts](../packages/forecast/src/clearance-cell.ts))
+`native-lift-terrain-clearance-v3` ([clearance-cell.ts](../packages/forecast/src/clearance-cell.ts))
 supplies fallback lift for unsupported valleys:
 
 - Requires complete native diagnostics and DEM. When all positive-weight

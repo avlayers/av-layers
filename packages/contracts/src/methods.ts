@@ -94,7 +94,7 @@ export const PRECIPITATION_ALL_HOURS_METHOD = Object.freeze({
 } as const);
 const CLOUD_SUPPORT_CAVEAT = 'Cloud support flags come from the native donor with the greatest weight, breaking ties by the lowest row-major index.';
 export const TERRAIN_CLEARANCE_METHOD = Object.freeze({
-  id: 'native-lift-terrain-clearance-v2',
+  id: 'native-lift-terrain-clearance-v3',
   requiredInputs: Object.freeze(['convectiveDepthTopMslM', 'buoyancyM2S3', 'branch', 'terrainElevationM'] as const),
   inputs: Object.freeze({
     convectiveDepthTopMslM: Object.freeze({ id: 'convectiveDepthTopMslM', quantity: 'convective-depth-top', units: 'm', dimensions: 'cell', verticalReference: 'model MSL', timeSupport: 'valid-time', missingness: 'explicit-cell-mask' }),
@@ -133,15 +133,14 @@ function defineTerrainColumnMethod<const Id extends string>(id: Id, nativeMethod
       'Reconstructs environmental temperature profiles at each DEM cell over height-supported bilinear donor columns (up to maximumBelowGroundExtrapolationM below native ground) and transfers horizontal donor-ground surface anomalies.',
       'Interpolates donor relative humidity and surface heat fluxes over height-supported weights, then reconstructs specific humidity at the fine temperature and hypsometric pressure. Clamps native supersaturation up to gribQuantizationRelativeHumidityLimit to saturation.',
       'Applies harmonic below-ground depth damping to the surface-environment ground diagnostic while lifting the dry parcel through the reconstructed profile.',
-      'When fine terrain lies below every donor support bound (beyond maximumBelowGroundExtrapolationM), falls back to valid same-frame native-lift-terrain-clearance-v2 fields without inventing a local surface state.',
+      `When fine terrain lies below every donor support bound (beyond maximumBelowGroundExtrapolationM), falls back to valid same-frame ${TERRAIN_CLEARANCE_METHOD.id} fields without inventing a local surface state.`,
       'Uses the parent frame daylight interval; DEM vertical datum and surface type are recorded in each patch with no vertical-datum conversion.',
       CLOUD_SUPPORT_CAVEAT
     ])
   } as const);
 }
-// Version 3 tapers each donor in across the below-ground bridge instead of admitting it whole at its bound.
-export const TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-v3', LIFT_METHOD);
-const MODEL_LEVEL_TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-model-levels-v3', MODEL_LEVEL_LIFT_METHOD);
+export const TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-v4', LIFT_METHOD);
+const MODEL_LEVEL_TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-model-levels-v4', MODEL_LEVEL_LIFT_METHOD);
 export const TERRAIN_COLUMN_METHODS_BY_VERTICAL_COORDINATE = Object.freeze({
   isobaric: TERRAIN_COLUMN_METHOD,
   'model-levels': MODEL_LEVEL_TERRAIN_COLUMN_METHOD

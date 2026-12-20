@@ -1,4 +1,4 @@
-import { createWholeDomainDescriptors, LEGACY_STARS, sameJsonValue, type LayerId, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { createWholeDomainDescriptors, LEGACY_STARS, sameJsonValue, TERRAIN_CLEARANCE_METHOD, type LayerId, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /**
  * Copies the prose a build was published with (layer labels, attribution, coverage description) and its earlier method
@@ -15,7 +15,7 @@ function withPublishedPresentation(expected: ManifestV5['descriptors'], m: Manif
   return { ...expected, layers, methods, attribution: m.descriptors.attribution, coverageDescription: m.descriptors.coverageDescription };
 }
 
-const methodVersion = /^(.*)-v(\d+)$/;
+const methodVersion = /^(.*)-v([1-9]\d*)$/;
 /**
  * Today's method ids that the build published under an earlier version of the same method. A version bump marks a
  * science change, which the reader does not need to know about: the method's content must still match exactly.
@@ -32,22 +32,24 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
 const LEGACY_CLOUD_SUPPORT = 'Cloud support flags combine available positive-weight native-column diagnostics.';
 
 /** Reconstruct only the variants retained builds need. Retire each with its row in pnpm release:matrix. */
-export function publishedVariant(m: ManifestV5, product: ProductDefinition): { star?: LegacyStar; legacyStormLevel?: 'v1'; legacyLiftDelivery: boolean; legacyCloudSupport: boolean } | undefined {
+export function publishedVariant(m: ManifestV5, product: ProductDefinition): { star?: LegacyStar; legacyStormLevel?: 'v1'; legacyLiftDelivery: boolean; legacyClearance: boolean; legacyCloudSupport: boolean } | undefined {
   const admitted = { ...product, layers: m.layers };
   const lift = m.descriptors.layers['usable-lift-msl'];
   const legacyLiftDelivery = lift?.delivery !== 'samples-only';
-  const legacyCloudSupport = m.descriptors.methods[lift?.methodId]?.caveats.at(-1) === LEGACY_CLOUD_SUPPORT;
+  const legacyClearance = /^supported-terrain-column-1p2(?:-model-levels)?-v[123]$/.test(lift?.methodId ?? '');
+  const legacyCloudSupport = legacyClearance && m.descriptors.methods[lift?.methodId]?.caveats.at(-1) === LEGACY_CLOUD_SUPPORT;
   const version = LEGACY_STARS.find(v => m.descriptors.layers['star-rating']?.methodId.endsWith(`-${v}`));
   const legacyStormLevel = m.descriptors.layers['storm-level']?.methodId === 'native-storm-level-v1' ? 'v1' as const : undefined;
   // Earlier method ids may also carry today's content.
   for (const star of version ? [version, undefined] : [undefined]) {
     for (const stormLevel of legacyStormLevel ? [legacyStormLevel, undefined] : [undefined]) {
       const expected = withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyStar: star, legacyStormLevel: stormLevel, legacyLiftDelivery }), m);
-      if (legacyCloudSupport) {
+      if (legacyClearance) {
         const method = expected.methods[expected.layers['usable-lift-msl'].methodId]!;
-        method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
+        method.caveats = method.caveats.map(text => text.replace(TERRAIN_CLEARANCE_METHOD.id, 'native-lift-terrain-clearance-v2'));
+        if (legacyCloudSupport) method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
       }
-      if (sameJsonValue(m.descriptors, expected)) return { star, ...(stormLevel ? { legacyStormLevel: stormLevel } : {}), legacyLiftDelivery, legacyCloudSupport };
+      if (sameJsonValue(m.descriptors, expected)) return { star, ...(stormLevel ? { legacyStormLevel: stormLevel } : {}), legacyLiftDelivery, legacyClearance, legacyCloudSupport };
     }
   }
   return undefined;
