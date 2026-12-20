@@ -1505,7 +1505,8 @@ it.each([
   pinned.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
   const metadata = layoutDescriptor(pinned, { ...JSON.parse(descriptor(frame)), version: 5 });
   const budget = createPreparationBudget(4 * 1024 * 1024), windCache = budgetCache(budget);
-  const mapCache = new WindDataCache(undefined, undefined, budget, windCache);
+  const mapCache = new WindDataCache(undefined, undefined, budget);
+  mapCache.shareFineWith(windCache);
   const started = deferred(), gate = deferred(), spans: string[] = [], planar = toBytePlanes(globalFine, WIND_FINE_CELL_BYTES);
   let bytes = 0;
   const fetchImpl = fakeFetch(async path => {

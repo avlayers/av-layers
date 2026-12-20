@@ -32,7 +32,7 @@ export interface CachedBytes {
   owners: Set<WindOwner>;
   expiresAt: number;
   decoded?: PackedWindChunk | DataView;
-  /** No bytes for this slot after a 404 or release during span fallback. */
+  /** This fill found no such chunk (404). */
   missing?: boolean;
   /** A descriptor entry's validated layout. */
   layout?: FrameLayout;
@@ -46,7 +46,8 @@ export interface PendingBytes {
   handles: Set<ForecastRequestHandle>;
   revoke: Map<ForecastRequestHandle, () => void>;
   wake: Set<() => void>;
-  onMissing?: Map<WindOwner, () => void>;
+  /** Stop borrowing a span before the originating reader retries individual tiles. */
+  split?: AbortController;
   entries: CachedBytes[];
   responseLease?: PreparationLease;
 }
@@ -67,11 +68,17 @@ export class WindDataCache {
   /** Called when a retain count reaches zero; capacity owners may re-plan. */
   onRelease: (() => void) | null = null;
 
-  /** Pair the map and wind caches only for fine chunks in flight. */
-  constructor(private readonly budgetBytes = WIND_NUMERIC_BYTES, private readonly entryLimit = WIND_WINDOW_ENTRIES, private budget?: PreparationBudget, private finePeer?: WindDataCache) {
+  private finePeer?: () => WindDataCache | undefined;
+
+  constructor(private readonly budgetBytes = WIND_NUMERIC_BYTES, private readonly entryLimit = WIND_WINDOW_ENTRIES, private budget?: PreparationBudget) {
     if (!Number.isSafeInteger(budgetBytes) || budgetBytes < WIND_FRAME_LIMIT || budgetBytes > WIND_WINDOW_BYTES
       || !Number.isSafeInteger(entryLimit) || entryLimit < 1 || entryLimit > WIND_WINDOW_ENTRIES) throw new RangeError('Invalid wind cache budget');
-    if (finePeer) finePeer.finePeer = this;
+  }
+
+  /** Pair the map and wind caches only for fine chunks in flight. */
+  shareFineWith(peer: WindDataCache, enabled: () => boolean = () => true): void {
+    this.finePeer = () => enabled() ? peer : undefined;
+    peer.finePeer = () => enabled() ? this : undefined;
   }
 
   bindBudget(budget: PreparationBudget): void {
@@ -270,9 +277,10 @@ export class WindDataCache {
       return e;
     }
     // Both readers decode fine cells in place. The cache that started the fill keeps its bytes and lease.
-    if (kind === 'fine' && this.finePeer && this.finePeer.budget === this.budget && expiresAt > now) {
-      for (const e of this.finePeer.byUrl.get(url) ?? []) {
-        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.controller.signal.aborted) {
+    const peer = kind === 'fine' && this.finePeer?.();
+    if (peer && peer.budget === this.budget && expiresAt > now) {
+      for (const e of peer.byUrl.get(url) ?? []) {
+        if (e.capacity === limit && e.expiresAt === expiresAt && !e.missing && e.pending && !e.pending.split?.signal.aborted && !e.pending.controller.signal.aborted) {
           e.references++;
           return e;
         }

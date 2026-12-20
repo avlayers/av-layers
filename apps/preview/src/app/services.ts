@@ -1,5 +1,6 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
+import { withoutPackWorker } from '../features/packs/pack-flag';
 import { DEVICE_HEADER, discoveryFetch, MISS_HEADER } from '../platform/discovery';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
@@ -34,7 +35,8 @@ export function createServices() {
   });
   const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
   const windCache = new WindDataCache(WIND_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
-  const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget, windCache);
+  const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
+  mapCache.shareFineWith(windCache, withoutPackWorker);
   const gustCache = new WindDataCache(GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, preparationBudget);
   return {
     preparationBudget, requestLimits, forecastScheduler, api, windCache, mapCache, gustCache,

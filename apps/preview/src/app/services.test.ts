@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createServices } from './services';
 
 it('gives the launch gust its own 2 MiB cache, emptied with the wind and map caches', () => {
@@ -35,4 +35,24 @@ it('pairs only live matching map and wind fine fills within one service', async 
   await fill.promise;
   expect(preparationBudget.used).toBe(0);
   services.forecastScheduler.dispose();
+});
+
+it('stops joining fine spans as soon as the pack worker controls the page', async () => {
+  const services = createServices(), { windCache, mapCache } = services;
+  const expires = Date.now() + 60_000, url = 'https://api.test/v1/models/rrfs/runs/build/data/f008/fine/';
+  const entries = [0, 1, 2].map(tile => windCache.take(url + tile, 8, expires));
+  const fill = windCache.start(entries, async () => null);
+  vi.stubGlobal('navigator', { onLine: true, serviceWorker: { controller: {} } });
+  try {
+    const subset = [0, 1].map(tile => mapCache.take(url + tile, 8, expires, true, true, 'fine'));
+    for (const entry of subset) {
+      expect(entry.cache).toBe(mapCache);
+      mapCache.release(entry);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    for (const entry of entries) windCache.release(entry);
+    await fill.promise;
+    services.forecastScheduler.dispose();
+  }
 });
