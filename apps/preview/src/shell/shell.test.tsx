@@ -230,6 +230,8 @@ describe('WindColumn', () => {
     mount(w);
     const [top, surface] = [...host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')], track = host.querySelector<HTMLElement>('.sh-wind-track')!;
     const slide = host.querySelector<HTMLElement>('.sh-wind-slide')!;
+    expect(top!.getAttribute('aria-label')).toBe('TOL · Wind at top of lift');
+    expect(surface!.getAttribute('aria-label')).toBe('SFC · Wind at the surface');
     top!.click();
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift', visible: true }));
     surface!.click();

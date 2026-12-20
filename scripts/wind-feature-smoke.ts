@@ -242,8 +242,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       const label = await trigger.getAttribute('aria-label');
       assert(label?.startsWith('Wind') === true, `Unexpected wind channel label: ${label}`);
       assert((await column.getByRole('slider', { name: 'Wind height' }).getAttribute('aria-valuetext'))?.length, 'The wind height has no value text');
-      assert(await column.getByRole('button', { name: 'Wind at top of lift', exact: true }).isVisible(), 'The top of lift stop is not visible');
-      assert(await column.getByRole('button', { name: 'Wind at the surface', exact: true }).isVisible(), 'The surface stop is not visible');
+      assert(await column.getByRole('button', { name: 'TOL · Wind at top of lift', exact: true }).isVisible(), 'The top of lift stop is not visible');
+      assert(await column.getByRole('button', { name: 'SFC · Wind at the surface', exact: true }).isVisible(), 'The surface stop is not visible');
     });
 
     await run('fixture wind field loads through the API', async () => {
@@ -293,16 +293,16 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     await run('surface, AGL and lift heights reuse the resident field', async () => {
       const column = page.locator('.sh-wind'), range = column.getByRole('slider', { name: 'Wind height' });
       const before = numericRequests.length;
-      await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
+      await column.getByRole('button', { name: 'SFC · Wind at the surface', exact: true }).click();
       assert(await range.getAttribute('aria-valuenow') === '0', 'The surface did not select');
       await range.focus();
       for (let step = 0; step < 8; step++) await page.keyboard.press('ArrowUp');
       assert(await range.getAttribute('aria-valuenow') === '8', 'Eight steps up did not reach the eighth rung');
       assert((await range.getAttribute('aria-valuetext'))?.includes('AGL') === true, 'AGL value text is missing');
       assert(await column.locator('.sh-wind-pill').isVisible(), 'The pill does not show a height between the ends');
-      await column.getByRole('button', { name: 'Wind at top of lift', exact: true }).click();
+      await column.getByRole('button', { name: 'TOL · Wind at top of lift', exact: true }).click();
       assert(await range.getAttribute('aria-valuenow') === await range.getAttribute('aria-valuemax'), 'Top of lift did not select the top of the ladder');
-      await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
+      await column.getByRole('button', { name: 'SFC · Wind at the surface', exact: true }).click();
       assert(await range.getAttribute('aria-valuetext') === 'Surface', 'The height does not read Surface');
       assert(await column.getAttribute('data-off') === null, 'Wind visibility changed with height selection');
       await settleFrames(page);

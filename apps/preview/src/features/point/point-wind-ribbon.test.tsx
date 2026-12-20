@@ -279,6 +279,12 @@ describe('PointCard + PointWindRibbon', () => {
     // Ribbon opens at configured 750 m (2.5k ft) with Sky Strip above wave and locked Wind/Gust rows below
     expect(host.querySelector('.pw-rung[aria-pressed="true"]')?.textContent).toBe('2.5k');
     expect(host.querySelector('.pw-sky')).not.toBeNull();
+    for (const [height, label, meaning] of [['lift', 'TOL', 'Wind at top of lift'], ['surface', 'SFC', 'Wind at the surface']]) {
+      const end = host.querySelector<HTMLButtonElement>(`[data-wind-rung="${height}"]`)!;
+      expect(end.textContent).toBe(label);
+      expect(end.title).toBe(meaning);
+      expect(end.getAttribute('aria-label')).toBe(`${label} · ${meaning}`);
+    }
     const sfcValsBefore = [...host.querySelectorAll('.pw-val[data-row="sfc"]')].map(el => el.textContent);
     const gustValsBefore = [...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent);
     expect(sfcValsBefore).toHaveLength(6);
