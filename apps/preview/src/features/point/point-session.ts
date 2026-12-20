@@ -1,5 +1,5 @@
 import {
-  deriveTerrainM, pointCardValues, sampleFrameWindAtMsl, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
@@ -7,6 +7,7 @@ import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgra
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
 import { pointHoursFor } from './day-strip';
+import { crestWind, windGround } from './point-crest';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 
 type PointWindgram = typeof import('@av/windgram');
@@ -257,22 +258,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     }
     const aloft = readAloft(frame?.id);
     lastAloft = aloft;
-    let cardOpt: { readonly aloft: { readonly mps: number; readonly fromDeg: number } | null } | undefined =
-      aloft !== undefined ? { aloft } : undefined;
-    const modelGround = frame?.profile?.status === 'valid' ? frame.profile.modelTerrainM : null;
-    if (cardOpt === undefined && frame && modelGround !== null && Number.isFinite(modelGround)) {
-      // Paired with point-wind-model.ts resolveGroundAndAloft (model-AGL map layer reference).
-      const groundM = (payload.siteTerrain?.status === 'valid' ? payload.siteTerrain.elevationM : null)
-        ?? deriveTerrainM(frame, progress.context.build)
-        ?? options.getLaunchM?.()
-        ?? null;
-      if (groundM !== null && Number.isFinite(groundM) && groundM > modelGround) {
-        const crest = sampleFrameWindAtMsl(frame, groundM + 750, modelGround);
-        cardOpt = { aloft: crest ? { mps: crest.mps, fromDeg: crest.fromDeg ?? 0 } : null };
-      }
-    }
-    const values = frame ? pointCardValues(frame, progress.context.build, cardOpt) : null, list = options.getAirspace?.();
-    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, shownSiteTerrain(progress.context, payload)), options.getLaunchM?.()) : null;
+    const terrain = shownSiteTerrain(progress.context, payload);
+    const values = frame ? pointCardValues(frame, progress.context.build, {
+      aloft: aloft !== undefined ? aloft : crestWind(frame, windGround(payload, progress.context.build, options.getLaunchM?.(), terrain))
+    }) : null;
+    const list = options.getAirspace?.();
+    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, terrain), options.getLaunchM?.()) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels, series: payload, seriesBuild: progress.context.build });
   }

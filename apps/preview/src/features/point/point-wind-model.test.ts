@@ -328,6 +328,57 @@ describe('day-wind ribbon model', () => {
     expect(loadingModel.cells[2]!.skyText).toBe('27');
   });
 
+  it('updates MSL masking, rungs and site AGL when the displayed terrain changes', () => {
+    const build = hourlyBuild([13]);
+    const first = build.manifest.frames[0]!;
+    const frame = makeFrame(first.id, first.validTime, {
+      modelTerrainM: 1200, fineTerrainM: 1254, liftAglM: 246, levels: [
+        { heightM: 1500, uWindMps: 0, vWindMps: -5 },
+        { heightM: 2004, uWindMps: 0, vWindMps: -6 },
+        { heightM: 2450, uWindMps: 0, vWindMps: 11 }
+      ]
+    });
+    const series = { layers: [], frames: [frame], siteTerrain: terrainOf(1254) };
+    const ribbon = (reference: 'agl' | 'msl', elevationM?: number, windHeight: number | 'lift' = reference === 'msl' ? 1500 : 750) => buildPointWindRibbonSeries({
+      build, series, reference, elevationM, site: { wind: 2 }, windHeight,
+      dayKey: '2026-07-15', timeZone: 'UTC', units: 'metric'
+    })!;
+    expect(ribbon('msl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(ribbon('msl', 1254, 'lift').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(ribbon('agl', 1700, 'lift').cells[0]).toMatchObject({ skyStatus: 'below-terrain', skyMps: null });
+    expect(ribbon('agl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 6, skyHazard: false });
+    const higher = ribbon('msl', 1700);
+    expect(higher.groundM).toBe(1700);
+    expect(higher.cells[0]).toMatchObject({ skyStatus: 'below-terrain', skyMps: null });
+    expect(buildWindRungs(1500, 'msl', 'metric', higher.groundM).find(r => r.active)?.belowTerrain).toBe(true);
+    expect(ribbon('agl', 1700).cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 11, skyHazard: true });
+    expect(ribbon('msl', 1254).cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(series.siteTerrain.elevationM).toBe(1254);
+  });
+
+  it.each([0, 1])('shares recovered fine terrain when the site terrain request fails and frame %i has no lift', noLiftIndex => {
+    const build = hourlyBuild([11, 12, 13]);
+    const frames = build.manifest.frames.map(({ id, validTime }, i) => {
+      const frame = makeFrame(id, validTime, {
+        fineTerrainM: 1500, liftAglM: i === noLiftIndex ? 0 : 500, v10: -3, gustMps: 4,
+        levels: [
+          { heightM: 1350, uWindMps: 0, vWindMps: -5 },
+          { heightM: 2250, uWindMps: 0, vWindMps: 11 }
+        ]
+      });
+      for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+        frame.layers[layer] = { ...frame.layers[layer]!, surfaceId: 'gfs-fine', interpolated: false };
+      }
+      return frame;
+    });
+    const input = { build, series: { layers: [], frames }, site: { altitude: 600, wind: 2 }, dayKey: '2026-07-15', timeZone: 'UTC' };
+    const ribbon = buildPointWindRibbonSeries({ ...input, reference: 'msl', windHeight: 750, units: 'metric' })!;
+    expect(ribbon.groundM).toBe(1500);
+    expect(ribbon.cells.map(c => c.skyStatus)).toEqual(['below-terrain', 'below-terrain', 'below-terrain']);
+    expect(ribbon.cells.every(c => c.sfcHazard)).toBe(true);
+    expect(buildAmbientHorizonSeries(input)!.sfcStops.map(s => s.color)).toEqual(Array(3).fill(HAZARD_SWATCH.bg));
+  });
+
   it('handles protruding peaks, deep valleys (MSL and TOL), below-terrain MSL rungs, and mixed gust windows', () => {
     const build = hourlyBuild();
     build.manifest.descriptors.layers['wind-gust-10m'].timeSupport = 'interval-maximum';

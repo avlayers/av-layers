@@ -317,6 +317,31 @@ describe('LaunchPage build expiry', () => {
     return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
   }
 
+  it.each([
+    { ground: 900, crest: 11, lee: true },
+    { ground: 500, crest: 11, lee: false },
+    { ground: 900, crest: null, lee: false }
+  ])('checks lee over $ground m ground with $crest m/s crest wind and keeps the surface speed', async ({ ground, crest, lee }) => {
+    const build = makeBuild(run00, BASE_TIME_MS + 60_000);
+    const site = { ...SITE, wind: 2, altitude: ground };
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_build, _id, { onProgress }) => {
+      const frames = build.manifest.frames.map(f => ({
+        ...starHour(3, 'climb', 0, { 'wind-10m-u': 0, 'wind-10m-v': -3 }), ...f,
+        profile: { status: 'valid', modelTerrainM: 500, surfacePressureHpa: 950, levels: [
+          { pressureHpa: 880, heightM: 1250, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: crest === null ? 11 : -5, omegaPaS: null },
+          { pressureHpa: 830, heightM: 1650, temperatureC: 6, dewPointC: 2, uWindMps: 0, vWindMps: crest, omegaPaS: null }
+        ] }
+      }));
+      onProgress({ frames, layers: [], siteTerrain: { status: 'valid', elevationM: ground } }, frames.length, false);
+    });
+    mountPage({ catalog: Object.assign(makeCatalog(), { resolveSlug: async () => site, launchAt: () => site }) });
+    await flushEffects();
+    const rose = host.querySelector('.launch-summary .point-rose')!;
+    expect(rose.hasAttribute('data-lee')).toBe(lee);
+    expect(rose.querySelector('.rose-num')?.textContent).toBe('11');
+  });
+
   it('switches altitude on the page and its map link without reloading the forecast', async () => {
     win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
     win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;

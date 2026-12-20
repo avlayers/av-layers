@@ -141,8 +141,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   const seriesModel = useMemo(() => build && dayKey ? buildPointWindRibbonSeries({
     series: point.series, build, dayKey, timeZone: forecast.timeZone, point: point.at,
     windHeight: intent.windHeight, reference: intent.reference, units: intent.units,
-    loading: point.busy, elevationM: point.elevationM, site: point.site
-  }) : null, [point.series, build, dayKey, forecast.timeZone, point.at, intent.windHeight, intent.reference, intent.units, point.busy, point.elevationM, point.site]);
+    loading: point.busy, elevationM: point.elevationModel ? null : point.elevationM, site: point.site
+  }) : null, [point.series, build, dayKey, forecast.timeZone, point.at, intent.windHeight, intent.reference, intent.units, point.busy, point.elevationModel, point.elevationM, point.site]);
 
   const model = useMemo(() => resolvePointWindRibbonView(seriesModel, {
     selectedFrameId: forecast.selectedFrame, selectedMs, activeCard: point.card,

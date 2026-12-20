@@ -48,6 +48,7 @@ import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import { pointHoursFor } from '../point/day-strip';
+import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
@@ -692,8 +693,10 @@ export function LaunchPage({
   }, [build, expired, units, validIso, withdrawn.size]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
-    () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
-    [build, selectedFrame]
+    () => selectedFrame && build ? pointCardValues(selectedFrame, build, {
+      aloft: crestWind(selectedFrame, windGround(series, build, site?.altitude))
+    }) : null,
+    [build, selectedFrame, series, site?.altitude]
   );
   const pointHours: readonly PointHour[] = useMemo(
     () => (series && build ? pointHoursFor(series, build) : []),

@@ -1,5 +1,4 @@
 import {
-  deriveTerrainM,
   frameStepMs,
   pointCardValues,
   sampleFrameWindAtMsl,
@@ -26,6 +25,7 @@ import {
   type WindReference
 } from '../wind/wind-model';
 import { pointWeather, type Weather } from './point-weather';
+import { crestWind, windGround } from './point-crest';
 import { gustWindowLabel } from './point-widgets';
 import { HAZARD_SWATCH, windCurveColor, windSwatch, type Swatch } from './tier-colours';
 
@@ -231,23 +231,10 @@ function buildDualWave(
   };
 }
 
-function resolveGroundAndAloft(
-  frame: PointFrame,
-  build: PinnedBuild,
-  terrainElev: number | null,
-  site: PointWindSeriesInput['site'],
-  elevationM: number | null | undefined
-) {
-  const modelGround = frame.profile?.modelTerrainM ?? null;
-  const groundM = terrainElev ?? deriveTerrainM(frame, build) ?? site?.altitude ?? elevationM ?? modelGround;
-  const protrusion = groundM !== null && modelGround !== null && Number.isFinite(groundM) && Number.isFinite(modelGround) && groundM > modelGround
-    ? groundM - modelGround : 0;
-  const useCrest = Boolean(site?.wind && modelGround !== null && protrusion > 0);
-  const w = useCrest ? sampleFrameWindAtMsl(frame, modelGround! + protrusion + ALOFT_M, modelGround) : null;
-  return {
-    groundM,
-    cardAloft: useCrest ? { aloft: w ? { mps: w.mps, fromDeg: w.fromDeg ?? 0 } : null } : undefined
-  };
+function seriesWinds(build: PinnedBuild, input: Pick<PointWindSeriesInput, 'series' | 'site' | 'elevationM'>) {
+  const groundM = input.elevationM ?? windGround(input.series, build, input.site?.altitude);
+  const valuesFor = (frame: PointFrame) => pointCardValues(frame, build, { aloft: input.site?.wind ? crestWind(frame, groundM) : undefined });
+  return { groundM, valuesFor };
 }
 
 function matchFrameIndex(
@@ -307,6 +294,7 @@ function resolveUpperWind(
       return { status: 'no-lift', mps: null, fromDeg: null };
     }
     if (rawMsl === null && rawAgl === null) return { status: loading && (!mslCell || !aglCell) ? 'loading' : 'unavailable', mps: null, fromDeg: null };
+    if (rawMsl !== null && groundM !== null && rawMsl <= groundM) return { status: 'below-terrain', mps: null, fromDeg: null };
     if (!frame.profile && loading) return { status: 'loading', mps: null, fromDeg: null };
     if (modelGround === null || !Number.isFinite(modelGround)) return { status: 'unavailable', mps: null, fromDeg: null };
     const targetMsl = rawMsl ?? (rawAgl !== null ? (groundM ?? modelGround) + rawAgl : null);
@@ -371,8 +359,7 @@ export function buildPointWindRibbonSeries(
   const siteObj = input.site ?? {};
   const unitLabel = windSpeedUnitLabel(units), levelWord = levelTitle(windHeight, reference, units);
   const thinHours = scheduled.length > 12 || (scheduled.length > 8 && scheduled.some(item => item.local.minute !== 0));
-  const terrainElev = series?.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
-  let repGroundM: number | null = terrainElev ?? input.site?.altitude ?? input.elevationM ?? null;
+  const { groundM, valuesFor } = seriesWinds(build, input);
   const gustWindows: string[] = [];
 
   const cells: PointWindCell[] = scheduled.map((item, idx) => {
@@ -394,10 +381,7 @@ export function buildPointWindRibbonSeries(
       };
     }
 
-    const { groundM, cardAloft } = resolveGroundAndAloft(loaded, build, terrainElev, input.site, input.elevationM);
-    if (repGroundM === null && groundM !== null) repGroundM = groundM;
-    const values = pointCardValues(loaded, build, cardAloft);
-
+    const values = valuesFor(loaded);
     const surface = surfaceReadout(values, siteObj, units, loading);
     const gstWin = surface.gustWindowText;
     if (gstWin && !gustWindows.includes(gstWin)) gustWindows.push(gstWin);
@@ -427,7 +411,7 @@ export function buildPointWindRibbonSeries(
     surfaceMode, thinHours, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
-    cells, ...wave, groundM: repGroundM, plotWidth, plotHeight
+    cells, ...wave, groundM, plotWidth, plotHeight
   };
 }
 
@@ -513,14 +497,13 @@ export function buildAmbientHorizonSeries(input: {
 
   const byId = new Map(series.frames.map(f => [f.id, f]));
   const siteObj = site ?? {};
-  const terrainElev = series.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
+  const { valuesFor } = seriesWinds(build, input);
   const width = 340, height = 40;
   const raw = chosen.map(item => {
     const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / 3_600_000));
     const loaded = byId.get(item.frame.id);
     if (!loaded) return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi: null, lo: null, hiHaz: false, loHaz: false };
-    const { cardAloft } = resolveGroundAndAloft(loaded, build, terrainElev, site, input.elevationM);
-    const values = pointCardValues(loaded, build, cardAloft);
+    const values = valuesFor(loaded);
     const lo = values.windMps, hi = values.gustMps ?? lo;
     const { sfcHazard: loHaz, gustHazard: hiHaz } = surfaceHazards(lo, values.windFromDeg, hi, values.launchGustKmh, leeSide(siteObj, values.aloft), siteObj);
     return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi, lo, hiHaz, loHaz };
