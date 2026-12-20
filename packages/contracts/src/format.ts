@@ -11,6 +11,8 @@ export const MAX_SAMPLE_VALUES = 256;
 export const MAX_FORECAST_SHARDS = 256;
 export const MAX_SAMPLE_RANGE_BYTES = 256 * 1024;
 export const RETENTION_DAYS = 2;
+/** A displaced run may still be arriving on another tab. Cover seven days plus the held hour. */
+export const WITHDRAWAL_TTL_MS = 169 * 3_600_000;
 export const MAX_RETAINED_BUILDS = 256;
 export const MODEL_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 export const BUILD_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;

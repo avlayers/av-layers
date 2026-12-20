@@ -246,8 +246,34 @@ describe('bounded request lifecycle', () => {
       .mockResolvedValueOnce(jsonResponse({ ...latestPayload(), pointer: { ...latestPayload().pointer, rolledBackFrom: [displaced] } }))
       .mockResolvedValueOnce(jsonResponse(latestPayload()));
     const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created), retryDelayMs: 0 });
+    const onWithdrawal = vi.fn();
+    const stop = client.onWithdrawal(onWithdrawal);
     expect((await client.latest('gfs')).rolledBackFrom).toEqual([displaced]);
     expect((await client.latest('gfs')).rolledBackFrom).toBeUndefined();
+    expect(client.isWithdrawn('gfs', displaced)).toBe(true);
+    expect(client.isWithdrawn('rrfs', displaced)).toBe(false);
+    expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
+    stop();
+  });
+  it('only observes new withdrawals from available network catalog entries', async () => {
+    const row = { model: 'gfs', available: true, latestBuildId: 'new', rolledBackFrom: ['old'] };
+    const client = apiWith(fetchInOrder([
+      jsonResponse({ models: [row] }, { headers: { 'x-av-device': '1' } }),
+      jsonResponse({ models: [{ ...row, available: false }, { ...row, latestBuildId: 'old' }] }),
+      jsonResponse({ models: [row] }), jsonResponse({ models: [row] }),
+      jsonResponse({ models: [{ ...row, rolledBackFrom: ['another'] }] })
+    ]));
+    const onWithdrawal = vi.fn();
+    const stop = client.onWithdrawal(onWithdrawal);
+    await client.catalog();
+    await client.catalog();
+    expect(client.isWithdrawn('gfs', 'old')).toBe(false);
+    await client.catalog();
+    await client.catalog();
+    expect(client.isWithdrawn('gfs', 'old')).toBe(true);
+    stop();
+    await client.catalog();
+    expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
   });
   it('aborts on its deadline and preserves caller cancellation', async () => {
     let signal: AbortSignal | undefined;

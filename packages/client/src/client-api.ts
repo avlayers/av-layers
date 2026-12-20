@@ -1,6 +1,6 @@
 import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
-import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus, WITHDRAWAL_TTL_MS } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -180,6 +180,8 @@ export class ForecastClient {
   private readonly onMetric: ApiClientOptions['onMetric'];
   private readonly budget: PreparationBudget | undefined;
   private readonly terrainCache = new PointTerrainCache();
+  private readonly withdrawn = new Map<string, number>();
+  private readonly withdrawalListeners = new Set<(model: ModelId) => void>();
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = normalizeBaseUrl(requireString(options.baseUrl, 'baseUrl'));
@@ -244,14 +246,35 @@ export class ForecastClient {
     }
   }
 
+  /** Discovery can displace a run that remains readable by explicit ID. */
+  isWithdrawn(model: ModelId, buildId: string): boolean {
+    return this.withdrawn.has(`${model}/${buildId}`);
+  }
+
+  onWithdrawal(listener: (model: ModelId) => void): () => void {
+    this.withdrawalListeners.add(listener);
+    return () => { this.withdrawalListeners.delete(listener); };
+  }
+
+  private observeRollback({ model, latestBuildId, rolledBackFrom }: Pick<CatalogModelEntry, 'model' | 'latestBuildId' | 'rolledBackFrom'>): void {
+    if (!latestBuildId || !rolledBackFrom?.length || rolledBackFrom.includes(latestBuildId)) return;
+    const now = this.now();
+    for (const [key, until] of this.withdrawn) if (until <= now) this.withdrawn.delete(key);
+    const before = this.withdrawn.size;
+    for (const id of rolledBackFrom) this.withdrawn.set(`${model}/${id}`, now + WITHDRAWAL_TTL_MS);
+    if (this.withdrawn.size > before) for (const listener of this.withdrawalListeners) listener(model);
+  }
+
   async catalog(options: RequestOptions = {}): Promise<CatalogModelEntry[]> {
     return (await this.catalogResponse(options)).models;
   }
 
   /** The catalog with the Worker deployment that built it (absent from unmarked local Workers). */
   async catalogResponse(options: RequestOptions = {}): Promise<{ models: CatalogModelEntry[]; deploymentId?: string }> {
-    const parsed = await this.getJson('catalog', '/v1/catalog', options.signal, value => admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), options.priority);
+    const { parsed, fromDevice } = await this.getJson('catalog', '/v1/catalog', options.signal,
+      (value, response) => ({ parsed: admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('catalog response does not match contract schema');
+    if (!fromDevice) for (const entry of parsed.data.models) if (entry.available) this.observeRollback(entry);
     return parsed.data;
   }
 
@@ -275,6 +298,7 @@ export class ForecastClient {
     if (options.requireLive !== false) assertNotExpired(manifestRaw.expiresAt, this.now());
     const templates: PinnedBuild['templates'] = {};
     for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) templates[layer] = requireString(raw.templates?.[layer], `templates.${layer}`);
+    if (!fromDevice) this.observeRollback(pointer);
     return {
       manifest: manifestRaw,
       templates,

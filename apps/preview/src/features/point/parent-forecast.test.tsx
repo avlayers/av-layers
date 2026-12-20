@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
-import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
+import { assessHour, ApiClient, type PinnedBuild } from '@av/client';
 import { starHour } from '~tests/hour-fixture';
 import { compareParent } from './parent-badge';
 import { ParentCheck } from './parent-check';
@@ -41,6 +41,17 @@ function setup(hour = wind, model = 'rrfs') {
   return { latest, sample, samples, run, current, exact, api, child, request };
 }
 
+function rollback() {
+  const test = setup();
+  const { current, exact } = test;
+  current.manifest.buildId = 'run00';
+  current.manifest.cycle = '2026-07-01T00:00:00Z';
+  exact.manifest.buildId = 'run06';
+  current.retained = [{ buildId: 'run06', cycle: forcing, manifestKey: 'run06', expiresAt: '2099-01-01T00:00:00Z' }];
+  const row = { model: 'rrfs', available: true, latestBuildId: 'run00', rolledBackFrom: ['run06'] };
+  const api = Object.assign(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async () => Response.json({ models: [row] }) }), test.api);
+  return { ...test, api, row, request: { ...test.request, api } };
+}
 
 describe('nested parent check', () => {
   it('leads WRF-NOVA 0★ with the RRFS gust, compared run and actual forcing', async () => {
@@ -75,6 +86,78 @@ describe('nested parent check', () => {
     expect(await compareParent(request, signal)).toBeNull();
     expect((await compareParent({ ...request, validMs: point.validMs + 1 }, signal))?.reading.state).toBe('unknown');
     expect(sample).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes the withdrawn forcing run before selection and requires the exact hour on the active parent', async () => {
+    const { current, request, sample, run } = rollback();
+    current.rolledBackFrom = ['run06'];
+    const checked = vi.fn();
+    const result = await compareParent(request, signal, checked);
+    expect(result?.reading).toMatchObject({ state: 'warning', cycle: current.manifest.cycle, exactForcing: false });
+    expect(checked).toHaveBeenCalledWith(false);
+    expect(sample).toHaveBeenCalledWith(current, expect.anything());
+    expect((await compareParent({ ...request, validMs: point.validMs + 1 }, signal, checked))?.reading.state).toBe('unknown');
+    expect(checked).toHaveBeenLastCalledWith(false);
+    expect(sample).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('replaces a cached clear check on a catalog rollback and ignores a lagging retained list', async () => {
+    const { request, api, child, current, sample, latest, run, row } = rollback();
+    sample.mockResolvedValueOnce({ frames: [clear] });
+    expect(await compareParent(request, signal)).toBeNull();
+    const invalidate = vi.fn(), active = new AbortController();
+    expect((await readParent(api, child, [point], active.signal, invalidate))[0]?.state).toBe('clear');
+    expect(latest).toHaveBeenCalledOnce();
+    expect(sample).toHaveBeenCalledOnce();
+    await api.catalog();
+    expect(invalidate).toHaveBeenCalledWith([expect.objectContaining({ state: 'unknown', assessment: null })]);
+    vi.stubGlobal('navigator', { onLine: false });
+    expect((await compareParent(request, signal))?.reading.state).toBe('unknown');
+    vi.stubGlobal('navigator', { onLine: true });
+    expect((await compareParent(request, signal))?.reading.state).toBe('warning');
+    expect(sample).toHaveBeenLastCalledWith(current, expect.anything());
+    expect((await readParent(api, child, [point], active.signal, invalidate))[0]?.state).toBe('warning');
+    row.rolledBackFrom = ['unrelated'];
+    await api.catalog();
+    expect(invalidate).toHaveBeenCalledOnce();
+    active.abort();
+    expect(sample).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('drops a clear answer completing after withdrawal without caching it', async () => {
+    const { request, api, sample } = rollback();
+    sample.mockImplementationOnce(async () => {
+      await api.catalog();
+      return { frames: [clear] };
+    });
+    const checked = vi.fn();
+    expect((await compareParent(request, signal, checked))?.reading.state).toBe('unknown');
+    expect(checked).toHaveBeenCalledWith(false);
+    expect((await compareParent(request, signal))?.reading.state).toBe('warning');
+  });
+
+  it('keeps a displaced current parent unknown when only the device saw the rollback', async () => {
+    const { request, current, sample } = setup(clear);
+    expect(await compareParent(request, signal)).toBeNull();
+    const withdrawn = new Map([[current.manifest.buildId, undefined]]);
+    vi.stubGlobal('navigator', { onLine: false });
+    const checked = vi.fn();
+    expect((await compareParent({ ...request, withdrawn }, signal, checked))?.reading.state).toBe('unknown');
+    vi.stubGlobal('navigator', { onLine: true });
+    expect((await compareParent({ ...request, withdrawn }, signal, checked))?.reading.state).toBe('unknown');
+    expect(checked.mock.calls).toEqual([[false], [false]]);
+    expect(sample).toHaveBeenCalledOnce();
+  });
+
+  it('drops earlier route pages when the parent is withdrawn during a batch', async () => {
+    const { api, child, samples } = rollback();
+    const page = { points: [0, 1].map(index => ({ index, sample: { frames: [clear] } })) };
+    samples.mockResolvedValueOnce(page).mockImplementationOnce(async () => { await api.catalog(); return page; });
+    const points = Array.from({ length: 5 }, (_, i) => ({ ...point, lat: point.lat + i }));
+    expect((await readParent(api, child, points, signal)).map(r => r.state)).toEqual(points.map(() => 'unknown'));
+    expect(samples).toHaveBeenCalledTimes(2);
   });
 
   it('prefers the retained forcing cycle and falls back to current ICON only for a matching valid time', async () => {
@@ -138,7 +221,8 @@ describe('nested parent check', () => {
   });
 
   it('keeps ParentCheck stable with inline onClear closures and distinguishes missing parent from clear', async () => {
-    const { request, sample } = setup(clear);
+    const { request, sample, api } = rollback();
+    sample.mockResolvedValueOnce({ frames: [clear] });
     const win = new Window();
     const prevDoc = globalThis.document;
     globalThis.document = win.document as unknown as Document;
@@ -157,6 +241,10 @@ describe('nested parent check', () => {
       await new Promise(r => setTimeout(r, 20));
       expect(sample).toHaveBeenCalledTimes(1);
       expect(states.at(-1)).toBe(true);
+      await api.catalog();
+      expect(states.at(-1)).toBe(false);
+      await vi.waitFor(() => expect(host.querySelector('[data-warning]')?.textContent).toContain('RRFS 00Z'));
+      expect(sample).toHaveBeenCalledTimes(2);
 
       // Unknown forcing model (parentLookup === null) must call onClear(false), not true.
       const noParentChild = build('wrf-va-1km', cycle, 'unknown-model');
