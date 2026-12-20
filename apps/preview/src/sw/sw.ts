@@ -42,11 +42,12 @@ let off = false;
  * deletes its caches and packs, and unregisters. Runs on every page load, whatever the page's own scripts do.
  */
 async function killSwitch(): Promise<void> {
+  // Keep the navigation alive through startup. Chromium can stall a takeover during the first asset requests.
+  const committed = new Promise<void>(resolve => setTimeout(resolve, KILL_DELAY_MS));
   try {
     const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
+    await committed;
     if (body.off !== true) return;
-    // Unregister only after the navigation commits. A healthy check must release a waiting worker.
-    await new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS));
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
@@ -59,7 +60,7 @@ async function killSwitch(): Promise<void> {
     for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
     // Not awaited: the browser runs it after the update check it holds back while this event is open.
     void self.registration.unregister();
-  } catch { /* unreachable or not JSON: the worker stays */ }
+  } catch { return committed; }
 }
 
 /**

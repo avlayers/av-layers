@@ -24,19 +24,25 @@ const presented = (page: Page) => page.waitForFunction(() => performance.getEntr
 const waiting = (page: Page) => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting);
 async function checkReload(page: Page, name: string, selector: string) {
   await page.addInitScript(() => navigator.serviceWorker?.addEventListener('controllerchange', () => performance.mark('smoke:takeover')));
-  const snapshot = () => page.evaluate(async () => ({
-    shell: document.body?.dataset.deploy ?? (document.body?.hasAttribute('data-updated') ? 'updated' : 'original'),
-    waiting: (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null,
-    takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime ?? null
-  }));
+  const snapshot = () => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return {
+      shell: document.body?.dataset.deploy ?? (document.body?.hasAttribute('data-updated') ? 'updated' : 'original'),
+      waiting: registration?.waiting?.state ?? null,
+      active: registration?.active?.state ?? null,
+      controller: navigator.serviceWorker.controller?.state ?? null,
+      takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime ?? null
+    };
+  });
   const before = await snapshot();
   try {
+    if (!before.waiting) throw new Error('No waiting worker');
     await page.reload({ waitUntil: 'commit' });
     await page.locator(selector).waitFor({ state: 'attached', timeout: 15_000 });
-    if (!before.waiting) throw new Error('No waiting worker');
     check(name, true);
-  } catch (error) {
-    check(name, false, JSON.stringify({ selector, before, after: await snapshot(), error: String(error) }));
+  } catch (cause) {
+    const after = await snapshot().catch(() => null);
+    throw new Error(`${name}: ${JSON.stringify({ selector, before, after })}`, { cause });
   }
 }
 

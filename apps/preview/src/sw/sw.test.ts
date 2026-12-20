@@ -232,8 +232,8 @@ describe('service worker shell() precache-first', () => {
     let offline = false;
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === '/sw-off.json') return Response.json({ off: false });
       if (offline) throw new TypeError('Failed to fetch');
+      if (url === '/sw-off.json') return Response.json({ off: false });
       return new Response(NEW_SHELL, { headers: { 'content-type': 'text/html' } });
     });
 
@@ -243,9 +243,16 @@ describe('service worker shell() precache-first', () => {
     const onlineHtml = await (await onlineNav.response!).text();
     expect(onlineHtml).toBe(OLD_SHELL);
     expect(onlineHtml).not.toContain(NEW_CHUNK);
-    // A healthy navigation releases a waiting worker without the shutdown delay.
     expect(harness.fetchSpy).toHaveBeenCalledExactlyOnceWith('/sw-off.json', { cache: 'no-store' });
-    await Promise.all(onlineNav.waitUntil);
+    const checkGrace = async (waitUntil: Promise<unknown>[]) => {
+      const settled = vi.fn();
+      const done = Promise.all(waitUntil).then(settled);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+    };
+    await checkGrace(onlineNav.waitUntil);
 
     // 2. Cold offline restart after disconnect: network fails, active SW still serves matched precache shell + chunk.
     offline = true;
@@ -258,15 +265,15 @@ describe('service worker shell() precache-first', () => {
     // Precache was never overwritten by the earlier online deploy response.
     expect(precacheStore.get('/index.html')).toBe(OLD_SHELL);
 
-    await vi.advanceTimersByTimeAsync(2_000);
-    await Promise.all(offlineNav.waitUntil);
+    await checkGrace(offlineNav.waitUntil);
   });
 
   it('runs killSwitch on precache hit and unregisters + clears caches when /sw-off.json says off: true', async () => {
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === '/sw-off.json') return Response.json({ off: true });
-      return new Response(NEW_SHELL);
+      if (url !== '/sw-off.json') return new Response(NEW_SHELL);
+      await new Promise(resolve => setTimeout(resolve, 1_400));
+      return Response.json({ off: true });
     });
 
     const nav = harness.dispatchFetch(navigateRequest('/'));
