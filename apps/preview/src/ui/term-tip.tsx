@@ -55,6 +55,7 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
   const [failed, setFailed] = useState(false);
   const key = (mod && term in mod.LAYER_TERM ? mod.LAYER_TERM[term as LayerTermId] : term) as TermKey;
   const entry: TermEntry | undefined = mod?.TERMS[key];
+  const label = entry?.label ?? ariaLabel;
   const onToggle = (event: Event) => {
     const details = event.currentTarget as HTMLDetailsElement;
     if (!details.open) return;
@@ -67,6 +68,7 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
     details.addEventListener('toggle', () => { if (!details.open) window.removeEventListener('scroll', onScroll, true); }, { once: true });
     const place = () => requestAnimationFrame(() => { if (details.open && details.isConnected) positionTip(trigger, body); });
+    if (!entry && label) positionTip(trigger, body);
     void loadGlossary().then(loaded => {
       if (!details.open || !details.isConnected) return;
       setFailed(false);
@@ -80,11 +82,12 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
   };
   return (
     <details class="pop term-tip" onClick={event => event.stopPropagation()} onToggle={onToggle}>
-      <summary class={cls ? `term-tip-trigger ${cls}` : 'term-tip-trigger'} aria-label={ariaLabel}>
+      <summary class={cls ? `term-tip-trigger ${cls}` : 'term-tip-trigger'} aria-label={ariaLabel} title={ariaLabel}>
         {children}
       </summary>
-      <div class="pop-body term-tip-body" role="region" aria-label={entry?.label ?? 'Term explanation'}>
-        {entry ? <><strong>{entry.label}</strong><span>{entry.plain}</span></> : failed ? <span>Unavailable offline</span> : null}
+      <div class="pop-body term-tip-body" role="region" aria-label={label ?? 'Term explanation'}>
+        {label && <strong>{label}</strong>}
+        {entry ? <span>{entry.plain}</span> : failed ? <span>Unavailable offline</span> : null}
       </div>
     </details>
   );

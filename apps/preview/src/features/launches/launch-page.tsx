@@ -49,7 +49,7 @@ import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import { pointHoursFor } from '../point/day-strip';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
@@ -1067,7 +1067,7 @@ export function LaunchPage({
                       <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
                       <div class="launch-kpi-val">
                         <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
-                        {cardValues?.sheared ? <TermTip term="sheared" class="point-sheared">Sheared</TermTip> : null}
+                        {cardValues?.sheared && <ShearBadge />}
                       </div>
                     </div>
                   </div>

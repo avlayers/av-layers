@@ -52,6 +52,9 @@
 
   /* The point card. */
   .point-summary {
+    /* The header and the three readings share a fixed-height card. */
+    --point-row: 18px;
+    --point-type: min(1rem, 1.125 * var(--point-row));
     z-index: var(--av-z-card);
     color: var(--av-text);
     font-variant-numeric: tabular-nums;
@@ -71,16 +74,16 @@
   .point-summary[data-side="left"] .point-summary-tail { right: -7px; box-shadow: 2px -2px 3px color-mix(in srgb, var(--av-scrim) 16%, transparent); }
   .point-summary:not([data-side]) .point-summary-tail { display: none; }
   .point-summary-head { position: relative; display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; }
-  .point-summary-title { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; line-height: 1.08; }
+  .point-summary-title { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; font-size: var(--point-type); line-height: 1.08; }
   .point-summary-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .point-launch { flex: none; }
-  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--av-type-4); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: min(var(--av-type-4), 1.0625em); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
   .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   a.point-place-edit { position: relative; min-height: 30px; }
   a.point-place-edit::before { position: absolute; content: ""; inset: -7px 0; }
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
   .point-place-input { flex: 1 1 80px; min-width: 0; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
-  .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75em; text-overflow: ellipsis; white-space: nowrap; }
   /* Above the body, so the pads of the lift top and Windgram below never take these buttons' own boxes. */
   .point-head-tools { position: relative; z-index: 1; display: flex; flex: none; gap: 14px; }
   .point-more { position: relative; }
@@ -114,19 +117,18 @@
   .point-action:hover { background: var(--av-surface-track); }
   /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
   .point-summary .point-line > .ceiling-terrain { order: -1; }
-  .point-summary .point-line > :is(.tol-badge, .point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
+  .point-summary .point-line > :is(.point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
   .point-summary .point-stars { min-width: 36px; }
   .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
-  .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
+  .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: var(--point-row); overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
-  .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
-  .point-line > .term-tip:has(.point-sheared) { flex: 0 1 auto; min-width: 0; }
+  .point-line:has(.point-sheared) .tier-pill { padding: 0 3px; font-size: min(0.74rem, var(--point-row)); }
+  .point-summary .point-ref { font-size: calc(0.66 * var(--point-type)); }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
-  /* At least the lead glyph's width, so the ceiling value stays put when cloud base takes the lead; larger reader text widens it rather than spilling. */
-  .point-line > .tol-badge, .point-line > .term-tip > .tol-badge { min-width: 36px; }
+  .point-line .tol-badge { min-width: 36px; display: flex; justify-content: center; }
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }
@@ -137,6 +139,7 @@
     border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; text-decoration: none;
   }
   /* Leave the header its hit area and split the gap with the icons below. */
+  .point-actions > .point-action { font-size: calc(0.75 * var(--point-type)); }
   .point-actions > .point-action::before { inset: 0 0 -2px; }
   /* Icon actions share the last row; neighbours split the gap and the row pads outward. */
   .point-action-icons { grid-template-columns: 1fr 1fr; }
@@ -257,8 +260,8 @@
     .point-summary .point-summary-lines { gap: 2px; }
   }
   .point-line .ceiling-button > span, .point-summary .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }
-  .point-line:first-child { overflow: visible; }
-  .point-summary .ceiling-button + .ceiling-terrain summary::before { left: -2px; }
+  .point-line:first-child { overflow: visible; font-size: calc(0.81 * var(--point-type)); }
+  .point-summary .ceiling-terrain summary::before { left: -2px; }
   .point-summary .ceiling-levels { right: 0; margin-inline: auto; }
   [data-room-above] .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
 }

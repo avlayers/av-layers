@@ -195,6 +195,14 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
   );
 }
 
+export function ShearBadge() {
+  return (
+    <TermTip term="sheared" class="point-sheared" ariaLabel="Sheared lift">
+      <Glyph id="shear" width={16} height={16} />
+    </TermTip>
+  );
+}
+
 /** Terse grid-edge cue shown when the 15 km hazard neighbourhood clipped a grid boundary or missing donor. */
 export function EdgeBadge() {
   return (
