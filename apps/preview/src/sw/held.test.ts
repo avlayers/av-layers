@@ -111,16 +111,40 @@ it('rejects a restoration whose displaced build belongs to another model', async
   expect((await heldBuilds(db)).builds.has('build-a')).toBe(false);
 });
 
-it('keeps stale latest out of another tab while the newer withdrawal cannot be saved', async () => {
+it.each([false, true])('keeps stale latest out of another tab during quota failure, fallback: %s', async fallback => {
+  const caches = cacheStorage({ [buildCache('build-b')]: { [latestUrl]: JSON.stringify({ pointer, manifest: replacement }) } });
+  if (fallback) await db.put('packs', pack([build(), build(replacement)]));
   const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ models: [{ ...b2.models[0], activation: [1, 4] }] }))
     .mockResolvedValueOnce(Response.json(a3));
-  const worker = responder(network);
+  const worker = responder(network, caches);
   const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
   try {
     await get(worker, catalogUrl);
-    expect((await get(worker, latestUrl)).status).toBe(404);
+    const result = await get(worker, latestUrl);
+    if (fallback) expect(await result.json()).toMatchObject({ manifest: { buildId: 'build-b' } });
+    else expect(result.status).toBe(404);
     expect(worker.handles(new URL(RUN))).toBe(false);
   } finally { write.mockRestore(); }
+});
+
+it('passes through retries and slow recovery while the last copy is masked', async () => {
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(b2))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockImplementationOnce(async (_input, init) => {
+      await new Promise(resolve => setTimeout(resolve, 8_000));
+      init?.signal?.throwIfAborted();
+      return Response.json(a3);
+    });
+  const worker = responder(network);
+  await get(worker, catalogUrl);
+  expect((await get(worker, catalogUrl)).status).toBe(429);
+  expect((await get(worker, latestUrl)).status).toBe(503);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const pending = get(worker, latestUrl);
+  await vi.advanceTimersByTimeAsync(8_000);
+  expect(await (await pending).json()).toEqual(a3);
+  expect(worker.handles(new URL(RUN))).toBe(true);
 });
 
 it('observes the next rollback after the last held run is masked, including after restart', async () => {

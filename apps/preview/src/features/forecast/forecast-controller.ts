@@ -286,7 +286,10 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         else failLoad('Forecast expired', false, true);
         return false;
       }
-      if (replacing && (withdrawn.has(next.manifest.buildId) || (shown?.manifest.buildId === replacing && shown.manifest.model === next.manifest.model && withdrawn.get(replacing) !== next.manifest.buildId && !laterBuild(next, shown)))) {
+      const id = next.manifest.buildId;
+      const restored = state.kind === 'expired' && state.reason === 'withdrawn' && id === replacing;
+      if (replacing && (withdrawn.has(id) || (shown?.manifest.buildId === replacing && shown.manifest.model === next.manifest.model
+        && !restored && withdrawn.get(replacing) !== id && !laterBuild(next, shown)))) {
         return failLoad('Run not ready', false, Boolean(shown));
       }
       return true;

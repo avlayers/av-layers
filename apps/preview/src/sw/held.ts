@@ -159,18 +159,19 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
    */
   async function network(
     request: Request,
-    stored: () => Promise<Response>,
+    stored: (() => Promise<Response>) | undefined,
     { wait = DISCOVERY_WAIT_MS, okOnly, downOnTimeout = wait > DISCOVERY_WAIT_MS, discovery }: {
       wait?: number; okOnly?: boolean; downOnTimeout?: boolean; discovery?: Extract<Target, { type: 'catalog' | 'latest' }>;
     } = {}
   ): Promise<Response> {
     request.signal.throwIfAborted();
     const host = new URL(request.url).origin;
-    if (now() < (down.get(host) ?? 0)) return stored();
-    const deadline = new AbortController(), timer = setTimeout(() => deadline.abort(), wait);
+    if (stored && now() < (down.get(host) ?? 0)) return stored();
+    const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), wait);
     const signal = AbortSignal.any([request.signal, deadline.signal]);
     try {
       const response = await deps.fetch(request, { signal });
+      if (!stored && !response.ok) return response;
       if (response.status === 429 || (okOnly ? !response.ok : response.status >= 500)) {
         void response.body?.cancel().catch(() => {});
         if (response.status === 429) {
@@ -183,7 +184,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const text = await readText(response, signal);
           const parsed: unknown = JSON.parse(text);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
-          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, discovery.model)) return stored();
+          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, discovery.model)) return stored ? stored() : deviceMiss();
           request.signal.throwIfAborted();
           const headers = new Headers(response.headers);
           headers.delete('content-encoding');
@@ -192,12 +193,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         }
         return response;
       }
-    } catch {
+    } catch (error) {
+      if (!stored) throw error;
       request.signal.throwIfAborted();
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
       if (!deadline.signal.aborted || downOnTimeout) down.set(host, Math.max(down.get(host) ?? 0, now() + NETWORK_DOWN_MS));
     } finally { clearTimeout(timer); }
-    return stored();
+    return stored!();
   }
 
   const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
@@ -251,14 +253,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       await loading;
       const item = target(url), at = now(), state = current(at)!;
       if (item?.type === 'catalog' && observing(state)) {
-        return network(request, catalog, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, discovery: item });
+        return network(request, state.latest.size ? catalog : undefined, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, discovery: item });
       }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (observing(state, item.model)) return network(request, async () => {
+        if (observing(state, item.model)) return network(request, build && (async () => {
           const live = current()!.latest.get(item.model);
           return live && await heldLatest(live, url.href) || deviceMiss();
-        }, { wait: build && !build.held ? BEGUN_WAIT_MS : undefined, discovery: item });
+        }), { wait: build && !build.held ? BEGUN_WAIT_MS : undefined, discovery: item });
       }
       const build = item && 'buildId' in item ? activeBuild(item, at) : undefined;
       if (!build || !item) return deps.fetch(request);
