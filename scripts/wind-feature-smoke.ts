@@ -346,6 +346,17 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.locator('.point-actions button').first().click();
       await page.waitForFunction(() => { const card = document.querySelector('#point-card') as HTMLElement | null; return !!card && !card.hidden && !card.hasAttribute('data-collapsed'); }, undefined, { timeout: timeoutMs });
       assert(await page.locator('#point-card').isVisible(), 'Windgram is not visible after its action');
+      const meteogram = page.locator('#windgram-bar [data-point-view="meteogram"]');
+      await meteogram.waitFor({ state: 'visible', timeout: timeoutMs });
+      const shift = await meteogram.evaluate(button => {
+        const snap = button.closest('.av-windgram-bar')!.querySelector<HTMLButtonElement>('.wg-chip')!;
+        const left = button.getBoundingClientRect().left;
+        snap.hidden = !snap.hidden;
+        const delta = button.getBoundingClientRect().left - left;
+        snap.hidden = !snap.hidden;
+        return delta;
+      });
+      assert(shift === 0, `Top of Lift moved the Meteogram button by ${shift}px`);
       const btn3d = page.locator('.day-views .day-view').nth(1);
       if (await btn3d.isVisible()) {
         const active = await page.waitForFunction(() => document.querySelectorAll('.day-views .day-view')[1]?.getAttribute('aria-pressed') === 'true', undefined, { timeout: 5_000 }).then(() => true, () => false);

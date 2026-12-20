@@ -306,7 +306,7 @@
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */
   @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
-  .sh-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
+  .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
   .sh-place-bar[hidden] { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }
   .sh-quick-btn {
@@ -314,7 +314,6 @@
     width: 32px; height: 28px; padding: 0; border-radius: 999px;
     border: 1px solid var(--av-border-subtle); background: var(--av-surface-subtle); color: var(--av-text-control); cursor: pointer;
   }
-  .sh-quick-btn::before { content: ""; position: absolute; inset: -8px -3px; }
   .sh-quick-btn[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); border-color: var(--av-accent); }
   .sh-quick-layers { order: 3; }
   @media (max-width: 299px) { .sh-quick-btn { display: none; } }
@@ -325,6 +324,9 @@
   }
   .sh-quick-wind .pw-ribbon { margin-top: 0; border-top: 0; }
   .sh-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
+  @container (max-width: 360px) {
+    .sh-place-bar:has([data-day-views]) .sh-quick-btn { width: 8cqw; }
+  }
   /* Under Models either half returns to the days. */
   .sh-place:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
   /* While the charts are open the top chrome keeps only the model: Search and Settings return with the map. */

@@ -29,13 +29,13 @@
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  @media (max-width: 520px) {
-    .windgram-bar:has(.wg-height:not([hidden])) ~ .day-views .day-view {
+  @container (max-width: 480px) {
+    .day-view {
       padding: 0 4px;
       & > * { display: none; }
       &::after { content: attr(data-short); }
+      &:first-child::before { left: -12px; }
+      &:last-child::before { right: -12px; }
     }
   }
-  /* Room for the view switch beside it on the narrowest phones. */
-  @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
 }
