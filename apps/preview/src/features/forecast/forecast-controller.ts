@@ -14,12 +14,13 @@ import {
   type GeoPoint,
   type PinnedBuild
 } from '@av/client';
+import type { Decision } from '@av/client/rollback';
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 
-export type ForecastApi = Pick<ForecastClient, 'catalog' | 'latest' | 'run' | 'sample'>;
+export type ForecastApi = Pick<ForecastClient, 'catalog' | 'latest' | 'run' | 'sample' | 'rollbacks'>;
 
 interface ForecastPending {
   readonly model: ModelId;
@@ -96,7 +97,7 @@ interface ForecastControllerOptions {
   readonly point?: (() => GeoPoint | null) | undefined;
   readonly defaultTime?: ((nowMs: number) => string | null) | undefined;
   readonly fallbackAuto?: FallbackAutoResolver | undefined;
-  readonly readWithdrawals?: (() => Promise<readonly (readonly [string, string | undefined])[] | undefined>) | undefined;
+  readonly readWithdrawals?: (() => Promise<Iterable<Decision> | undefined> | undefined) | undefined;
   readonly prepareBuild?: ((candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<'ok' | 'outside' | { readonly error: string | null }>) | undefined;
   readonly lifecycle?: {
     readonly targets?: readonly EventTarget[];
@@ -151,7 +152,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   let lastFailed: ForecastLoadOptions | null = null, activeReplacing: string | undefined;
   let loadAbort: AbortController | null = null, disposeExpiry = () => {};
   let catalogModels: readonly CatalogModelEntry[] = [];
-  const withdrawn = new Map<string, string | undefined>(), latestCatalog = new Map<string, CatalogModelEntry>();
+  const { withdrawn } = api.rollbacks, latestCatalog = new Map<string, CatalogModelEntry>();
   let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null, catalogInUse = false;
 
   const listeners = new Set<() => void>();
@@ -185,16 +186,16 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     catalogAbort?.abort();
     const ac = catalogAbort = new AbortController();
     if (forPoll) catalogInUse = false;
-    const stored = readWithdrawals?.().then(ids => {
+    const stored = readWithdrawals?.()?.then(ids => {
       if (!ids || ac.signal.aborted || destroyed) return;
-      for (const [id, target] of ids) if (!withdrawn.get(id)) withdrawn.set(id, target);
+      api.rollbacks.merge(ids, now());
       syncWithdrawal();
     }).catch(() => undefined);
     const pending = api.catalog({ signal: ac.signal }).then(entries => {
       if (ac.signal.aborted || destroyed) return entries;
       catalogModels = entries;
       for (const e of entries) {
-        for (const id of e.rolledBackFrom ?? []) withdrawn.set(id, e.latestBuildId);
+        if (e.latestBuildId && withdrawn.has(e.latestBuildId)) continue;
         const prior = latestCatalog.get(e.model);
         if (!prior?.cycle || !prior.latestBuildId || withdrawn.has(prior.latestBuildId) || catalogUpdate(e, { cycle: prior.cycle, buildId: prior.latestBuildId })) latestCatalog.set(e.model, e);
       }

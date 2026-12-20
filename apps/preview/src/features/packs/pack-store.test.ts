@@ -4,6 +4,7 @@ import {
   ASSET_CACHE,
   buildCache,
   buildMissing,
+  deviceDecisions,
   hasPoint,
   markPoint,
   openPackStore,
@@ -51,6 +52,21 @@ function cacheStorage(names: string[]) {
   };
 }
 
+it('retains a legacy writer’s exclusion through repetition, later activation and a stored catalog', async () => {
+  const now = Date.now(), expiry = now + 5_000;
+  await trimPacks(db, now, [['b', expiry, 'gfs', [1, 2], 'a'], ['a', expiry, 'gfs', [1, 2], 'a']]);
+  const simple = withdrawn(await db.get('meta', 'withdrawn'));
+  expect(simple).toEqual(new Map([['b', expiry]]));
+  await db.put('meta', JSON.stringify([...simple]), 'withdrawn');
+  await db.put('meta', JSON.stringify({ models: [{ latestBuildId: 'a', rolledBackFrom: ['b'], activation: [1, 2] }] }), 'catalog');
+  await trimPacks(db, now, [['b', expiry, 'gfs', [1, 2], 'a'], ['b', expiry, 'gfs', [1, 3], 'b']]);
+  expect(withdrawn(await db.get('meta', 'withdrawn'))).toEqual(simple);
+  const entries = [...await deviceDecisions(db)];
+  expect(entries.find(([id]) => id === 'b')).toEqual(['b', expiry, undefined, undefined, 'a']);
+  await trimPacks(db, expiry);
+  expect([...await deviceDecisions(db)]).toEqual([]);
+});
+
 const gfsBuild = (buildId: string, now: number): PackBuild => ({
   model: 'gfs',
   buildId,
@@ -80,7 +96,7 @@ it('withdraws held and partial runs across packs and sweeps their data and expir
   const partial = { ...both, id: 'partial', builds: [{ ...displaced, held: false, throughMs: displaced.throughMs - 3_600_000 }] };
   for (const pack of [both, partial]) await db.put('packs', pack);
   expect(servedBuilds([both], now).get('gfs')).toBe('06Z');
-  await trimPacks(db, now, ['06Z']);
+  await trimPacks(db, now, [['06Z', now + 86_400_000, 'gfs']]);
   const blocked = withdrawn(await db.get('meta', 'withdrawn'));
   expect(blocked.get('06Z')).toBe(displaced.throughMs + 3_600_000);
   expect(servedBuilds([both], now, blocked).get('gfs')).toBe('00Z');
@@ -332,7 +348,7 @@ it('prefers a complete eligible build over a newer incomplete replacement while 
   expect((await db.get('packs', 'both-held'))!.builds.map(b => b.buildId)).toEqual(['build-a', 'build-b']);
 
   // Withdrawing A quarantines A unconditionally even when B is incomplete.
-  await trimPacks(db, now, ['build-a']);
+  await trimPacks(db, now, [['build-a', now + 86_400_000, 'gfs']]);
   const blocked = withdrawn(await db.get('meta', 'withdrawn'));
   expect(blocked.has('build-a')).toBe(true);
   expect((await db.get('packs', 'staged'))!.builds.map(b => b.buildId)).toEqual(['build-b']);

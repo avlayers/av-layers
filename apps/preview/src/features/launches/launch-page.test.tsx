@@ -5,7 +5,7 @@ import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, 
 import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
-import { fixtureBuild } from '~tests/forecast-fixture';
+import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
@@ -22,7 +22,7 @@ import { searchSites } from '../sites/site-search';
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   hasPacks: vi.fn(() => false),
-  openPackStore: vi.fn(),
+  deviceWithdrawals: vi.fn(),
   latest: vi.fn(),
   run: vi.fn(),
   sample: vi.fn(),
@@ -43,17 +43,12 @@ const mocks = vi.hoisted(() => ({
   airspaceTag: ''
 }));
 
-vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true }));
-vi.mock('../packs/launch-offline', async () => ({
-  openPackStore: mocks.openPackStore,
-  withdrawn: (await import('../packs/pack-store')).withdrawn
-}));
+vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true, deviceWithdrawals: mocks.deviceWithdrawals }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
   class MockForecastClient {
-    catalog = mocks.catalog;
-    latest = mocks.latest;
+    constructor() { Object.assign(this, mockDiscovery(mocks.catalog, mocks.latest)); }
     run = mocks.run;
     sample = mocks.sample;
   }
@@ -541,7 +536,7 @@ describe('LaunchPage build expiry', () => {
     mountPage();
     await flushEffects();
     mocks.compareRefresh.mockClear();
-    mocks.catalog.mockResolvedValue([{ model: 'icon', available: true, rolledBackFrom: [run06] }]);
+    mocks.catalog.mockResolvedValue([{ model: 'icon', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
     win.dispatchEvent(new win.Event('pageshow'));
     await flushEffects();
     expect(mocks.compareRefresh).toHaveBeenCalledOnce();
@@ -598,20 +593,13 @@ describe('LaunchPage build expiry', () => {
     expect(copyButton().disabled).toBe(false);
     Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
     win.document.dispatchEvent(new win.Event('visibilitychange'));
-    const close = vi.fn();
-    const catalog = JSON.stringify({ models: [{ model: 'gfs', latestBuildId: run00, rolledBackFrom: [run06] }] });
-    mocks.hasPacks.mockReturnValueOnce(true);
-    mocks.openPackStore.mockResolvedValueOnce({
-      close,
-      get: async (_table: string, key: string) => key === 'withdrawn' ? JSON.stringify([[run06, displaced.expiresAtMs]]) : complete ? catalog : undefined
-    });
+    mocks.deviceWithdrawals.mockResolvedValueOnce([[run06, displaced.expiresAtMs, 'gfs', undefined, complete ? run00 : undefined]]);
     if (complete) mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00 }]);
     else mocks.catalog.mockRejectedValueOnce(new TypeError('offline'));
     Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
     win.dispatchEvent(new win.Event('pageshow'));
     await vi.dynamicImportSettled();
     await flushEffects();
-    expect(close).toHaveBeenCalledTimes(1);
     expect(host.querySelector('section.launch-summary')).toBeNull();
     expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
     mocks.latest.mockResolvedValueOnce(makeBuild(run00, displaced.expiresAtMs));

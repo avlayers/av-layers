@@ -42,7 +42,7 @@ async function parents(api: Reader, child: PinnedBuild, model: ModelId, forcing:
   const builds = [current];
   if (forcing && Date.parse(current.manifest.cycle) !== Date.parse(forcing)) {
     const run = current.retained?.find(r => Date.parse(r.cycle) === Date.parse(forcing) && Date.parse(r.expiresAt) > Date.now()
-      && !current.rolledBackFrom?.includes(r.buildId) && !withdrawn(r.buildId));
+      && (!current.rolledBackFrom?.includes(r.buildId) || withdrawn(current.manifest.buildId)) && !withdrawn(r.buildId));
     if (run && api.run) {
       const exact = await api.run(model, run.buildId, request).catch(() => null);
       if (exact && Date.parse(exact.manifest.cycle) === Date.parse(forcing)) builds.unshift(exact);

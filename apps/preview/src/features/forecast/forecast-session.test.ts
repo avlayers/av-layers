@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { deferred } from '~tests/client-fetch';
-import { fixtureBuild } from '~tests/forecast-fixture';
+import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
 import { createForecastSession } from './forecast-session';
 
@@ -31,12 +31,22 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
   const run = vi.fn(async (_model: string, _buildId: string) => builds[0]!);
-  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; rolledBackFrom?: string[]; outlookFrames?: number }[]);
+  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; rolledBackFrom?: string[]; activation?: [number, number]; outlookFrames?: number }[]);
   const sample = vi.fn(async (_build: unknown, req: { layers: readonly string[] }) => ({
     frames: [{ layers: Object.fromEntries(req.layers.map(id => [id, { status: 'valid' }])) }]
   }));
+  const discovery = mockDiscovery(catalog, latest);
+  if (handoff) {
+    const observe = (result: PinnedBuild | Awaited<ReturnType<typeof catalog>>) => {
+      if (Array.isArray(result)) {
+        for (const row of result) if (row.available) discovery.rollbacks.observe(row, Date.now());
+      } else if (!result.fromDevice) discovery.rollbacks.observe({ model: result.manifest.model, latestBuildId: result.manifest.buildId, rolledBackFrom: result.rolledBackFrom, activation: result.activation }, Date.now());
+    };
+    handoff.result.then(observe, () => undefined);
+    handoff.latest?.result.then(observe, () => undefined);
+  }
   const session = createForecastSession({
-    api: { latest, run, catalog, sample } as unknown as ApiClient, handoff,
+    api: { ...discovery, run, sample } as unknown as ApiClient, handoff,
     writer: {
       forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
       intent: update => { current = { ...current, ...update }; calls.push(`intent:${JSON.stringify(update)}`); },
@@ -860,6 +870,31 @@ describe('Auto discovery across a rollback', () => {
     mocks.resolveAutoBuild.mockReset().mockImplementation(resolveAutoBuild);
   });
   afterEach(() => { vi.useRealTimers(); });
+
+  it('keeps the newest rollback across Auto handoff, fixed selection and Update', async () => {
+    const b3 = { ...stale, rolledBackFrom: [replacement.manifest.buildId], activation: [1, 3] as [number, number] };
+    const a2 = { ...rollback, activation: [1, 2] as [number, number] };
+    const latest = { model: 'gfs', result: Promise.resolve(b3) };
+    const test = harness({ model: 'auto', result: Promise.resolve([a2]), latest, controller: new AbortController() });
+    await test.session.load('auto');
+    expect(test.session.build).toBe(b3);
+    test.latest.mockResolvedValueOnce(b3).mockResolvedValueOnce(b3).mockResolvedValueOnce(b3);
+    await test.session.load('gfs', undefined, true);
+    test.catalog.mockResolvedValueOnce([a2]).mockResolvedValueOnce([{ ...rollback, activation: [1, 4] }]);
+    vi.setSystemTime(now + 300_000);
+    await test.session.checkNewRun();
+    expect(test.calls).not.toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+    vi.setSystemTime(now + 600_000);
+    await test.session.checkNewRun();
+    expect(test.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+    expect(await test.session.load('gfs', undefined, true)).toBe(false);
+    await test.session.updateRun();
+    expect(test.calls).toContain('notices:{"newRun":"Updated GFS run not ready","newRunState":"retry"}');
+    test.latest.mockResolvedValue({ ...replacement, rolledBackFrom: [stale.manifest.buildId], activation: [1, 4] });
+    await test.session.updateRun();
+    expect(test.session.build?.manifest.buildId).toBe(replacement.manifest.buildId);
+    test.session.dispose();
+  });
 
   it.each([false, true])('rechecks a delayed device hint (latest still withdrawn: %s)', async stillWithdrawn => {
     // Let the catalog settle and Auto join the in-flight hint before it answers.

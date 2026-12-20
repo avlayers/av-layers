@@ -4,6 +4,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { selectHostFrame } from '@av/client';
 import { packTiles } from '@av/client/pack-plan';
+import { deferred } from '~tests/client-fetch';
 import { frameIndexFor } from '../timeline/timeline-model';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
@@ -33,7 +34,7 @@ it('saving a launch during a rollback preserves the replacement and drops the di
   const restored = { buildId: A, model: 'gfs', cycle: '2026-10-30T00:00:00.000Z', held: true, throughMs: NOW + 86_400_000 };
   const pack = await createPack(db, area, NOW);
   await db.put('packs', { ...pack, builds: [restored, { ...restored, buildId: B, cycle: '2026-10-30T06:00:00.000Z' }] });
-  await Promise.all([createPack(db, { ...area, launch }, NOW), trimPacks(db, NOW, [B])]);
+  await Promise.all([createPack(db, { ...area, launch }, NOW), trimPacks(db, NOW, [[B, NOW + 86_400_000, 'gfs']])]);
   expect(await db.get('packs', pack.id)).toMatchObject({ launch, builds: [restored] });
 });
 
@@ -50,6 +51,73 @@ it.each(['catalog', 'latest'])('persists rollback from %s before a replacement r
   expect(await db.get('meta', 'withdrawn')).toContain(B);
   expect((await heldBuilds(db, NOW)).latest.size).toBe(0);
   expect((await db.get('packs', pack.id))!.builds).toEqual([]);
+});
+
+const rollback = (buildId: string, seq: number) => {
+  const rolledBackFrom = [buildId === B ? A : B], activation: [number, number] = [1, seq];
+  return { buildId, activation, rolledBackFrom, catalog: [{ model: 'gfs', available: true, latestBuildId: buildId, activation, rolledBackFrom }] };
+};
+
+it('restores a same-cycle run from a newer latest and keeps it through late discovery and a cold restart', async () => {
+  const caches = cacheStorage(), pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
+  const sync = (source: ReturnType<typeof network>) => syncPack(deps(source.fetchImpl, caches), pack.id, live);
+  const url = `${API}/v1/models/gfs/latest?expand=manifest`;
+  await sync(network({ buildId: B }));
+  const listing = await (await caches.open(buildCache(B))).match(url);
+  await sync(network(rollback(A, 2)));
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  // A stale catalog still names B1. Its cached manifest has no authority to undo A2.
+  await (await caches.open(buildCache(B))).put(url, listing!);
+  const restore = network({ ...rollback(B, 3), catalog: [{ model: 'gfs', available: true, latestBuildId: B }] });
+  await sync(restore);
+  expect(restore.seen.filter(request => request === url)).toHaveLength(1);
+  const steady = network(rollback(B, 3));
+  await sync(steady);
+  expect(steady.seen).not.toContain(url);
+  await expect(sync(network(rollback(A, 2)))).rejects.toMatchObject({ name: 'PackChangedError' });
+  db.close();
+  db = await openPackStore();
+  const worker = createHeldResponder({ store: async () => db, caches, fetch: async () => { throw new TypeError(); }, now: () => NOW });
+  const restored = await worker.respond(new Request(url), new URL(url));
+  expect(await restored.json()).toMatchObject({ manifest: { buildId: B } });
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([B]);
+  await sync(network(rollback(A, 4)));
+  await expect(sync(network(rollback(B, 3)))).rejects.toMatchObject({ name: 'PackChangedError' });
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+});
+
+it('rejects a restoration replayed by a device or reported without order', async () => {
+  const caches = cacheStorage(), pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
+  const sync = (fetch: typeof globalThis.fetch) => syncPack(deps(fetch, caches), pack.id, live);
+  await sync(network(rollback(A, 2)).fetchImpl);
+  const latest = network(rollback(B, 3));
+  await expect(sync(async (input, init) => {
+    const response = await latest.fetchImpl(input, init);
+    response.headers.set('x-av-device', '1');
+    return response;
+  })).rejects.toMatchObject({ name: 'PackChangedError' });
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  await expect(sync(network({ buildId: B, rolledBackFrom: [A] }).fetchImpl)).rejects.toMatchObject({ name: 'PackChangedError' });
+  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
+});
+
+it('blocks promotion of a delayed rollback after another tab has restored the previous run', async () => {
+  const caches = cacheStorage(), pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
+  const sync = (source: ReturnType<typeof network>, store = db) => syncPack({ ...deps(source.fetchImpl, caches), store }, pack.id, live);
+  await sync(network(rollback(A, 2)));
+  const other = await openPackStore(), fetching = deferred(), resume = deferred();
+  try {
+    const source = network(rollback(B, 3));
+    const pending = sync({ ...source, fetchImpl: async (input, init) => {
+      if (String(input).includes('/data/')) { fetching.resolve(); await resume.promise; }
+      return source.fetchImpl(input, init);
+    } });
+    await fetching.promise;
+    await sync(network(rollback(A, 4)), other);
+    resume.resolve();
+    await expect(pending).rejects.toMatchObject({ name: 'PackChangedError' });
+    expect([...(await heldBuilds(other, NOW)).builds.keys()]).toEqual([A]);
+  } finally { resume.resolve(); other.close(); }
 });
 
 it('takes the finest models that reach the area and a global one behind them', async () => {

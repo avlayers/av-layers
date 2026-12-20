@@ -83,6 +83,7 @@ interface PackNetworkState {
   cycle?: string;
   catalog?: unknown[];
   rolledBackFrom?: string[];
+  activation?: [number, number];
   fail?: (url: string) => boolean;
   status?: (url: string) => number | undefined;
 }
@@ -104,7 +105,7 @@ export function createPackNetwork(tileJsonUrl: string) {
       if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
       if (url === `${API}/v1/models/gfs/latest?expand=manifest`) {
         const latest = fixtureLatest(manifest, API);
-        return Response.json({ ...latest, pointer: { ...latest.pointer, rolledBackFrom: state.rolledBackFrom } });
+        return Response.json({ ...latest, pointer: { ...latest.pointer, rolledBackFrom: state.rolledBackFrom, activation: state.activation } });
       }
       if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
       const frames = manifest.frames.map(frame => frame.id);

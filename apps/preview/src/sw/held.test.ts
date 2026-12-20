@@ -87,12 +87,63 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
 
 const catalogUrl = `${API}/v1/catalog`, latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
 const rollback = { model: 'gfs', latestBuildId: 'build-b', rolledBackFrom: ['build-a'] };
-const replacement = { model: rollback.model, buildId: rollback.latestBuildId };
-const pointer = { ...rollback, retained: [replacement] };
+const replacement = { model: rollback.model, buildId: rollback.latestBuildId, cycle: build().cycle, expiresAt: new Date(EXPIRES).toISOString() };
+const pointer = { ...rollback, retained: [{ ...replacement, manifestKey: 'builds/gfs/build-b/manifest.json' }] };
 const withdrawals = [
   [catalogUrl, { models: [{ ...rollback, available: true }] }],
   [latestUrl, { pointer, manifest: replacement }]
 ] as const;
+
+const b2 = { models: [{ ...rollback, available: true, activation: [1, 2] }] };
+const active = { model: 'gfs', buildId: 'build-a', cycle: build().cycle, expiresAt: new Date(EXPIRES).toISOString() };
+const a3 = {
+  pointer: { model: 'gfs', latestBuildId: active.buildId, rolledBackFrom: ['build-b'], activation: [1, 3],
+    retained: [{ ...active, manifestKey: 'builds/gfs/build-a/manifest.json' }] },
+  manifest: active
+};
+
+it('commits a newer latest while only a failed withdrawal is pending', async () => {
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(b2)).mockResolvedValueOnce(Response.json(a3));
+  const worker = responder(network);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  try { await get(worker, catalogUrl); }
+  finally { write.mockRestore(); }
+  expect(worker.handles(new URL(RUN))).toBe(false);
+  expect(worker.handles(new URL(latestUrl))).toBe(true);
+  expect(await (await get(worker, latestUrl)).json()).toEqual(a3);
+  expect(worker.handles(new URL(RUN))).toBe(true);
+  const cold = responder(offline);
+  await cold.refresh();
+  expect(cold.handles(new URL(RUN))).toBe(true);
+  expect([...(await heldBuilds(db)).builds.keys()]).toEqual(['build-a']);
+});
+
+it('keeps both runs masked on a failed second write and reconciles an older retry with the committed order', async () => {
+  await db.put('packs', pack([build(), build(replacement)]));
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(b2)).mockResolvedValueOnce(Response.json(a3));
+  const worker = responder(network);
+  await get(worker, catalogUrl);
+  const put = IDBObjectStore.prototype.put;
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    if (key === 'activated') throw new DOMException('full', 'QuotaExceededError');
+    return put.call(this, value, key);
+  });
+  try {
+    await get(worker, latestUrl);
+    await worker.refresh();
+    expect(worker.handles(new URL(RUN))).toBe(false);
+    expect(worker.handles(new URL(RUN.replace('build-a', 'build-b')))).toBe(false);
+    expect([...(await heldBuilds(db)).builds.keys()]).toEqual(['build-b']);
+  } finally { write.mockRestore(); }
+  const newer = responder(async () => Response.json({ models: [{ ...rollback, available: true, activation: [1, 4] }] }));
+  await get(newer, catalogUrl);
+  await worker.refresh();
+  for (const w of [worker, newer]) {
+    expect(w.handles(new URL(RUN))).toBe(false);
+    expect(w.handles(new URL(RUN.replace('build-a', 'build-b')))).toBe(true);
+  }
+  expect([...(await heldBuilds(db)).builds.keys()]).toEqual(['build-b']);
+});
 
 it('clears downloaded status in open and reopened pack lists without a sync', async () => {
   const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
@@ -228,7 +279,7 @@ it.each(withdrawals)('retries on %s after the only held run is withdrawn, withou
   // The rollback may have left the pointer by the time storage recovers.
   const plain = Response.json({ ok: true });
   network.mockResolvedValueOnce(plain);
-  expect(await get(worker, url)).toBe(plain);
+  expect(await (await get(worker, url)).json()).toEqual({ ok: true });
   expect(worker.handles(new URL(url))).toBe(false);
   expect((await heldBuilds(db)).latest.size).toBe(0);
 });
@@ -258,6 +309,10 @@ it.each([
   [catalogUrl, { models: [{ ...rollback, available: true, model: 'icon-eu' }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, model: 'bad_model', rolledBackFrom: ['begun'] }] }],
   [catalogUrl, { models: [{ ...rollback, available: false }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, activation: [2, 0] }] }],
+  [catalogUrl, { models: [{ ...rollback, available: true, activation: [2, 1], rolledBackFrom: Array(1024).fill('build-a') }] }],
+  [latestUrl, { ...a3, manifest: { ...active, cycle: 'wrong' } }],
+  [latestUrl, { ...a3, pointer: { ...a3.pointer, retained: [active] } }],
   [catalogUrl, { models: [{ ...rollback, available: true, latestBuildId: 'bad/id' }] }],
   [catalogUrl, { models: [{ ...rollback, available: true, rolledBackFrom: ['build-a', '..'] }] }],
   [latestUrl, { pointer: { ...pointer, latestBuildId: 'bad/id', retained: [{ buildId: 'bad/id' }] }, manifest: { ...replacement, buildId: 'bad/id' } }],
@@ -355,11 +410,11 @@ it.each([['build-a', 'build-b'], ['build-b', 'build-a']])('rejects a mismatched 
 
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
-  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { buildId: 'build-a', expiresAt } });
+  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom, activation: [1, 2] } : {}) }, manifest: { buildId: 'build-a', expiresAt } });
   // The API's copy expired; the device draws the run to its last stored hour and strips rollback provenance.
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served, ['displaced'])) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
-  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', rolledBackFrom: ['displaced'], cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', rolledBackFrom: ['displaced'], activation: [1, 2], cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   const live = await get(responder(async () => new Response('{"live":true}'), caches), latestUrl);
   expect(await live.json()).toEqual({ live: true });
   expect(live.headers.has(DEVICE_HEADER)).toBe(false);
@@ -773,17 +828,12 @@ it('reselects a live held build for catalog and latest when the served majority 
   });
 
   let packReads = 0;
-  const trackedStore = async (): Promise<PackStore> => new Proxy(db, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
-      if (prop !== 'getAll') return typeof value === 'function' ? value.bind(target) : value;
-      return (...args: Parameters<PackStore['getAll']>) => {
-        if (args[0] === 'packs') packReads++;
-        return target.getAll(...args);
-      };
-    }
+  const getAll = IDBObjectStore.prototype.getAll;
+  vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'packs') packReads++;
+    return getAll.apply(this, args);
   });
-  const held = createHeldResponder({ store: trackedStore, caches, fetch: offline, now: () => clock });
+  const held = createHeldResponder({ store: async () => db, caches, fetch: offline, now: () => clock });
 
   // Initially 00Z is served because two packs hold it vs one pack holding 12Z.
   const catBefore = await (await get(held, catalogUrl)).json() as { models: Array<{ model: string; latestBuildId: string; cycle: string; expiresAt: string }> };

@@ -1,4 +1,6 @@
 import { AUTO_MODEL_ID, ExpiredBuildError, type PinnedBuild } from '@av/client';
+import type { Decision } from '@av/client/rollback';
+import { mockDiscovery } from '~tests/forecast-fixture';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createForecastController, type ForecastApi } from './forecast-controller';
@@ -80,7 +82,7 @@ function createMockApi() {
   const sample = vi.fn<ForecastApi['sample']>().mockResolvedValue({
     frames: [{ id: 'f012', validTime: '2026-10-30T12:00:00Z', layers: { 'usable-lift-agl': { status: 'valid', value: 2 }, 'star-rating': { status: 'valid', value: 3 } } }]
   } as never);
-  return { api: { catalog, latest, run, sample } satisfies ForecastApi, catalog, latest, run, sample };
+  return { api: { ...mockDiscovery(catalog, latest), run, sample } satisfies ForecastApi, catalog, latest, run, sample };
 }
 
 describe('createForecastController (headless, zero DOM/Preact)', () => {
@@ -347,6 +349,28 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
+  it('keeps a restored launch over a late device snapshot, then rejects a stale latest after a newer withdrawal', async () => {
+    const { api, catalog, latest } = createMockApi();
+    const stored = deferred<Decision[]>(), expiry = BASE_MS + 3_600_000;
+    const ctrl = createForecastController({ api, readWithdrawals: () => stored.promise });
+    const a = makeBuild('gfs', 'a'), b = { ...makeBuild('gfs', 'b'), activation: [1, 3] as [number, number], rolledBackFrom: ['a'] };
+    const row = { model: 'gfs', available: true, latestBuildId: 'a', rolledBackFrom: ['b'] };
+    catalog.mockResolvedValueOnce([{ ...row, activation: [1, 2] }]).mockResolvedValueOnce([{ ...row, activation: [1, 4] }]);
+    latest.mockResolvedValueOnce(b).mockResolvedValueOnce(b).mockResolvedValueOnce(a);
+    await ctrl.checkNewRun();
+    expect(await ctrl.load({ model: 'gfs' })).toBe(true);
+    stored.resolve([['b', expiry, 'gfs', [1, 2], 'a'], ['a', expiry, 'gfs', [1, 2], 'a']]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: b });
+    expect(ctrl.withdrawn.get('a')).toBe('b');
+    await ctrl.checkNewRun();
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'withdrawn' });
+    expect(await ctrl.retry()).toBe(false);
+    expect(await ctrl.retry()).toBe(true);
+    expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: a });
+    ctrl.dispose();
+  });
+
   it('suppresses background polls while hidden, refreshes on online/visibilitychange, and applies readWithdrawals', async () => {
     const clock = BASE_MS;
     let hidden = true;
@@ -354,9 +378,9 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     const target = new EventTarget();
     const { api, catalog, latest } = createMockApi();
     const build1 = makeBuild('gfs', '20261030T000000Z-gfs-1', { expiresAtMs: BASE_MS + 3_600_000 });
-    const readWithdrawals = vi.fn<() => Promise<readonly (readonly [string, string | undefined])[] | undefined>>()
+    const readWithdrawals = vi.fn<() => Promise<Decision[] | undefined>>()
       .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce([[build1.manifest.buildId, '20261029T180000Z-gfs-0']]);
+      .mockResolvedValueOnce([[build1.manifest.buildId, build1.expiresAtMs, 'gfs', undefined, '20261029T180000Z-gfs-0']]);
 
     catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: build1.manifest.buildId }]);
     latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));

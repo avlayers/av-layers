@@ -4,6 +4,8 @@ import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '../point/parent-forecast';
 import { buildCache, hasPoint, heldBuilds, keptUntil, openPackStore, readPoint } from './pack-store';
 
+export { deviceDecisions, openPackStore } from './pack-store';
+
 /** Read exact records only from the parent's served pack. Keep misses unknown and never fall through to the network. */
 export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) {
   const model = child.manifest.source?.forcingModel;

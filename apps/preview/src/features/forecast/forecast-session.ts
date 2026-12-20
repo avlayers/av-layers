@@ -6,6 +6,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { isUnreachable as unreachable, modelDisplayName } from './forecast-controller';
+import { deviceWithdrawals } from '../packs/pack-flag';
 import { keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
 import { committedFrame } from '../timeline/timeline-model';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
@@ -153,11 +154,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (entry.cycle !== undefined) return candidate.manifest.cycle === entry.cycle || Date.parse(candidate.manifest.cycle) === Date.parse(entry.cycle);
     return true;
   }
-  /** Catalog and latest can lag each other. Only an explicit rollback displaces a candidate. */
-  function withdrawn({ manifest }: PinnedBuild, discovery?: CatalogModelEntry): boolean {
-    const displaces = (entry?: CatalogModelEntry) => !!entry?.available && !!entry.latestBuildId
-      && entry.latestBuildId !== manifest.buildId && !!entry.rolledBackFrom?.includes(manifest.buildId);
-    return displaces(discovery) || displaces(catalog?.find(row => row.model === manifest.model));
+  function withdrawn({ manifest }: PinnedBuild): boolean {
+    return api.rollbacks.isWithdrawn(manifest.model, manifest.buildId);
+  }
+  function withDevice<T>(request: Promise<T>) {
+    const stored = deviceWithdrawals()?.then(rows => api.rollbacks.merge(rows, options.now())).catch(() => {});
+    return stored ? Promise.all([request, stored]).then(([result]) => result) : request;
   }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
   function cacheBuild(fetched: PinnedBuild, expectedBuildId?: string): void {
@@ -175,7 +177,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function cachedBuildFor(model: ModelId, catalogEntry: CatalogModelEntry | undefined, now: number): PinnedBuild | null {
     if (!expired && build?.manifest.model === model && build.expiresAtMs > now && matchesCatalogEntry(build, catalogEntry)) return build;
     if (catalogEntry?.latestBuildId !== undefined) {
-      const entry = cachedBuilds.get(buildCacheKey(model, catalogEntry.latestBuildId));
+      const id = catalogEntry.latestBuildId;
+      const entry = cachedBuilds.get(buildCacheKey(model, api.rollbacks.withdrawn.get(id) ?? id));
       return entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now ? entry.build : null;
     }
     let best: { build: PinnedBuild; cacheExpiresAtMs: number } | null = null;
@@ -194,7 +197,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       // A stalled request holds the attempts until its own timeout and retry.
       catalogAbort?.abort(); catalogAbort = new AbortController();
       const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
-      const pending: Promise<CatalogModelEntry[]> = source.then(models => {
+      const pending: Promise<CatalogModelEntry[]> = withDevice(source).then(models => {
         if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
         return models;
       }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
@@ -208,18 +211,18 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const models = resolvedCatalog ?? (cachedCatalog && cachedCatalog.expiresAtMs > now ? cachedCatalog.models : null);
     const catalogEntry = models?.find(entry => entry.model === model);
     const cached = !fresh && cachedBuildFor(model, catalogEntry, now);
-    if (cached && !withdrawn(cached, catalogEntry)) return cached;
+    if (cached && !withdrawn(cached)) return cached;
     if (!fresh && handedLatest?.model === model) {
       try {
         const handed = await untilAborted(handedLatest.result, reqOptions?.signal);
-        if (handed.expiresAtMs > options.now() && !withdrawn(handed, catalogEntry)) {
+        if (handed.expiresAtMs > options.now() && !withdrawn(handed)) {
           if (!reqOptions?.signal?.aborted) cacheBuild(handed, catalogEntry?.latestBuildId);
           return handed;
         }
       } catch (error) { if (reqOptions?.signal?.aborted) throw error; }
     }
     const fetched = await api.latest(model, reqOptions);
-    if (withdrawn(fetched, catalogEntry)) return null;
+    if (withdrawn(fetched)) return null;
     if (!fresh && !reqOptions?.signal?.aborted) cacheBuild(fetched, catalogEntry?.latestBuildId);
     return fetched;
   }
@@ -292,7 +295,6 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     // A deliberate switch ranks the manual run only if the same discovery still allows it.
     const switchCatalog = staging && chosen ? autoCatalog({ signal: request.signal }) : null;
     let resolvedCatalog: readonly CatalogModelEntry[] | null = null;
-    const displaced = (candidate: PinnedBuild) => withdrawn(candidate, resolvedCatalog?.find(row => row.model === candidate.manifest.model));
     // Both time passes share a withdrawn answer. A new selection can retry.
     let rejected: Set<ModelId> | undefined;
     const tracked: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
@@ -322,14 +324,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const next = await resolveAutoBuild(tracked, {
         ...(located ? normalizePoint(raw.lat, raw.lon) : {}),
         ...(viewBounds ? { bounds: viewBounds } : {}),
-        ...(!expired && build && !fresh && !(switchCatalog && displaced(build)) ? { currentBuild: build } : {}),
+        ...(!expired && build && !fresh && !(switchCatalog && withdrawn(build)) ? { currentBuild: build } : {}),
         globe: options.globe?.() ?? false, mapStartup: !build && !fresh && !staging,
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
       // A poll can withdraw a candidate during its probe. Panning keeps the open run.
-      if (next && ((!switchCatalog && next.build === build) || !displaced(next.build))) {
+      if (next && ((!switchCatalog && next.build === build) || !withdrawn(next.build))) {
         if (next.build === preparing && next.frame.id === preparedFrame) preparing = undefined;
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
@@ -439,9 +441,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const handed = takeHandoff(model, run ?? undefined) as Promise<PinnedBuild> | null;
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
-      const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
+      const next = await withDevice(handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
       answered = true;
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
+      if ((!run || next.fromDevice) && withdrawn(next)) throw new Error('Run unavailable');
       if (staging) {
         hooks.stopTimer(); disposeExpiry();
         writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
@@ -479,12 +482,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const request = poll = new AbortController();
     lastRunCheck = now;
     try {
-      const models = await api.catalog({ signal: request.signal });
+      const models = await withDevice(api.catalog({ signal: request.signal }));
       if (request !== poll || build !== current || updating) return false;
       catalog = models;
       const entry = catalog.find(model => model.model === current.manifest.model);
       // Only a later run or an active rollback displacing the shown build is offered: lagging or device responses stay quiet.
-      const kind = catalogUpdate(entry, current.manifest);
+      const kind = entry?.latestBuildId && api.rollbacks.isWithdrawn(entry.model, entry.latestBuildId) ? null : catalogUpdate(entry, current.manifest);
       offered = kind && (intent().requestedRun ? `Linked ${modelLabel(current.manifest.model)} run superseded` : `${kind} ${modelLabel(current.manifest.model)} run`);
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
       return true;
@@ -500,10 +503,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoAbort?.abort(); loadAbort?.abort();
     const request = new AbortController(); loadAbort = request;
     try {
-      const next = await api.latest(model, { signal: request.signal });
+      const next = await withDevice(api.latest(model, { signal: request.signal }));
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
       // The latest pointer can lag the catalog, or answer from the device offline: keep the run on screen.
-      if (!laterBuild(next, shown)) return true;
+      if (withdrawn(next) || !laterBuild(next, shown)) return true;
       const frame = committedFrame(next, intent().requestedTime, options.now());
       const resolved = next.manifest.frames.find(item => item.id === frame.id);
       if (resolved) await load(model, { build: next, frame: resolved });

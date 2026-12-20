@@ -3,6 +3,7 @@ import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { selectHostFrame } from '@av/client';
+import { latestPointer, rollbackDecisions, type Rollback } from '@av/client/rollback';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
@@ -13,8 +14,8 @@ import { isTerrain } from '../map/dem';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { airspaceIndexUrl, packAssets, packAssetUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
-import { PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -28,7 +29,7 @@ const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES =
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 
-export interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string; readonly rolledBackFrom?: readonly string[] }
+export interface CatalogEntry extends Rollback { readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds }
 
 interface PackProgress { readonly done: number; readonly total: number }
 
@@ -95,11 +96,11 @@ type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now' | 'busyMs'>;
 const FRESH: RequestInit = { cache: 'no-store' };
 
 /** A corrupt or mismatched device listing falls through to a fresh API read. */
-async function storedManifest(response: Response | undefined, buildId: string | undefined) {
+async function storedManifest(response: Response | undefined, model: string, buildId: string | undefined) {
   if (!response?.ok) return;
   try {
     const body = await response.json() as { manifest: unknown; pointer: { latestBuildId: string } };
-    if (body.pointer.latestBuildId !== buildId) return;
+    if (latestPointer(body, model)?.latestBuildId !== buildId) return;
     const { manifest } = projectClientManifest(body.manifest);
     if (manifest.buildId === buildId) return manifest;
   } catch { /* refetch */ }
@@ -109,13 +110,18 @@ export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: A
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
   const cached = deps.caches && entry.latestBuildId ? await deps.caches.open(buildCache(entry.latestBuildId)) : null;
   let latest = await cached?.match(latestUrl);
-  let manifest = await storedManifest(latest?.clone(), entry.latestBuildId);
+  let manifest = await storedManifest(latest?.clone(), entry.model, entry.latestBuildId);
+  const db = typeof deps.store === 'function' ? await deps.store() : deps.store;
+  if (db && manifest && !(await readPacks(db)).some(p => p.builds.some(b => b.model === entry.model && b.buildId === entry.latestBuildId))) manifest = undefined;
   if (!latest || !manifest) {
     latest = await ask(deps, latestUrl, signal);
     if (!latest.ok) throw new Error(`latest ${latest.status}`);
-    const body = await latest.clone().json() as { manifest: unknown; pointer?: Pick<CatalogEntry, 'rolledBackFrom'> };
-    await recordWithdrawals(deps, body.pointer?.rolledBackFrom);
+    const body = await latest.clone().json() as { manifest: unknown };
+    const pointer = latestPointer(body, entry.model);
+    if (!pointer) throw new Error('Invalid latest');
     manifest = projectClientManifest(body.manifest).manifest;
+    if (!latest.headers.has(DEVICE_HEADER)) await recordWithdrawals(deps, [pointer]);
+    if (db && withdrawn(await db.get('meta', 'withdrawn')).has(manifest.buildId)) throw new PackChangedError('Run withdrawn');
   }
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
@@ -198,11 +204,13 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
   };
 }
 
-async function recordWithdrawals(deps: EstimateDeps, ids?: readonly string[]) {
-  if (!ids?.length || !deps.store) return;
+async function recordWithdrawals(deps: EstimateDeps, rows: readonly Rollback[]) {
+  if (!deps.store) return;
+  const now = (deps.now ?? Date.now)();
+  const changes = rows.flatMap(row => rollbackDecisions(row, now));
+  if (!changes.length) return;
   const db = typeof deps.store === 'function' ? await deps.store() : deps.store;
-  await trimPacks(db, (deps.now ?? Date.now)(), ids).catch(quota);
-  announce();
+  await trimPacks(db, now, changes, announce).catch(quota);
 }
 
 export async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
@@ -210,7 +218,7 @@ export async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promis
   if (!response.ok) throw new Error(`catalog ${response.status}`);
   const text = await response.text();
   const { models } = JSON.parse(text) as { models: CatalogEntry[] };
-  await recordWithdrawals(deps, models.flatMap(model => model.rolledBackFrom ?? []));
+  if (!response.headers.has(DEVICE_HEADER)) await recordWithdrawals(deps, models.filter(m => m.available === true));
   return { text, models };
 }
 
@@ -584,15 +592,16 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
+  const reused = new Set<string>();
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
     const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
     signal.throwIfAborted();
-    const next = current && builds(current.builds);
     const blocked = withdrawn(text);
+    const next = current && builds(current.builds.filter(b => !blocked.has(b.buildId)));
     if (!current || !next || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)
-      || next.some(b => blocked.has(b.buildId))) throw new PackChangedError(`Pack ${id} changed`);
+      || next.some(b => blocked.has(b.buildId)) || [...reused].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(`Pack ${id} changed`);
     pack = { ...current, builds: next, ...patch };
     await Promise.all([store.put(pack), tx.done]).catch(quota);
   };
@@ -605,7 +614,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     if (!heldBuild || buildMissing(heldBuild)) return false;
     const cache = await deps.caches.open(buildCache(buildId));
     const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
-    const resolved = await storedManifest(stored, buildId);
+    const resolved = await storedManifest(stored, model, buildId);
     if (!resolved) return false;
     const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
     const cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
@@ -633,6 +642,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     for (const item of route.reads) {
       if (!cachedUrls.has(item.url) && !cachedUrls.has(item.url.replace('&version=2', ''))) return false;
     }
+    const tx = deps.store.transaction(['packs', 'meta']);
+    const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);
+    if (withdrawn(text).has(buildId) || !active?.builds.some(b => b.model === model && b.buildId === buildId && b.held && !buildMissing(b))) return false;
+    reused.add(buildId);
     return true;
   };
   const missing = (await Promise.all(wanted.map(async entry => await holds(entry.model, entry.latestBuildId) ? null : entry))).filter((entry): entry is CatalogEntry => entry !== null);
