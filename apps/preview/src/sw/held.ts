@@ -2,7 +2,7 @@ import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type 
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, matchesPackModel, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -140,14 +140,15 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const { models } = body as { models?: (Rollback & { available: boolean })[] };
     const rows = model ? [latestPointer(body, model)] : Array.isArray(models) ? models.filter(r => r?.available === true) : [];
     const at = now();
-    for (const row of rows) for (const d of rollbackDecisions(row, at)) {
-      if (!matchesPackModel(held!.packs, d)) continue;
+    for (const row of rows) for (const d of boundDecisions(held!.packs, rollbackDecisions(row, at))) {
       if (mergeDecision(pending, d) && d[0] !== d[4]) mergeDecision(decisions, d);
     }
     if (pending.size) {
       track(held!.packs);
       await reload().catch(() => {});
     }
+    const id = model && rows[0]?.latestBuildId;
+    return id && pending.has(id) && pending.get(id)![4] !== id;
   }
 
   /**
@@ -182,7 +183,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const text = await readText(response, signal);
           const parsed: unknown = JSON.parse(text);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
-          if (!response.headers.has(DEVICE_HEADER)) await discover(parsed, discovery.model);
+          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, discovery.model)) return stored();
           request.signal.throwIfAborted();
           const headers = new Headers(response.headers);
           headers.delete('content-encoding');

@@ -351,10 +351,12 @@ function decisionsOf(positive = '[]', negative = '[]'): Decisions {
 
 export async function deviceDecisions(db: PackStore) {
   const tx = db.transaction('meta');
-  const [positive, negative, catalog] = await Promise.all(['activated', 'withdrawn', 'catalog'].map(key => tx.store.get(key)));
+  const [positive, negative] = await Promise.all([tx.store.get('activated'), tx.store.get('withdrawn')]);
   const decisions = decisionsOf(positive, negative);
   // Legacy tuples omitted the replacement ID. The saved catalog can identify that target only.
-  if (catalog) {
+  if ([...decisions.values()].some(d => !d[4])) {
+    const catalog = await tx.store.get('catalog');
+    if (!catalog) return decisions.values();
     const { models } = JSON.parse(catalog);
     for (const d of decisions.values()) if (!d[4]) {
       const target = models.find((row: { rolledBackFrom?: string[] }) => row.rolledBackFrom?.includes(d[0]))?.latestBuildId;
@@ -364,8 +366,13 @@ export async function deviceDecisions(db: PackStore) {
   return decisions.values();
 }
 
-export function matchesPackModel(packs: readonly Pick<Pack, 'builds'>[], [id, , model, , target]: Decision) {
-  return !packs.some(p => p.builds.some(b => (id === b.buildId || target === b.buildId) && b.model !== model));
+/** A foreign build invalidates both sides of its rollback. */
+export function boundDecisions(packs: readonly Pick<Pack, 'builds'>[], changes: Decision[]) {
+  const foreign = new Set<string | undefined>();
+  for (const [id, , model, , target] of changes) {
+    if (packs.some(p => p.builds.some(b => (id === b.buildId || target === b.buildId) && b.model !== model))) foreign.add(target);
+  }
+  return foreign.size ? changes.filter(d => !foreign.has(d[4])) : changes;
 }
 
 /** The worker and downloader reconcile discoveries against the same committed registry. */
@@ -379,9 +386,9 @@ export async function withdrawHeld(db: PackStore, now: number, changes?: Decisio
     expireDecisions(decisions, now);
     let changed = false;
     if (changes) {
-      for (const d of changes) {
+      for (const d of boundDecisions(packs, changes)) {
         const [id, until, , order] = d;
-        if (until <= now || !matchesPackModel(packs, d)) continue;
+        if (until <= now) continue;
         if (!order) {
           const expiry = Math.max(...packs.flatMap(p => p.builds.filter(b => b.buildId === id).map(keptUntil)));
           if (expiry > now) d[1] = expiry;

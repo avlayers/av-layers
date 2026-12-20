@@ -102,6 +102,27 @@ const a3 = {
   manifest: active
 };
 
+it('rejects a restoration whose displaced build belongs to another model', async () => {
+  await db.put('packs', pack([build(), build({ buildId: 'other', model: 'icon' })]));
+  const worker = responder(vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(b2))
+    .mockResolvedValueOnce(Response.json({ ...a3, pointer: { ...a3.pointer, rolledBackFrom: ['other'] } })));
+  await get(worker, catalogUrl);
+  await get(worker, latestUrl);
+  expect((await heldBuilds(db)).builds.has('build-a')).toBe(false);
+});
+
+it('keeps stale latest out of another tab while the newer withdrawal cannot be saved', async () => {
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ models: [{ ...b2.models[0], activation: [1, 4] }] }))
+    .mockResolvedValueOnce(Response.json(a3));
+  const worker = responder(network);
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  try {
+    await get(worker, catalogUrl);
+    expect((await get(worker, latestUrl)).status).toBe(404);
+    expect(worker.handles(new URL(RUN))).toBe(false);
+  } finally { write.mockRestore(); }
+});
+
 it('observes the next rollback after the last held run is masked, including after restart', async () => {
   await get(responder(async () => Response.json(b2)), catalogUrl);
   const worker = responder(async () => Response.json(a3));
