@@ -1,13 +1,12 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isArchiveTriggerArtifact, readDispatchReceipts } from './dispatch-receipts.js';
 import {
   archiveDispatchMatrix,
   archiveTargetsFromArtifacts,
-  isArchiveTriggerArtifact,
-  listArchiveTriggerArtifacts,
-  readArchiveArtifacts
+  listArchiveTriggerArtifacts
 } from './archive-dispatch.js';
 
 describe('archive-dispatch', () => {
@@ -49,16 +48,17 @@ describe('archive-dispatch', () => {
     expect(listed).toEqual(['forecast-published-gfs', 'maintenance-rollback-12345']);
   });
 
-  it('reads downloaded forecast-published and maintenance-rollback artifact directories', async () => {
+  it('reads single publication and rollback receipts in the same download directory', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'archive-dispatch-'));
     try {
-      await mkdir(join(dir, 'forecast-published-gfs'), { recursive: true });
-      await writeFile(join(dir, 'forecast-published-gfs', 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
-      await mkdir(join(dir, 'maintenance-rollback-77'), { recursive: true });
-      await writeFile(join(dir, 'maintenance-rollback-77', 'maintenance.json'), JSON.stringify({
+      await writeFile(join(dir, 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
+      await writeFile(join(dir, 'maintenance.json'), JSON.stringify({
         action: 'rollback', model: 'rrfs', authority: { environment: 'staging' }, activation: { epoch: 2 }
       }));
-      const entries = await readArchiveArtifacts(dir);
+      const read = (...names: string[]) => readDispatchReceipts(dir, JSON.stringify(names), 16 * 1024);
+      const rollback = 'maintenance-rollback-77';
+      expect(archiveTargetsFromArtifacts(await read(rollback)).include).toEqual([{ environment: 'staging', models: 'rrfs' }]);
+      const entries = await read('forecast-published-gfs', rollback);
       expect(archiveTargetsFromArtifacts(entries)).toEqual({
         include: [{ environment: 'staging', models: 'gfs,rrfs' }]
       });
