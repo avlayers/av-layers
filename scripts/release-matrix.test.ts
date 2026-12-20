@@ -33,12 +33,17 @@ it.each(['gfs', 'hrdps'])('checks each %s terrain column against its own clearan
   const current = method.caveats[fallback]!;
   method.caveats[fallback] = current.replace('clearance-v3', 'clearance-v2');
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
-  for (const layer of Object.values(layers)) if (layer.methodId === id) layer.methodId = previous;
-  delete methods[id];
-  method.id = previous;
-  methods[previous] = method;
+  function rename(to: string) {
+    for (const layer of Object.values(layers)) if (layer.methodId === method.id) layer.methodId = to;
+    delete methods[method.id];
+    method.id = to;
+    methods[to] = method;
+  }
+  rename(previous);
   expect(classify(manifest)).toMatchObject({ legacyClearance: true, legacyCloudSupport: false });
   method.caveats[fallback] = current;
+  expect(() => classify(manifest)).toThrow('descriptors match no variant');
+  rename(id.replace(/-v4$/, '-v03'));
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
 });
 

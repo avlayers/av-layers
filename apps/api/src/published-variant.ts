@@ -15,7 +15,7 @@ function withPublishedPresentation(expected: ManifestV5['descriptors'], m: Manif
   return { ...expected, layers, methods, attribution: m.descriptors.attribution, coverageDescription: m.descriptors.coverageDescription };
 }
 
-const methodVersion = /^(.*)-v(\d+)$/;
+const methodVersion = /^(.*)-v([1-9]\d*)$/;
 /**
  * Today's method ids that the build published under an earlier version of the same method. A version bump marks a
  * science change, which the reader does not need to know about: the method's content must still match exactly.
