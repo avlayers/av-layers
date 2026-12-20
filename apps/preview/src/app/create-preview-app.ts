@@ -532,7 +532,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
-      point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
+      point: { isOpen: point.isOpen, back: () => state.pendingSite ? commands.closePoint() : point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: commands.zoomIn, out: commands.zoomOut, owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
@@ -640,7 +640,7 @@ export function createPreviewApp(options: {
     }), { once: true });
     const panels = installExclusivePanels(
       store,
-      point,
+      { close: () => state.pendingSite ? commands.closePoint() : point.close() },
       live.route,
       live.packs && { close: () => void live.packs?.escape() },
       () => ops.writeUrl('replace'),
@@ -722,6 +722,7 @@ export function createPreviewApp(options: {
       resetRetry();
       services.mapCache.clearFailures();
       ctx.forecastSession.retry();
+      if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
       // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
       overlay.retry();
       live.point?.syncAirspace();

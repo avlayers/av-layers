@@ -976,6 +976,56 @@ it('opens a linked site on the first build, even when the map moved while Auto w
   await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
 });
 
+async function failSharedSite(interrupt?: (app: ReturnType<typeof createPreviewApp>) => void) {
+  const test = await harness(false, '?model=auto&site=42.50010,-98.25020', false);
+  const attempt = vi.fn(() => { interrupt?.(test.app); throw new Error('chunk unavailable'); });
+  mocks.beforePointSession = attempt;
+  mocks.publishPointOpen = true;
+  test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+  await until(() => expect(attempt).toHaveBeenCalledOnce());
+  mocks.beforePointSession = null;
+  return test;
+}
+
+it('keeps a failed site link through a URL rewrite and retries it on reconnect', async () => {
+  const { app, location } = await failSharedSite();
+  expect(app.store.view.point.value).toMatchObject({ open: true, busy: false, failed: true });
+  app.commands.selectFrame(1, 'replace');
+  expect(new URLSearchParams(location.search).get('site')).toBe('42.50010,-98.25020');
+  window.dispatchEvent(new Event('online'));
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  expect(app.store.view.point.value.failed).toBe(false);
+});
+
+it.each(['Escape', 'Back'])('dismisses the reserved site on %s during a failed import', async action => {
+  const { app, location, requests, build, frames } = await failSharedSite(() => {
+    if (action === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+    else {
+      window.location.search = '?model=auto';
+      window.dispatchEvent(new Event('popstate'));
+    }
+  });
+  if (action === 'Back') requests.at(-1)!.resolve({ build, frame: frames[0] });
+  window.dispatchEvent(new Event('online'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(app.store.view.point.value).toMatchObject({ open: false, busy: false });
+  expect(mocks.point?.current).toBeNull();
+  expect(location.search).not.toContain('site=');
+});
+
+it('opens the site picked while the linked site import fails', async () => {
+  const { app, requests, build, frames } = await failSharedSite(app => app.commands.openSite({ name: 'Other', lat: 45, lon: 7 }));
+  requests.at(-1)!.resolve({ build, frame: frames[0] });
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 45, lon: 7 } }));
+  expect(app.store.view.point.value.failed).toBe(false);
+});
+
+it('drops the reservation when a map tap shares the failed import', async () => {
+  const { app, location } = await failSharedSite(() => map.fire('click', { lngLat: { lat: 45, lng: 7 } }));
+  expect(app.store.view.point.value).toMatchObject({ open: false, busy: false });
+  expect(location.search).not.toContain('site=');
+});
+
 it('follows the flying site of a history entry: closes the one shown and opens the entry\'s', async () => {
   const test = await harness();
   test.app.commands.closePoint();
