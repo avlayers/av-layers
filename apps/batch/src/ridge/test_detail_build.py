@@ -57,7 +57,7 @@ class PublisherTest(unittest.TestCase):
                     body = (directory / "11" / str(x) / f"{y}.ridge").read_bytes()
                     self.assertEqual((len(body), sha256(body).hexdigest()), (size, digest))
                 (self.path / f"shard-{i}.json").write_bytes(raw)
-                receipt = {"build": self.inv["build"], "shard": i, "shards": 2, "bucket": "staging",
+                receipt = {"build": self.inv["build"], "shard": i, "shards": 2, "bucket": "production",
                            "objects": len(files), "bytes": sum(row[2] for row in files),
                            "sha256": sha256(raw).hexdigest()}
                 (self.path / f"receipt-{i}.json").write_text(json.dumps(receipt))
@@ -74,7 +74,7 @@ class PublisherTest(unittest.TestCase):
             publisher._processes(4, 3 << 30)
 
     def test_exact_pins_and_scope(self):
-        self.fetch.assert_called_once_with("production", publisher.BASE)
+        self.fetch.assert_called_once_with(publisher.BASE)
         self.source.assert_called_once_with(1)
         self.assertEqual(publisher._plan(self.inv), [[(565, 232)], [(288, 392)]])
         global_inv = {**self.inv, "scope": "global", "shards": publisher.SHARDS["global"]}
@@ -95,9 +95,9 @@ class PublisherTest(unittest.TestCase):
             self.assertEqual(manifest[plane][(784 * 2048 + 576) >> 3], expected)
         meta = json.loads(self.out.with_suffix(".json").read_text())
         self.assertEqual((meta["build"], meta["bucket"], meta["sha256"], meta["objects"], meta["input_bytes"]),
-                         (self.inv["build"], "staging", sha256(data).hexdigest(), 1, 60))
+                         (self.inv["build"], "production", sha256(data).hexdigest(), 1, 60))
 
-    def test_global_inventory_requires_a_staged_fixture(self):
+    def test_global_inventory_requires_the_published_fixture(self):
         self._build()
         self._publish()
         data = self.out.read_bytes()
@@ -109,7 +109,7 @@ class PublisherTest(unittest.TestCase):
         self.fetch.side_effect = [parent_manifest(), data]
         publisher.main([*args, "--approved-fixture", self.inv["build"]])
         self.assertEqual(json.loads(target.read_bytes())["shards"], publisher.SHARDS["global"])
-        self.fetch.assert_called_with("staging", self.inv["build"])
+        self.fetch.assert_called_with(self.inv["build"])
         mask = build.read_manifest(parent_manifest())["stored"]
         self.fetch.side_effect = None
         for wrong in (data + b"x", data[:-1], parent_manifest(), data.replace(b"ridge-v3", b"ridge-v2")):
@@ -125,7 +125,7 @@ class PublisherTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._publish()
         for change in ({"bytes": 0}, {"objects": 0}, {"sha256": "0" * 64}, {"build": publisher.BASE},
-                       {"bucket": "production"}, {"shards": 1}, {"shard": 0}):
+                       {"bucket": "other"}, {"shards": 1}, {"shard": 0}):
             target.write_text(json.dumps(receipt | change))
             with self.subTest(change), self.assertRaises(ValueError):
                 self._publish()

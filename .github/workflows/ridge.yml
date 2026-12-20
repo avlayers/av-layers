@@ -22,7 +22,7 @@ on:
         default: fixtures
         required: true
       approved_fixture:
-        description: For global v3, enter the staging build id after API deployment, paired smoke and cost approval
+        description: For global v3, enter the production fixture id after API deployment, paired smoke and cost approval
         type: string
 permissions:
   contents: read
@@ -58,11 +58,13 @@ jobs:
           SCOPE: ${{ inputs.scope }}
           APPROVED_FIXTURE: ${{ inputs.approved_fixture }}
         run: |
-          if [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then echo "::error::fixtures builds go to staging"; exit 1; fi
           args=()
-          if [ "$METHOD" = ridge-v3 ] && [ "$SCOPE" = global ]; then
-            if [ "$TARGET_ENV" != production ]; then echo "::error::global v3 builds go to production"; exit 1; fi
-            args=(--approved-fixture "$APPROVED_FIXTURE")
+          if [ "$METHOD" = ridge-v3 ]; then
+            if [ "$TARGET_ENV" != production ]; then echo "::error::v3 builds require production"; exit 1; fi
+            if [ "$SCOPE" = global ]; then args=(--approved-fixture "$APPROVED_FIXTURE"); fi
+          elif [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then
+            echo "::error::v2 fixtures go to staging"
+            exit 1
           fi
           $RIDGE_PY inventory --scope "$SCOPE" --out output/ridge-inventory.json "${args[@]}"
           echo "build=$(jq -r .build output/ridge-inventory.json)" >> "$GITHUB_OUTPUT"

@@ -48,13 +48,13 @@ the inventory. Both z11 bitmaps have side 2048. Built records attempts,
 stored records available children. [detail.ridge](detail.ridge) exercises
 the format across languages.
 
-1. Deploy the API to staging and production. Run the Ridge tiles workflow
-   from main with `ridge-v3`, `staging`, `fixtures`. Check the staged manifest
+1. Deploy the production API. Run the Ridge tiles workflow
+   from main with `ridge-v3`, `production`, `fixtures`. Check the unpinned manifest
    and sample tile reads alongside the production parent.
 2. Check coverage, slowest shard, RSS, range reads, CPU, uploaded bytes and
    storage for retained releases against the approved budget. Compare the
    coordinator plus one peak polar window per worker with runner memory.
-   Include R2 writes, verification reads and runner egress. Pass the staged
+   Include R2 writes, verification reads and runner egress. Pass the fixture
    id as `approved_fixture` with `production`, `global`.
 3. Check the production manifest digest, stored mask and sample tiles through
    the API before pinning the release. Revert the preview pin to roll back.

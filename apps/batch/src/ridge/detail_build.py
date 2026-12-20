@@ -33,8 +33,8 @@ def _check_id(name):
     datetime.strptime(name[len(PREFIX):], "%Y%m%dT%H%M%SZ")
 
 
-def _fetch(env, name):
-    url = f"https://windy-av-api-{env}.jdorrance.workers.dev/v1/terrain/ridge/{name}/manifest"
+def _fetch(name):
+    url = f"https://windy-av-api-production.jdorrance.workers.dev/v1/terrain/ridge/{name}/manifest"
     request = urllib.request.Request(url, headers={"User-Agent": "ridge-build/1"})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read(MAX_BYTES + 1)
@@ -98,7 +98,7 @@ def _header(built, stored):
 
 def _check_fixture(name, mask):
     _check_id(name)
-    data = _fetch("staging", name)
+    data = _fetch(name)
     expected = bytearray(SIDE * SIDE // 8)
     for block in _blocks(mask, "fixtures"):
         for parent in block:
@@ -107,14 +107,14 @@ def _check_fixture(name, mask):
     stream = zlib.decompressobj(-15)
     raw = stream.decompress(data[32:], 2 * len(expected) + 1)
     if not stream.eof or stream.unused_data or len(raw) != 2 * len(expected) or raw[:len(expected)] != expected:
-        raise ValueError("Wrong staged Ridge fixture coverage")
+        raise ValueError("Wrong Ridge fixture coverage")
     built, stored = int.from_bytes(expected), int.from_bytes(raw[len(expected):])
     if not stored or stored & ~built or data[:32] != _header(built.bit_count(), stored.bit_count()):
-        raise ValueError("Wrong staged Ridge fixture manifest")
+        raise ValueError("Wrong Ridge fixture manifest")
 
 
 def inventory(args):
-    parent = _fetch("production", BASE)
+    parent = _fetch(BASE)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     inv = {"build": PREFIX + stamp, "scope": args.scope, "shards": SHARDS[args.scope], "etag": detail.ETAG,
            "base": BASE, "manifest": parent.hex()}
