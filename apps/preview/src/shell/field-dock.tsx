@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
-import { convergenceLayer, fieldOf, FIELDS, ROW_FIELDS } from '../features/controls/field-overlays';
+import { convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
@@ -12,17 +12,34 @@ import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import { LONG_PRESS_MS } from './gesture-tokens';
 
-type Choice = 'lift' | LayerId;
+type Choice = Field | 'ridge';
 /** A press this long on a Field names it instead of choosing it. */
 const PRESS_MS = LONG_PRESS_MS;
 
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
-function fieldRamp(store: PreviewStore, field: Choice): string | null {
+function fieldRamp(store: PreviewStore, field: 'lift' | LayerId): string | null {
   const intent = store.view.intent.value, { build, layers } = store.view.forecast.value;
   if (!build || !layers.some(option => option.id === field)) return null;
   const drawn = field === 'lift' ? liftLayerFor(intent.reference) : fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const legend = legendModel(build, drawn, intent.units, intent.theme);
   return legend ? spectrumGradientCss(legend.stops) : null;
+}
+
+/** Both pickers select Ridge independently of the scalar Field retained underneath it. */
+export function fieldChoice(store: PreviewStore, commands: PreviewCommands, field: Choice, missing: string) {
+  const intent = store.view.intent.value, record = fieldButton(field);
+  const selected = field === (intent.ridge ? 'ridge' : fieldOf(intent.requestedLayer ?? null));
+  const status = field === 'ridge' ? ridgeStatus(store) : null;
+  const has = field === 'ridge' ? !status : store.view.forecast.value.layers.some(option => option.id === field);
+  const fill = field === 'ridge' ? climbGradient : fieldRamp(store, field);
+  const note = status ?? (selected && !has && missing ? missing : undefined);
+  const prepare = field !== 'ridge' && has ? () => commands.prepareLayer(field) : undefined;
+  const choose = () => {
+    if (field !== 'ridge') return commands.selectLayer(field);
+    commands.selectRidge();
+    if (status) commands.hint(status);
+  };
+  return { record, selected, has, note, fill, prepare, choose };
 }
 
 /** Why the Field on screen draws nothing in this view (Cloud base with no cloud to find); empty when it draws. */
@@ -43,11 +60,9 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
 export function FieldDock({ store, commands, loading = null, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
-  const chosen: Choice = intent.requestedLayer ?? 'lift', shown = fieldOf(chosen === 'lift' ? null : chosen);
-  const available = (field: Choice) => forecast.layers.some(option => option.id === field);
-  const ramp = (field: Choice) => fieldRamp(store, field);
-  const expert = intent.ridge ? undefined : FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
-  const nothing = drawsNothing(store), why = intent.ridge ? ridgeStatus(store) : expert ? nothing || null : null, layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
+  const shown = intent.ridge ? null : fieldOf(intent.requestedLayer ?? null);
+  const expert = shown && !ROW_FIELDS.some(field => field === shown) ? fieldChoice(store, commands, shown, notes.field) : null;
+  const why = (expert && drawsNothing(store)) || undefined;
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
   const endPress = () => { if (press.current) clearTimeout(press.current.timer); };
@@ -93,20 +108,19 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
     <div id="field-dock" class="sh-dock" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field), fill = ramp(field);
-          // Dry top's key has no line saying what it is: its tooltip, and a long press, do.
-          const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : record.title;
+          const { has, selected, record, fill, note, prepare, choose } = fieldChoice(store, commands, field, notes.field);
+          const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : field === 'ridge' && note ? note : record.title;
+          const action = field === 'ridge' ? 'key' : 'key and opacity';
           return (
             <button key={field} type="button" class="sh-dock-btn" data-field={field} data-key={selected ? '' : undefined} data-elsewhere={has ? undefined : ''}
-              aria-pressed={selected} aria-haspopup={selected ? 'dialog' : undefined} aria-label={selected ? `${record.title} · key and opacity` : record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
-              aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
-              onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
-              {...pressHandlers(field, tip, has ? () => commands.prepareLayer(field) : undefined)}
+              aria-pressed={selected} aria-haspopup={selected ? 'dialog' : undefined} aria-label={selected ? `${record.title} · ${action}` : record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
+              aria-description={note} aria-keyshortcuts={record.shortcut} aria-busy={selected && loading === 'key' || undefined} disabled={disabled}
+              onPointerEnter={event => { if (event.pointerType !== 'touch') prepare?.(); }}
+              {...pressHandlers(field, tip, prepare)}
               onClick={() => {
                 const held = press.current; press.current = null;
                 if (held?.shown && held.key === field) return;
-                // The chosen Field's button is its key: the ramp's numbers, opacity and what the Field is.
-                if (selected) onKey(); else commands.selectLayer(field);
+                if (selected) onKey(); else choose();
               }}>
               {field === 'star-rating' ? <Glyph id="star" width={22} height={22} /> : record.glyph && <Glyph id={record.glyph} width={22} height={22} />}
               <span class="sh-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
@@ -117,10 +131,10 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
-      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={why || (!intent.ridge && expert && !available(expert)) ? '' : undefined}
-        aria-label={intent.ridge ? 'Layers · Ridge' : expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={why ?? undefined} title={why ?? 'Layers'} aria-pressed={expert || intent.ridge ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={why || (expert && !expert.has) ? '' : undefined}
+        aria-label={expert ? `Layers · ${expert.record.title}` : 'Layers'} aria-description={why} title={why ?? 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || expert && loading === 'key' || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
-        {expert || intent.ridge ? <span class="sh-ramp" style={layersRamp ? { '--swatch-bg': layersRamp } : undefined} aria-hidden="true" /> : null}
+        {expert ? <span class="sh-ramp" style={expert.fill ? { '--swatch-bg': expert.fill } : undefined} aria-hidden="true" /> : null}
       </button>
     </div>
   );

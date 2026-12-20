@@ -32,11 +32,11 @@ pnpm --filter @av/preview build
 
 ## Core interactions
 
-- **Fields and overlays**: the Field dock above the Clock holds the active
-  Field (Dry top, Climb, Convergence, or Stars), cloud and rain toggles, and
-  Layers (expert Fields, isobars, convergence lines, wind style, airspace). A
-  tap on the active Field opens its key (ramp, opacity, the Field's switches).
-  In **Layers → Ridge**, **Hazard hatching** starts off. Turn it on to see
+- **Fields and overlays**. The dock above the Clock holds Ridge, Dry climb,
+  Convergence, Stars, the cloud and rain toggles, and Layers. Layers holds all
+  Fields, isobars, convergence lines, wind style and airspace. Choose Dry top
+  there or press `L`. Tap the active Field to open its key.
+  In the Ridge key, **Hazard hatching** starts off. Turn it on to see
   strong wind, lee and inversion patterns. These hazards always suppress climb.
   Unknown dots and launch warnings stay visible.
   The wind column (top of lift, a ladder of

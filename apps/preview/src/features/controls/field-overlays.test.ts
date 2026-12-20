@@ -1,5 +1,12 @@
-import { expect, it } from 'vitest';
-import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, otherRowLayers, parseStoredFields, referenceOff } from './field-overlays';
+import { expect, it, vi } from 'vitest';
+import { asStartField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, LAYER_FIELDS, otherRowLayers, parseStoredFields, referenceOff, ROW_FIELDS } from './field-overlays';
+
+vi.mock('../ridge/ridge-release', () => ({ RIDGE_BUILD: '' }));
+
+it('keeps Dry top first in both pickers when no Ridge build is pinned', () => {
+  expect(ROW_FIELDS).toEqual(['lift', 'thermal-velocity', 'bl-convergence', 'star-rating']);
+  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl']);
+});
 
 it('reads stored row toggles and Layers switches flag by flag over the defaults, and drops anything malformed', () => {
   expect(parseStoredFields(JSON.stringify({ sets: { lift: { wind: false, ascentOnly: true }, 'thermal-velocity': {}, bogus: {} }, more: { terrainWave: false, isobars: 'yes' }, last: 'star-rating' }))).toEqual({
@@ -25,7 +32,7 @@ it('starts with terrain and wave, ascent only and convergence lines on, and Ridg
 
 it('names the Field of a drawn layer, and the layer Convergence draws', () => {
   expect([fieldOf(null), fieldOf('bl-convergence'), fieldOf('bl-w'), fieldOf('cape-jkg'), fieldOf('usable-lift-agl'), fieldOf('precip-rate')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', 'cape-jkg', null, null]);
-  expect([asRowField('star-rating'), asRowField('cape-jkg'), asRowField(null)]).toEqual(['star-rating', null, null]);
+  expect([asStartField('star-rating'), asStartField('lift'), asStartField('ridge'), asStartField('cape-jkg'), asStartField(null)]).toEqual(['star-rating', 'lift', null, null, null]);
   expect([convergenceLayer(true), convergenceLayer(false)]).toEqual(['bl-w', 'bl-convergence']);
 });
 
@@ -38,7 +45,7 @@ it('dims AGL/MSL off Lift unless wind is active, and keeps Cloud base MSL only u
   expect(referenceOff('surface-lcl-msl', true, false)).toBe('MSL only');
   expect(referenceOff('surface-lcl-msl', true, true)).toBeNull();
   expect(fieldOf('surface-lcl-msl')).toBe('surface-lcl-msl');
-  expect(asRowField(fieldOf('surface-lcl-msl'))).toBeNull();
+  expect(asStartField(fieldOf('surface-lcl-msl'))).toBeNull();
 });
 
 it('lists the layers the other row Fields draw, past Lift and the Field shown', () => {

@@ -55,7 +55,10 @@ interface ScreenState { input?: 'mouse' | 'touch'; act?(page: Page, viewport: Vi
 const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
   idle: {},
   menu: { act: page => page.click('#layers-open') },
-  key: { act: page => page.click('#layer-picker [aria-pressed="true"]') },
+  key: { act: async page => {
+    await page.click('#layers-open');
+    await page.click('#layers-sheet .layers-tile[aria-pressed="true"]');
+  } },
   point: { act: (page, { width, height, touch }) => touch ? page.touchscreen.tap(width / 2, height / 2) : page.mouse.click(width / 2, height / 2) },
   windgram: { act: page => page.keyboard.press('f') },
   toasts: {

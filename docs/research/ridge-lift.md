@@ -1,7 +1,7 @@
 # Ridge lift Field: research and plan
 
 Research and a reviewed plan for a ridge lift map Field, dated 2026-12-17.
-The Field is in Layers (build order step 2). [#995](https://github.com/avlayers/av-layers/issues/995)
+The Field is in the dock and Layers. [#995](https://github.com/avlayers/av-layers/issues/995)
 tracks the Field; [#332](https://github.com/avlayers/av-layers/issues/332)
 keeps the launch verdict.
 
@@ -158,7 +158,7 @@ direction more than 10° from the sweep reads unknown.
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 
-**Point Card line** (follows the Layers Field, before the dock step).
+**Point Card line** (planned).
 `Ridge +0.5 m/s`, with the wind used
 (`W 25 km/h at 50 m`) in the line's detail. No top: Perdigão could not
 confirm the 150 and 300 m planes, the case the validation bar below fixed in
@@ -392,7 +392,7 @@ Bars are fixed before any result is seen.
    crossing a tile seam).
 2. **Client Field, in Layers.** Wind multiply in a worker, hatches, key; then the
    Point Card line, before and after renders at 320 px and desktop, phone timing.
-3. **Pilot truth study**, then Ridge takes Climb's place in the dock.
+3. **Pilot truth study** to calibrate lift and shelter.
 4. **Offline packs** carry response tiles ([#1008](https://github.com/avlayers/av-layers/issues/1008)).
 5. **Only if validation asks:** crest speed-up planes for the
    wind hazard, a ridge band on the route profile, #332's launch verdict.
@@ -401,9 +401,8 @@ Bars are fixed before any result is seen.
 
 Decided by the owner on 2026-12-17:
 
-1. **Dock.** Ridge takes Climb's place in the Field dock; Climb moves to
-   Layers. Ridge ships in Layers once physics validation passes and enters the
-   dock when pilot truth meets its bar.
+1. **Dock.** Updated 2026-12-20. Ridge takes Dry top's place in the Field
+   dock. Dry top moves to Layers and keeps `L`. Climb stays in the dock.
 2. **Scope.** Coastal dunes and cliffs are in scope. The tiles cover all
    terrain, so coastal ridges get the Field like any other. The spike adds a
    coastal cliff and a dune fixture: if 60 m terrain or the 30 m relief cut
