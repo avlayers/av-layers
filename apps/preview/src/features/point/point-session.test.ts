@@ -416,4 +416,94 @@ describe('point card values', () => {
 
     session.dispose();
   });
+
+  it('uses DEM shown ground for Windgram siteTerrain and card airspace AGL floors on summits (#1168)', async () => {
+    const test = harness(), { build } = test.series.current!;
+    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
+    const cards: Array<{ airspace: { readonly bottom: string; readonly top: string } | null; series?: { readonly siteTerrain?: { readonly elevationM: number | null } | null } | null }> = [];
+    const elevations: Array<[number | null, 'terrain' | 'model' | null]> = [];
+    let resolveDem!: (m: number | null) => void;
+    const originalTerrain = { status: 'valid' as const, elevationM: 1254, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' };
+    const payload = {
+      layers: [],
+      siteTerrain: originalTerrain,
+      frames: [{ id: 'f024', validTime, intervalStart, intervalEnd, layers: {}, profile: { modelTerrainM: 1205, surfacePressureHpa: 875, status: 'valid', levels: [] } }]
+    };
+    test.series.load = async (_h, _f, view) => { await view.prepare?.(); view.onProgress(payload, 1, false); };
+    render.mockClear();
+
+    const aglZone = { tag: 'CTA 300 AGL', kind: 'ctl' as const, cls: 'C', floor: { m: 300, agl: true, text: '300 AGL' }, ceiling: { m: 2400, text: '2400' } };
+    const mslZone = { tag: 'CTA 1800 MSL', kind: 'ctl' as const, cls: 'C', floor: { m: 1800, text: '1800' }, ceiling: { m: 2400, text: '2400' } };
+
+    const session = createPointSession({
+      ...test.options,
+      getDemElevation: () => new Promise<number | null>(resolve => { resolveDem = resolve; }),
+      getAirspace: () => [aglZone, mslZone],
+      publish: {
+        ...test.options.publish,
+        elevation: (m, ref) => { elevations.push([m, ref]); },
+        card: card => cards.push(card)
+      }
+    });
+
+    // Ben Lomond summit: fine-grid siteTerrain 1,254 m, map DEM 1,700 m.
+    await session.open({ lat: -45.0066, lon: 168.6151 });
+    // Before DEM: siteTerrain (1,254 m) drives Windgram and AGL floor (1,254 + 300 = 1,554 m < 1,800 m).
+    expect((render.mock.calls.at(-1)?.[1] as { siteTerrain?: { elevationM: number } }).siteTerrain?.elevationM).toBe(1254);
+    expect(cards.at(-1)?.airspace?.bottom).toBe('300 AGL');
+
+    // After DEM (1,700 m > 50 m off): Windgram gets 1,700 m, AGL floor is 1,700 + 300 = 2,000 m (> 1,800 m),
+    // and the card's raw series keeps siteTerrain 1,254 m so forecast AGL stays gated to MSL.
+    resolveDem(1700);
+    await Promise.resolve();
+    expect(elevations.at(-1)).toEqual([1700, 'terrain']);
+    const demTerrainOverride = (render.mock.calls.at(-1)?.[1] as { siteTerrain?: object }).siteTerrain;
+    expect(demTerrainOverride).toEqual({
+      status: 'valid',
+      elevationM: 1700,
+      interpolated: false,
+      surfaceId: 'map-dem',
+      surface: null,
+      verticalDatum: null,
+    });
+    expect(cards.at(-1)?.airspace?.bottom).toBe('1800');
+    expect(cards.at(-1)?.series?.siteTerrain?.elevationM).toBe(1254);
+
+    // Repeat render retains exact reference identity for the cached demTerrain object.
+    const renderCountBeforeRepeat = render.mock.calls.length;
+    session.syncViewMode?.();
+    expect(render.mock.calls.length).toBe(renderCountBeforeRepeat + 1);
+    expect((render.mock.calls.at(-1)?.[1] as { siteTerrain?: object }).siteTerrain).toBe(demTerrainOverride);
+
+    // undefined siteTerrain resolves cleanly against demM.
+    const noTerrainPayload = {
+      layers: [],
+      frames: [{ id: 'f024', validTime, intervalStart, intervalEnd, layers: {}, profile: { modelTerrainM: 1205, surfacePressureHpa: 875, status: 'valid', levels: [] } }]
+    };
+    test.series.load = async (_h, _f, view) => { await view.prepare?.(); view.onProgress(noTerrainPayload, 1, false); };
+    await session.open({ lat: -45.0066, lon: 168.6153 });
+    resolveDem(1600);
+    await Promise.resolve();
+    expect(elevations.at(-1)).toEqual([1600, 'terrain']);
+    expect((render.mock.calls.at(-1)?.[1] as { siteTerrain?: object }).siteTerrain).toEqual({
+      status: 'valid',
+      elevationM: 1600,
+      interpolated: false,
+      surfaceId: 'map-dem',
+      surface: null,
+      verticalDatum: null,
+    });
+
+    // When DEM agrees within 50 m, Windgram keeps the original siteTerrain object and is not redundantly re-rendered.
+    test.series.load = async (_h, _f, view) => { await view.prepare?.(); view.onProgress(payload, 1, false); };
+    await session.open({ lat: -45.0066, lon: 168.6152 });
+    const renderCallsBeforeAgreeDem = render.mock.calls.length;
+    resolveDem(1280);
+    await Promise.resolve();
+    expect(elevations.at(-1)).toEqual([1254, 'terrain']);
+    expect(render.mock.calls.length).toBe(renderCallsBeforeAgreeDem);
+    expect((render.mock.calls.at(-1)?.[1] as { siteTerrain?: object }).siteTerrain).toBe(originalTerrain);
+
+    session.dispose();
+  });
 });
