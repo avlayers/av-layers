@@ -249,15 +249,24 @@
     .sh-wind:not([data-open]) .sh-wind-more { height: 0; }
     .sh-dock { max-width: calc(100% - 40px); overflow-x: auto; scrollbar-width: none; }
     .sh-fields, .sh-dock-btn { flex: none; }
+    .sh-place { width: 100%; padding-bottom: 0; }
+    .point-head-tools { width: 100%; justify-content: center; }
+    .point-star[data-status] { width: 30px; flex-direction: column; }
+    .point-actions > .point-action { padding: 0; gap: 1px; }
+    .point-card:not([hidden]) { padding-top: 8px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+    .point-card :is(.point-close, .ceiling-terrain, .point-settings) { margin: 0; }
+    .point-body, .point-status { order: 1; flex-basis: 100%; }
   }
   /* Wrap tools only when the elevation would be clipped. */
-  @media (max-width: 400px) and (min-height: 330px) {
+  @media (max-width: 299px), (max-width: 400px) and (min-height: 330px) {
     .point-summary-head { flex-wrap: wrap; row-gap: 0; height: auto; }
     .point-summary-title { flex-basis: 5.25rem; }
   }
   /* Under 300 by 420 px the week folds as with the ribbon; with a place open the glance takes the screen under Route and the model, and the right column and the float row return with the map. */
   @media (max-width: 299px) and (max-height: 420px) {
     .sh-bottom .ck-week { display: none; }
+    .sh-bottom[data-place] .sh-stack { max-height: calc(100dvh - var(--topbar-clearance, 56px)); overflow: hidden auto; }
+    .point-more-body, .point-cue { position: fixed; inset: auto 8px 8px; }
     .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
   }
   /*

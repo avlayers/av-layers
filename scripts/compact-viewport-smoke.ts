@@ -391,6 +391,22 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
     await page.waitForTimeout(500);
     const place = await coveredTopControls(page, viewport.width < 300 ? TOP_CONTROLS.slice(0, 2) : TOP_CONTROLS);
     assert(place.length === 0, `${tag} place open: ${place.join(', ')}`);
+    if (viewport.width < 300) for (const height of [280, 320]) {
+      await page.setViewportSize({ width: 180, height });
+      await settleFrames(page);
+      const clear = await summary.evaluate(el => {
+        const title = el.querySelector('.point-summary-title')!.getBoundingClientRect();
+        const buttons = el.querySelectorAll('.point-head-tools .point-close');
+        return title.width >= 90 && buttons.length === 4 && [...buttons].every(button => {
+          const r = button.getBoundingClientRect();
+          return r.left >= 7 && r.right + 7 <= innerWidth;
+        }) && ['#route-button', '.model-selected'].every(selector => {
+          const control = document.querySelector(selector)!, r = control.getBoundingClientRect();
+          return control.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 1));
+        });
+      });
+      assert(clear, `180x${height}: place title or head buttons clipped, or top row covered`);
+    }
   } finally {
     await context.close();
   }
