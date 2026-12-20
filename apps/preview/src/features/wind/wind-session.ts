@@ -868,7 +868,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     },
     preferFrames(frames, near) {
       const nextNear = typeof near === 'number' && Number.isFinite(near) ? Math.max(0, Math.floor(near)) : null;
-      if (destroyed || frames.join() === preferred.join() && nextNear === preferredNear) return;
+      if (destroyed) return;
+      if (nextNear === preferredNear && frames.join() === preferred.join()) {
+        // A jump and return can leave an abandoned hour in the only background slot.
+        if (inflight.size && offWifi()) { pruneLoading(); schedule(); }
+        return;
+      }
       preferred = [...frames];
       preferredNear = nextNear;
       upgradeKey = '';

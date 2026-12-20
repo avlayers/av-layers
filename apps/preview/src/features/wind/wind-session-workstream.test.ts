@@ -346,6 +346,27 @@ it('paces one background hour off Wi-Fi and promotes it on selection without res
   expect(f.session.current?.frame).toBe(next.frame);
 });
 
+it.each([true, false])('frees the background slot on a round trip when the selected hour loads before rest=%s', async beforeRest => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
+  wind.deferred = true;
+  const f = harness(), hours = f.frames.slice(3);
+  f.state.selectedFrame = hours[0]!;
+  f.session.preferFrames(hours, 3);
+  f.session.update();
+  f.state.selectedFrame = f.frames[0]!;
+  f.session.update();
+  const abandoned = wind.sources[1]!;
+  f.state.selectedFrame = hours[0]!;
+  f.session.update();
+  if (beforeRest) { wind.sources[0]!.resolve!('ready'); await run(100); }
+  f.session.preferFrames(hours, 3);
+  if (!beforeRest) wind.sources[0]!.resolve!('ready');
+  await run(100);
+  expect(abandoned.request!.signal.aborted).toBe(true);
+  expect(loads(hours[0]!)).toBe(1);
+  expect(loads(hours[1]!)).toBe(1);
+});
+
 it('skips a narrow plan and prunes the next wind load only when the Clock settles off Wi-Fi', async () => {
   vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
   wind.deferred = true;
