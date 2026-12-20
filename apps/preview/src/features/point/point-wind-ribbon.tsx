@@ -1,7 +1,7 @@
 import './point-wind-ribbon.css';
 import { zoneDateKey, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
-import { compactWindHeight, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
+import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
 import { cardHour } from './point-widgets';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useRef } from 'preact/hooks';
@@ -16,7 +16,7 @@ import { buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindC
 interface WindRungOption {
   readonly height: WindHeight;
   readonly shortLabel: string;
-  readonly ariaLabel: string;
+  readonly title: string;
   readonly active: boolean;
   readonly belowTerrain?: boolean;
 }
@@ -56,7 +56,7 @@ export function buildWindRungs(
     return {
       height: h,
       shortLabel: typeof h === 'number' && val >= 10_000 ? `${Math.round(val / 1000)}k` : compactWindHeight(h, units),
-      ariaLabel: h === 'lift' ? 'Wind at top of lift' : h === 'surface' ? 'Wind at the surface'
+      title: typeof h !== 'number' ? WIND_ENDS[h].title
         : `Wind at ${windStopLabel(h, units)} ${unitText} ${refText}${below ? ', below terrain' : ''}`,
       active: windHeight === h,
       ...(below ? { belowTerrain: true } : {})
@@ -187,7 +187,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
       <div class="pw-rail" role="group" aria-label="Wind height">
         {rungs.map(rung => (
           <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
-            disabled={disabled} aria-pressed={rung.active} aria-label={rung.ariaLabel} title={rung.ariaLabel}
+            disabled={disabled} aria-pressed={rung.active} aria-label={typeof rung.height === 'number' ? rung.title : WIND_ENDS[rung.height].name} title={rung.title}
             onClick={() => { if (rung.height !== intent.windHeight) commands.setWind({ style: intent.windStyle, visible: intent.windVisible, paused: intent.windPaused, height: rung.height }); }}>
             {rung.shortLabel}
           </button>

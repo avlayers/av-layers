@@ -122,10 +122,15 @@ export function windStopLabel(metres: number, units: WindUnits): string {
   return formatNumber(windStopValue(metres, units));
 }
 
+const windEnd = (label: string, title: string) => ({ label, title, name: `${label} · ${title}` });
+export const WIND_ENDS = {
+  lift: windEnd('TOL', 'Wind at top of lift'),
+  surface: windEnd('SFC', 'Wind at the surface')
+};
+
 /** A height in a few characters for a small badge: "TOL", "SFC", "500" or "1k". */
 export function compactWindHeight(height: WindHeight, units: WindUnits): string {
-  if (height === 'surface') return 'SFC';
-  if (height === 'lift') return 'TOL';
+  if (typeof height !== 'number') return WIND_ENDS[height].label;
   const value = windStopValue(height, units);
   return value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
 }
