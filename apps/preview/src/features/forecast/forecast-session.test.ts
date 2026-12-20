@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
 import { createForecastSession } from './forecast-session';
@@ -843,6 +844,88 @@ describe('staged model switches', () => {
     expect(test.session.build).toBe(next);
     expect(test.current().model).toBe('auto');
     expect(test.calls).toContain('url:push');
+    test.session.dispose();
+  });
+});
+
+describe('Auto discovery across a rollback', () => {
+  const now = Date.parse('2026-10-30T10:00:00Z');
+  const stale = fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000002' }), replacement = fixtureBuild();
+  const row = { model: 'gfs', available: true, cycle: replacement.manifest.cycle, latestBuildId: replacement.manifest.buildId };
+  const rollback = { ...row, rolledBackFrom: [stale.manifest.buildId] };
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockReset().mockImplementation(resolveAutoBuild);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([false, true])('rechecks a delayed device hint (latest still withdrawn: %s)', async stillWithdrawn => {
+    // Let the catalog settle and Auto join the in-flight hint before it answers.
+    const latest = { model: 'gfs', result: new Promise<PinnedBuild>(resolve => setTimeout(() => resolve({ ...stale, fromDevice: true }), 0)) };
+    const test = harness({ model: 'auto', result: Promise.resolve([rollback]), latest, controller: new AbortController() });
+    test.latest.mockResolvedValue(replacement);
+    if (stillWithdrawn) test.latest.mockResolvedValueOnce(stale);
+    await test.session.load('auto');
+    expect(test.session.build).toBe(stillWithdrawn ? null : replacement);
+    expect(test.latest).toHaveBeenCalledTimes(1);
+    test.setCenter({ lat: 39, lon: -99 });
+    await test.session.loadAuto();
+    expect(test.session.build).toBe(replacement);
+    expect(test.latest).toHaveBeenCalledTimes(stillWithdrawn ? 2 : 1);
+    expect(test.sample.mock.calls[0]?.[0]).toBe(replacement);
+    test.session.dispose();
+  });
+
+  it('drops a warm lagging alias only when its own model rolls back', async () => {
+    const test = harness();
+    test.catalog.mockResolvedValueOnce([row, { ...rollback, model: 'icon-eu' }]).mockResolvedValue([rollback]);
+    test.latest.mockImplementationOnce(async () => { vi.setSystemTime(now + 1000); return stale; }).mockResolvedValue(replacement);
+    test.sample.mockResolvedValueOnce({ frames: [{ layers: {} }] });
+    await test.session.load('auto');
+    expect(test.sample.mock.calls[0]?.[0]).toBe(stale);
+    expect(test.session.build).toBeNull();
+    // The catalog expires one second before the build cached under its advertised ID.
+    vi.setSystemTime(now + 15_000);
+    await test.session.loadAuto();
+    expect(test.session.build).toBe(replacement);
+    expect(test.latest).toHaveBeenCalledTimes(2);
+    test.session.dispose();
+  });
+
+  it('keeps the pin until a deliberate switch to Auto finds a replacement', async () => {
+    const test = harness();
+    test.setRun(stale.manifest.buildId);
+    test.run.mockResolvedValue(stale);
+    await test.session.load('gfs');
+    test.catalog.mockResolvedValue([rollback]);
+    test.latest.mockResolvedValueOnce(stale).mockResolvedValue(replacement);
+    expect(await test.session.load('auto', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(stale);
+    expect(test.current()).toMatchObject({ model: 'gfs', requestedRun: stale.manifest.buildId });
+    expect(await test.session.load('auto', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(replacement);
+    expect(test.current()).toMatchObject({ model: 'auto', requestedRun: null });
+    expect(test.catalog).toHaveBeenCalledTimes(1);
+    test.session.dispose();
+  });
+
+  it('honours a poll that withdraws a candidate during its probe and before the Auto cache expires', async () => {
+    const test = harness(), active = fixtureBuild({ model: 'icon-eu' }), probing = deferred(), resume = deferred();
+    test.latest.mockResolvedValueOnce(active).mockResolvedValueOnce(stale).mockResolvedValue(replacement);
+    await test.session.load('icon-eu');
+    vi.setSystemTime(now + 5 * 60_000);
+    test.catalog.mockResolvedValueOnce([{ ...row, latestBuildId: stale.manifest.buildId }]).mockResolvedValue([rollback]);
+    test.sample.mockImplementationOnce(async () => { probing.resolve(); await resume.promise; throw new TypeError('Failed to fetch'); });
+    const pending = test.session.load('auto', undefined, true);
+    await probing.promise;
+    expect(await test.session.checkNewRun()).toBe(true);
+    resume.resolve();
+    expect(await pending).toBe(false);
+    expect(test.session.build).toBe(active);
+    expect(await test.session.load('auto', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(replacement);
     test.session.dispose();
   });
 });
