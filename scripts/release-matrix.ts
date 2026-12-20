@@ -16,6 +16,7 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 8 },
   { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 13 },
+  { id: 'clearance v2 fallback', code: 'published-variant.ts legacyClearance', device: false, uses: b => b.legacyClearance },
   { id: 'earlier cloud support caveat', code: 'published-variant.ts LEGACY_CLOUD_SUPPORT', device: false, uses: b => b.legacyCloudSupport },
   { id: 'storm-level v1 descriptors', code: 'published-variant.ts legacyStormLevel, contracts legacyStormLevelMethod', device: false, uses: b => b.legacyStormLevel === 'v1' },
   { id: 'lift palette rasters', code: 'published-variant.ts legacyLiftDelivery, contracts legacyLiftDelivery, lift raster tiles route and readers (#478)', device: true, uses: b => b.liftRaster },
@@ -30,6 +31,7 @@ interface Classified {
   packsUntil: string;
   /** Batch revision that wrote it. */
   writer: string;
+  legacyClearance: boolean;
   legacyCloudSupport: boolean;
   legacyStormLevel?: 'v1';
   star?: string;
@@ -45,7 +47,7 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   const lastHour = Math.max(...manifest.frames.map(frame => Date.parse(frame.validTime)));
   return {
     model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
-    legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star },
+    legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star },
     liftRaster: variant.legacyLiftDelivery || manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
   };
