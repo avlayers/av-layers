@@ -567,7 +567,14 @@ describe('DWD ICON-EU native adapter', () => {
       return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 5, init!.signal!);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 200, timeoutMs: 40, deadlineMs: 100, initialConnectDeadlineMs: 100, backoffMs: 1, connectRetryMs: 1 } });
-    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.1 s deadline after [2-4] tries \([1-3] failed, 1 cut off\); last failure: TimeoutError: Read of \S+ exceeded 0.04 s/);
+    const failure = await session.acquire(4).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    // The deadline can expire during backoff or during the next transfer.
+    const counts = /HSURF\S+ passed its 0\.1 s deadline after (\d+) tries \((\d+) failed, ([01]) cut off\); last failure: TimeoutError: Read of \S+ exceeded 0\.04 s/.exec(String(failure));
+    expect(counts, String(failure)).not.toBeNull();
+    expect(Number(counts![1])).toBe(tries);
+    expect(Number(counts![2]) + Number(counts![3])).toBe(tries);
+    expect(tries).toBeGreaterThanOrEqual(2);
     expect(tries).toBeLessThan(5);
   });
 
