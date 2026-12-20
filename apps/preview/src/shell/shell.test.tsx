@@ -370,7 +370,7 @@ describe('WindColumn with none to draw', () => {
     expect(rungs().every(node => node.getAttribute('aria-hidden') === 'true')).toBe(true);
 
     const track = host.querySelector<HTMLElement>('.sh-wind-track')!;
-    expect(track.getAttribute('aria-description')).toBe('1,500 m and above');
+    expect(track.getAttribute('aria-description')).toBe('1,500 m+');
     const key = (k: string) => track.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     // ArrowDown and ArrowLeft from 1500 skip underground 1000..100 straight to surface.
     key('ArrowDown');
@@ -404,7 +404,7 @@ describe('WindColumn with none to draw', () => {
     w.store.writer.intent({ windHeight: 'surface' });
     render(<WindColumn store={w.store} commands={w.as} />, host);
     expect(rungs().filter(node => node.hasAttribute('data-below'))).toHaveLength(12);
-    expect(track.getAttribute('aria-description')).toBe('all stops below terrain');
+    expect(track.getAttribute('aria-description')).toBe('Below terrain');
     key('ArrowUp');
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift' }));
     w.store.writer.intent({ windHeight: 'lift' });

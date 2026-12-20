@@ -162,14 +162,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const refOf = (s = state()): WindReference => s.reference === 'msl' ? 'msl' : 'agl';
   const syncGroundM = (job: WindJob | null | undefined = selected() ?? installed): void => {
     let next: number | null = null;
-    if (refOf() === 'msl' && job && typeof job.source.groundAt === 'function') {
-      const [west, south, east, north] = cameraBounds(map);
-      const v = job.source.groundAt((south + north) * 0.5, normalizeLon(west + (east >= west ? east - west : east + 360 - west) * 0.5));
+    if (refOf() === 'msl' && job?.source.groundAt) {
+      const [w, s, e, n] = cameraBounds(map), v = job.source.groundAt((s + n) / 2, normalizeLon(w + (e >= w ? e - w : e + 360 - w) / 2));
       if (v !== null && Number.isFinite(v)) next = v;
     }
-    if (settledGroundM === next) return;
-    settledGroundM = next;
-    publish.groundM?.(next);
+    if (settledGroundM !== next) { settledGroundM = next; publish.groundM?.(next); }
   };
   const coversJob = (job: WindJob, camera = cameraBounds(map)) => job.build === state().build && coversBounds(job.bounds, camera);
   const trimHistory = () => {
@@ -540,10 +537,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (destroyed) return;
     const s = state(), ref = refOf(s), key = slotKey(s.height, ref), shown = options.shownHour(), job = selected();
     if (ref !== 'msl') syncGroundM(null);
-    else if (settledGroundM === null && (job || installed)) syncGroundM(job ?? installed);
-    if (ref === 'msl' && typeof s.height === 'number' && isMslStopBelowGround(s.height, settledGroundM) && publish.autoStep) {
-      const next = lowestAboveGroundMslStop(settledGroundM);
-      if (next !== undefined && next !== s.height) { publish.autoStep(next); return; }
+    else {
+      if (settledGroundM === null && (job || installed)) syncGroundM(job ?? installed);
+      if (typeof s.height === 'number' && publish.autoStep && isMslStopBelowGround(s.height, settledGroundM)) {
+        const next = lowestAboveGroundMslStop(settledGroundM);
+        if (next !== undefined && next !== s.height) { publish.autoStep(next); return; }
+      }
     }
     if (installed && (slotKey(installedHeight, installedReference) !== key || !live(installed))) clearPresentation(job, s.height, ref);
     const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;

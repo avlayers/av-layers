@@ -93,6 +93,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
   const groundM = reference === 'msl' ? wind.groundM ?? null : null;
   const isBelow = (stop: number) => isMslStopBelowGround(stop, groundM);
+  const lowestAbove = reference === 'msl' ? lowestAboveGroundMslStop(groundM) : undefined;
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
   const index = typeof height === 'number' ? Math.max(0, stops.findLastIndex(stop => stop <= height)) : -1;
   /** The height under the pointer: a rung, or past half a rung beyond the outer ones (over TOL or SFC), that end. */
@@ -102,7 +103,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     // The rungs sit 8 px inside the track's ends (shell.css).
     const span = held.height - 16, pitch = span / (stops.length - 1), up = held.top + held.height - 8 - y;
     let next: WindHeight = up >= span + pitch / 2 ? 'lift' : up < -pitch / 2 ? 'surface' : stops[Math.round(up / pitch)]!;
-    if (typeof next === 'number' && isBelow(next)) next = lowestAboveGroundMslStop(groundM) ?? 'lift';
+    if (typeof next === 'number' && isBelow(next)) next = lowestAbove ?? 'lift';
     if (next === held.at) return;
     held.at = next;
     set(next, true);
@@ -127,8 +128,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
-  const lowestAbove = reference === 'msl' ? lowestAboveGroundMslStop(groundM) : undefined;
-  const undergroundNote = reference !== 'msl' || !isBelow(stops[0]!) ? undefined : lowestAbove === undefined ? 'all stops below terrain' : `${windStopLabel(lowestAbove, units)} ${unit} and above`;
+  const undergroundNote = isBelow(stops[0]!) ? (lowestAbove === undefined ? 'Below terrain' : `${windStopLabel(lowestAbove, units)} ${unit}+`) : undefined;
   const channel = WEATHER_CHANNELS.wind;
   return (
     <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}
