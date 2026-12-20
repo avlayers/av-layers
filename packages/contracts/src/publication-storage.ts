@@ -1,10 +1,9 @@
 import * as z from './zod.ts';
 import { MAX_JSON_CONTAINER_ENTRIES, MAX_PROVENANCE_BYTES } from './json.js';
-import { buildIdSchema, frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, sha256, timestamp, type ModelId } from './publication-fields.js';
+import { buildIdSchema, frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, safeSeq, sha256, timestamp, type ModelId } from './publication-fields.js';
 import type { ManifestV5 } from './publication.js';
 
 export const MAX_POINTER_ACTIVATIONS = 32;
-const safeSeq = z.number().check(z.int(), z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
 /** One private publication probe, revoked by deleting its R2 object. */
 export const PROBE_PREFIX = '/__av-probe';
 export const PROBE_LIMIT = 2048;

@@ -5,7 +5,7 @@ import { methodDescriptorSchema, methodIdSchema } from './method-schemas.js';
 import { gridSchema, sameGrid } from './grid-schema.js';
 import { CELL_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, MAX_SAMPLE_VALUES, MAX_NATIVE_ZOOM, PROFILE_PACK_FORMAT, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, MAX_PROFILE_LEVELS } from './format.js';
 import { MAX_JSON_CONTAINER_ENTRIES } from './json.js';
-import { frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, rolledBackFromSchema, sha256, timestamp } from './publication-fields.js';
+import { frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, rollbackFields, sha256, timestamp } from './publication-fields.js';
 
 export { buildIdSchema, frameSchema, modelIdSchema, type ModelId } from './publication-fields.js';
 export * from './publication-storage.js';
@@ -52,7 +52,7 @@ const publicationShape = {
   }), palettes: z.array(key).check(z.minLength(1)), metrics: z.record(z.string(), z.unknown())
 };
 
-export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchema), rolledBackFrom: rolledBackFromSchema }).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
+export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchema), ...rollbackFields }).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
 // Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
 const freshnessSchema = z.object({
   ageSeconds: z.optional(z.number()),
@@ -171,7 +171,7 @@ const catalogModelSchema = z.object({
   /** The build `latest` serves, so a client can tell a same-cycle correction from the build it holds. */
   latestBuildId: z.optional(z.string()),
   /** Build IDs displaced by contiguous trailing rollbacks to `latestBuildId`, omitted after a newer publish. */
-  rolledBackFrom: rolledBackFromSchema,
+  ...rollbackFields,
   cycle: z.optional(z.string()),
   expiresAt: z.optional(z.string()),
   surfaces: z.optional(sampleResponseV5Schema.shape.surfaces),

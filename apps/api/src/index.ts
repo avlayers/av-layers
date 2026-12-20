@@ -157,9 +157,9 @@ function unavailableCatalogModel(model: string, error: string): CatalogModelEntr
   return { ...catalogMetadata.get(model)!, available: false, error };
 }
 
-function rolledBackBuildIds(ptr: StoredModelPointer): string[] | undefined {
+function rollbackFields(ptr: StoredModelPointer): Pick<ModelPointer, 'rolledBackFrom' | 'activation'> {
   const activations = ptr.activations;
-  if (!activations?.length || activations[0]!.buildId !== ptr.latestBuildId || activations[0]!.kind !== 'rollback') return undefined;
+  if (!activations?.length || activations[0]!.buildId !== ptr.latestBuildId || activations[0]!.kind !== 'rollback') return {};
   const displaced: string[] = [];
   const seen = new Set<string>([ptr.latestBuildId]);
   const push = (id: string | undefined) => {
@@ -177,7 +177,8 @@ function rolledBackBuildIds(ptr: StoredModelPointer): string[] | undefined {
   for (let i = 1; i < priorPublishIdx && displaced.length < MAX_RETAINED_BUILDS; i++) {
     push(activations[i]!.buildId);
   }
-  return displaced.length ? displaced : undefined;
+  if (!displaced.length) return {};
+  return { rolledBackFrom: displaced, ...(ptr.epoch ? { activation: [ptr.epoch, activations[0]!.seq] } : {}) };
 }
 
 get(
@@ -191,13 +192,12 @@ get(
           const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
           const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
           const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
-          const rolledBackFrom = rolledBackBuildIds(ptr);
           return { observed: ptr, row: {
             ...catalogMetadata.get(model)!,
             available: true,
             latest: `/v1/models/${model}/latest`,
             latestBuildId: m.buildId,
-            ...(rolledBackFrom ? { rolledBackFrom } : {}),
+            ...rollbackFields(ptr),
             cycle: m.cycle,
             expiresAt: m.expiresAt,
             surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
@@ -243,9 +243,8 @@ get(
     const metrics = (c.executionCtx as WaitContext).metrics;
     if (metrics) metrics.buildId = m.buildId;
     const servedManifest = publicManifest(m, url.origin);
-    const rolledBackFrom = rolledBackBuildIds(ptr);
     return discovery(c, () => ({
-      pointer: modelPointerSchema.parse({ ...ptr, ...(rolledBackFrom ? { rolledBackFrom } : {}) }),
+      pointer: modelPointerSchema.parse({ ...ptr, ...rollbackFields(ptr) }),
       ...(url.searchParams.has('expand') ? {
         manifest: servedManifest,
         templates: Object.fromEntries(renderedLayers(m.layers, m.descriptors.layers).map(layer => [layer, `${url.origin}/tiles/${m.model}/${m.buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`]))
