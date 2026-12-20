@@ -200,6 +200,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   field?: LayerId | null;
   /** Whether this device draws Lift from map-data (default true); false ranks Lift from raster tiles alone. */
   mapDataLift?: boolean;
+  /** On map startup, bound the wait for a center sample missing from a downloaded area. */
+  mapStartup?: boolean;
   currentBuild?: PinnedBuild | null;
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
@@ -286,7 +288,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             }
             continue;
           }
-          const deadline = build.fromDevice && !currentBuild ? new AbortController() : undefined;
+          const deadline = options.mapStartup && build.fromDevice && !currentBuild ? new AbortController() : undefined;
           const timer = deadline ? setTimeout(() => deadline.abort(), DEVICE_PROBE_MS) : undefined;
           const probeSignal = deadline ? AbortSignal.any([signal, deadline.signal]) : signal;
           const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal: probeSignal })).frames[0]?.layers[id]?.status;

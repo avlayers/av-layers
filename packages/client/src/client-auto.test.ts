@@ -220,6 +220,7 @@ it.each([
   ['latest', 'network', DEFAULT_REQUEST_TIMEOUT_MS],
   ['sample', 'network', DEFAULT_REQUEST_TIMEOUT_MS],
   ['sample', 'current', DEFAULT_REQUEST_TIMEOUT_MS],
+  ['sample', 'update', DEFAULT_REQUEST_TIMEOUT_MS],
   ['sample', 'device', 1_000]
 ] as const)('prefers a coarser answer after a finer %s deadline (%s)', async (route, source, wait) => {
   vi.useFakeTimers();
@@ -229,11 +230,11 @@ it.each([
     if (path.endsWith('/catalog')) return Response.json({ models: [models[1]!, models[2]!] });
     const build = path.startsWith(`/v1/models/${regionA.manifest.model}/`) ? regionA : regional;
     if (build === regionA && path.endsWith(`/${route}`)) return new Promise(() => {});
-    if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest), { headers: source === 'device' ? { 'x-av-device': '1' } : {} });
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest), { headers: source !== 'network' ? { 'x-av-device': '1' } : {} });
     return Response.json(fixturePointSample(build, String(input)));
   });
   const currentBuild = source === 'current' ? { ...regionA, fromDevice: true } : null;
-  const selection = resolveAt(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), { layers: ['usable-lift-msl'], currentBuild });
+  const selection = resolveAt(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), { layers: ['usable-lift-msl'], currentBuild, mapStartup: source !== 'update' });
   const fallback = expect(selection).resolves.toMatchObject({ build: { manifest: { model: 'icon-eu' } }, frame: { id: 'f018' } });
   await vi.advanceTimersByTimeAsync(wait - 1);
   expect(fetchImpl.mock.calls.some(([input]) => pathOf(input).includes('/icon-eu/'))).toBe(false);
@@ -252,7 +253,7 @@ it.each(['live', 'expired', 'aborted'])('cancels a stalled device sample body an
     if (path.endsWith('/latest')) return Response.json(fixtureLatest(regionA.manifest), { headers: { 'x-av-device': '1' } });
     return new Response(new ReadableStream({ cancel }));
   } });
-  const selection = resolveAt(api, { signal: controller.signal });
+  const selection = resolveAt(api, { signal: controller.signal, mapStartup: true });
   await vi.advanceTimersByTimeAsync(500);
   expect(cancel).not.toHaveBeenCalled();
   if (outcome === 'aborted') {
@@ -273,7 +274,7 @@ it.each(['outside-domain', 'unavailable'] as const)('honors a device sample repo
   vi.setSystemTime(new Date(autoTime(0)));
   const { api } = autoFetch([models[2]!], () => regionA, blank(status));
   vi.spyOn(api, 'latest').mockResolvedValue({ ...regionA, fromDevice: true });
-  expect(await resolveAt(api, {})).toBeNull();
+  expect(await resolveAt(api, { mapStartup: true })).toBeNull();
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -740,7 +741,7 @@ it('drops a device fallback that expires during the next stalled probe', async (
     pathOf(input).endsWith('/catalog') ? Response.json({ models: models.slice(1, 3) }) : new Promise(() => {}) });
   const first = { ...regionA, fromDevice: true, expiresAtMs: Date.now() + 1_500 };
   vi.spyOn(api, 'latest').mockImplementation(async model => model === regionA.manifest.model ? first : { ...regional, fromDevice: true });
-  const selection = resolveAt(api, {});
+  const selection = resolveAt(api, { mapStartup: true });
   await vi.advanceTimersByTimeAsync(2_000);
   expect((await selection)?.build.manifest.model).toBe('icon-eu');
 });
@@ -759,7 +760,7 @@ it('shares one device deadline between a negative Field probe and stalled Lift',
   });
   const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
   vi.spyOn(api, 'latest').mockResolvedValue({ ...build, fromDevice: true });
-  const selection = resolveAt(api, { field: 'precip-rate' });
+  const selection = resolveAt(api, { field: 'precip-rate', mapStartup: true });
   await vi.advanceTimersByTimeAsync(1_000);
   expect(fetchImpl).toHaveBeenCalledTimes(3);
   expect(vi.getTimerCount()).toBe(0);
