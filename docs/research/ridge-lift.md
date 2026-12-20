@@ -406,8 +406,8 @@ Bars are fixed before any result is seen.
 
 Decided by the owner on 2026-12-17:
 
-1. **Dock.** Updated 2026-12-20. Ridge takes Dry top's place in the Field
-   dock. Dry top moves to Layers and keeps `L`. Climb stays in the dock.
+1. **Dock.** Updated 2026-12-20. Dry top, Ridge, Convergence and Stars
+   appear in that order. Dry climb moves to Layers and keeps `T`.
 2. **Scope.** Coastal dunes and cliffs are in scope. The tiles cover all
    terrain, so coastal ridges get the Field like any other. The spike adds a
    coastal cliff and a dune fixture: if 60 m terrain or the 30 m relief cut
