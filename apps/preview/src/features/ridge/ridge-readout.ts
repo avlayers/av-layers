@@ -35,18 +35,21 @@ function ridgeValue(pixel: number) {
   return 'unknown';
 }
 
-export function readRidge({ build, frame, view, pixels }: RidgeDisplay, lat: number, lon: number) {
+export function readRidge({ build, frame, view, pixels }: RidgeDisplay, lat: number, lon: number, pin: GeoPoint | null = null, pinMps: number | null = null) {
   const index = indexAt(view, { lat, lon });
   if (index === undefined) return null;
-  return { build, frame, layer: 'ridge' as const, value: ridgeValue(pixels[index]!) };
+  const cell = ridgeValue(pixels[index]!);
+  // The open point card has the unrounded sample for this hour at one cell.
+  const sampled = typeof cell === 'number' && pinMps !== null && pinMps > 0 && index === indexAt(view, pin);
+  return { build, frame, layer: 'ridge' as const, value: sampled ? pinMps : cell, capped: !sampled && cell === RIDGE_TOP_MPS };
 }
 
 export type RidgeReading = NonNullable<ReturnType<typeof readRidge>>;
 
-export function ridgeHtml(value: RidgeReading['value'], units: UnitSystem) {
+export function ridgeHtml({ value, capped }: RidgeReading, units: UnitSystem) {
   if (typeof value !== 'number') return `<span>${value}</span>`;
   // The painter rounds to the nearest ramp sample and clips at 255. Round its lower bound down.
   const step = units === 'imperial' ? 5 * FEET_PER_MINUTE_TO_MPS : 0.1;
-  const text = value === RIDGE_TOP_MPS ? '>' + formatClimbRate(Math.floor(value * 254.5 / 255 / step) * step, units) : formatClimbRate(value, units);
+  const text = capped ? '>' + formatClimbRate(Math.floor(value * 254.5 / 255 / step) * step, units) : formatClimbRate(value, units, value < 0.05 ? 2 : 1);
   return swatchHtml(text, climbSwatch(value));
 }

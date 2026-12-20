@@ -309,11 +309,12 @@ export function createPreviewApp(options: {
     const onRidgeDisplay = (display: RidgeDisplay | null) => { ridgeDisplay = display; refreshReadouts(); };
     const pending = computed(() => view.forecast.value.pendingModel);
     ctx.lifecycle.signal.addEventListener('abort', pending.subscribe(refreshReadouts), { once: true });
+    ctx.lifecycle.signal.addEventListener('abort', view.ridgeMps.subscribe(refreshReadouts), { once: true });
     const readField = (lat: number, lon: number) => {
       if (!ctx.intent().ridge) return overlay.readAt(lat, lon);
       if (!ridgeDisplay || pending.peek() || ctx.forecast().expired || ridgeDisplay.build.expiresAtMs <= Date.now()
         || ridgeDisplay.frame !== ctx.selectedFrame() || map.getZoom() < RIDGE_VISIBLE_ZOOM) return null;
-      return readRidge(ridgeDisplay, lat, lon);
+      return readRidge(ridgeDisplay, lat, lon, ridgePin.peek(), view.ridgeMps.peek());
     };
     const readShown = (lat: number, lon: number) => {
       const reading = readField(lat, lon);

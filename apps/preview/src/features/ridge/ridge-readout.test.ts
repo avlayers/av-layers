@@ -39,6 +39,25 @@ it('keeps every hatch and its background distinct from climb, including the whit
   expect(readRidge(display, lat(0), lon(0))?.value).toBe('too strong');
 });
 
+it('shares the point card’s unrounded climb only in the pinned climb cell', () => {
+  const display = image(), pin = { lat: lat(0), lon: lon(0) };
+  display.pixels.set([123, 123, hatchIndex(RidgeState.Lee)]);
+  const text = (x: number, mps: number | null, units: 'metric' | 'imperial' = 'imperial') => {
+    const reading = readRidge(display, pin.lat, lon(x), pin, mps)!;
+    return reticleParts(reading, null, 'surface', units).field.replace(/<[^>]*>/g, '');
+  };
+  expect(text(0, 2.5)).toContain('490 ft/min');
+  expect(text(0, null)).toContain('495 ft/min');
+  expect(text(1, 2.5)).toContain('495 ft/min');
+  expect(text(2, 2.5)).toContain('lee');
+  display.pixels[0] = hatchIndex(RidgeState.Unknown);
+  expect(text(0, 2.5)).toContain('unknown');
+  display.pixels[0] = CLIMB_COLOURS;
+  expect(text(0, 5, 'metric')).toBe('5.0 m/s');
+  display.pixels[0] = 3;
+  expect(text(0, 0.0495, 'metric')).toBe('0.05 m/s');
+});
+
 it('reads net climb once, bounds the saturated bin and preserves the storm chip', () => {
   const display = image();
   const chip = (pixel: number, units: 'metric' | 'imperial') => {

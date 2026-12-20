@@ -68,7 +68,7 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
 export function readoutHtml(readout: MapReading, units: UnitSystem, hazards?: HazardLookup): string {
-  const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout.value, units) : fieldHtml(readout, units, hazards);
+  const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout, units) : fieldHtml(readout, units, hazards);
   return field + (readout.storm ? stormChip(readout.storm) : '');
 }
 
