@@ -17,7 +17,7 @@ const publishedSchema = z.object({
 const maintenanceRollbackSchema = z.object({
   action: z.literal('rollback'),
   model: z.string().refine(model => getProduct(model) !== undefined, 'Unknown forecast model'),
-  authority: z.object({ environment: environmentSchema }),
+  authority: z.object({ environment: environmentSchema, model: z.string(), runId: z.string() }),
   rollbackOutcome: z.enum(['not-applicable', 'not-attempted', 'unconfirmed', 'confirmed']).optional(),
   activation: z.unknown().optional()
 });
@@ -96,6 +96,9 @@ export function archiveTargetsFromArtifacts(
       set.add(model);
     } else if (rollbackArtifactPattern.test(entry.name)) {
       const parsed = maintenanceRollbackSchema.parse(entry.body);
+      if (entry.name !== `maintenance-rollback-${parsed.authority.runId}` || parsed.model !== parsed.authority.model) {
+        throw new Error('Rollback artifact differs from its publication authority');
+      }
       if (parsed.activation === undefined && parsed.rollbackOutcome !== 'unconfirmed') continue;
       const environment = parsed.authority.environment;
       let set = byEnv.get(environment);

@@ -14,9 +14,9 @@ describe('archive-dispatch', () => {
     const matrix = archiveTargetsFromArtifacts([
       { name: 'forecast-published-gfs', body: { model: 'gfs', environment: 'staging', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000001' } },
       { name: 'forecast-published-rrfs', body: { model: 'rrfs', environment: 'production', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000002' } },
-      { name: 'maintenance-rollback-12345', body: { action: 'rollback', model: 'icon-eu', authority: { environment: 'production' }, activation: { epoch: 1 } } },
-      { name: 'maintenance-rollback-55555', body: { action: 'rollback', model: 'av-wrf', authority: { environment: 'staging' }, rollbackOutcome: 'unconfirmed' } },
-      { name: 'maintenance-rollback-99999', body: { action: 'rollback', model: 'hrdps', authority: { environment: 'staging' }, rollbackOutcome: 'not-attempted' } }
+      { name: 'maintenance-rollback-12345', body: { action: 'rollback', model: 'icon-eu', authority: { environment: 'production', model: 'icon-eu', runId: '12345' }, activation: { epoch: 1 } } },
+      { name: 'maintenance-rollback-55555', body: { action: 'rollback', model: 'av-wrf', authority: { environment: 'staging', model: 'av-wrf', runId: '55555' }, rollbackOutcome: 'unconfirmed' } },
+      { name: 'maintenance-rollback-99999', body: { action: 'rollback', model: 'hrdps', authority: { environment: 'staging', model: 'hrdps', runId: '99999' }, rollbackOutcome: 'not-attempted' } }
     ]);
     expect(matrix).toEqual({
       include: [
@@ -24,6 +24,13 @@ describe('archive-dispatch', () => {
         { environment: 'production', models: 'icon-eu,rrfs' }
       ]
     });
+  });
+
+  it('rejects a rollback from another workflow run or model', () => {
+    for (const authority of [{ model: 'gfs', runId: '78' }, { model: 'icon', runId: '77' }]) {
+      const body = { action: 'rollback', model: 'gfs', authority: { ...authority, environment: 'staging' }, rollbackOutcome: 'unconfirmed' };
+      expect(() => archiveTargetsFromArtifacts([{ name: 'maintenance-rollback-77', body }])).toThrow('Rollback artifact');
+    }
   });
 
   it('validates dispatch inputs and filters trigger artifacts across pagination', async () => {
@@ -53,7 +60,7 @@ describe('archive-dispatch', () => {
     try {
       await writeFile(join(dir, 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
       await writeFile(join(dir, 'maintenance.json'), JSON.stringify({
-        action: 'rollback', model: 'rrfs', authority: { environment: 'staging' }, activation: { epoch: 2 }
+        action: 'rollback', model: 'rrfs', authority: { environment: 'staging', model: 'rrfs', runId: '77' }, activation: { epoch: 2 }
       }));
       const read = (...names: string[]) => readDispatchReceipts(dir, JSON.stringify(names), 16 * 1024);
       const rollback = 'maintenance-rollback-77';
