@@ -114,7 +114,7 @@
   .point-action:hover { background: var(--av-surface-track); }
   /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
   .point-summary .point-line > .ceiling-terrain { order: -1; }
-  .point-summary .point-line > :is(.tol-badge, .point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
+  .point-summary .point-line > :is(.point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
   .point-summary .point-stars { min-width: 36px; }
   .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
@@ -122,11 +122,9 @@
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
   .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
-  .point-line > .term-tip:has(.point-sheared) { flex: 0 1 auto; min-width: 0; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
-  /* At least the lead glyph's width, so the ceiling value stays put when cloud base takes the lead; larger reader text widens it rather than spilling. */
-  .point-line > .tol-badge, .point-line > .term-tip > .tol-badge { min-width: 36px; }
+  .point-line .tol-badge { min-width: 36px; display: flex; justify-content: center; }
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }

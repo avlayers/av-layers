@@ -3188,7 +3188,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
     });
     mount();
     await flushEffects();
-    expect(host.querySelector('.launch-summary .point-sheared')?.textContent).toBe('Sheared');
+    expect(host.querySelector('.launch-summary .point-sheared[aria-label="Sheared lift"] svg')).toBeTruthy();
 
     render(null, host);
     mount();

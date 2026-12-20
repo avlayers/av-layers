@@ -7,7 +7,6 @@
   .point-line:has(.point-ridge) { overflow: visible; container-type: inline-size; gap: 3px; }
   .point-line:has(.point-ridge) .point-line-lead { flex: 0 1000 36px; min-width: 16px; }
   .point-line:has(.point-ridge):has(.point-sheared) .tier-pill { padding-inline: 3px; font-size: min(0.74rem, 6.25cqi); }
-  .point-line:has(.point-ridge) .point-sheared { display: block; padding-inline: 2px; font-size: min(0.65rem, 6cqi); }
   .point-ridge { position: relative; flex: 0 1000 40px; min-width: 23px; }
   .point-ridge summary { display: grid; place-items: center; cursor: pointer; }
   /* Stop the pad at the lift top and the verdict. */

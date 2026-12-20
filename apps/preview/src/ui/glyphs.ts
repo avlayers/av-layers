@@ -154,6 +154,7 @@ const GLYPHS = {
   // Wind controls.
   'wind-mini': glyph('0 0 16 12', stroke('1.65'), path('M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2')),
   tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
+  shear: glyph('0 0 16 16', stroke('1.8'), path('M5 4.5h9m-3-3 3 3-3 3M11 11.5H2m3-3-3 3 3 3')),
   ground: glyph('0 0 16 15', stroke('1.65'), path('M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3'), path('M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4')),
   play: glyph('0 0 10 12', { fill: 'currentColor' }, path('M1.5 1.2v9.6L9.2 6z'))
 } satisfies Record<string, GlyphRecord>;

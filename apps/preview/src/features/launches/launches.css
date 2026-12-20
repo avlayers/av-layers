@@ -1059,6 +1059,7 @@
       padding-inline: 6px;
     }
 
+    .launch-kpi-val:has(.point-sheared) { max-width: 100%; flex-wrap: wrap; }
     .launch-kpi-val > .glyph { display: none; }
     .launch-kpi-grid .ceiling-levels { right: 0; margin-inline: auto; }
   }

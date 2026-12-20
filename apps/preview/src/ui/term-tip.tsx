@@ -80,7 +80,7 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
   };
   return (
     <details class="pop term-tip" onClick={event => event.stopPropagation()} onToggle={onToggle}>
-      <summary class={cls ? `term-tip-trigger ${cls}` : 'term-tip-trigger'} aria-label={ariaLabel}>
+      <summary class={cls ? `term-tip-trigger ${cls}` : 'term-tip-trigger'} aria-label={ariaLabel} title={ariaLabel}>
         {children}
       </summary>
       <div class="pop-body term-tip-body" role="region" aria-label={entry?.label ?? 'Term explanation'}>

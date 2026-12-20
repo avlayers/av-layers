@@ -16,7 +16,7 @@ import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
-import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
@@ -356,14 +356,14 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <div class="point-line">
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
-                : <TermTip term="tol" class="tol-badge" ariaLabel="Explain TOL (Top of lift)">▲ TOL</TermTip>}
+                : <TermTip term="tol" class="tol-badge" ariaLabel="Top of lift (TOL)"><Glyph id="tol" width={16} height={16} /></TermTip>}
               <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
                 units={units} reference={reference} approx={mslOnly} select={commands.selectReference} />
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
-              {values?.sheared ? <TermTip term="sheared" class="point-sheared" ariaLabel="Explain Sheared">Sheared</TermTip> : null}
+              {values?.sheared && <ShearBadge />}
               {ridge && (
                 <details class="pop point-ridge"
                   onPointerEnter={e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; }}

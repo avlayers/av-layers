@@ -236,7 +236,7 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
     expect(ridge.open).toBe(false);
     expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
     expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
-    expect(ridge.parentElement?.querySelector('.point-sheared')?.textContent).toBe('Sheared');
+    expect(ridge.parentElement?.querySelector('.point-sheared svg')).toBeTruthy();
     expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
     expect(host.querySelector('[aria-label="Storm nearby"]')).not.toBeNull();
     expect(lines(host.innerHTML)).toBe(3);
@@ -303,7 +303,7 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   expect(card()).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false, noLift: true } });
   states.push(card());
-  expect(card()).toContain('▲ TOL</summary>');
+  expect(card()).toContain('aria-label="Top of lift (TOL)"');
   expect(card()).toContain('<span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>');
   store.writer.point({ card: null });
   states.push(card());
@@ -314,7 +314,7 @@ it('waits with – for a launch altitude still being read, then shows the height
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitudePending: true },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
-  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/▲ TOL<\/summary>.*?<\/details><button[^>]*><span>(.*?)<\/span><\/span>/)![1];
+  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/class="ceiling-button"[^>]*><span>(.*?)<\/span><\/span>/)![1];
   expect(figure()).toBe('– <span class="point-ref">Launch');
   store.writer.point({ site: { ...site, altitude: 960 } });
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
@@ -1110,11 +1110,15 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
     expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
     expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
 
-    // Compact Sheared tag renders on the PointCard lift sub-line only when values.sheared is set.
+    // Both icon disclosures retain their names without visible labels.
     const store = createPreviewStore(createStartup('', null).initial);
     store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
-    expect(host.querySelector('.point-sheared')?.textContent).toBe('Sheared');
+    for (const name of ['Top of lift (TOL)', 'Sheared lift']) {
+      const trigger = host.querySelector(`summary[aria-label="${name}"]`);
+      expect(trigger?.querySelector('svg')).toBeTruthy();
+      expect(trigger?.textContent).toBe('');
+    }
     store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     expect(host.querySelector('.point-sheared')).toBeNull();
