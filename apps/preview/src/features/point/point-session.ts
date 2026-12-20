@@ -260,7 +260,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     lastAloft = aloft;
     const terrain = shownSiteTerrain(progress.context, payload);
     const values = frame ? pointCardValues(frame, progress.context.build, {
-      aloft: aloft !== undefined ? aloft : crestWind(frame, windGround(frame, progress.context.build, terrain, options.getLaunchM?.()))
+      aloft: aloft !== undefined ? aloft : crestWind(frame, windGround(payload, progress.context.build, options.getLaunchM?.(), terrain))
     }) : null;
     const list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, terrain), options.getLaunchM?.()) : null;

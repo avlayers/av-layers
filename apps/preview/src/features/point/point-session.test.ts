@@ -224,16 +224,21 @@ describe('point card values', () => {
     session.dispose();
   });
 
-  it('samples protrusion-adjusted 750 m crest wind when siteTerrain rises above modelTerrainM and map aloft is unloaded', async () => {
+  it.each(['site terrain', 'another hour'])('uses the crest above ground from %s when map wind is unloaded', async source => {
     const test = harness(), { build } = test.series.current!;
     const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];
-    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
+    const fine = { status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-fine' };
     test.series.load = async (_h, _f, view) => {
       view.onProgress({
         layers: [],
-        siteTerrain: { status: 'valid', elevationM: 900, interpolated: true, surfaceId: 'gfs-fine', surface: 'DSM', verticalDatum: 'EGM2008' },
+        siteTerrain: source === 'site terrain' ? { ...fine, elevationM: 900, surface: 'DSM', verticalDatum: 'EGM2008' } : null,
         frames: [{
-          id: 'f024', validTime, intervalStart, intervalEnd, layers: {},
+          ...build.manifest.frames[0], layers: {
+            'usable-lift-msl': { ...fine, value: source === 'site terrain' ? 1100 : 1400 },
+            'usable-lift-agl': { ...fine, value: 500 }
+          }
+        }, {
+          ...build.manifest.frames.at(-1), layers: {},
           profile: {
             modelTerrainM: 500, surfacePressureHpa: 950, status: 'valid',
             levels: [
@@ -242,10 +247,11 @@ describe('point card values', () => {
             ]
           }
         }]
-      }, 1, false);
+      }, 2, false);
     };
     const session = createPointSession({
       ...test.options,
+      getLaunchM: () => 600,
       getExpanded: () => false,
       idle: () => () => {},
       getAloft: () => undefined,

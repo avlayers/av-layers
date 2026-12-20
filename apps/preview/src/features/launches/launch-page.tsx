@@ -694,9 +694,9 @@ export function LaunchPage({
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => selectedFrame && build ? pointCardValues(selectedFrame, build, {
-      aloft: crestWind(selectedFrame, windGround(selectedFrame, build, series?.siteTerrain, site?.altitude))
+      aloft: crestWind(selectedFrame, windGround(series, build, site?.altitude))
     }) : null,
-    [build, selectedFrame, series?.siteTerrain, site?.altitude]
+    [build, selectedFrame, series, site?.altitude]
   );
   const pointHours: readonly PointHour[] = useMemo(
     () => (series && build ? pointHoursFor(series, build) : []),

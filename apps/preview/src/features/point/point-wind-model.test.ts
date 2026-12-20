@@ -356,18 +356,27 @@ describe('day-wind ribbon model', () => {
     expect(series.siteTerrain.elevationM).toBe(1254);
   });
 
-  it('uses the same fine terrain for height rungs and cells when the site terrain request fails', () => {
-    const build = hourlyBuild([13]), first = build.manifest.frames[0]!;
-    const frame = makeFrame(first.id, first.validTime, { fineTerrainM: 1500, liftAglM: 500 });
-    for (const id of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-      frame.layers[id] = { ...frame.layers[id]!, surfaceId: 'gfs-fine', interpolated: false };
-    }
-    const ribbon = buildPointWindRibbonSeries({
-      build, series: { layers: [], frames: [frame] }, reference: 'msl', site: { altitude: 600 }, windHeight: 750,
-      dayKey: '2026-07-15', timeZone: 'UTC', units: 'metric'
-    })!;
-    expect(ribbon.cells[0]!.skyStatus).toBe('below-terrain');
+  it.each([0, 1])('shares recovered fine terrain when the site terrain request fails and frame %i has no lift', noLiftIndex => {
+    const build = hourlyBuild([11, 12, 13]);
+    const frames = build.manifest.frames.map(({ id, validTime }, i) => {
+      const frame = makeFrame(id, validTime, {
+        fineTerrainM: 1500, liftAglM: i === noLiftIndex ? 0 : 500, v10: -3, gustMps: 4,
+        levels: [
+          { heightM: 1350, uWindMps: 0, vWindMps: -5 },
+          { heightM: 2250, uWindMps: 0, vWindMps: 11 }
+        ]
+      });
+      for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+        frame.layers[layer] = { ...frame.layers[layer]!, surfaceId: 'gfs-fine', interpolated: false };
+      }
+      return frame;
+    });
+    const input = { build, series: { layers: [], frames }, site: { altitude: 600, wind: 2 }, dayKey: '2026-07-15', timeZone: 'UTC' };
+    const ribbon = buildPointWindRibbonSeries({ ...input, reference: 'msl', windHeight: 750, units: 'metric' })!;
     expect(ribbon.groundM).toBe(1500);
+    expect(ribbon.cells.map(c => c.skyStatus)).toEqual(['below-terrain', 'below-terrain', 'below-terrain']);
+    expect(ribbon.cells.every(c => c.sfcHazard)).toBe(true);
+    expect(buildAmbientHorizonSeries(input)!.sfcStops.map(s => s.color)).toEqual(Array(3).fill(HAZARD_SWATCH.bg));
   });
 
   it('handles protruding peaks, deep valleys (MSL and TOL), below-terrain MSL rungs, and mixed gust windows', () => {

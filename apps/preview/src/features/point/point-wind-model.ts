@@ -231,10 +231,10 @@ function buildDualWave(
   };
 }
 
-function resolveGroundAndAloft(frame: PointFrame, build: PinnedBuild, input: Pick<PointWindSeriesInput, 'series' | 'site' | 'elevationM'>) {
-  const groundM = input.elevationM ?? windGround(frame, build, input.series?.siteTerrain, input.site?.altitude);
-  const aloft = input.site?.wind ? crestWind(frame, groundM) : undefined;
-  return { groundM, values: pointCardValues(frame, build, { aloft }) };
+function seriesWinds(build: PinnedBuild, input: Pick<PointWindSeriesInput, 'series' | 'site' | 'elevationM'>) {
+  const groundM = input.elevationM ?? windGround(input.series, build, input.site?.altitude);
+  const valuesFor = (frame: PointFrame) => pointCardValues(frame, build, { aloft: input.site?.wind ? crestWind(frame, groundM) : undefined });
+  return { groundM, valuesFor };
 }
 
 function matchFrameIndex(
@@ -359,8 +359,7 @@ export function buildPointWindRibbonSeries(
   const siteObj = input.site ?? {};
   const unitLabel = windSpeedUnitLabel(units), levelWord = levelTitle(windHeight, reference, units);
   const thinHours = scheduled.length > 12 || (scheduled.length > 8 && scheduled.some(item => item.local.minute !== 0));
-  const terrainElev = series?.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null;
-  let repGroundM: number | null = input.elevationM ?? terrainElev;
+  const { groundM, valuesFor } = seriesWinds(build, input);
   const gustWindows: string[] = [];
 
   const cells: PointWindCell[] = scheduled.map((item, idx) => {
@@ -382,9 +381,7 @@ export function buildPointWindRibbonSeries(
       };
     }
 
-    const { groundM, values } = resolveGroundAndAloft(loaded, build, input);
-    if (repGroundM === null && groundM !== null) repGroundM = groundM;
-
+    const values = valuesFor(loaded);
     const surface = surfaceReadout(values, siteObj, units, loading);
     const gstWin = surface.gustWindowText;
     if (gstWin && !gustWindows.includes(gstWin)) gustWindows.push(gstWin);
@@ -414,7 +411,7 @@ export function buildPointWindRibbonSeries(
     surfaceMode, thinHours, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
-    cells, ...wave, groundM: repGroundM ?? input.site?.altitude ?? null, plotWidth, plotHeight
+    cells, ...wave, groundM, plotWidth, plotHeight
   };
 }
 
@@ -500,12 +497,13 @@ export function buildAmbientHorizonSeries(input: {
 
   const byId = new Map(series.frames.map(f => [f.id, f]));
   const siteObj = site ?? {};
+  const { valuesFor } = seriesWinds(build, input);
   const width = 340, height = 40;
   const raw = chosen.map(item => {
     const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / 3_600_000));
     const loaded = byId.get(item.frame.id);
     if (!loaded) return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi: null, lo: null, hiHaz: false, loHaz: false };
-    const { values } = resolveGroundAndAloft(loaded, build, input);
+    const values = valuesFor(loaded);
     const lo = values.windMps, hi = values.gustMps ?? lo;
     const { sfcHazard: loHaz, gustHazard: hiHaz } = surfaceHazards(lo, values.windFromDeg, hi, values.launchGustKmh, leeSide(siteObj, values.aloft), siteObj);
     return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi, lo, hiHaz, loHaz };
