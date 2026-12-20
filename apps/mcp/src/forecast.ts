@@ -45,13 +45,13 @@ function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
   };
 }
 
-/** The app's link to `place` at `validTime` on `model`, pinned to `run` when given (`previewQuery` reads it back). */
-function appUrl(origin: string, model: string, place: Place, validTime: string | null, run: string | null): string {
-  const params = new URLSearchParams({ model, ref: 'agl', lat: place.lat.toFixed(4), lon: place.lon.toFixed(4), z: '10' });
-  if (run) params.set('run', run);
-  if (validTime) params.set('t', validTime);
-  params.set('site', `${place.lat.toFixed(5)},${place.lon.toFixed(5)}`);
-  return `${origin}/?${params}`;
+/** A pinned map link only when the app can land on the exact hour. */
+function appLink(origin: string, build: PinnedBuild, place: Place, validTime: string) {
+  const { model, buildId: run } = build.manifest;
+  if (!renderedFrames(build.manifest).some(frame => frame.validTime === validTime)) return {};
+  const params = new URLSearchParams({ model, ref: 'agl', lat: place.lat.toFixed(4), lon: place.lon.toFixed(4), z: '10', run, t: validTime,
+    site: `${place.lat.toFixed(5)},${place.lon.toFixed(5)}` });
+  return { app_url: `${origin}/?${params}` };
 }
 
 const value = (frame: PointFrame, layer: LayerId): number | null => {
@@ -249,7 +249,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
       summary: summary(hours),
       ...(request.detail === 'day' ? {} : { hours }),
-      app_url: appUrl(options.appOrigin, build.manifest.model, place, linkHour.validTime, build.manifest.buildId)
+      ...appLink(options.appOrigin, build, place, linkHour.validTime)
     };
   });
 
@@ -304,7 +304,7 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
       return { pressure_hpa: round(level.pressureHpa, 1), height_msl_m: round(level.heightM), temp_c: round(level.temperatureC, 1),
         dew_point_c: round(level.dewPointC, 1), wind_from_deg: degrees(wind.directionDeg), wind_mps: round(wind.speedMps, 1) };
     }),
-    app_url: appUrl(options.appOrigin, build.manifest.model, place, hour.validTime, build.manifest.buildId)
+    ...appLink(options.appOrigin, build, place, hour.validTime)
   };
 }
 

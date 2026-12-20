@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
@@ -43,7 +44,13 @@ describe('point', () => {
     expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
     expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear').map(hour => hour.local_time));
     expect(first.summary.low_cloud_hours).toEqual(hours.filter(hour => hour.low_cloud).map(hour => hour.local_time));
+    if (!first.app_url) throw new Error('missing mapped hour link');
     const link = new URL(first.app_url);
+    const mapped = new Set(renderedFrames(build.manifest).map(f => f.validTime));
+    for (const day of answer.days) {
+      if (day.kind === 'outlook') expect(day).not.toHaveProperty('app_url');
+      if ('app_url' in day && day.app_url) expect(mapped.has(new URL(day.app_url).searchParams.get('t')!)).toBe(true);
+    }
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
     // Daylight plus the 06:00-21:00 the day's stars cover, so a hazard after an early sunset is listed.
     expect(hours.map(hour => hour.local_time)).toEqual(Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, '0')}:00`));
@@ -106,6 +113,14 @@ describe('column', () => {
     const answer = await columnForecast(client(), { ...place, model: 'gfs', time: '2026-10-30T04:00' }, options);
     if (!answer.available) throw new Error(answer.reason);
     expect(answer.valid_utc).toBe('2026-10-30T03:00:00.000Z');
+    expect(new URL(answer.app_url!).searchParams.get('t')).toBe(answer.valid_utc);
+  });
+
+  it('keeps an outlook sounding without linking to a different map hour', async () => {
+    const time = build.manifest.frames.at(-1)!.validTime;
+    const answer = await columnForecast(client(), { ...place, model: 'gfs', time }, options);
+    expect(answer).toMatchObject({ available: true, valid_utc: time });
+    expect(answer).not.toHaveProperty('app_url');
   });
 
   it('refuses a time past the run\'s last hour', async () => {
