@@ -77,10 +77,11 @@
   .point-launch { flex: none; }
   .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--av-type-4); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
   .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  a.point-place-edit { position: relative; min-height: 30px; }
+  a.point-place-edit::before { position: absolute; content: ""; inset: -7px 0; }
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
-  .point-place-input { flex: 1 1 80px; min-width: 60px; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
+  .point-place-input { flex: 1 1 80px; min-width: 0; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
   .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
-  .point-summary-elev[data-lead] { color: inherit; font-size: 0.81rem; font-weight: 700; }
   /* Above the body, so the pads of the lift top and Windgram below never take these buttons' own boxes. */
   .point-head-tools { position: relative; z-index: 1; display: flex; flex: none; gap: 14px; }
   .point-more { position: relative; }
@@ -207,7 +208,6 @@
   .point-day-hours > span { position: absolute; left: var(--at); transform: translateX(-50%); }
   .point-summary-failed { margin: 0; color: var(--av-text-muted); font-size: 0.81rem; }
   .point-actions, .point-action-icons { display: grid; flex: none; gap: 4px; }
-  .point-actions > .point-launch-page { margin-top: 4px; min-height: var(--av-hit); justify-content: center; background: var(--av-accent); color: var(--av-accent-on); }
   .point-action {
     position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 9px;
     border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; text-decoration: none;
@@ -353,12 +353,6 @@
     .point-card .point-settings:has(.point-info-model) { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: 100%; margin: 4px 0 0; }
     .point-settings:has(.point-info-model) > .point-settings-body { top: 70px; }
   }
-  /* On wider phones put the two chart icons beside the text actions to keep the dock clear. */
-  @media (max-width: 760px) and (not ((max-width: 400px) or (max-height: 420px))) {
-    .point-launch-page + .point-action::before { inset: -2px 0 -16px; }
-    .point-launch-page ~ .point-action-icons { grid-area: 1 / 2 / 3; grid-template-columns: 44px; }
-    .point-launch-page ~ .point-action-icons > :first-child::before { inset: -5px -2px -2px; }
-  }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
     .point-summary-head { gap: 4px; }
@@ -368,10 +362,6 @@
     .point-action-icons { display: contents; }
     .point-action-icons > .point-action { flex: none; width: 40px; }
     .point-actions .point-action::before { content: ""; position: absolute; inset: -9px -2px; }
-  }
-  /* A wrapped or taller card would push the dock or wind controls over the toolbar. The name still links to the launch. */
-  @media (max-width: 299px), (max-height: 420px) {
-    .point-actions > .point-launch-page { display: none; }
   }
   /* A short phone screen keeps the card compact, under the right column. */
   @media (max-width: 760px) and (max-height: 560px) {

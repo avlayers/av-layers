@@ -1,5 +1,8 @@
 import './point-wind-ribbon.css';
-import { zoneDateKey } from '@av/client';
+import { zoneDateKey, type UnitSystem } from '@av/client';
+import { compassPoint } from '@av/contracts/units';
+import { compactWindHeight, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
+import { cardHour } from './point-widgets';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useRef } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -7,7 +10,71 @@ import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { SLOP_PX } from '../../shell/gesture-tokens';
 import type { Swatch } from './tier-colours';
+import { WeatherIcon } from './point-weather';
 import { buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindCell } from './point-wind-model';
+
+interface WindRungOption {
+  readonly height: WindHeight;
+  readonly shortLabel: string;
+  readonly ariaLabel: string;
+  readonly active: boolean;
+  readonly belowTerrain?: boolean;
+}
+
+/** Picks 4 condensed vertical rungs (`TOL`, high numeric, low numeric, `SFC`) adapting to any active numeric `windHeight`. */
+export function buildWindRungs(
+  windHeight: WindHeight,
+  reference: WindReference,
+  units: UnitSystem,
+  groundM: number | null
+): readonly WindRungOption[] {
+  let lowNum = 250, highNum = 750;
+  if (reference === 'msl') {
+    const base = groundM !== null && Number.isFinite(groundM) ? groundM : 0;
+    const stops = windStopsFor(reference), above = stops.filter(s => s > base);
+    if (above.length >= 2) {
+      lowNum = above.find(s => s >= base + 250) ?? above[0]!;
+      highNum = above.find(s => s >= lowNum + 500) ?? above.at(-1)!;
+      if (highNum === lowNum) lowNum = above[0]!;
+    } else if (above.length === 1) {
+      highNum = above[0]!;
+      lowNum = stops[Math.max(0, stops.indexOf(highNum) - 1)]!;
+    } else {
+      lowNum = stops.at(-2)!;
+      highNum = stops.at(-1)!;
+    }
+  }
+  if (typeof windHeight === 'number' && windHeight !== lowNum && windHeight !== highNum) {
+    if (Math.abs(windHeight - highNum) <= Math.abs(windHeight - lowNum)) highNum = windHeight;
+    else lowNum = windHeight;
+    if (lowNum > highNum) [lowNum, highNum] = [highNum, lowNum];
+  }
+  const unitText = units === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
+  return (['lift', highNum, lowNum, 'surface'] as const).map((h): WindRungOption => {
+    const below = reference === 'msl' && typeof h === 'number' && groundM !== null && Number.isFinite(groundM) && h <= groundM;
+    const val = typeof h === 'number' ? windStopValue(h, units) : 0;
+    return {
+      height: h,
+      shortLabel: typeof h === 'number' && val >= 10_000 ? `${Math.round(val / 1000)}k` : compactWindHeight(h, units),
+      ariaLabel: h === 'lift' ? 'Wind at top of lift' : h === 'surface' ? 'Wind at the surface'
+        : `Wind at ${windStopLabel(h, units)} ${unitText} ${refText}${below ? ', below terrain' : ''}`,
+      active: windHeight === h,
+      ...(below ? { belowTerrain: true } : {})
+    };
+  });
+}
+
+function spokenHour(cell: PointWindCell, surface: boolean, level: string, unit: string) {
+  const { hourLabel, sfcFromDeg, skyFromDeg, gustWindowText: period } = cell;
+  const time = hourLabel.includes(':') ? hourLabel : hourLabel + ':00';
+  const from = cell.sfcFlowDeg !== null && sfcFromDeg !== null ? compassPoint(sfcFromDeg) + ' ' : '';
+  const gust = cell.gustMps === null ? '' : `, gusts ${cell.gustText} ${unit}${period ? ' (' + period + ')' : ''}`;
+  const wind = cell.sfcStatus === 'valid' ? `${from}${cell.sfcText} ${unit}${gust}${cell.windAlert}` : cell.sfcStatus;
+  const sky = cell.skyFlowDeg !== null && skyFromDeg !== null ? compassPoint(skyFromDeg) + ' ' : '';
+  const upper = cell.skyStatus === 'valid' ? `${sky}${cell.skyText} ${unit}${cell.skyHazard ? ', lee' : ''}`
+    : cell.skyStatus === 'no-lift' ? 'no usable lift' : cell.skyStatus === 'below-terrain' ? 'below terrain' : cell.skyStatus;
+  return `${time}, ${cell.weather}, ${surface ? '' : level + ' ' + upper + ', surface '}${wind}`;
+}
 
 let nextUid = 0;
 const Col = ({ cell, children }: { readonly cell: PointWindCell; readonly children: ComponentChildren }) => (
@@ -82,14 +149,18 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
     site: point.site, units: intent.units, windHeight: intent.windHeight, reference: intent.reference
   }), [seriesModel, forecast.selectedFrame, selectedMs, point.card, point.site, intent.units, intent.windHeight, intent.reference]);
 
+  const rungs = useMemo(() => buildWindRungs(intent.windHeight, intent.reference, intent.units, model?.groundM ?? null),
+    [intent.windHeight, intent.reference, intent.units, model?.groundM]);
   if (!model || !point.open || (!quick && point.expanded) || point.failed || point.outside) return null;
 
   const scrubTo = (clientX: number) => {
     const state = scrubRef.current;
     const id = state ? pickCellFromPointer(colsRef.current, model.cells, clientX) : null;
     if (!state || !id) return;
+    if (id === (state.lastId ?? model.cells[model.selectedIndex]?.id)) return;
     state.lastId = id;
-    if (id !== store.view.forecast.value.selectedFrame) { state.dirty = true; commands.selectFrameId(id, 'none'); }
+    state.dirty = true;
+    commands.selectFrameId(id, 'none');
   };
 
   const commitScrub = (pointerId?: number) => {
@@ -107,13 +178,15 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
     if (target) { event.preventDefault(); event.stopPropagation(); commands.selectFrameId(target.id, 'replace'); }
   };
 
+  const selected = model.cells[model.selectedIndex];
+  const sliderText = selected ? spokenHour(selected, model.surfaceMode, model.levelWord, model.unitLabel) : selectedMs === null ? '' : cardHour(selectedMs, forecast.timeZone);
   const disabled = !forecast.build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
   const hiId = `${uid}-hi`, loId = `${uid}-lo`;
 
   return (
     <div id="point-wind-ribbon" class="pw-ribbon" data-mode={model.surfaceMode ? 'sfc' : 'sky'} role="region" aria-label="Day wind forecast" aria-busy={point.busy || undefined}>
       <div class="pw-rail" role="group" aria-label="Wind height">
-        {model.rungs.map(rung => (
+        {rungs.map(rung => (
           <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
             disabled={disabled} aria-pressed={rung.active} aria-label={rung.ariaLabel} title={rung.ariaLabel}
             onClick={() => { if (rung.height !== intent.windHeight) commands.setWind({ style: intent.windStyle, visible: intent.windVisible, paused: intent.windPaused, height: rung.height }); }}>
@@ -130,7 +203,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
         <div class="pw-meta" aria-hidden="true">{model.metaLabel}</div>
 
         <div class="pw-track" role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
-          aria-valuenow={model.sliderNow} aria-valuetext={model.sliderText}
+          aria-valuenow={model.sliderNow} aria-valuetext={sliderText}
           onPointerDown={event => {
             if (event.button !== 0 || scrubRef.current) return;
             scrubRef.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, locked: false, dirty: false, lastId: null };
@@ -173,6 +246,13 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
           ) : null}
 
           <div class="pw-wave-wrap" aria-hidden="true">
+            <div class="pw-cols pw-weather">
+              {model.cells.map(cell => (
+                <Col key={cell.id} cell={cell}>
+                  <WeatherIcon weather={cell.weather} night={cell.night} size={19} />
+                </Col>
+              ))}
+            </div>
             <svg class="pw-wave" viewBox={`0 0 ${model.plotWidth} ${model.plotHeight}`} preserveAspectRatio="none">
               <defs>
                 {([[hiId, model.hiStops], [loId, model.loStops]] as const).map(([id, stops]) => (
@@ -181,7 +261,6 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
                   </linearGradient>
                 ))}
               </defs>
-              {model.nightBands.map((band, i) => <rect key={i} class="pw-night-band" x={band.x} y={0} width={band.width} height={model.plotHeight} rx={2} />)}
               {model.hiSegments.map((seg, i) => <path key={`ha${i}`} d={seg.areaPath} fill={`url(#${hiId})`} fill-opacity={model.surfaceMode ? '0.18' : '0.38'} />)}
               {model.loSegments.map((seg, i) => <path key={`la${i}`} d={seg.areaPath} fill={`url(#${loId})`} fill-opacity={model.surfaceMode ? '0.46' : '0.14'} />)}
               {(model.surfaceMode ? model.hiSegments : model.loSegments).map((seg, i) => (

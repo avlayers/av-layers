@@ -23,6 +23,8 @@ disposePointWindgram(pointBody);
   and lift profile.
 - [`@av/windgram/wind-barb`](src/wind-barb.ts): shared barb geometry for map and
   route charts.
+- [`@av/windgram/sky`](src/sky.ts) sets the weather symbol thresholds for
+  the Meteogram and point card.
 - [`@av/windgram/fixtures`](src/fixtures/gallery.ts): synthetic sounding gallery
   linked from the chart key's **Examples** button.
 

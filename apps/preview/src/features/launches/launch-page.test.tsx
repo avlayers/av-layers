@@ -1484,12 +1484,8 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       const name = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
       expect(name.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
       expect(name.target).toBe('_blank');
-      const anchor = cardHost.querySelector<HTMLAnchorElement>('a.point-action[href^="/launches/"]')!;
-      expect(anchor.textContent).toBe('Launch page');
-      expect(anchor.getAttribute('aria-label')).toBe(`Launch page for ${site.name}`);
-      expect(anchor.hasAttribute('target')).toBe(false);
-      expect(anchor.href).toBe(name.href);
-      return parseLaunchRoute(anchor.pathname, anchor.search);
+      expect(cardHost.querySelectorAll('a[href^="/launches/"]')).toHaveLength(1);
+      return parseLaunchRoute(name.pathname, name.search);
     }
     function expectWind(host: HTMLElement, build: PinnedBuild) {
       const east = build === icon;

@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./fixtures": "./src/fixtures/gallery.ts",
     "./wind-barb": "./src/wind-barb.ts",
+    "./sky": "./src/sky.ts",
     "./glyphs": "./src/windgram-glyphs.ts",
     "./route-section": "./src/route-section.ts",
     "./airspace": "./src/airspace-limit.ts",

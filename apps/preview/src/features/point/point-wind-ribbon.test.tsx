@@ -6,6 +6,7 @@ import type { PointCardValues, PointSeries } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
+import { HourLoupe } from '../../shell/hour-loupe';
 import { App } from '../../shell/app';
 import { createPreviewStore } from '../../stores/app-store';
 import { PointCard } from './point-card';
@@ -39,6 +40,9 @@ function makeHourlyWorld() {
       // v < 0 = North wind (fromDeg = 0), blowing South!
       const layers: Record<string, ReturnType<typeof cell>> = {
         'wind-10m-u': cell(0),
+        'precip-rate': cell(idx === 3 ? 1 : 0),
+        'cloud-cover-total': cell(idx === 2 ? 45 : 0),
+        'storm-level': cell(idx === 4 ? 1 : 0),
         'wind-10m-v': cell(-(4 + idx)),
         'wind-gust-10m': cell(7 + idx),
         'usable-lift-agl': cell(1100),
@@ -148,6 +152,47 @@ const pointer = (target: Element, type: string, init: PointerEventInit) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true, buttons: 1, ...init }));
 
 describe('PointCard + PointWindRibbon', () => {
+  it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
+    const w = makeHourlyWorld();
+    const show = () => render(<>
+      <PointCard store={w.store} commands={w.as} ribbonMounted ribbonLoading={false} />
+      <PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />
+    </>, host);
+    show();
+    expect([...host.querySelectorAll('.pw-weather svg')].map(el => el.getAttribute('aria-label')))
+      .toEqual(['Clear', 'Clear', 'Partly cloudy', 'Rain', 'Thunderstorm', 'Clear']);
+    for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain'], [4, 'Thunderstorm']] as const) {
+      w.store.writer.point({ validMs: Date.parse(w.frames[i]!.validTime) });
+      show();
+      expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe(sky);
+      expect(host.querySelector('.pw-weather [data-selected] svg')?.getAttribute('aria-label')).toBe(sky);
+      expect(host.querySelector('.pw-track')?.getAttribute('aria-valuetext')).toContain(sky);
+    }
+    const cols = host.querySelector<HTMLElement>('.pw-grid .pw-cols')!;
+    cols.getBoundingClientRect = () => new DOMRect(0, 0, 300, 80);
+    const icon = host.querySelectorAll('.pw-weather svg')[2]!;
+    pointer(icon, 'pointerdown', { clientX: 125 });
+    pointer(icon, 'pointerup', { clientX: 125, buttons: 0 });
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f016', 'replace');
+
+    w.store.writer.point({ validMs: Date.parse('2026-07-15T18:15Z') });
+    show();
+    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Weather unavailable');
+    expect(host.querySelector('.pw-weather [data-selected]')).toBeNull();
+  });
+
+  it('holds the point time and moon in the scrub loupe outside the day ribbon', () => {
+    const w = makeHourlyWorld();
+    const series = w.store.view.point.value.series!;
+    const night = { ...series.frames[0]!, id: 'night', validTime: '2026-07-15T08:00:00.000Z' };
+    w.store.writer.point({ validMs: Date.parse(night.validTime), series: { ...series, frames: [night, ...series.frames] } });
+    act(() => render(<><div class="av-windgram-host" /><HourLoupe store={w.store} /></>, host));
+    act(() => { pointer(host.querySelector('.av-windgram-host')!, 'pointerdown', {}); });
+    expect(host.querySelector('.hour-loupe-time')?.textContent).toContain('02:00');
+    expect(host.querySelector('.hour-loupe-sky [aria-label="Clear"] path')).not.toBeNull();
+    expect(host.querySelector('.hour-loupe-sky circle')).toBeNull();
+  });
+
   it('renders Sky Strip above wave at 2.5k ft, non-interactive ellipsis header, and locks Surface Wind over Surface Gust rows', () => {
     const w = makeHourlyWorld();
     render(<PointCard store={w.store} commands={w.as} ribbonMounted={false} ribbonLoading={true} />, host);

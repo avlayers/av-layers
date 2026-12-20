@@ -302,7 +302,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
-    terserOptions: { compress: { passes: 2, inline: 1 } },
+    terserOptions: { compress: { passes: 3, inline: 1 } },
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
