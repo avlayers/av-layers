@@ -22,6 +22,30 @@ const check = (name: string, ok: boolean, detail?: string) => { checks.push({ na
 
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 const waiting = (page: Page) => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting);
+async function checkReload(page: Page, name: string, selector: string) {
+  await page.addInitScript(() => navigator.serviceWorker?.addEventListener('controllerchange', () => performance.mark('smoke:takeover')));
+  const snapshot = () => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return {
+      shell: document.body?.dataset.deploy ?? (document.body?.hasAttribute('data-updated') ? 'updated' : 'original'),
+      waiting: registration?.waiting?.state ?? null,
+      active: registration?.active?.state ?? null,
+      controller: navigator.serviceWorker.controller?.state ?? null,
+      takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime ?? null
+    };
+  });
+  const before = await snapshot();
+  try {
+    if (!before.waiting) throw new Error('No waiting worker');
+    await page.reload({ waitUntil: 'commit' });
+    await page.locator(selector).waitFor({ state: 'attached', timeout: 15_000 });
+    check(name, true);
+  } catch (cause) {
+    const after = await snapshot().catch(() => null);
+    throw new Error(`${name}: ${JSON.stringify({ selector, before, after })}`, { cause });
+  }
+}
+
 const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
 
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -237,8 +261,7 @@ try {
     await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(shell), revision(reloaded)));
   });
   for (const deadline = Date.now() + 30_000; Date.now() < deadline && !await waiting(tabPage); await tabPage.waitForTimeout(250));
-  await tabPage.reload();
-  check('a reload runs a waiting deploy', await tabPage.locator('body[data-deploy="reload"]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
+  await checkReload(tabPage, 'a reload runs a waiting deploy', 'body[data-deploy="reload"]');
   console.log(`browser tab open to first forecast: ${median(warm)} ms warm, ${median(deployed)} ms after a deploy (${deployed.map(Math.round).join(', ')} after ${warm.map(Math.round).join(', ')})`);
   await tab.close();
   await writeFile(index, shipped.index);
@@ -299,8 +322,7 @@ try {
   // The first visit installed this worker; Chrome may still hold its next update check (see the browser tab above).
   void page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); }).catch(() => {});
   for (const deadline = Date.now() + 120_000; Date.now() < deadline && !await waiting(page); await page.waitForTimeout(250));
-  await page.reload({ waitUntil: 'commit' });
-  check('one reload opens the waiting shell', await page.locator('body[data-updated]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
+  await checkReload(page, 'one reload opens the waiting shell', 'body[data-updated]');
   await presented(page);
   await page.locator('#settings-open').click();
   await page.locator('#packs-button').click();
