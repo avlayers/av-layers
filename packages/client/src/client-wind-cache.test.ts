@@ -302,6 +302,26 @@ it.each(['map', 'wind'])('releases a valid borrowed tile before the %s span’s 
   borrower.releaseAll();
 });
 
+it.each([false, true])('only retries a split fine span for surviving readers of its cache (local reader %s)', async local => {
+  const primary = new WindDataCache(), peer = new WindDataCache(), expires = later();
+  primary.shareFineWith(peer);
+  const cancel = new AbortController(), signal = new AbortController().signal, span = deferred<Response>();
+  const fetchImpl = fakeFetch(url => url.endsWith('/fine/0-1') ? span.promise : bytesResponse(new Uint8Array(bytes)));
+  const options = { fetchImpl, coalesceSpans: true };
+  const map = new WindTransport(primary, undefined, options), view = new WindTransport(primary, undefined, options);
+  const wind = new WindTransport(peer, undefined, options);
+  const wide = map.fetchChunks(root, expires, [fine(0), fine(1)], cancel.signal, decode, true);
+  const shared = wind.fetchChunks(root, expires, [fine(1)], signal, decode);
+  const other = local && view.fetchChunks(root, expires, [fine(0)], signal, decode, true);
+  cancel.abort();
+  await expect(wide).rejects.toMatchObject({ name: 'AbortError' });
+  span.resolve(new Response(null, { status: 404 }));
+  expect(await shared).toHaveLength(1);
+  if (other) expect(await other).toHaveLength(1);
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/fine/0'))).toHaveLength(local ? 1 : 0);
+  wind.releaseAll(); view.releaseAll();
+});
+
 it('cancels a detached retry without stopping the reader of the original span', async () => {
   const primary = new WindDataCache(), peer = new WindDataCache(), expires = later(), cancel = new AbortController();
   primary.shareFineWith(peer);

@@ -47,7 +47,7 @@ export class WindTransport implements WindOwner {
   foreground: boolean;
   readonly held = new Set<CachedBytes>();
   private readonly promoted = new Set<() => void>();
-  constructor(private readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
+  constructor(readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
     this.foreground = priority !== 'background';
   }
 
@@ -202,7 +202,10 @@ export class WindTransport implements WindOwner {
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);
           }
           if (used === 'unsupported-span' || used === 'retry-single') {
-            if (batch.length > 1 && first.kind === 'fine') (owner.split ??= new AbortController()).abort();
+            if (batch.length > 1 && first.kind === 'fine') {
+              (owner.split ??= new AbortController()).abort();
+              if (entries.every(entry => [...entry.owners].every(reader => reader.cache !== this.cache))) owner.controller.abort();
+            }
             for (const item of batch) {
               const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
               if (single === null && allowMissing) item.entry.missing = true;

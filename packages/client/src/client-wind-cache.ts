@@ -20,7 +20,7 @@ export class WindCapacityError extends Error {
 export type WindReadResult = number | null | 'product-unavailable' | 'unsupported-span' | 'retry-single';
 
 /** A cache entry holder; any foreground owner keeps a shared fill at foreground priority. */
-export interface WindOwner { readonly foreground: boolean }
+export interface WindOwner { readonly foreground: boolean; readonly cache: WindDataCache }
 
 export interface CachedBytes {
   readonly cache: WindDataCache;
