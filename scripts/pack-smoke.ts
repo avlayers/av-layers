@@ -73,7 +73,7 @@ const revision = (html: string) => createHash('sha256').update(html).digest('hex
 async function warmPresented(page: Page): Promise<number> {
   const times: number[] = [];
   for (let run = 0; run < 3; run++) {
-    await page.reload();
+    await page.reload({ waitUntil: 'commit' });
     await presented(page);
     times.push(await presentedAt(page));
   }
