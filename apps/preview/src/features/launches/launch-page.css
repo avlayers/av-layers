@@ -1,5 +1,8 @@
 /* The forecast page at large text or zoom (#1064), loaded with the page. */
 @layer features {
+  .launch-day-btn[data-unchecked] .launch-day-stars,
+  .launch-peak-btn[data-unchecked] { opacity: 0.58; }
+
   /* A short upright phone's dock is two rows, and the hour's summary, the dial beside its hour, comes before the controls, so the dial and its tiles open above the dock. */
   @media (max-height: 560px) and (not (orientation: landscape)) {
     .launch-dock-top { flex-wrap: nowrap; }

@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { SiteCatalog, tileKey, tilesFor } from './site-catalog';
+import { hasSiteTile, SiteCatalog, TILE_ZOOM, tileKey, tilesFor } from './site-catalog';
 import { LaunchCatalog } from './site-slug';
 import { SITE_TILES } from './site-tiles';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
+const published = readdirSync(dir).filter(file => file !== 'index.json' && !file.startsWith('slug-'))
+  .map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b);
 const section = (rows: [string, number, number][]) => ({
   name: rows.map(row => row[0]),
   lat: rows.map((row, i) => Math.round(row[1] * 1e5) - (i ? Math.round(rows[i - 1]![1] * 1e5) : 0)),
@@ -31,21 +33,27 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
 
 describe('committed site tiles', () => {
   it('match the index and keep every tile within 28 KB gzip', () => {
-    expect(readdirSync(dir).filter(file => file !== 'index.json' && !file.startsWith('slug-')).map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
-    for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(28_000);
+    expect(Array.from({ length: 4 ** TILE_ZOOM }, (_, key) => key).filter(hasSiteTile)).toEqual(published);
+    for (const key of published) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(28_000);
+  });
+
+  it('rejects keys that would truncate or wrap onto a published tile', () => {
+    expect(hasSiteTile(ALPS + 0.5)).toBe(false);
+    expect(hasSiteTile(ALPS + 2 ** 32)).toBe(false);
+    expect(hasSiteTile(ALPS - 2 ** 32)).toBe(false);
   });
 
   it('decode into the tile that names them', async () => {
     const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
     let count = 0;
-    for (const key of SITE_TILES.keys) catalog.want([key], sites => { count += sites.length; for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(key); });
+    for (const key of published) catalog.want([key], sites => { count += sites.length; for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(key); });
     await settle();
     expect(count).toBeGreaterThan(10_000);
   });
 
   it('come with a search index of every named launch and nearby towns within 280 KB gzip', async () => {
     const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
-    catalog.want(SITE_TILES.keys, () => {});
+    catalog.want(published, () => {});
     await settle();
     const named = catalog.named().length;
     await catalog.loadWorld();
@@ -63,7 +71,7 @@ describe('tilesFor', () => {
     expect(keys.length).toBeLessThanOrEqual(4);
     expect(tilesFor({ west: 0, south: 44, east: 12, north: 48 }, { lat: 46, lon: 6 }).length).toBeGreaterThan(4);
     expect(keys.length).toBeLessThanOrEqual(24);
-    for (const key of keys) expect(SITE_TILES.keys).toContain(key);
+    for (const key of keys) expect(published).toContain(key);
   });
 
   it('wraps a view across the dateline and caps a world view', () => {

@@ -15,9 +15,9 @@ const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 const siteRelease = vi.hoisted(() => ({ version: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
 vi.mock('../sites/site-tiles', async () => {
-  const actual = await vi.importActual<{ SITE_TILES: { readonly version: string; readonly keys: readonly number[] } }>('../sites/site-tiles');
+  const actual = await vi.importActual<typeof import('../sites/site-tiles')>('../sites/site-tiles');
   siteRelease.version = actual.SITE_TILES.version;
-  return { SITE_TILES: { get version() { return siteRelease.version; }, keys: actual.SITE_TILES.keys } };
+  return { ...actual, SITE_TILES: { get version() { return siteRelease.version; } } };
 });
 const INITIAL_SITE_VERSION = SITE_TILES.version;
 

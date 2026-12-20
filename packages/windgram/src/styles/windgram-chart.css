@@ -179,7 +179,6 @@
     --wg-plot: #eef3f8;
     --wg-edge: #c3ced9;
     --wg-stable: #d5deea;
-    --wg-inversion: #b3baea;
     --wg-subsidence: #64748b;
     --wg-subsidence-strong: #475569;
     --wg-sky-bkn: #94a3b899;
@@ -192,7 +191,6 @@
     --wg-plot: #0c1d2f;
     --wg-edge: #5b7088;
     --wg-stable: #16324f;
-    --wg-inversion: #414e8c;
   }
 
   [data-wg-theme="window"] {
@@ -200,7 +198,6 @@
     --wg-plot: #0f1a26;
     --wg-edge: var(--av-border, #0f1a26);
     --wg-stable: #1c2c3d;
-    --wg-inversion: #414e8c;
     --wg-pin: var(--av-wg-surface, #ffffff);
   }
 

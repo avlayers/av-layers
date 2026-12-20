@@ -1,7 +1,7 @@
 import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
+import { THEME_PICKER, type MapTheme } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
 import { Glyph } from '../../ui/glyphs';
 
@@ -44,7 +44,7 @@ export function DisplaySettingsPopover({
         <label class="launch-display-row">
           <span class="launch-display-label">Theme</span>
           <select class="launches-select" aria-label="Theme" value={theme} onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}>
-            {THEME_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+            {THEME_PICKER.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
           </select>
         </label>
         <label class="launch-display-row">

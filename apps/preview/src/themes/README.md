@@ -11,7 +11,7 @@ server palette unchanged).
   `cockpit`) to kept ones.
 - `palette.ts` derives colour ramps and legends from a record.
 
-To add a theme, add a file and one entry in `registry.ts`, then record its
-fingerprint with `UPDATE_THEME_GOLDEN=1 pnpm vitest run theme-golden`
-(regenerate only for an intended visual change). Code outside this folder reads
-record fields and `DEFAULT_THEME`.
+Launch pages use the picker labels, chrome and airspace colours. Register
+each theme in `THEME_PICKER`, its raster ramp in `LIFT` and map paint in `PAINT`.
+For visual changes, update the [fingerprints](../features/map/theme-golden.test.ts) with
+`UPDATE_THEME_GOLDEN=1 pnpm vitest run theme-golden`.

@@ -30,7 +30,7 @@ import {
 
 const release = vi.hoisted(() => ({ airspaceTag: '', siteVersion: 'site-v1' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.airspaceTag; }, AIRSPACE_MIN_ZOOM: 7 }));
-vi.mock('../sites/site-tiles', () => ({ SITE_TILES: { get version() { return release.siteVersion; }, keys: [] } }));
+vi.mock('../sites/site-tiles', () => ({ SITE_TILES: { get version() { return release.siteVersion; } } }));
 
 let db: PackStore;
 

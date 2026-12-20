@@ -14,7 +14,7 @@ both pages:
 | `reset` | `box-sizing` | `styles/index.css` |
 | `vendor` | MapLibre | `features/map/maplibre.css` |
 | `tokens` | `--av-*` values | `styles/tokens.css` |
-| `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
+| `base` | focus ring, element defaults, reduced motion | `styles/base.css`, `styles/app.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
 | `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
 | `shell` | where each view sits on screen, and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
@@ -77,7 +77,7 @@ more than the class.
   `outline-offset: var(--av-focus-inset)`; nothing else restyles the ring.
 - Motion: `base.css` stops every animation and transition under reduced
   motion; a busy control keeps a static cue.
-- Hit areas: `base.css` pads every button and summary to `--av-hit` (44 px)
+- Hit areas: `styles/app.css` pads map buttons and summaries to `--av-hit` (44 px)
   with `::before`. Where neighbours touch, a view trims the pad so they split
   the gap. Windgram hour bars, 3 px apart, keep their box. Keep `overflow`
   visible on a control's ancestors so the pad stays whole.

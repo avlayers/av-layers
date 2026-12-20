@@ -7,7 +7,7 @@
 
   /* Rows of the Layers and Settings sheets. */
   .more-row {
-    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px; padding: 0 8px; box-sizing: border-box;
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px; padding: 0 8px;
     border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
     color: var(--av-text-strong); font-size: var(--av-type-3); font-weight: 650; text-align: left; cursor: pointer;
   }
@@ -22,7 +22,6 @@
   .more-field { margin-top: 4px; border-bottom: 0; border-radius: 8px; }
   .more-field[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .more-field[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
-  .more-field-ramp { width: 56px; height: 6px; border-radius: var(--av-radius-pill); background: var(--swatch-bg); box-shadow: 0 0 0 1px var(--av-ramp-edge); }
   .more-divider { height: 1px; margin: 4px 0 0; background: var(--av-border); }
   /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
   .more-row[data-idle] { color: var(--av-text-muted); }

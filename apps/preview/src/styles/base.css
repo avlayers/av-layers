@@ -1,19 +1,6 @@
-/* Element defaults every page shares; `:where(.app)` scopes the app page at element specificity. */
 :focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
 /* deck.gl writes an inline `outline: none` on the map canvas; its ring draws inward. */
 .maplibregl-canvas:focus-visible { outline: 2px solid var(--av-focus) !important; outline-offset: var(--av-focus-inset); }
-:where(.app) button { font: 0.81rem/1 ui-sans-serif, system-ui, sans-serif; }
-:where(.app) button:disabled { opacity: var(--av-disabled); cursor: default; }
-:where(.app) table { width: 100%; border-collapse: collapse; font-size: 0.69rem; }
-:where(.app) :is(th, td) { padding: 3px 4px; border-bottom: 1px solid var(--av-border-subtle); text-align: left; white-space: nowrap; }
-:where(.app) th { color: var(--av-text-muted); font-weight: 650; }
-/* <kbd> names a key in Help and the Field's key. */
-:where(.app) kbd { font: 600 0.66rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--av-keycap-edge); border-radius: 4px; background: var(--av-keycap); color: var(--av-keycap-ink); }
-/* Every target reaches --av-hit: `::before` pads each short axis around the padding box, 1 px over for a border. A view trims it where neighbours touch; Windgram hour bars, 3 px apart, keep their box. */
-:where(.app :is(button, summary):not([class*="maplibregl"], .av-point-bar)) { position: relative; }
-:where(.app :is(button, summary):not([class*="maplibregl"], .av-point-bar))::before { content: ''; position: absolute; inset: min(0px, (100% - var(--av-hit)) / 2 - 1px); }
-/* MapLibre keeps its own attribution link colour. */
-:where(.app) a:where(:not(.maplibregl-ctrl-attrib a)) { color: var(--av-link); }
 
 @media (prefers-reduced-motion: reduce) {
   /* Important reverses layer order, so this beats every later layer. */

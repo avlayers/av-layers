@@ -3,7 +3,7 @@ import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug'
 import { SITE_TILES } from './src/features/sites/site-tiles';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
-import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
+import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -13,6 +13,9 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
+
+// The browser floor supports modern syntax and block scoping without Safari 10 workarounds.
+const terserOptions = { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } } as const;
 
 const require = createRequire(import.meta.url);
 
@@ -102,14 +105,8 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
 
 /** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
 const FIRST_FORECAST_MODULES = /\/src\/(?:shell\/app\.tsx|app\/create-preview-app\.ts)$/;
-/**
- * Map libraries in their own chunks, so their URLs change only with dependency upgrades and survive app deploys in the cache.
- * First match wins. The luma.gl chunks keep lazy the GPGPU operations its backend registry imports on demand (deck.gl
- * statically reaches only the WebGPU interleave); as manual chunks, Rollup merges no app module into them.
- */
+/** Keep map libraries cached across app deploys. */
 const VENDOR_CHUNKS: readonly (readonly [name: string, pattern: RegExp])[] = [
-  ['luma-webgpu', /\/@luma\.gl\/gpgpu\/dist\/operations\/webgpu\/(?!interleave\.js|common\/(?:dispatch|helper|row-transform)\.js)/],
-  ['luma-webgl', /\/@luma\.gl\/gpgpu\/dist\/(?:operations\/webgl\/|utils\/expression\.js)/],
   ['maplibre', /\/node_modules\/maplibre-gl\//],
   ['deck', /\/node_modules\/(?:@deck\.gl|@luma\.gl|@math\.gl|@loaders\.gl|@probe\.gl|mjolnir\.js)\//]
 ];
@@ -191,7 +188,7 @@ function serviceWorker(base: string | undefined): Plugin {
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
-          terserOptions: { compress: { passes: 3 } },
+          terserOptions,
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
@@ -247,7 +244,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     build: {
       modulePreload: { polyfill: false },
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
-      terserOptions: { compress: { passes: 3, inline: 1 } },
+      terserOptions,
       rollupOptions: { output: { assetFileNames, chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 4096 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
   });
@@ -282,6 +279,8 @@ function launchesRewrite(): Plugin {
 const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
 
 export default defineConfig(({ mode }) => ({
+  // MapLibre uses WebGL2 for both interleaved and overlaid rendering.
+  resolve: { conditions: [...defaultClientConditions, 'visgl:webgl-only'] },
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
@@ -306,7 +305,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
-    terserOptions: { compress: { passes: 3, inline: 1 } },
+    terserOptions,
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
@@ -318,6 +317,8 @@ export default defineConfig(({ mode }) => ({
         assetFileNames,
         chunkFileNames: 'assets/m-[hash].js',
         experimentalMinChunkSize: 2048,
+        // Vite preloads static dependencies from the HTML and at each dynamic import.
+        hoistTransitiveImports: false,
         onlyExplicitManualChunks: true,
         manualChunks: id => {
           const path = id.replaceAll('\\', '/');
