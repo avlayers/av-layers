@@ -76,7 +76,7 @@
 
   /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
   .sh-dock {
-    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px; box-sizing: border-box;
+    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px;
     border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
   }
   .sh-fields { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
@@ -149,7 +149,7 @@
   .sh-wind-rung[data-below] { opacity: .42; }
   .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-size: var(--av-type-1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
-    position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
+    position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; border-radius: 50%;
     border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
     transition: bottom var(--av-fast) var(--av-ease);
   }
@@ -206,7 +206,7 @@
 
   /* Place sheet: the glance, then the charts, one surface. */
   .sh-place {
-    position: relative; width: min(100%, 840px); box-sizing: border-box; padding: 0 8px 6px;
+    position: relative; width: min(100%, 840px); padding: 0 8px 6px;
     border-radius: 24px 24px 0 0; background: var(--av-surface); color: var(--av-text); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
@@ -325,7 +325,7 @@
   .sh-hover-wind, .sh-hover-field { display: inline-flex; align-items: center; gap: 6px; }
   .sh-hover-field { padding-left: 8px; border-left: 1px solid var(--av-border-inverse); }
   .sh-hover-arrow { flex: none; fill: none; stroke: var(--swatch-bg, currentColor); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  .sh-hover-wind > .tier-pill { box-sizing: border-box; min-width: 62px; text-align: center; }
+  .sh-hover-wind > .tier-pill { min-width: 62px; text-align: center; }
   .sh-hover-wind > .tier-pill + span { min-width: 30px; }
 
   /* Clock: one continuous tape under a fixed needle, the read row above it, the week below. */
@@ -338,7 +338,7 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); box-sizing: border-box; }
+  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
   .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
@@ -366,7 +366,7 @@
   .ck-ready { display: none; position: absolute; inset: 0 0 auto; height: 2px; background: var(--av-accent); opacity: .5; transform-origin: 0 0; pointer-events: none; }
   .ck[data-loading] .ck-ready { display: block; }
   .ck-track { position: absolute; left: var(--ck-needle, 50%); top: 0; height: 100%; will-change: transform; }
-  .ck-day { position: absolute; top: 0; height: 100%; box-sizing: border-box; border-left: 1px solid var(--av-border-subtle); }
+  .ck-day { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--av-border-subtle); }
   .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
   .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour's end under the ribbon, spaced by its span's scale (`--ck-hour`, set in clock.ts). */
@@ -408,7 +408,7 @@
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
   .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
-  .ck-bracket { position: absolute; top: 3px; height: 12px; box-sizing: border-box; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
+  .ck-bracket { position: absolute; top: 3px; height: 12px; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
   /* A wide screen's Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
   @media (min-width: 761px) {
     .ck { --ck-needle: 33%; display: grid; grid-template-columns: 208px minmax(0, 1fr); }
@@ -429,7 +429,7 @@
   @media (forced-colors: active) {
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
-    :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; box-sizing: border-box; }
+    :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; }
     .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
   @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }

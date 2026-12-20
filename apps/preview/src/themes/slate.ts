@@ -1,23 +1,12 @@
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { MAX_LIFT_M, type ThemeRecord } from './theme';
 
-export const slate: ThemeRecord<'slate'> = {
-  id: 'slate',
-  label: 'Dark Slate',
-  swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
+export const slateChrome = { id: 'slate', label: 'Dark Slate', darkChrome: true, basemap: { airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5' } } as const;
+
+export const slateLift = {
   remap: true,
-  darkChrome: true,
   liftMode: 'smooth',
   liftContourStepM: 0,
-  cloudStyle: 'satellite-ir',
-  isobar: { minorColor: 'rgba(186, 204, 226, 0.44)', majorColor: 'rgba(226, 238, 252, 0.84)', haloColor: 'rgba(11, 16, 24, 0.94)', textColor: '#e2e8f0', highColor: '#7dd3fc', lowColor: '#d8b4fe' },
-  cloudContours: { brokenColor: 'rgba(186, 214, 242, 0.56)', overcastColor: 'rgba(226, 240, 253, 0.88)', haloColor: 'rgba(6, 12, 22, 0.90)' },
-  rainEdge: {
-    haloCasingColor: 'rgba(4, 10, 20, 0.94)', dryHaloColor: 'rgba(4, 10, 20, 0.94)',
-    rimStrokeColor: 'rgba(224, 242, 254, 0.96)', coreStrokeColor: 'rgba(255, 255, 255, 0.99)',
-    cuffRgb: [186, 224, 248], cuffMaxAlpha: 88
-  },
-  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 78, g: 48, b: 24, a: 16 },
     { at: 300, r: 112, g: 67, b: 30, a: 56 },
@@ -28,7 +17,22 @@ export const slate: ThemeRecord<'slate'> = {
     { at: 4250, r: 247, g: 215, b: 122, a: 240 },
     { at: 5500, r: 251, g: 231, b: 158, a: 246 },
     { at: MAX_LIFT_M, r: 253, g: 240, b: 184, a: 250 }
-  ],
+  ]
+} as const;
+
+export const slate: ThemeRecord<'slate'> = {
+  ...slateChrome,
+  ...slateLift,
+  swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
+  cloudStyle: 'satellite-ir',
+  isobar: { minorColor: 'rgba(186, 204, 226, 0.44)', majorColor: 'rgba(226, 238, 252, 0.84)', haloColor: 'rgba(11, 16, 24, 0.94)', textColor: '#e2e8f0', highColor: '#7dd3fc', lowColor: '#d8b4fe' },
+  cloudContours: { brokenColor: 'rgba(186, 214, 242, 0.56)', overcastColor: 'rgba(226, 240, 253, 0.88)', haloColor: 'rgba(6, 12, 22, 0.90)' },
+  rainEdge: {
+    haloCasingColor: 'rgba(4, 10, 20, 0.94)', dryHaloColor: 'rgba(4, 10, 20, 0.94)',
+    rimStrokeColor: 'rgba(224, 242, 254, 0.96)', coreStrokeColor: 'rgba(255, 255, 255, 0.99)',
+    cuffRgb: [186, 224, 248], cuffMaxAlpha: 88
+  },
+  opacity: { lift: 0.9, field: 0.9 },
   cloudLegend: [
     { color: 'rgba(186, 214, 242, 0.30)', label: '30%' },
     { color: 'rgba(210, 228, 246, 0.52)', label: `${SKY_COVER_TIERS.broken}%` },
@@ -52,6 +56,6 @@ export const slate: ThemeRecord<'slate'> = {
     railway: 'rgba(100, 114, 132, 0.28)', waterway: '#244563',
     borderMajor: 'rgba(148, 163, 184, 0.55)', borderMinor: 'rgba(100, 116, 139, 0.36)',
     aeroText: '#7cc4fa', peakText: '#86efac', waterText: '#60a5fa', waterHalo: 'rgba(10, 16, 24, 0.92)',
-    placeText: '#e2e8f0', poiText: '#94a3b8', siteMarker: '#fbbf24', airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5', textHalo: 'rgba(10, 15, 23, 0.92)'
+    placeText: '#e2e8f0', poiText: '#94a3b8', siteMarker: '#fbbf24', ...slateChrome.basemap, textHalo: 'rgba(10, 15, 23, 0.92)'
   }
 };

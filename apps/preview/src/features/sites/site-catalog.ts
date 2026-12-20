@@ -1,5 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import { SITE_TILES } from './site-tiles';
+import { SITE_TILE_MASK, SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
 
@@ -68,7 +68,8 @@ const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|
 /** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
 export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
 const N = 2 ** TILE_ZOOM;
-const PUBLISHED = new Set<number>(SITE_TILES.keys);
+export const hasSiteTile = (key: number): boolean =>
+  Number.isInteger(key) && key >= 0 && key < N * N && (SITE_TILE_MASK[key >> 5]! & (1 << (key & 31))) !== 0;
 const RAD = Math.PI / 180;
 /** Tiles one view asks for, nearest the centre first. */
 const MAX_TILES = 24;
@@ -85,7 +86,7 @@ export function tileKey(lat: number, lon: number): number {
 }
 
 /** Published tiles covering `bounds` padded by half its size on every side, nearest `center` first. */
-export function tilesFor(bounds: { west: number; south: number; east: number; north: number }, center: GeoPoint, published: ReadonlySet<number> = PUBLISHED): number[] {
+export function tilesFor(bounds: { west: number; south: number; east: number; north: number }, center: GeoPoint, published?: ReadonlySet<number>): number[] {
   const x0 = (bounds.west + 180) / 360 * N, x1 = (bounds.east + 180) / 360 * N;
   const y0 = rowOf(bounds.north), y1 = rowOf(bounds.south), padX = (x1 - x0) / 2, padY = (y1 - y0) / 2;
   const cx = tileX(center.lon), cy = tileY(center.lat), keys = new Map<number, number>();
@@ -93,7 +94,7 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
     for (let y = Math.max(0, Math.floor(y0 - padY)); y <= Math.min(N - 1, Math.floor(y1 + padY)); y++) {
       const wrapped = ((x % N) + N) % N, key = wrapped * N + y;
       const dx = Math.min(Math.abs(wrapped - cx), N - Math.abs(wrapped - cx));
-      if (published.has(key)) keys.set(key, Math.min(keys.get(key) ?? Infinity, dx * dx + (y - cy) ** 2));
+      if (published?.has(key) ?? hasSiteTile(key)) keys.set(key, Math.min(keys.get(key) ?? Infinity, dx * dx + (y - cy) ** 2));
     }
   }
   return [...keys].sort((a, b) => a[1] - b[1]).slice(0, MAX_TILES).map(([key]) => key);
@@ -197,7 +198,7 @@ export class SiteCatalog {
 
   /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
   loadTile(key: number): Promise<readonly Site[]> {
-    if (!PUBLISHED.has(key)) return Promise.resolve([]);
+    if (!hasSiteTile(key)) return Promise.resolve([]);
     const known = this.tiles.get(key);
     if (known && typeof known === 'object' && 'name' in known) return Promise.resolve([...sitesIn(known)]);
     if (known instanceof Promise) return known;

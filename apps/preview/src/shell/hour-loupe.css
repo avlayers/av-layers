@@ -116,8 +116,4 @@
   @keyframes loupe-rise {
     from { opacity: 0; transform: translate(-50%, 6px) scale(0.96); }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .hour-loupe { animation: none; }
-    .hour-loupe[data-closing] { transition: none; opacity: 0; }
-  }
 }

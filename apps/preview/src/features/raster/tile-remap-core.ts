@@ -1,5 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { themeOption, type MapTheme } from '../../themes/registry';
+import { themeLift, type MapTheme } from '../../themes/registry';
 import { createRemapScratch, remapRgbaInPlace, type RemapScratch } from '../lift-map/palette-ramp';
 
 export interface RemapBitmapWorkspace {
@@ -29,7 +29,7 @@ function extractPixels(bitmap: ImageBitmap, canvas: OffscreenCanvas): { ctx: Off
 
 /** Whether `theme` repaints this tile; tiles of 48 bytes or fewer are empty placeholders. */
 export function needsRemap(theme: MapTheme, data: ArrayBuffer): boolean {
-  return themeOption(theme).remap && data.byteLength > 48;
+  return themeLift(theme).remap && data.byteLength > 48;
 }
 
 /** Decodes WebP bytes, remaps pixels in place inside `workspace`, and returns an `ImageBitmap`. */

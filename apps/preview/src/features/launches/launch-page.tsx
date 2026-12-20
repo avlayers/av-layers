@@ -1,4 +1,4 @@
-import '../point/point-card.css';
+import '../point/point-widgets.css';
 import '../../ui/key.css';
 import './launch-page.css';
 import {

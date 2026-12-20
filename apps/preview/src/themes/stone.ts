@@ -1,23 +1,11 @@
-import { SKY_COVER_TIERS } from '@av/contracts/layers';
-import { MAX_LIFT_M, type ThemeRecord } from './theme';
+import { DAYLIGHT, DAYLIGHT_CLOUDS, DAYLIGHT_RAIN, MAX_LIFT_M, type ThemeRecord } from './theme';
 
-export const stone: ThemeRecord<'stone'> = {
-  id: 'stone',
-  label: 'Daylight Stone',
-  swatch: 'linear-gradient(135deg, #e5dfd3 0%, #ea7b36 55%, #8e1428 100%)',
+export const stoneChrome = { id: 'stone', label: 'Daylight Stone', ...DAYLIGHT } as const;
+
+export const stoneLift = {
   remap: true,
-  darkChrome: false,
   liftMode: 'smooth',
   liftContourStepM: 0,
-  cloudStyle: 'sunlit-veil',
-  isobar: { minorColor: 'rgba(51, 65, 85, 0.56)', majorColor: 'rgba(15, 23, 42, 0.86)', haloColor: 'rgba(250, 248, 243, 0.95)', textColor: '#0f172a', highColor: '#0c4a6e', lowColor: '#581c87' },
-  cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
-  rainEdge: {
-    haloCasingColor: 'rgba(15, 23, 42, 0.64)', dryHaloColor: 'rgba(255, 255, 255, 0.98)',
-    rimStrokeColor: 'rgba(15, 23, 42, 0.88)', coreStrokeColor: 'rgba(15, 23, 42, 0.96)',
-    cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
-  },
-  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 245, g: 222, b: 174, a: 18 },
     { at: 300, r: 243, g: 206, b: 132, a: 58 },
@@ -28,12 +16,18 @@ export const stone: ThemeRecord<'stone'> = {
     { at: 4250, r: 142, g: 20, b: 40, a: 240 },
     { at: 5500, r: 98, g: 11, b: 33, a: 246 },
     { at: MAX_LIFT_M, r: 72, g: 7, b: 26, a: 250 }
-  ],
-  cloudLegend: [
-    { color: 'rgba(244, 247, 252, 0.78)', label: '30%' },
-    { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}%` },
-    { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+` }
-  ],
+  ]
+} as const;
+
+export const stone: ThemeRecord<'stone'> = {
+  ...stoneChrome,
+  ...stoneLift,
+  swatch: 'linear-gradient(135deg, #e5dfd3 0%, #ea7b36 55%, #8e1428 100%)',
+  cloudStyle: 'sunlit-veil',
+  isobar: { minorColor: 'rgba(51, 65, 85, 0.56)', majorColor: 'rgba(15, 23, 42, 0.86)', haloColor: 'rgba(250, 248, 243, 0.95)', textColor: '#0f172a', highColor: '#0c4a6e', lowColor: '#581c87' },
+  ...DAYLIGHT_CLOUDS,
+  rainEdge: DAYLIGHT_RAIN,
+  opacity: { lift: 0.9, field: 0.9 },
   rainLegend: [
     { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Precip edge' },
     { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Precip' },
@@ -52,6 +46,6 @@ export const stone: ThemeRecord<'stone'> = {
     railway: 'rgba(138, 132, 122, 0.45)', waterway: '#7fa4c2',
     borderMajor: 'rgba(82, 90, 100, 0.72)', borderMinor: 'rgba(108, 116, 126, 0.50)',
     aeroText: '#144d82', peakText: '#1f5427', waterText: '#2c689e', waterHalo: 'rgba(245, 248, 250, 0.88)',
-    placeText: '#1e2730', poiText: '#4f5964', siteMarker: '#c2410c', airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', textHalo: 'rgba(250, 248, 244, 0.90)'
+    placeText: '#1e2730', poiText: '#4f5964', siteMarker: '#c2410c', ...stoneChrome.basemap, textHalo: 'rgba(250, 248, 244, 0.90)'
   }
 };

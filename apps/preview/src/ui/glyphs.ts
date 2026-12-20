@@ -142,7 +142,6 @@ const GLYPHS = {
     circle('10.5', '13', '1.8', { fill: 'currentColor', stroke: 'none' }),
     path('m18.5 2.4.95 2.35L21.8 5.7l-2.35.95-.95 2.35-.95-2.35L15.2 5.7l2.35-.95Z', { fill: 'currentColor', stroke: 'none' })),
   model: glyph('0 0 32 32', {}, path('M2 24 11 8l5 8 5-12 9 20M2 29h28')),
-  moon: glyph('0 0 16 16', {}, path('M9.6 1.6a6.2 6.2 0 1 0 4.6 10.6A6.8 6.8 0 1 1 9.6 1.6z', { fill: '#f6f1e4' })),
   // The touch reticle: ring, north tick and a downwind arrow drawn twice, a dark edge under the barb colour.
   reticle: glyph('0 0 44 44', {}, circle('22', '22', '17'), path('M22 3v6', { class: 'reticle-north' }), {
     tag: 'g', attrs: { class: 'reticle-arrow' },

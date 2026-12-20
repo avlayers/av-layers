@@ -31,7 +31,6 @@
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
-  --av-ramp-edge: transparent;
   --av-focus: #2563eb;
   --av-highlight: #2563eb;
   --av-ink: #16324f;
@@ -138,7 +137,6 @@
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;
-  --av-ramp-edge: #0f172a;
   --av-focus: #60a5fa;
   --av-highlight: #f59e0b;
   --av-marker: #fbbf24;

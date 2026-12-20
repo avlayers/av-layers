@@ -2,7 +2,7 @@ import { LIFT_COLORS, LIFT_EDGES, PALETTES, paletteInterpolation, paletteValueLu
 import { compilePaletteColor, samplePaletteValueInto, type PaletteColorTable } from '@av/contracts/palette-color';
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { sampleStops } from '../../themes/palette';
-import { themeOption, type MapTheme } from '../../themes/registry';
+import { themeLift, type MapTheme } from '../../themes/registry';
 
 export const STOP_RAMP_SIZE = 1_024;
 export const MAX_LIFT_VAL = 6_700;
@@ -25,7 +25,7 @@ export function rampLutFor(theme: MapTheme): Uint8Array {
   let ramp = rampCache.get(theme);
   if (ramp) return ramp;
   ramp = new Uint8Array(STOP_RAMP_SIZE * 4);
-  const option = themeOption(theme), published = !option.remap ? compiledPalette() : null;
+  const option = themeLift(theme), published = !option.remap ? compiledPalette() : null;
   for (let i = 0; i < STOP_RAMP_SIZE; i++) {
     const val = (i / (STOP_RAMP_SIZE - 1)) * MAX_LIFT_VAL;
     if (published) samplePaletteValueInto(published, val, ramp, i * 4);
@@ -78,13 +78,13 @@ export function remapRgbaInPlace(
   maskPixels?: Uint8ClampedArray | null,
   scratchArg?: RemapScratch
 ): void {
-  if (!themeOption(theme).remap) return;
+  const opt = themeLift(theme);
+  if (!opt.remap) return;
   const count = width * height;
   if (count <= 0) return;
   const scratch = scratchArg ?? (defaultScratch ??= createRemapScratch(count));
   ensureScratchCapacity(scratch, count);
 
-  const opt = themeOption(theme);
   const lut = liftDecodeLut ??= paletteValueLut(LIFT_COLORS, LIFT_EDGES, 300);
   const ramp = rampLutFor(theme);
   const invMax = (STOP_RAMP_SIZE - 1) / MAX_LIFT_VAL;

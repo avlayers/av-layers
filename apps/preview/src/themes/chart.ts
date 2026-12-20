@@ -1,23 +1,11 @@
-import { SKY_COVER_TIERS } from '@av/contracts/layers';
-import { MAX_LIFT_M, type ThemeRecord } from './theme';
+import { DAYLIGHT, DAYLIGHT_CLOUDS, DAYLIGHT_RAIN, MAX_LIFT_M, type ThemeRecord } from './theme';
 
-export const chart: ThemeRecord<'chart'> = {
-  id: 'chart',
-  label: 'Chart-Crisp Topo',
-  swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
+export const chartChrome = { id: 'chart', label: 'Chart-Crisp Topo', ...DAYLIGHT } as const;
+
+export const chartLift = {
   remap: true,
-  darkChrome: false,
   liftMode: 'stepped-contour',
   liftContourStepM: 500,
-  cloudStyle: 'nephanalysis',
-  isobar: { minorColor: 'rgba(15, 76, 92, 0.56)', majorColor: 'rgba(11, 56, 68, 0.88)', haloColor: 'rgba(250, 247, 240, 0.96)', textColor: '#0b3844', highColor: '#0c4a6e', lowColor: '#581c87' },
-  cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
-  rainEdge: {
-    haloCasingColor: 'rgba(15, 23, 42, 0.64)', dryHaloColor: 'rgba(255, 255, 255, 0.98)',
-    rimStrokeColor: 'rgba(15, 23, 42, 0.88)', coreStrokeColor: 'rgba(15, 23, 42, 0.96)',
-    cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
-  },
-  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 248, g: 231, b: 180, a: 34 },
     { at: 500, r: 244, g: 199, b: 112, a: 108 },
@@ -27,12 +15,18 @@ export const chart: ThemeRecord<'chart'> = {
     { at: 4000, r: 150, g: 28, b: 42, a: 230 },
     { at: 5400, r: 106, g: 18, b: 45, a: 242 },
     { at: MAX_LIFT_M, r: 78, g: 12, b: 38, a: 248 }
-  ],
-  cloudLegend: [
-    { color: 'rgba(244, 247, 252, 0.78)', label: '30%' },
-    { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}%` },
-    { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+` }
-  ],
+  ]
+} as const;
+
+export const chart: ThemeRecord<'chart'> = {
+  ...chartChrome,
+  ...chartLift,
+  swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
+  cloudStyle: 'nephanalysis',
+  isobar: { minorColor: 'rgba(15, 76, 92, 0.56)', majorColor: 'rgba(11, 56, 68, 0.88)', haloColor: 'rgba(250, 247, 240, 0.96)', textColor: '#0b3844', highColor: '#0c4a6e', lowColor: '#581c87' },
+  ...DAYLIGHT_CLOUDS,
+  rainEdge: DAYLIGHT_RAIN,
+  opacity: { lift: 0.9, field: 0.9 },
   rainLegend: [
     { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Precip edge' },
     { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Precip' },
@@ -51,6 +45,6 @@ export const chart: ThemeRecord<'chart'> = {
     railway: 'rgba(124, 114, 100, 0.50)', waterway: '#699bc2',
     borderMajor: 'rgba(92, 76, 108, 0.76)', borderMinor: 'rgba(116, 102, 128, 0.52)',
     aeroText: '#134074', peakText: '#1b4332', waterText: '#1d6396', waterHalo: 'rgba(250, 248, 242, 0.90)',
-    placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', textHalo: 'rgba(253, 251, 246, 0.92)'
+    placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', ...chartChrome.basemap, textHalo: 'rgba(253, 251, 246, 0.92)'
   }
 };

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { compositeBasemapStyle } from './basemap';
 import { themeLiftLegendColors } from '../../themes/palette';
-import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
+import { MAP_THEMES, themeChrome, themeLift, themeOption, type MapTheme } from '../../themes/registry';
 import { remapRgbaInPlace } from '../lift-map/palette-ramp';
 
 /**
@@ -47,6 +47,11 @@ function fingerprint(theme: MapTheme): unknown {
 }
 
 describe('theme golden', () => {
+  it.each(MAP_THEMES)('keeps the launch and raster colours aligned with %s', theme => {
+    expect(themeOption(theme)).toMatchObject(themeChrome(theme));
+    expect(themeOption(theme)).toMatchObject(themeLift(theme));
+  });
+
   it('keeps every kept theme rendering identical', () => {
     const actual = Object.fromEntries(MAP_THEMES.map(theme => [theme, fingerprint(theme)]));
     if (process.env.UPDATE_THEME_GOLDEN === '1') writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
