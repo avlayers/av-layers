@@ -42,7 +42,7 @@ export interface MatchupBuildInput {
 
 const VERIFICATION_LAYERS = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'sfc-temp-c', 'sfc-dewpoint-c'] as const;
 
-export type MatchupMode = 'evaluation' | 'retrospective';
+type MatchupMode = 'evaluation' | 'retrospective';
 
 interface MatchupResult {
   readonly mode: MatchupMode;
@@ -165,12 +165,7 @@ function classifyGustComparability(
   return { comparable: true, reason: null };
 }
 
-/**
- * Joins a vetted station epoch and its observations (at `truthCutoffUtc`) to the as-issued forecast confirmed by
- * `decisionUtc`. Defaults to `mode: 'evaluation'`, requiring `decisionMs <= validMs`, `confirmedMs <= decisionMs`,
- * and `validMs - confirmedMs >= minLeadMs`; pass `mode: 'retrospective'` to inspect post-valid decisions.
- */
-export function joinAsIssuedStationForecast(options: {
+export interface MatchupInput {
   decisionUtc: string;
   validUtc: string;
   truthCutoffUtc: string;
@@ -179,11 +174,31 @@ export function joinAsIssuedStationForecast(options: {
   observations: readonly ObservationRecord[];
   segments: readonly LedgerSegment[];
   confirmations: readonly ActivationConfirmation[];
-  builds: ReadonlyMap<string, MatchupBuildInput>;
   timeToleranceMs?: number;
   mode?: MatchupMode;
   minLeadMs?: number;
-}): MatchupResult {
+}
+
+type BuildMap = ReadonlyMap<string, MatchupBuildInput>;
+interface StationForecast {
+  descriptors: ForecastDescriptorsSnapshot;
+  row?: PointSampleRow;
+  omitted?: boolean;
+}
+
+type BuildReader = (
+  active: Extract<ReturnType<typeof resolveAsOf>, { status: 'confirmed' }>,
+  matches: (row: PointSampleRow) => boolean
+) => Promise<StationForecast | undefined>;
+
+/**
+ * Joins a vetted station epoch and its observations (at `truthCutoffUtc`) to the as-issued forecast confirmed by
+ * `decisionUtc`. Defaults to `mode: 'evaluation'`, requiring `decisionMs <= validMs`, `confirmedMs <= decisionMs`,
+ * and `validMs - confirmedMs >= minLeadMs`; pass `mode: 'retrospective'` to inspect post-valid decisions.
+ */
+export function joinAsIssuedStationForecast(options: MatchupInput & { builds: BuildMap }): MatchupResult;
+export function joinAsIssuedStationForecast(options: MatchupInput & { builds: BuildReader }): MatchupResult | Promise<MatchupResult>;
+export function joinAsIssuedStationForecast(options: MatchupInput & { builds: BuildMap | BuildReader }): MatchupResult | Promise<MatchupResult> {
   const { decisionUtc, validUtc, truthCutoffUtc, epoch, stationEpoch, observations, segments, confirmations, builds } = options;
   const mode: MatchupMode = options.mode ?? 'evaluation';
   const minLeadMs = options.minLeadMs ?? 0;
@@ -256,66 +271,51 @@ export function joinAsIssuedStationForecast(options: {
   }
 
   const effectiveLeadMs = validMs - confirmedMs;
-  const build = builds.get(active.buildId);
-  if (mode === 'evaluation' && effectiveLeadMs < minLeadMs) {
-    return { ...base, status: 'forecast-insufficient-lead', buildId: active.buildId, cycle: build?.descriptors.cycle ?? null, forcingCycle: build?.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-insufficient-lead' };
-  }
+  const matches = (row: PointSampleRow) => row.coordId === stationEpoch.coordId && Date.parse(row.validTime) === validMs;
+  const join = (build: StationForecast | undefined): MatchupResult => {
+    const forecastInfo = {
+      ...base, buildId: active.buildId, cycle: build?.descriptors.cycle ?? null,
+      forcingCycle: build?.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs
+    };
+    const absent = (status: MatchupResult['status']): MatchupResult => ({
+      ...forecastInfo, status, forecast: null, gustComparable: false, gustExclusionReason: status
+    });
+    if (mode === 'evaluation' && effectiveLeadMs < minLeadMs) return absent('forecast-insufficient-lead');
+    if (!build) return absent('forecast-unarchived');
 
-  if (!build) {
-    return { ...base, status: 'forecast-unarchived', buildId: active.buildId, cycle: null, forcingCycle: null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unarchived' };
-  }
-  const hasFrameInManifest = build.descriptors.frames
-    ? build.descriptors.frames.some(f => Date.parse(f.validTime) === validMs)
-    : undefined;
-  const row = build.rows.find(r => r.coordId === stationEpoch.coordId && Date.parse(r.validTime) === validMs);
-  if (!row) {
-    let missingStatus: 'forecast-missing-lead' | 'outside-domain' | 'forecast-unarchived';
-    if (hasFrameInManifest === false || hasFrameInManifest === undefined) {
-      missingStatus = 'forecast-missing-lead';
-    } else if (
-      build.omitUncoveredPoints === true
-      && build.rosterCoordIds !== undefined
-      && build.rosterCoordIds.has(stationEpoch.coordId)
-    ) {
-      missingStatus = 'outside-domain';
-    } else {
-      missingStatus = 'forecast-unarchived';
+    const { row, descriptors } = build;
+    if (!row) {
+      if (!descriptors.frames?.some(f => Date.parse(f.validTime) === validMs)) return absent('forecast-missing-lead');
+      return absent(build.omitted ? 'outside-domain' : 'forecast-unarchived');
     }
-    return { ...base, status: missingStatus, buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: missingStatus };
-  }
-  const evalStates = VERIFICATION_LAYERS.map(l => row.states[l]).filter((s): s is number => s !== undefined);
-  const statesToCheck = evalStates.length > 0 ? evalStates : Object.values(row.states);
-  if (statesToCheck.length > 0 && statesToCheck.every(s => decodeLayerState(s).status === STATUS_OUTSIDE)) {
-    return { ...base, status: 'outside-domain', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'outside-domain' };
-  }
+    const evalStates = VERIFICATION_LAYERS.map(l => row.states[l]).filter((s): s is number => s !== undefined);
+    const statesToCheck = evalStates.length > 0 ? evalStates : Object.values(row.states);
+    if (statesToCheck.length > 0 && statesToCheck.every(s => decodeLayerState(s).status === STATUS_OUTSIDE)) {
+      return absent('outside-domain');
+    }
 
-  const forecast = {
-    wind10mU: validValue(row, 'wind-10m-u'),
-    wind10mV: validValue(row, 'wind-10m-v'),
-    windGust10m: validValue(row, 'wind-gust-10m'),
-    sfcTempC: validValue(row, 'sfc-temp-c'),
-    sfcDewpointC: validValue(row, 'sfc-dewpoint-c')
+    const forecast = {
+      wind10mU: validValue(row, 'wind-10m-u'),
+      wind10mV: validValue(row, 'wind-10m-v'),
+      windGust10m: validValue(row, 'wind-gust-10m'),
+      sfcTempC: validValue(row, 'sfc-temp-c'),
+      sfcDewpointC: validValue(row, 'sfc-dewpoint-c')
+    };
+    if (!obsOut) {
+      return { ...forecastInfo, status: 'sensor-silent', forecast, gustComparable: false, gustExclusionReason: 'sensor-silent' };
+    }
+    const gustWindow = obs?.gustWindowSeconds ?? stationEpoch.gustWindowSeconds;
+    const gustCheck = forecast.windGust10m === null
+      ? { comparable: false, reason: 'missing-forecast-gust' }
+      : classifyGustComparability(descriptors.descriptors.layers['wind-gust-10m'], obsOut.gustMps, gustWindow);
+    return { ...forecastInfo, status: 'matched', forecast, gustComparable: gustCheck.comparable, gustExclusionReason: gustCheck.reason };
   };
 
-  if (!obsOut) {
-    return { ...base, status: 'sensor-silent', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast, gustComparable: false, gustExclusionReason: 'sensor-silent' };
-  }
-
-  const gustWindow = obs?.gustWindowSeconds ?? stationEpoch.gustWindowSeconds;
-  const gustCheck = forecast.windGust10m === null
-    ? { comparable: false, reason: 'missing-forecast-gust' }
-    : classifyGustComparability(build.descriptors.descriptors.layers['wind-gust-10m'], obsOut.gustMps, gustWindow);
-
-  return {
-    ...base,
-    status: 'matched',
-    buildId: active.buildId,
-    cycle: build.descriptors.cycle,
-    forcingCycle: build.descriptors.forcingCycle ?? null,
-    confirmedAt: active.confirmedAt,
-    effectiveLeadMs,
-    forecast,
-    gustComparable: gustCheck.comparable,
-    gustExclusionReason: gustCheck.reason
-  };
+  if (typeof builds === 'function') return builds(active, matches).then(join);
+  const build = builds.get(active.buildId);
+  return join(build && {
+    descriptors: build.descriptors,
+    row: build.rows.find(matches),
+    omitted: build.omitUncoveredPoints === true && build.rosterCoordIds?.has(stationEpoch.coordId)
+  });
 }

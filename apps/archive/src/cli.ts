@@ -5,12 +5,12 @@ import { activationConfirmationSchema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOK
 import { MODEL_IDS, type Environment } from '@av/contracts/models';
 import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle, type RunArchiveCycleSummary } from './cycle.js';
-import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGenerationManifest, readGenerationPoints } from './extract.js';
+import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGenerationManifest, forEachGenerationPointsPart, type PointSampleRow } from './extract.js';
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
 import { runIfsGustCoeffSweep, type GustStudySample } from './gust-study.js';
 import { loadLaunchCoordinates } from './launches.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
-import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupBuildInput, type MatchupMode, type ObservationRecord } from './matchup.js';
+import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupInput } from './matchup.js';
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import {
@@ -18,8 +18,7 @@ import {
   compileRightsClearedRoster,
   loadLatestStationRoster,
   uploadPublicDomainStationRoster,
-  type StationEpochInput,
-  type StationEpochMapping
+  type StationEpochInput
 } from './roster.js';
 import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
 import { archiveStationObservations, readArchivedObservations, type RawStationObservation, type StationObsFetchSource } from './station-obs.js';
@@ -180,6 +179,41 @@ function assertAllowedFlags(args: readonly string[], allowed: ReadonlySet<string
     }
     i++; // Advance past verified flag value token.
   }
+}
+
+async function readStationForecast(
+  archiveStore: ArchiveReadStore,
+  key: string,
+  coordId: string,
+  matches: (row: PointSampleRow) => boolean
+) {
+  const manObj = await archiveStore.get(key, undefined, MAX_MANIFEST_BYTES);
+  if (!manObj) throw new Error(`Missing build archive manifest: ${key}`);
+  const genMan = parseArchiveGenerationManifest(manObj.bytes);
+  const expectedPrefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}/`;
+  if (key !== `${expectedPrefix}manifest.json`) {
+    throw new Error(`Build archive manifest key outside generation prefix: ${key}`);
+  }
+  if (genMan.files.descriptors.key !== `${expectedPrefix}descriptors.json`) {
+    throw new Error(`Descriptors key outside generation prefix: ${genMan.files.descriptors.key}`);
+  }
+  const descObj = await archiveStore.get(genMan.files.descriptors.key, undefined, MAX_MANIFEST_BYTES);
+  if (!descObj || descObj.bytes.byteLength !== genMan.files.descriptors.bytes || sha256Hex(descObj.bytes) !== genMan.files.descriptors.sha256) {
+    throw new Error(`Descriptors missing or corrupt: ${genMan.files.descriptors.key}`);
+  }
+  const descriptors = parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as ForecastDescriptorsSnapshot;
+  if (descriptors.model !== genMan.model || descriptors.buildId !== genMan.buildId) {
+    throw new Error(`Descriptors identity mismatch: ${genMan.files.descriptors.key}`);
+  }
+  let row: PointSampleRow | undefined;
+  await forEachGenerationPointsPart(archiveStore, genMan, rows => {
+    row ??= rows.find(matches);
+  });
+  if (genMan.omitUncoveredPoints) {
+    const snap = await readArchivedRosterCoordinates(archiveStore, genMan.environment, genMan.rosterHash);
+    return { descriptors, row, omitted: !row && snap.coordinates.some(c => c.coordId === coordId) };
+  }
+  return { descriptors, row };
 }
 
 function formatArchiveStepSummary(summary: RunArchiveCycleSummary): string {
@@ -509,46 +543,20 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     const records = await readArchivedObservations(archiveStore, flagValue(args, 'env') as Environment, dates, { truthCutoffUtc });
     console.log(JSON.stringify(records, null, 2));
   } else if (command === 'matchup') {
-    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as {
-      decisionUtc: string; validUtc: string; truthCutoffUtc: string; epoch: number;
-      stationEpoch: StationEpochMapping; observations: ObservationRecord[];
-      segments: LedgerSegment[]; confirmations: ActivationConfirmation[];
+    const input = JSON.parse(await readFile(flagValue(args, 'input'), 'utf8')) as MatchupInput & {
       buildManifestKeys?: readonly string[];
-      timeToleranceMs?: number;
-      mode?: MatchupMode;
-      minLeadMs?: number;
     };
-    const builds = new Map<string, MatchupBuildInput>();
-    for (const key of input.buildManifestKeys ?? []) {
-      const manObj = await archiveStore.get(key, undefined, MAX_MANIFEST_BYTES);
-      if (!manObj) throw new Error(`Missing build archive manifest: ${key}`);
-      const genMan = parseArchiveGenerationManifest(manObj.bytes);
-      const expectedPrefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}/`;
-      if (key !== `${expectedPrefix}manifest.json`) {
-        throw new Error(`Build archive manifest key outside generation prefix: ${key}`);
+    const result = await joinAsIssuedStationForecast({
+      ...input,
+      builds: async (active, matches) => {
+        const segment = input.segments.findLast(s => s.epoch === active.epoch && s.entries.some(e => e.seq === active.seq))!;
+        const prefix = `runs/${segment.environment}/${segment.model}/${active.buildId}/`;
+        // As with the build map, the last supplied generation for this build wins.
+        const key = input.buildManifestKeys?.findLast(k => k.startsWith(prefix));
+        if (!key) return undefined;
+        return readStationForecast(archiveStore, key, input.stationEpoch.coordId, matches);
       }
-      if (genMan.files.descriptors.key !== `${expectedPrefix}descriptors.json`) {
-        throw new Error(`Descriptors key outside generation prefix: ${genMan.files.descriptors.key}`);
-      }
-      const descObj = await archiveStore.get(genMan.files.descriptors.key, undefined, MAX_MANIFEST_BYTES);
-      if (!descObj || descObj.bytes.byteLength !== genMan.files.descriptors.bytes || sha256Hex(descObj.bytes) !== genMan.files.descriptors.sha256) {
-        throw new Error(`Descriptors missing or corrupt: ${genMan.files.descriptors.key}`);
-      }
-      const rows = await readGenerationPoints(archiveStore, genMan);
-      const omitUncoveredPoints = Boolean(genMan.omitUncoveredPoints);
-      let rosterCoordIds: ReadonlySet<string> | undefined;
-      if (omitUncoveredPoints) {
-        const snap = await readArchivedRosterCoordinates(archiveStore, genMan.environment, genMan.rosterHash);
-        rosterCoordIds = new Set(snap.coordinates.map(c => c.coordId));
-      }
-      builds.set(genMan.buildId, {
-        descriptors: parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as ForecastDescriptorsSnapshot,
-        rows,
-        omitUncoveredPoints,
-        ...(rosterCoordIds ? { rosterCoordIds } : {})
-      });
-    }
-    const result = joinAsIssuedStationForecast({ ...input, builds });
+    });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'archive-grid') {
     const liveStore = openReadStore(flagValue(args, 'live'));

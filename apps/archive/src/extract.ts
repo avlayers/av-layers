@@ -650,7 +650,7 @@ export async function forEachGenerationPointsPart(
   }
 }
 
-/** Verify and read all point parts for bounded-size generations; use `forEachGenerationPointsPart` for million-row streams. */
+/** @internal Read bounded generations for extraction checks. */
 export async function readGenerationPoints(
   archiveStore: ArchiveReadStore,
   genMan: ArchiveGenerationManifest,

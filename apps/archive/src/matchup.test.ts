@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
+import { describe, expect, it, vi } from 'vitest';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
+import { main } from './cli.js';
 import { encodeLayerState, type PointSampleRow } from './extract.js';
 import type { LedgerSegment } from './ledger.js';
-import { joinAsIssuedStationForecast, type ObservationRecord } from './matchup.js';
+import { joinAsIssuedStationForecast, type MatchupBuildInput, type ObservationRecord } from './matchup.js';
 import { compileRightsClearedRoster } from './roster.js';
+import { sha256Hex } from './storage.js';
 
 const BUILD_WRF = '20261214T060000Z-11111111-1111-1111-1111-111111111111';
 
@@ -39,7 +45,7 @@ describe('as-issued station-epoch verification matchup', () => {
     }
   }];
 
-  const builds = new Map([[BUILD_WRF, {
+  const builds = new Map<string, MatchupBuildInput>([[BUILD_WRF, {
     descriptors: {
       model: 'wrf-va-1km', buildId: BUILD_WRF, cycle: '2026-12-14T06:00:00.000Z', forcingCycle: '2026-12-14T00:00:00.000Z',
       descriptors: { layers: { 'wind-gust-10m': { timeSupport: 'valid-time', definition: 'WRF instantaneous turbulent gust' } } }
@@ -60,6 +66,87 @@ describe('as-issued station-epoch verification matchup', () => {
       windUMps: 3.9, windVMps: -1.2, gustMps: 8.9, gustWindowSeconds: 600, tempC: 14.0, dewpointC: 5.0
     }
   ];
+
+  it.each([
+    ['gfs', 1_375_920],
+    ['icon-eu', 752_112],
+    ['wrf-va-1km', 4]
+  ] as const)('streams %s from %i rows with the same result as a small join', async (model, rowCount) => {
+    const root = await mkdtemp(join(tmpdir(), 'archive-matchup-'));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const generationHash = 'a'.repeat(64);
+      const prefix = `runs/production/${model}/${BUILD_WRF}/${generationHash}/`;
+      await mkdir(join(root, prefix), { recursive: true });
+      const put = async (file: string, data: Buffer) => {
+        const key = prefix + file;
+        await writeFile(join(root, key), data);
+        return { key, sha256: sha256Hex(data), bytes: data.length };
+      };
+      const descriptors = {
+        ...builds.get(BUILD_WRF)!.descriptors, model,
+        frames: [{ id: 'f006', validTime: rows[0]!.validTime }, { id: 'f007', validTime: '2026-12-14T13:00:00Z' }]
+      };
+      const desc = await put('descriptors.json', Buffer.from(JSON.stringify(descriptors)));
+      const other = { ...rows[0]!, coordId: 'other', values: {}, states: {} };
+      const wrongTime = { ...other, coordId: stationEpoch.coordId, validTime: descriptors.cycle };
+      const points = await put('points.json.zst', zstdCompressSync(JSON.stringify([wrongTime, other])));
+      const additionalPoints: (typeof points)[] = [];
+      const partSize = 16_000;
+      const filler = (count: number) => zstdCompressSync(JSON.stringify(Array(count).fill(other)));
+      const full = rowCount > partSize ? filler(partSize) : undefined;
+      const addPart = async (data: Buffer) => {
+        const index = String(additionalPoints.length + 1).padStart(4, '0');
+        additionalPoints.push(await put(`points-part-${index}.json.zst`, data));
+      };
+      for (let left = rowCount - 4; left > 0; left -= partSize) {
+        await addPart(full && left >= partSize ? full : filler(left));
+      }
+      await addPart(zstdCompressSync(JSON.stringify(rows)));
+      await addPart(filler(1));
+      const rosterDir = join(root, 'rosters/v1/production/coords');
+      await mkdir(rosterDir, { recursive: true });
+      await writeFile(join(rosterDir, roster.rosterHash + '.json.zst'), zstdCompressSync(JSON.stringify({
+        version: 1, rosterHash: roster.rosterHash, coordinateCount: roster.coords.length, coordinates: roster.coords
+      })));
+      const manifest = await put('manifest.json', Buffer.from(JSON.stringify({
+        version: 1, environment: 'production', model, buildId: BUILD_WRF, generationHash,
+        sourceManifestSha256: 'b'.repeat(64), sourceCreatedAt: descriptors.cycle, rosterHash: roster.rosterHash, omitUncoveredPoints: true,
+        schemaVersion: '1', extractorVersion: '1', rowCount, pointCount: rowCount / 2, frameCount: 2,
+        inputIntegrity: 'object-sha256', surfaces: [], files: { points, additionalPoints, descriptors: desc }
+      })));
+      const input = {
+        decisionUtc: '2026-12-14T08:00:00Z', validUtc: '2026-12-14T12:00:00Z', truthCutoffUtc: '2026-12-14T12:15:00Z',
+        epoch: 1, stationEpoch, observations, segments: [{ ...segments[0]!, model }], confirmations: [{ ...confirmations[0]!, model }]
+      };
+      const path = join(root, 'input.json');
+      const buildManifestKeys = [
+        manifest.key.replace(generationHash, 'b'.repeat(64)), manifest.key,
+        manifest.key.replace(BUILD_WRF, 'unrelated'), manifest.key.replace('production', 'staging')
+      ];
+      const run = async (overrides = {}) => {
+        await writeFile(path, JSON.stringify({ ...input, buildManifestKeys, ...overrides }));
+        await main(['matchup', '--archive', root, '--input', path]);
+        return JSON.parse(log.mock.lastCall![0]);
+      };
+      const small = new Map([[BUILD_WRF, { descriptors, rows }]]);
+      expect(await run()).toEqual(joinAsIssuedStationForecast({ ...input, builds: small }));
+      if (rowCount === 4) {
+        const missing = { validUtc: descriptors.frames[1]!.validTime, truthCutoffUtc: '2026-12-14T14:00:00Z' };
+        expect((await run(missing)).status).toBe('outside-domain');
+        expect((await run({ ...missing, stationEpoch: { ...stationEpoch, coordId: 'new' } })).status).toBe('forecast-unarchived');
+        const minLeadMs = 16_080_001;
+        expect(await run({ minLeadMs })).toEqual(joinAsIssuedStationForecast({ ...input, minLeadMs, builds: small }));
+        const tail = additionalPoints.at(-1)!;
+        await writeFile(join(root, tail.key), Buffer.alloc(tail.bytes));
+        await expect(run()).rejects.toThrow('Points missing or corrupt');
+        expect((await run({ confirmations: [] })).status).toBe('forecast-unconfirmed');
+      }
+    } finally {
+      log.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   it('joins confirmed forecast with observation vintage cutoff, forcingCycle, and compatible gust window', () => {
     // At truthCutoff 12:15Z, only revision 1 is visible
