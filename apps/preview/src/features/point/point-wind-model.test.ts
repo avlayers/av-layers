@@ -328,6 +328,32 @@ describe('day-wind ribbon model', () => {
     expect(loadingModel.cells[2]!.skyText).toBe('27');
   });
 
+  it('updates MSL masking, rungs and site AGL when the displayed terrain changes', () => {
+    const build = hourlyBuild([13]);
+    const first = build.manifest.frames[0]!;
+    const frame = makeFrame(first.id, first.validTime, {
+      modelTerrainM: 1200, fineTerrainM: 1254, levels: [
+        { heightM: 1500, uWindMps: 0, vWindMps: -5 },
+        { heightM: 2004, uWindMps: 0, vWindMps: -6 },
+        { heightM: 2450, uWindMps: 0, vWindMps: 11 }
+      ]
+    });
+    const series = { layers: [], frames: [frame], siteTerrain: terrainOf(1254) };
+    const ribbon = (reference: 'agl' | 'msl', elevationM?: number) => buildPointWindRibbonSeries({
+      build, series, reference, elevationM, site: { wind: 2 }, windHeight: reference === 'msl' ? 1500 : 750,
+      dayKey: '2026-07-15', timeZone: 'UTC', units: 'metric'
+    })!;
+    expect(ribbon('msl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(ribbon('agl').cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 6, skyHazard: false });
+    const higher = ribbon('msl', 1700);
+    expect(higher.groundM).toBe(1700);
+    expect(higher.cells[0]).toMatchObject({ skyStatus: 'below-terrain', skyMps: null });
+    expect(buildWindRungs(1500, 'msl', 'metric', higher.groundM).find(r => r.active)?.belowTerrain).toBe(true);
+    expect(ribbon('agl', 1700).cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 11, skyHazard: true });
+    expect(ribbon('msl', 1254).cells[0]).toMatchObject({ skyStatus: 'valid', skyMps: 5 });
+    expect(series.siteTerrain.elevationM).toBe(1254);
+  });
+
   it('handles protruding peaks, deep valleys (MSL and TOL), below-terrain MSL rungs, and mixed gust windows', () => {
     const build = hourlyBuild();
     build.manifest.descriptors.layers['wind-gust-10m'].timeSupport = 'interval-maximum';
