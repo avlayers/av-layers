@@ -1101,6 +1101,30 @@ it('prepares only the intended preview chunks, leaving the current group and its
   expect(f.warms[1]!.signal.aborted).toBe(true);
 });
 
+it('retires a stalled warmup when detail follows a finished preview', async () => {
+  const f = fixture({}, true), frame = frames[0]!, stalled = deferred();
+  await f.start();
+  f.source.warm.mockImplementationOnce(() => stalled.promise);
+  f.overlay.prepare('thermal-velocity', frame);
+  const { signal } = f.source.warm.mock.calls[0]![0];
+  f.overlay.select(build, 'thermal-velocity', frame);
+  f.coarse.at(-1)!.resolve(field(frame)); await f.settle(); await f.draw();
+  expect(f.state().quality).toBe('overview');
+  f.of(frame).resolve(field(frame)); await f.settle(); await f.draw();
+  expect(f.state().quality).toBe('detail');
+  expect(signal.aborted).toBe(true);
+  stalled.resolve();
+});
+
+it('skips Field intent for a device build while online', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  build.fromDevice = true;
+  const f = fixture();
+  await f.start();
+  f.overlay.prepare('star-rating', frames[0]!);
+  expect(f.warms).toEqual([]);
+});
+
 it('cancels an abandoned preview even after an earlier warmup settles late', async () => {
   const f = fixture(), frame = frames[0]!;
   await f.start();

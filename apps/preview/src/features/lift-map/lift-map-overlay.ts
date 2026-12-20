@@ -661,7 +661,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.fieldLoad = null;
     this.previewLoads.set(frame, controller);
     const forget = () => this.previewLoads.get(frame) === controller && this.previewLoads.delete(frame);
-    detail.addEventListener('abort', () => { if (forget()) controller.abort(); }, { once: true });
+    detail.addEventListener('abort', () => { forget(); controller.abort(); }, { once: true });
     void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
       if (!forget() || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result !== 'unavailable') {
@@ -718,7 +718,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** A Field press or hover warms only its first picture, leaving every mosaic to the active group. */
   private warmField(build: PinnedBuild, view: LiftView, layer: LayerId, frame: string) {
-    if (frame !== this.requested?.frame || this.selectedLoad || this.replacementFailed || this.held || !this.visible || !this.drawn || this.drawn.coarse
+    if (build.fromDevice || frame !== this.requested?.frame || this.selectedLoad || this.replacementFailed || this.held || !this.visible || !this.drawn || this.drawn.coarse
       || globalThis.navigator?.onLine === false || constrainedNetwork() || this.unavailable(build, layer)) return;
     const kind = this.kindFor(layer)!, group = kind.group(layer);
     if (this.fieldLoad?.group === group) return;
