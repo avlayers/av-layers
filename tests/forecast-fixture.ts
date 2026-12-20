@@ -2,7 +2,26 @@ import { getProduct } from '@av/contracts/models';
 import { CELL_BYTES, computeFreshness, createRecipeIdentity, createWholeDomainDescriptors, getProvenanceReference,
   latestV5Schema, layerSurface, manifestV5Schema, PALETTES, planWholeDomainGrid,
   renderedLayers, SAMPLE_BLOCK_SIZE, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
-import type { PinnedBuild } from '@av/client';
+import type { ForecastClient, PinnedBuild } from '@av/client';
+import { RollbackHistory } from '@av/client/rollback';
+
+/** Preserve ForecastClient's withdrawal observations when a test supplies discovery responses. */
+export function mockDiscovery(catalog: ForecastClient['catalog'], latest: ForecastClient['latest']) {
+  const rollbacks = new RollbackHistory();
+  return {
+    rollbacks,
+    async catalog(...args: Parameters<typeof catalog>) {
+      const rows = await catalog(...args);
+      for (const row of rows) if (row.available) rollbacks.observe(row, Date.now());
+      return rows;
+    },
+    async latest(...args: Parameters<typeof latest>) {
+      const build = await latest(...args);
+      if (!build.fromDevice) rollbacks.observe({ model: build.manifest.model, latestBuildId: build.manifest.buildId, rolledBackFrom: build.rolledBackFrom, activation: build.activation }, Date.now());
+      return build;
+    }
+  };
+}
 
 export const FIXTURE_BUILD_ID = '20261030T000000Z-00000000-0000-4000-8000-000000000000';
 const DEFAULT_CYCLE = '2026-10-30T00:00:00.000Z';

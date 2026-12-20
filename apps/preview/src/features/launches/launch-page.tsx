@@ -52,7 +52,7 @@ import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
-import { hasPacks, packsSupported } from '../packs/pack-flag';
+import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
@@ -184,21 +184,6 @@ function onResume(check: () => void) {
   document.addEventListener('visibilitychange', check, options);
   window.addEventListener('online', check, options);
   return () => events.abort();
-}
-
-/** The worker can have no catalog during a rollback. Read persisted withdrawals even then. */
-async function deviceWithdrawals() {
-  if (!hasPacks() || !packsSupported()) return;
-  const { openPackStore, withdrawn } = await import('../packs/launch-offline');
-  const db = await openPackStore();
-  try {
-    const blocked = withdrawn(await db.get('meta', 'withdrawn'));
-    if (!blocked.size) return;
-    const raw = await db.get('meta', 'catalog');
-    const models: CatalogModelEntry[] = raw ? JSON.parse(raw).models : [];
-    return Array.from(blocked.keys(), id =>
-      [id, models.find(entry => entry.rolledBackFrom?.includes(id))?.latestBuildId] as const);
-  } finally { db.close(); }
 }
 
 interface SeriesSnapshot {
@@ -378,7 +363,7 @@ export function LaunchPage({
     point: () => live.current.point,
     defaultTime: nowMs => (live.current.point ? firstVisitTime(live.current.point.lat, live.current.point.lon, live.current.timeZone, nowMs) : null),
     fallbackAuto: resolvePointHorizonBuild,
-    readWithdrawals: deviceWithdrawals,
+    readWithdrawals: () => deviceWithdrawals(() => import('../packs/launch-offline').then(m => m.readWithdrawals())),
     prepareBuild
   });
 
@@ -695,7 +680,7 @@ export function LaunchPage({
   useEffect(() => {
     if (!validIso || expired) compareRef.current?.close();
     else compareRef.current?.refresh();
-  }, [build, expired, units, validIso, withdrawn.size]);
+  }, [build, expired, units, validIso, api.rollbacks.revision]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => selectedFrame && build ? pointCardValues(selectedFrame, build, {
@@ -764,7 +749,7 @@ export function LaunchPage({
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
   const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && selectedFrame && site
-    ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}/${withdrawn.size}` : '';
+    ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}/${api.rollbacks.revision}` : '';
   const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
   const daylightStamp = sun ? `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}` : null;
 

@@ -275,6 +275,48 @@ describe('bounded request lifecycle', () => {
     await client.catalog();
     expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
   });
+  it.each([true, false])('retains an overlapping block when the legacy decision expires first: %s', legacyFirst => {
+    const { rollbacks } = apiWith(vi.fn());
+    rollbacks.merge([['b', legacyFirst ? 5000 : 1000, 'rrfs', [1, 2], 'a'], ['b', legacyFirst ? 1000 : 5000]], 100);
+    rollbacks.merge([], 1200);
+    expect(rollbacks.isWithdrawn('rrfs', 'b')).toBe(true);
+    expect(rollbacks.withdrawn.has('b')).toBe(true);
+    rollbacks.merge([], 5000);
+    expect(rollbacks.withdrawn.has('b')).toBe(false);
+  });
+
+  it('uses the newer network rollback for each build and strips old worker provenance', async () => {
+    const latest = latestPayload(), b = latest.pointer.latestBuildId;
+    const row = { model: 'gfs', latestBuildId: 'a', rolledBackFrom: [b], available: true, activation: [1, 10] };
+    const pointer = { ...latest.pointer, rolledBackFrom: ['a'], activation: [2, 1] };
+    const device = { headers: { 'x-av-device': '1' } };
+    const client = apiWith(fetchInOrder([
+      jsonResponse({ models: [row] }),
+      jsonResponse({ ...latest, pointer }, device),
+      jsonResponse({ models: [{ ...row, ...pointer }] }, device),
+      jsonResponse({ ...latest, pointer }),
+      jsonResponse({ models: [{ ...row, rolledBackFrom: [b, 'older'] }] }),
+      jsonResponse({ models: [{ ...row, activation: [2, 1] }] }),
+      jsonResponse({ ...latest, pointer })
+    ]));
+    await client.catalog();
+    const saved = await client.latest('gfs');
+    expect(saved.fromDevice).toBe(true);
+    expect(saved.activation).toBeUndefined();
+    expect(saved.rolledBackFrom).toBeUndefined();
+    expect((await client.catalog())[0]?.activation).toBeUndefined();
+    expect(client.isWithdrawn('gfs', b)).toBe(true);
+    expect((await client.latest('gfs')).activation).toEqual([2, 1]);
+    await client.catalog();
+    expect(client.isWithdrawn('gfs', b)).toBe(false);
+    expect(client.isWithdrawn('gfs', 'older')).toBe(true);
+    expect(client.isWithdrawn('gfs', 'a')).toBe(true);
+    // A conflicting target at equal order can only add exclusions.
+    await client.catalog();
+    await client.latest('gfs');
+    expect(client.isWithdrawn('gfs', b)).toBe(true);
+    expect(client.isWithdrawn('gfs', 'a')).toBe(true);
+  });
   it('aborts on its deadline and preserves caller cancellation', async () => {
     let signal: AbortSignal | undefined;
     const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => { signal = init?.signal ?? undefined; return new Promise(() => {}); });

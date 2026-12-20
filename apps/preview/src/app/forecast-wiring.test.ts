@@ -1,3 +1,4 @@
+import { RollbackHistory } from '@av/client/rollback';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { PointSeriesController, type ApiClient, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
@@ -76,7 +77,7 @@ function setupColdSite(search: string) {
   const run = vi.fn(async () => build);
   const catalog = vi.fn(async () => []);
   const sample = vi.fn(async () => ({ frames: [] }));
-  const api = { latest, run, catalog, sample } as unknown as ApiClient;
+  const api = { rollbacks: new RollbackHistory(), latest, run, catalog, sample } as unknown as ApiClient;
 
   const ops = {} as PreviewOps;
   const live = {

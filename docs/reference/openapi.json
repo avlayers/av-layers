@@ -2373,6 +2373,24 @@
                     "models": {
                       "items": {
                         "properties": {
+                          "activation": {
+                            "items": false,
+                            "maxItems": 2,
+                            "minItems": 2,
+                            "prefixItems": [
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            ],
+                            "type": "array"
+                          },
                           "ageSeconds": {
                             "type": "number"
                           },
@@ -2801,6 +2819,24 @@
                     },
                     "pointer": {
                       "properties": {
+                        "activation": {
+                          "items": false,
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "prefixItems": [
+                            {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            }
+                          ],
+                          "type": "array"
+                        },
                         "latestBuildId": {
                           "minLength": 1,
                           "type": "string"

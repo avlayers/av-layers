@@ -237,6 +237,31 @@ it('stamps the catalog with the deployment that built it and never serves it to 
   expect(await (await call(fixture, '/v1/catalog')).json()).not.toHaveProperty('deploymentId');
 });
 
+it('revalidates discovery when a rollback returns to the same target with the same intent time', async () => {
+  const f = createV5Fixture(), original = pointer(f);
+  const head = { kind: 'rollback', buildId: original.latestBuildId, previousBuildId: '20261031T000000Z-00000000-0000-0000-0000-000000000002',
+    cycle: f.manifest.cycle, intentAt: new Date(NOW).toISOString() };
+  const paths = metadata.slice(0, 3);
+  const prior = new Map<string, string>();
+  let step = 0;
+  for (const [epoch, seq] of [[1, 3], [1, 5], [2, 1], [undefined, 1]] as const) {
+    writePointer(f, { ...original, epoch, activations: [{ ...head, seq }] });
+    vi.setSystemTime(NOW + step++ * 16_000);
+    for (const path of paths) {
+      const response = await call(f, path);
+      const etag = response.headers.get('etag')!;
+      expect(etag).toBeTruthy();
+      expect(etag).not.toBe(prior.get(path));
+      prior.set(path, etag);
+      const body = await response.json() as { pointer?: Record<string, unknown>; models?: Record<string, unknown>[] };
+      const row = body.pointer ?? body.models![0]!;
+      expect(row.rolledBackFrom).toEqual([head.previousBuildId]);
+      expect(row.activation).toEqual(epoch ? [epoch, seq] : undefined);
+      expect(row).not.toHaveProperty('activations');
+    }
+  }
+});
+
 it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a newer publish supersedes the rollback', async () => {
   const buildA = '20261030T000000Z-00000000-0000-0000-0000-000000000001';
   const buildB = '20261031T000000Z-00000000-0000-0000-0000-000000000002';
@@ -262,9 +287,9 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
     ]
   });
   const catRollback = await (await call(fixture, '/v1/catalog')).json() as { models: Array<Record<string, unknown>> };
-  expect(catRollback.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildB, rolledBackFrom: [buildC] });
+  expect(catRollback.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildB, rolledBackFrom: [buildC], activation: [1, 3] });
   const latestRollback = await (await call(fixture, '/v1/models/gfs/latest')).json() as { pointer: Record<string, unknown> };
-  expect(latestRollback.pointer).toMatchObject({ latestBuildId: buildB, rolledBackFrom: [buildC] });
+  expect(latestRollback.pointer).toMatchObject({ latestBuildId: buildB, rolledBackFrom: [buildC], activation: [1, 3] });
 
   // Chained rollback from B to A (and a duplicate/self entry): lists [B, C], deduplicated and excluding latestBuildId.
   writePointer(fixture, {
@@ -279,9 +304,9 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
   });
   vi.setSystemTime(NOW + 15_000);
   const catChained = await (await call(fixture, '/v1/catalog')).json() as { models: Array<Record<string, unknown>> };
-  expect(catChained.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildA, rolledBackFrom: [buildB, buildC] });
+  expect(catChained.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildA, rolledBackFrom: [buildB, buildC], activation: [1, 6] });
   const latestChained = await (await call(fixture, '/v1/models/gfs/latest')).json() as { pointer: Record<string, unknown> };
-  expect(latestChained.pointer).toMatchObject({ latestBuildId: buildA, rolledBackFrom: [buildB, buildC] });
+  expect(latestChained.pointer).toMatchObject({ latestBuildId: buildA, rolledBackFrom: [buildB, buildC], activation: [1, 6] });
 
   // Multi-publish skip rollback (publish A -> publish B -> publish C -> rollback A): lists both [C, B] while excluding older Z.
   const buildZ = '20261029T000000Z-00000000-0000-0000-0000-000000000000';
@@ -311,7 +336,9 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
   const catPublished = await (await call(fixture, '/v1/catalog')).json() as { models: Array<Record<string, unknown>> };
   expect(catPublished.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildD });
   expect(catPublished.models[0]).not.toHaveProperty('rolledBackFrom');
+  expect(catPublished.models[0]).not.toHaveProperty('activation');
   const latestPublished = await (await call(fixture, '/v1/models/gfs/latest')).json() as { pointer: Record<string, unknown> };
   expect(latestPublished.pointer).toMatchObject({ latestBuildId: buildD });
   expect(latestPublished.pointer).not.toHaveProperty('rolledBackFrom');
+  expect(latestPublished.pointer).not.toHaveProperty('activation');
 });

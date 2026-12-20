@@ -235,7 +235,9 @@ Manual early withdrawal of a build also requires purging its tile path from
 - **Rollback**: points a model back to an unexpired retained build with >= 10
   minutes of map hours remaining (`rollback-<env>-<model>` lock; R2 ETag CAS).
   `/v1/catalog` and `latest` report displaced IDs in `rolledBackFrom` so open
-  tabs offer **Update** after the 15 s pointer cache. Check `maintenance.json`
+  tabs offer **Update** after the 15 s pointer cache. The optional `activation`
+  pair orders rollbacks by model pointer epoch, then sequence. A later rollback
+  can restore a displaced run. Check `maintenance.json`
   (`rollbackOutcome`, `servingOutcome`).
 
 ```sh

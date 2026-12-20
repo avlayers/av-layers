@@ -1,3 +1,4 @@
+import type { Decision } from '@av/client/rollback';
 import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -18,7 +19,7 @@ interface UseForecastControllerOptions {
   readonly point: () => GeoPoint | null;
   readonly defaultTime?: (nowMs: number) => string | null;
   readonly fallbackAuto?: FallbackAutoResolver;
-  readonly readWithdrawals?: () => Promise<readonly (readonly [string, string | undefined])[] | undefined>;
+  readonly readWithdrawals?: () => Promise<Iterable<Decision> | undefined> | undefined;
   readonly prepareBuild?: (candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<'ok' | 'outside' | { readonly error: string | null }>;
 }
 

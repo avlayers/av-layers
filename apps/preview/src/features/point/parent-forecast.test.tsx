@@ -126,6 +126,16 @@ describe('nested parent check', () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it('drops a clear reading when a legacy tab withdraws its ID without a model', async () => {
+    const { request, api, child, sample } = rollback();
+    sample.mockResolvedValueOnce({ frames: [clear] });
+    expect(await compareParent(request, signal)).toBeNull();
+    const invalidate = vi.fn();
+    expect((await readParent(api, child, [point], signal, invalidate))[0]?.state).toBe('clear');
+    api.rollbacks.merge([['run06', 5000]], 100);
+    expect(invalidate).toHaveBeenCalledWith([expect.objectContaining({ state: 'unknown', assessment: null })]);
+  });
+
   it('drops a clear answer completing after withdrawal without caching it', async () => {
     const { request, api, sample } = rollback();
     sample.mockImplementationOnce(async () => {
