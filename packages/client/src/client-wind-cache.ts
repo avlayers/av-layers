@@ -217,9 +217,10 @@ export class WindDataCache {
     return until - now;
   }
 
-  recordFailure(url: string, now = Date.now()): void {
+  recordFailure(url: string, now = Date.now(), delayMs = 30_000): void {
+    if ((this.failures.get(url) ?? 0) >= now + delayMs) return;
     if (this.failures.size >= 256) this.failures.clear();
-    this.failures.set(url, now + 30_000);
+    this.failures.set(url, now + delayMs);
   }
 
   clearFailure(url: string): void { this.failures.delete(url); }

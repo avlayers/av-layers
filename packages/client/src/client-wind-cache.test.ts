@@ -128,6 +128,42 @@ const root = 'https://api.test/v1/models/m/runs/b/data/f001';
 const fine = (tile: number) => ({ kind: 'fine', tile, bytes });
 const decode = (_kind: string, data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength);
 
+it.each(['seconds', 'date', 'abort'])('respects numeric Retry-After without holding the response or tile (%s)', async kind => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 20) });
+  try {
+    const budget = createPreparationBudget(1024 * 1024), cache = new WindDataCache(undefined, undefined, budget);
+    const retry = kind === 'date' ? new Date(Date.now() + 10_000).toUTCString() : '10';
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': retry } }))
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array(bytes)));
+    const source = new WindTransport(cache, budget, { fetchImpl }), cancel = new AbortController();
+    const pending = source.fetchChunks(root, later(), [fine(1)], cancel.signal, decode);
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(budget.used).toBe(0);
+    if (kind === 'abort') {
+      cancel.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(fetchImpl).toHaveBeenCalledOnce();
+    } else {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).toHaveLength(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    }
+    source.releaseAll(); cache.clear();
+    expect(budget.used).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps a numeric server deadline beyond the normal cooldown with retries exhausted', async () => {
+  const cache = new WindDataCache();
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 429, headers: { 'Retry-After': '120' } }));
+  const source = new WindTransport(cache, undefined, { fetchImpl, retries: 0 });
+  await expect(source.fetchChunks(root, later(), [fine(1)], new AbortController().signal, decode)).rejects.toThrow('429');
+  expect(cache.failureRemaining(root + '/fine/1')).toBeGreaterThan(110_000);
+  expect(fetchImpl).toHaveBeenCalledOnce();
+});
+
 it.each(['wind', 'map'])('applies a fine 404 to just the readers of the missing tile, %s first', async first => {
   // Native needs 0–2, map can draw any of 1–3. A span 404 retries its tiles individually.
   for (const missing of [0, 1, 3]) {
