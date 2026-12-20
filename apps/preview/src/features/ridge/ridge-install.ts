@@ -6,14 +6,15 @@ import type { PreviewContext } from '../../app/context';
 import { constrainedNetwork } from '../../platform/connection';
 import { sampleStops } from '../../themes/palette';
 import { installRidgeField } from './ridge-field';
-import { RIDGE_STOPS } from './ridge-status';
+import type { RidgeDisplay } from './ridge-readout';
+import { RIDGE_STOPS, RIDGE_TOP_MPS } from './ridge-status';
 
 /** Installs the Ridge channel at first pick, including the current Clock targets. */
-export function installRidge({ live, state, services, store: { view, writer } }: PreviewContext, point: ReadonlySignal<GeoPoint | null>, updatePreparation: () => void, visible: () => void) {
+export function installRidge({ live, state, services, store: { view, writer } }: PreviewContext, point: ReadonlySignal<GeoPoint | null>, updatePreparation: () => void, visible: () => void, onDisplay: (display: RidgeDisplay | null) => void) {
   const preferred = signal<readonly string[]>([]);
 
-  const top = RIDGE_STOPS.at(-1)!.at, ramp = new Uint8Array(256 * 4), active = signal(false);
-  for (let i = 0; i < 256; i++) sampleStops(RIDGE_STOPS, i / 255 * top, ramp, i * 4);
+  const ramp = new Uint8Array(256 * 4), active = signal(false);
+  for (let i = 0; i < 256; i++) sampleStops(RIDGE_STOPS, i / 255 * RIDGE_TOP_MPS, ramp, i * 4);
   const source = { ...services.mapSource, cache: services.windCache };
   const frame = signal<string | null>(null);
   let capacity = 0;
@@ -26,7 +27,7 @@ export function installRidge({ live, state, services, store: { view, writer } }:
   const preferFrames = () => { preferred.value = constrainedNetwork() ? [] : state.targetFrames; targets(); };
   preferFrames();
   const stop = installRidgeField({
-    map: live.map!, services, active, ramp, rampTopMps: top, frame, point,
+    map: live.map!, services, active, ramp, rampTopMps: RIDGE_TOP_MPS, frame, point, onDisplay,
     pointFrame: computed(() => {
       const p = view.point.value, f = view.forecast.value, build = f.build;
       if (!build || p.failed || p.outside || f.expired || f.pendingModel || p.seriesBuild !== build) return null;

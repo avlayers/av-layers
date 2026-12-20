@@ -1,5 +1,5 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
-import { RIDGE_MIN_ZOOM } from '../features/ridge/ridge-release';
+import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -137,7 +137,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateScale() {
       if (!live.camera) return;
       const scale = live.camera.scale(ctx.intent().units), zoom = live.map?.getZoom() ?? Infinity;
-      writer.notices({ scaleWidth: scale.width, scaleText: scale.text, airspaceFar: zoom < AIRSPACE_MIN_ZOOM, ridgeFar: zoom < RIDGE_MIN_ZOOM - 0.5 });
+      writer.notices({ scaleWidth: scale.width, scaleText: scale.text, airspaceFar: zoom < AIRSPACE_MIN_ZOOM, ridgeFar: zoom < RIDGE_VISIBLE_ZOOM });
     },
 
     paintMapHorizon(now = Date.now()) {

@@ -6,6 +6,7 @@ import { ApiClient, type PreparationBudget } from '@av/client';
 import type { ClockOptions } from '../features/timeline/timeline-types';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
+import type { SkyStatus } from '../features/sky/sky-composite';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 import { pointLaunchHref } from '../features/point/point-card';
@@ -60,7 +61,14 @@ vi.mock('../features/map/map-controller', () => ({
 vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { update(view: unknown) { mocks.rasterUpdate(view); } constructor(_map: unknown, _baseUrl: string, _opacity: number, onState: (state: OverlayState) => void, _fetch: unknown, _request: unknown, options: RasterOverlayOptions) { mocks.overlayState = onState; mocks.rasterOptions = options; } select(...args: unknown[]) { (mocks.rasterSelect as ((...a: unknown[]) => void) | null)?.(...args); } prepare() {} preferPreviewFrames() {} refresh() {} setWindActive() {} setOpacity() {} clear() { mocks.rasterClear(); } destroy() { mocks.rasterDestroy(); } } }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
-vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } retry() { mocks.skyRetry(); } update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {} } }));
+let reportSky: (status: SkyStatus) => void;
+vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
+  constructor(_map: unknown, _api: unknown, options: { onStatus: typeof reportSky }) { reportSky = options.onStatus; }
+  select(...args: unknown[]) { mocks.skySelect(...args); }
+  prepare(...args: unknown[]) { mocks.skyPrepare(...args); }
+  retry() { mocks.skyRetry(); }
+  update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {}
+} }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
@@ -86,8 +94,9 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
   worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; if (mocks.worldLoad) return mocks.worldLoad().then(() => { this.worldLoaded = mocks.worldLands; }); this.worldLoaded = true; return Promise.resolve(); }
 } }));
 vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.estimateFacing() }));
-vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
-vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => null }));
+const refreshHover = vi.fn(), refreshReticle = vi.fn();
+vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh: refreshHover, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
+vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => null }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
@@ -226,6 +235,16 @@ afterEach(() => { started?.dispose(); started = null; });
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
 const liveBuild = (overrides: Parameters<typeof fixtureBuild>[0]) => fixtureBuild({
   mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), ...overrides
+});
+
+it('refreshes a stationary hover and reticle when storm data arrives after the Field', async () => {
+  await harness();
+  reportSky({ rain: 'loading' });
+  refreshHover.mockClear();
+  refreshReticle.mockClear();
+  reportSky({ rain: 'ready' });
+  expect(refreshHover).toHaveBeenCalledOnce();
+  expect(refreshReticle).toHaveBeenCalledOnce();
 });
 
 it('resumes one freshness timer after a cached navigation and keeps pinned links through failed updates', async () => {

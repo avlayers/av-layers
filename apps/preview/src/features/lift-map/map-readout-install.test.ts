@@ -12,14 +12,28 @@ function world() {
   container.append(canvas);
   document.body.append(container);
   const handlers = new Map<string, (event: unknown) => void>();
-  const map = { getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
+  const isMoving = vi.fn(() => false);
+  const map = { isMoving, getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
   // Returns 0, so a later move paints again: the readout takes a pending frame's id as "one is owed".
   vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
-  installMapReadout(map, { read: () => ({}) as NumericReadout, enabled: () => true, html: () => 'value' });
+  const readout = installMapReadout(map, { read: () => ({}) as NumericReadout, enabled: () => true, html: () => 'value' });
   const move = (x = 10) => handlers.get('mousemove')!({ lngLat: { lat: 46, lng: 7 }, point: { x, y: 10 } });
   const pointer = (pointerType: string) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType }));
-  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer };
+  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer, isMoving, start: () => handlers.get('movestart')!(null), readout };
 }
+
+it('drops pointer positions captured mid-zoom before refreshing a replacement crop', () => {
+  const t = world();
+  t.move();
+  t.isMoving.mockReturnValue(true);
+  t.start();
+  t.move();
+  t.isMoving.mockReturnValue(false);
+  t.readout.refresh();
+  expect(t.chip.hidden).toBe(true);
+  t.move();
+  expect(t.chip.hidden).toBe(false);
+});
 
 it('measures itself once for words of the same length, and at every move near an edge', () => {
   const { chip, move } = world();
@@ -38,6 +52,9 @@ it('measures itself once for words of the same length, and at every move near an
   // Near the right edge the exact width places it, so every move measures.
   step(300); step(310);
   expect([measured, chip.style.transform]).toEqual([3, 'translate(216px, 24px)']);
+  // It still fits inside the map on the right, but would run under the wind ladder.
+  step(260);
+  expect(chip.style.transform).toBe('translate(166px, 24px)');
 });
 
 it('reads under a mouse from the first move, and hides for a finger', () => {

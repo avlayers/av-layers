@@ -6,8 +6,7 @@ import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
-import { readoutHtml, type HazardLookup } from './map-readout';
-import type { NumericReadout } from './lift-map-overlay';
+import { readoutHtml, type HazardLookup, type MapReading } from './map-readout';
 
 /** How long the reticle stays after the map stops. */
 const LINGER_MS = 2000;
@@ -15,7 +14,7 @@ const LINGER_MS = 2000;
 const CHIP_GAP_PX = 30;
 
 interface ReticleOptions {
-  read(lat: number, lon: number): NumericReadout | null;
+  read(lat: number, lon: number): MapReading | null;
   /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
   wind(lat: number, lon: number): { u: number | null; v: number | null; surface?: true } | null;
   height(): WindHeight;
@@ -43,7 +42,7 @@ export interface MapReticle {
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
  * barb colour for the arrow, which calm air hides.
  */
-export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null; surface?: true } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
+export function reticleParts(readout: MapReading | null, sample: { u: number | null; v: number | null; surface?: true } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
@@ -116,6 +115,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     field.innerHTML = parts.field;
     wind.innerHTML = parts.wind;
     tag.textContent = parts.tag;
+    chip.toggleAttribute('data-ridge', readout?.layer === 'ridge');
     chip.dataset.parts = [parts.field ? 'field' : '', parts.wind ? 'wind' : ''].filter(Boolean).join(' ');
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
     // Calm fades it but keeps it turning, so it comes back already pointing the right way.
