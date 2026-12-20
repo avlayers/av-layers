@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDismissStack } from '../app/dismiss-stack';
 import { TERMS } from '../content/term-glossary';
 import { TermTip } from './term-tip';
@@ -19,6 +19,26 @@ async function flush() {
 }
 
 describe('TermTip', () => {
+  it('names an icon while the glossary loads and after an offline first tap', async () => {
+    vi.resetModules();
+    vi.doMock('../content/term-glossary', () => { throw new Error('offline'); });
+    try {
+      const { TermTip } = await import('./term-tip');
+      host = document.createElement('div');
+      document.body.append(host);
+      render(<TermTip term="sheared" ariaLabel="Sheared lift"><svg /></TermTip>, host);
+      const details = host.querySelector('details')!;
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+      expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
+      await flush();
+      expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
+      expect(details.querySelector('.term-tip-body span')?.textContent).toBe('Unavailable offline');
+    } finally {
+      vi.doUnmock('../content/term-glossary');
+    }
+  });
+
   it('loads and displays plain-language text on toggle and dismisses via dismiss-stack', async () => {
     host = document.createElement('div');
     document.body.append(host);

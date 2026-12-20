@@ -3,13 +3,14 @@
     display: grid; place-items: center; width: clamp(34px, 100vw - 306px, 58px); flex: none;
     background: radial-gradient(ellipse 50% 55%, color-mix(in srgb, var(--av-alt) 26%, transparent), transparent);
   }
-  /* Share the spare width between glyphs, keeping the imperial climb and Sheared legible. */
+  /* Share the spare width between glyphs, keeping the imperial climb legible. */
   .point-line:has(.point-ridge) { overflow: visible; container-type: inline-size; gap: 3px; }
   .point-line:has(.point-ridge) .point-line-lead { flex: 0 1000 36px; min-width: 16px; }
-  .point-line:has(.point-ridge):has(.point-sheared) .tier-pill { padding-inline: 3px; font-size: min(0.74rem, 6.25cqi); }
+  .point-line:has(.point-ridge):has(.point-sheared) .tier-pill { font-size: min(0.74rem, 6.25cqi); }
   .point-ridge { position: relative; flex: 0 1000 40px; min-width: 23px; }
   .point-ridge summary { display: grid; place-items: center; cursor: pointer; }
-  /* Stop the pad at the lift top and the verdict. */
+  /* Split the gap between shear and ridge and stop short of the neighbouring rows. */
+  .point-line:has(.point-ridge) .point-sheared::before { inset-block: -3px; right: -1px; }
   .point-ridge summary::before { inset: -3px -2px; }
   .point-ridge .pop-body { right: 0; bottom: calc(100% + 4px); width: max-content; padding: 5px 9px; }
   .point-ambient {

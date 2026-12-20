@@ -121,7 +121,7 @@
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
-  .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
+  .point-line:has(.point-sheared) .tier-pill { padding: 0 3px; font-size: 0.74rem; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   .point-line .tol-badge { min-width: 36px; display: flex; justify-content: center; }
@@ -256,7 +256,7 @@
   }
   .point-line .ceiling-button > span, .point-summary .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }
   .point-line:first-child { overflow: visible; }
-  .point-summary .ceiling-button + .ceiling-terrain summary::before { left: -2px; }
+  .point-summary .ceiling-terrain summary::before { left: -2px; }
   .point-summary .ceiling-levels { right: 0; margin-inline: auto; }
   [data-room-above] .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
 }
