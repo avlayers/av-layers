@@ -18,6 +18,7 @@ import { getProduct, MODEL_IDS, PRODUCTS, type Environment } from '@av/contracts
 import {
   advanceCompactionCheckpoint,
   DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
+  deferCompactionRecheck,
   initialCompactionDate,
   isValidUtcDateString,
   planCompactionDates,
@@ -680,7 +681,7 @@ export interface RunArchiveCycleSummary {
  *    - Archive standalone regional WRF full-grid bundles (`wrf-zarr-v3` models).
  *    - Extract covered point forecasts (`whole-shard` <= threshold, coalesced `range` > threshold).
  *    - Optionally extract deduplicated native atmospheric profiles.
- * 4. Compact a requested UTC cycle date, or auto-compact missed UTC dates strictly after each model's persisted compaction checkpoint up through yesterday (once current UTC hour >= 06, bounded by `maxCompactDaysPerCycle`).
+ * 4. Compact a requested UTC cycle date, or retry pending dates through yesterday within `maxCompactDaysPerCycle`.
  */
 async function hasPointGenerationManifest(
   archiveStore: ArchiveReadStore,
@@ -784,8 +785,9 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       signal?.throwIfAborted();
       try {
         const checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
-        const first = checkpoint ? undefined : await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
-        const targetDates = planCompactionDates(checkpoint?.lastCompactedDate ?? null, yesterday, maxCompactDaysPerCycle, first);
+        const first = checkpoint?.lastCompactedDate ?? await initialCompactionDate(archiveStore, environment, model, yesterday, signal);
+        const completed = checkpoint && !checkpoint.retry ? checkpoint.lastCompactedDate : null;
+        const targetDates = planCompactionDates(completed, yesterday, maxCompactDaysPerCycle, first);
         if (targetDates.length) plans.push({ model, checkpoint, targetDates });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -983,6 +985,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       rosterCoordinatesCache.set(rosterSnapshot.rosterHash, rosterSnapshot);
     }
 
+    const unfinished = new Set(plans);
     for (const plan of plans) {
       signal?.throwIfAborted();
       if (now() - startedAt >= maxDurationMs) break;
@@ -1030,6 +1033,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
               checkpoint,
               signal
             );
+            unfinished.delete(plan);
           }
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
@@ -1037,6 +1041,16 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
           // Stop advancing dates for this model so the checkpoint stays before the failed date.
           break;
         }
+      }
+    }
+    // A failed recheck has no gap in the dates for the next run to discover.
+    for (const { model, checkpoint, targetDates } of unfinished) {
+      if (!checkpoint || checkpoint.retry || checkpoint.lastCompactedDate !== targetDates[0]) continue;
+      try {
+        await deferCompactionRecheck(archiveStore, checkpoint, signal);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        failures.push(`compact(${model}/checkpoint): ${msg}`);
       }
     }
   }
