@@ -8,11 +8,18 @@ import { createPreviewStore } from '../stores/app-store';
 import { About, type ReportView } from '../features/controls/about';
 import { SettingsSheet } from './sheets';
 
+const release = vi.hoisted(() => ({ tag: '' }));
+vi.mock('../features/airspace/airspace-release', () => ({
+  get AIRSPACE_TAG() { return release.tag; },
+  AIRSPACE_MIN_ZOOM: 7
+}));
+
 describe('About', () => {
   let host: HTMLElement;
   let meta: HTMLMetaElement;
 
   beforeEach(() => {
+    release.tag = '';
     host = document.createElement('div');
     document.body.appendChild(host);
     meta = document.createElement('meta');
@@ -27,6 +34,16 @@ describe('About', () => {
     host.remove();
     meta.remove();
     window.history.replaceState(null, '', '/');
+  });
+
+  it.each([
+    ['', null],
+    ['airspace-local', 'openAIP (CC BY-NC 4.0)'],
+    ['airspace-2026-12-14-7', 'openAIP (CC BY-NC 4.0), 2026-12-14']
+  ])('credits the configured airspace release %s', (tag, expected) => {
+    release.tag = tag;
+    render(<About view={() => ({ model: null, run: null, time: null })} />, host);
+    expect(host.querySelector('a[href="https://www.openaip.net/"]')?.parentElement?.textContent ?? null).toBe(expected);
   });
 
   function reportParams(label: 'Report bug' | 'Report forecast', view: ReportView) {
