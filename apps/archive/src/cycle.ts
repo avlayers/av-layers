@@ -455,11 +455,31 @@ function isBuildIdRecent(buildId: string, nowMs: number, windowMs: number): bool
   return dayMs >= nowMs - windowMs;
 }
 
-function isBuildIdNearUtcDate(buildId: string, utcDate: string, daysBefore: number, daysAfter: number): boolean {
-  const dayMs = parseBuildIdTimestampDayMs(buildId);
-  if (dayMs === null) return true; // Synthetic test buildId without timestamp prefix.
-  const targetMs = Date.parse(`${utcDate}T00:00:00.000Z`);
-  return dayMs >= targetMs - daysBefore * 86_400_000 && dayMs <= targetMs + daysAfter * 86_400_000;
+const COMPACT_DAY_OFFSETS = [-2, -1, 0, 1, 2, 3] as const;
+
+function buildWindow(utcDate: string) {
+  const start = Date.parse(`${utcDate}T00:00:00Z`);
+  return COMPACT_DAY_OFFSETS.map(offset => start + offset * 86_400_000);
+}
+
+/** List each creation day once across the pending cycle dates. Older undated IDs come from the activation ledger. */
+async function listCompactionRuns(
+  store: ArchiveReadStore, prefix: string, dates: readonly string[], ledger: DrainLedgerResult | undefined, signal?: AbortSignal
+) {
+  const prefixes = new Set<string>();
+  for (const day of new Set(dates.flatMap(buildWindow))) {
+    const date = new Date(day).toISOString().slice(0, 10);
+    prefixes.add(`${date.replaceAll('-', '')}T`);
+    prefixes.add(`${date}T`);
+  }
+  for (const { buildId } of ledger?.builds ?? []) {
+    if (!/^(?:\d{8}|\d{4}-\d{2}-\d{2})T/.test(buildId)) prefixes.add(`${buildId}/`);
+  }
+  const manifests = await pMap(prefixes, async suffix => {
+    const objects = await store.list(prefix + suffix, signal);
+    return objects.filter(item => item.key.endsWith('/manifest.json'));
+  }, { concurrency: COMPACT_DISCOVERY_CONCURRENCY, signal });
+  return manifests.flat();
 }
 
 interface CompactModelUtcDateParams {
@@ -500,30 +520,21 @@ async function compactModelUtcDate(params: CompactModelUtcDateParams): Promise<{
     lockedByBuildId.set(src.buildId, src.manifestKey);
   }
 
-  const candidateManifestKeys: { buildId: string; manifestKey: string }[] = [];
-  for (const item of listedRuns) {
-    if (!item.key.endsWith('/manifest.json')) continue;
-    const rel = item.key.slice(prefix.length).split('/');
+  const days = new Set(buildWindow(targetCompactDate));
+  const candidateManifestKeys = [...lockedByBuildId].map(([buildId, manifestKey]) => ({ buildId, manifestKey }));
+  for (const { key } of listedRuns) {
+    const rel = key.slice(prefix.length).split('/');
     if (rel.length !== 3) continue;
     const buildId = rel[0]!;
-    const lockedKey = lockedByBuildId.get(buildId);
-    if (lockedKey !== undefined) {
-      // Preserve the already-compacted generation for this buildId so re-compaction never mixes two generations of one build.
-      if (item.key === lockedKey) {
-        candidateManifestKeys.push({ buildId, manifestKey: item.key });
-      }
-      continue;
-    }
-    if (isBuildIdNearUtcDate(buildId, targetCompactDate, 2, 3)) {
-      candidateManifestKeys.push({ buildId, manifestKey: item.key });
-    }
+    if (lockedByBuildId.has(buildId)) continue;
+    const day = parseBuildIdTimestampDayMs(buildId);
+    if (day === null || days.has(day)) candidateManifestKeys.push({ buildId, manifestKey: key });
   }
-  if (candidateManifestKeys.length === 0 && lockedByBuildId.size === 0) {
-    return { status: 'empty', compaction: null };
-  }
+  if (!candidateManifestKeys.length) return { status: 'empty', compaction: null };
 
   const inspected = await pMap(candidateManifestKeys, async ({ buildId, manifestKey }) => {
     const manObj = await archiveStore.get(manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
+    if (!manObj && lockedByBuildId.has(buildId)) throw new Error(`Prior compacted source manifest missing: ${manifestKey}`);
     if (!manObj) return null;
     const genMan = parseArchiveGenerationManifest(manObj.bytes);
     if (lockedByBuildId.get(buildId) === manifestKey) {
@@ -562,17 +573,6 @@ async function compactModelUtcDate(params: CompactModelUtcDateParams): Promise<{
     }
   }
 
-  // Ensure every prior compacted source's rosterHash is also loaded when late arrivals trigger a merge.
-  const neededRosters = new Set<string>([...byBuild.values()].map(v => v.rosterHash));
-  for (const [lockedBuildId, lockedKey] of lockedByBuildId.entries()) {
-    if (!byBuild.has(lockedBuildId)) {
-      const manObj = await archiveStore.get(lockedKey, undefined, MAX_MANIFEST_BYTES, signal);
-      if (!manObj) throw new Error(`Prior compacted source manifest missing: ${lockedKey}`);
-      const genMan = parseArchiveGenerationManifest(manObj.bytes);
-      byBuild.set(lockedBuildId, { manifestKey: lockedKey, rosterHash: genMan.rosterHash });
-      neededRosters.add(genMan.rosterHash);
-    }
-  }
   if (byBuild.size === 0) {
     return { status: 'empty', compaction: null };
   }
@@ -585,6 +585,7 @@ async function compactModelUtcDate(params: CompactModelUtcDateParams): Promise<{
   }
 
   const spatialCellByCoordId = new Map<string, string>();
+  const neededRosters = new Set([...byBuild.values()].map(v => v.rosterHash));
   for (const rHash of neededRosters) {
     let snap = rosterCoordinatesCache.get(rHash);
     if (!snap) {
@@ -994,7 +995,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       const prefix = `runs/${environment}/${model}/`;
       let listedRuns: Awaited<ReturnType<ArchiveWriteStore['list']>>;
       try {
-        listedRuns = await archiveStore.list(prefix, signal);
+        listedRuns = await listCompactionRuns(archiveStore, prefix, targetDates, drainedByModel.get(model), signal);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         failures.push(`compact(${model}): ${msg}`);
