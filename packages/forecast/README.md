@@ -66,3 +66,44 @@ and status flags live in [data](../../docs/data.md).
 ```sh
 pnpm test packages/forecast
 ```
+
+## Wind hazard replay
+
+Compare the [#1022 wind trials](https://github.com/avlayers/av-layers/issues/1022)
+on one frame from the local forecast cache or WRF source store.
+
+```sh
+pnpm exec tsx scripts/star-wind-study.ts "$model" "$cycle" "$hour" "$source" "$terrainManifest"
+```
+
+Use the product's sparse `terrain/prepared/<hash>/manifest.json`. For historical
+WRF receipts, append the parent model ID if it changed. The
+[runner](../../scripts/star-wind-study.ts) checks v18 status, score and reason
+against `deriveFrame` before varying one rule at a time. The weather and
+neighbour passes run for each trial. Night and incomplete cases keep v18.
+
+- **B** combines the near and crest bounds with removal of high wind and
+  neighbour checks on no-lift cells. `clearToTol` is independent.
+- **C** combines the gust, low and clear-band speed trials. Ridge and paired
+  thresholds have separate runs. **BC** applies both sets of changes.
+- `lost` counts hard warnings that become cautions. `noLift` stays at zero.
+  `cautions` counts positive scores, capped at ½★ in speed trials.
+  `maxCell` locates the highest restored score by native grid index.
+
+### Published profiles
+
+Unzip the issue's attached profiles. The
+[profile runner](../../scripts/star-profile-study.ts) downloads fine terrain
+tiles from their pinned builds once. Omit the API origin for offline replay.
+
+```sh
+pnpm exec tsx scripts/star-profile-study.ts native-profiles.jsonl terrain-cache \
+  https://windy-av-api-production.jdorrance.workers.dev > replay.jsonl
+```
+
+The 21 December sample uses 35 tiles and four frame descriptors. Keep the cache
+through build expiry. Each output line compares the wind check bits on rounded
+profiles and terrain. Zero means the wind check cleared. The runner skips
+missing inputs, control mismatches and no-lift cases requiring neighbourhood
+data. Use the full frame replay for storm precedence, neighbour changes and
+restored scores.

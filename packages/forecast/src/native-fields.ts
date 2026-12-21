@@ -29,7 +29,7 @@ const read = (values: Float32Array, missing: Uint8Array, i: number): number => m
 
 type NativeLevel = NativeDiagnosticLevel & { pressureHpa: number; omegaPaS: number | null };
 
-function columnReader(frame: NormalizedFrame, includeLevels = true) {
+export function columnReader(frame: NormalizedFrame, includeLevels = true) {
   const maxLevels = frame.hgtM.length;
   const levels: NativeLevel[] = Array.from({ length: maxLevels }, () => ({
     heightM: NaN, temperatureC: NaN, pressureHpa: NaN, dewPointC: null,
@@ -71,7 +71,8 @@ function columnReader(frame: NormalizedFrame, includeLevels = true) {
 const speed = (u: number | null | undefined, v: number | null | undefined): number | null =>
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const maxSpeed = (a: number | null, b: number | null): number | null => a === null ? b : b === null || a >= b ? a : b;
-const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
+const LOW_WIND_DEPTH_M = 500;
+export const CREST_HEIGHT_M = 1000;
 
 /** Interpolated wind speed at `height` from its immediate valid adjacent levels (and 10 m at ground), without bridging gaps or extrapolating. */
 function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: number): number | null {
@@ -96,7 +97,7 @@ function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: n
 }
 
 /** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
-function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
+export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean, nearLimitM = Infinity): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
   const boundary = (height: number) => {
@@ -136,6 +137,8 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     return { speed: best, complete: from.complete && end.complete, end };
   };
   const near = strongest(lowTop, clearance);
+  // The study clips the ridge check independently of the clear band and the original missing-profile check.
+  const ridge = nearLimitM < clearance ? strongest(lowTop, nearLimitM) : near;
   const clear = strongest(near.end, usable);
   const clearHazard = hazardTop === usable ? clear : strongest(near.end, hazardTop);
   return {
@@ -146,10 +149,10 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
     crestWindMps: bracketWindSpeed(input, ground + CREST_HEIGHT_M, count), lowWindMps: low,
-    nearWindMps: near.speed,
+    nearWindMps: ridge.speed,
     // No usable or hazard top (no thermals, or an unknown parcel depth): the band is empty.
     clearWindMps: clear.speed, clearHazardWindMps: clearHazard.speed,
-    windProfileMissing: !lowTop.complete || !near.complete || !clear.complete || !clearHazard.complete,
+    windProfileMissing: !lowTop.complete || !near.complete || !ridge.complete || !clear.complete || !clearHazard.complete,
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct'), cloudCoverTotalPercent: aux('cloud-cover-total', 'cloudTotalPct')
   };

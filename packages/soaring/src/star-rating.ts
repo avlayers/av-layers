@@ -160,6 +160,13 @@ const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
  * (0★ when no hazard is present) and never participates in wind holes.
  */
 export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp = true): StarColumn {
+  return rateStarColumnWithLimits(input, model, sunUp);
+}
+
+/** Internal to the solver and the offline study. The published method always uses the configured limits. */
+export function rateStarColumnWithLimits(input: StarRatingInput, model: StarModel, sunUp: boolean, limits?: {
+  readonly lowKmh?: number; readonly gustKmh?: number; readonly ridgeKmh?: number; readonly clearKmh?: number; readonly columnKmh?: number;
+}): StarColumn {
   const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1, checks: 0, reachM: NaN };
   const { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, wind10mMps, blMeanWindMps } = input;
   const rated = finite(zM) && finite(zT) && finite(w) && finite(wind10mMps) && finite(blMeanWindMps);
@@ -181,20 +188,23 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
+  const lowFixed = limits?.lowKmh ?? P.lowWindHazardKmh, lowGale = limits?.lowKmh ?? gale;
+  const clearGale = limits?.clearKmh ?? P.clearGaleKmh - P.mountainClearGaleReductionKmh * m;
+  const columnGale = limits?.columnKmh ?? P.columnGaleKmh;
   // A band whose wind is unknown or incomplete is missing data, like CAPE and gust: a check bit and the missing-data cap.
   const windMissing = Boolean(input.windProfileMissing) || input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null
     || input.clearHazardWindMps === null || (m > 0 && input.crestWindMps === null);
   // Every wind hazard is a check bit; the factor names the first in this order.
-  const gustHazard = gust !== null && gust >= P.gustHazardKmh;
-  const aloftHazard = wridge >= gale || wclearHazard >= P.clearGaleKmh - P.mountainClearGaleReductionKmh * m
-    || (wlow >= P.columnGaleKmh && Math.max(wridge, wclearHazard) >= P.columnGaleKmh);
-  out.checks = (wlow >= P.lowWindHazardKmh || wlow >= gale ? STAR_CHECK_WIND_LOW : 0) | (gustHazard ? STAR_CHECK_GUSTS : 0)
+  const gustHazard = gust !== null && gust >= (limits?.gustKmh ?? P.gustHazardKmh);
+  const aloftHazard = wridge >= (limits?.ridgeKmh ?? gale) || wclearHazard >= clearGale
+    || (wlow >= columnGale && Math.max(wridge, wclearHazard) >= columnGale);
+  out.checks = (wlow >= lowFixed || wlow >= lowGale ? STAR_CHECK_WIND_LOW : 0) | (gustHazard ? STAR_CHECK_GUSTS : 0)
     | (aloftHazard ? STAR_CHECK_WIND_ALOFT : 0) | (windMissing ? STAR_CHECK_WIND_PROFILE_MISSING : 0);
   // The clear-band speed that makes a gale aloft (the column gale once the low band has one).
-  const aloftGaleKmh = Math.min(P.clearGaleKmh - P.mountainClearGaleReductionKmh * m, wlow >= P.columnGaleKmh ? P.columnGaleKmh : Infinity);
-  if (wlow >= P.lowWindHazardKmh) out.windHazard = factorIndex('wind-low');
+  const aloftGaleKmh = Math.min(clearGale, wlow >= columnGale ? columnGale : Infinity);
+  if (wlow >= lowFixed) out.windHazard = factorIndex('wind-low');
   else if (gustHazard) out.windHazard = factorIndex('gusts');
-  else if (wlow >= gale) out.windHazard = factorIndex('wind-low');
+  else if (wlow >= lowGale) out.windHazard = factorIndex('wind-low');
   else if (aloftHazard) out.windHazard = factorIndex('wind-aloft');
 
   // Storms, continuous in cumulus depth and CAPE.
