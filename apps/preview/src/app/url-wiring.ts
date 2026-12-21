@@ -90,6 +90,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
       const run = live.route?.encoded() && !outlook ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
       const effectiveMode = outlook ? 'replace' : mode;
+      const view = currentView();
       const wrote = history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
@@ -99,9 +100,9 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
         // Default shared URLs omit units= so recipients keep their own saved or locale unit preference.
-        windStyle: cur.windStyle, windHeight: cur.windHeight, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
+        windStyle: cur.windStyle, windHeight: cur.windHeight, site: view.kind === 'point' ? view.at : live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
-      }, effectiveMode, true, currentView());
+      }, effectiveMode, true, view);
       if (wrote) ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
       return wrote && effectiveMode === 'push';
     },

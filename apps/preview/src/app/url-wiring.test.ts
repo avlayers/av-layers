@@ -27,6 +27,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
   const ops = {} as PreviewOps;
   const point = {
+    at: () => shown,
     site: () => shown,
     close: () => { shown = null; },
     open: vi.fn((at: GeoPoint, _mode?: string, opened?: () => void) => {
@@ -58,6 +59,31 @@ function setup(shown: GeoPoint | null = null, center = site) {
   return { build, store, zone, forecast, history, point, load, writes, location, ops, commands: createCommands(ctx, ops) };
 }
 
+
+it('shares an unsaved point through a fresh browser and another hour until dismissed', async () => {
+  const at = { lat: 34.25912, lon: -118.06946 }, center = { lat: 34.2208, lon: -118.065 };
+  const sender = setup(null, center);
+  sender.point.site = () => null;
+  const pin = { ...at, name: 'Private' };
+  sender.point.open(pin);
+  expect(sender.location.search).not.toContain('Private');
+  expect(createStartup(sender.location.search, null, false).initial.point.at).toEqual(at);
+
+  const recipient = setup(null, center);
+  recipient.location.search = sender.location.search;
+  recipient.point.site = () => null;
+  recipient.zone.resolve();
+  await recipient.ops.applyHistory();
+  expect(recipient.point.at()).toEqual(at);
+  recipient.commands.selectFrame(1, 'push');
+  const onward = createStartup(recipient.location.search, null, false);
+  expect(onward.initial.point.at).toEqual(at);
+  expect(onward.initial.intent.requestedTime).toBe(recipient.build.manifest.frames[1]!.validTime);
+  expect(onward.camera?.center).toEqual([center.lon, center.lat]);
+  recipient.point.close();
+  recipient.ops.writeUrl('replace');
+  expect(new URLSearchParams(recipient.location.search).has('site')).toBe(false);
+});
 
 it.each(['time', 'model'] as const)('keeps an explicit %s choice after the restored point opens while its forecast still loads', async choice => {
   const test = setup();
