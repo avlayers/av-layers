@@ -957,6 +957,10 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
 
   return {
     cycle,
+    /** Stage the cycle's compressed surface analysis for the shard workers. */
+    async cacheTerrain() {
+      return (await loadDecodedField(source.fields.staticTerrain, 0)).receipt;
+    },
     get stats(): Readonly<SplitGribTransportStats> {
       return { ...stats };
     },

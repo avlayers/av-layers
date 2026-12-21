@@ -12,6 +12,8 @@ import { localPath } from '../apps/batch/src/local-file.js';
 import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
 const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), rollback: vi.fn(), probe: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), loadCoverage: vi.fn(), acquisitionSupport: vi.fn(), terrain: vi.fn(), terrainReference: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
+const warm = vi.hoisted(() => vi.fn());
+vi.mock('../apps/batch/src/split-grib/acquire.js', () => ({ createSplitGribAcquisitionSession: warm }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
@@ -378,7 +380,14 @@ it.each(REPRESENTATIVE_MODELS)('preserves commit() pre-pointer /healthz capabili
 
 it.each(REPRESENTATIVE_MODELS)('passes the same global catalog pin for configured %s zones', async model => {
   vi.stubEnv('MODEL', model);
+  const cacheTerrain = vi.fn().mockResolvedValue({ compressedBytes: 42, sha256: 'd'.repeat(64) }), close = vi.fn();
+  warm.mockResolvedValue({ cacheTerrain, close });
   await planFresh();
+  if (model === 'hrdps') {
+    expect(warm).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cacheDir: 'output/source', cycle: fake.plan.mock.calls[0]![1].cycle }));
+    expect(cacheTerrain).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } else expect(warm).not.toHaveBeenCalled();
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
 it.each(REPRESENTATIVE_MODELS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
