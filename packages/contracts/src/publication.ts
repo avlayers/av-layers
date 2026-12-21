@@ -101,13 +101,13 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast builds at the commit the API
  * serves and publishes when the deployed API lists it and reads the product the same way (`readerDigest`), whatever has
- * deployed since the build started. Rename it (`manifest-format-3`) when a stored-format change would make an older API
+ * deployed since the build started. Rename it when a stored-format change would make an older API
  * misread a build; publication-format.test.ts says when.
  * Deployed APIs keep advertising prior names so a rolling publish can finish against either revision.
  */
-export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-3';
+export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-4';
 /** Prior `/healthz` capability names a deployed API still lists while older publishers and clients catch up. */
-export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', MANIFEST_FORMAT_CAPABILITY] as const;
+export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', 'manifest-format-3', MANIFEST_FORMAT_CAPABILITY] as const;
 const { source, tool, palettes, metrics, ...publicationIdentity } = publicationShape;
 const manifestV5BaseSchema = z.strictObject({
   version: z.literal(5), ...publicationIdentity, surfaces: z.array(surfaceV5Schema).check(z.minLength(1), z.maxLength(2)),

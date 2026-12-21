@@ -1,6 +1,6 @@
 import type { Grid, GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, STAR_CAUSE_SHIFT, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
 import { overviewCoordinate } from './client-wind-sampling.ts';
@@ -13,6 +13,8 @@ export interface FieldMosaic extends MosaicBox {
   readonly offset: number;
   readonly values: Uint16Array;
   readonly flags: Uint8Array;
+  /** The Stars flags carry primary causes. */
+  readonly starMarks?: true;
 }
 
 export interface FieldViewRequest extends MosaicViewRequest {
@@ -140,6 +142,7 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
   protected assemble(plan: MosaicPlan, request: FieldViewRequest, chunks: Map<number, DataView>, lease: { bytes: number; release(): void }): FieldMosaic {
     const { box, level } = plan, { width, height } = box, texels = width * height, size = level.tileNodes;
     const field = plan.descriptor.fields!.find(item => item.layer === request.layer)!;
+    const mask = field.layer === 'star-rating' && !field.starMarks ? (1 << STAR_CAUSE_SHIFT) - 1 : 0xff;
     const values = new Uint16Array(texels), flags = new Uint8Array(texels).fill(STATUS_OUTSIDE);
     for (const tile of plan.placements) {
       const view = chunks.get(tile.slot);
@@ -148,12 +151,12 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
         const target = (tile.y - box.y + row) * box.width + tile.x - box.x;
         for (let column = 0; column < tile.columns; column++) {
           const pos = (row * size + column) * FIELD_CELL_BYTES, status = view.getUint8(pos + 2);
-          flags[target + column] = status;
+          flags[target + column] = status & mask;
           values[target + column] = (status & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos, true);
         }
       }
     }
     return { buildId: request.build.manifest.buildId, frame: request.frame, layer: request.layer, stride: level.stride, originX: box.x, originY: box.y, width, height,
-      scale: field.scale, offset: field.offset, values, flags, bytes: lease.bytes, release: lease.release };
+      scale: field.scale, offset: field.offset, values, flags, ...(field.starMarks ? { starMarks: true } : {}), bytes: lease.bytes, release: lease.release };
   }
 }

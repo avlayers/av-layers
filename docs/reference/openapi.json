@@ -70,6 +70,10 @@
                   "maxItems": 128,
                   "minItems": 1,
                   "type": "array"
+                },
+                "starMarks": {
+                  "const": 1,
+                  "type": "number"
                 }
               },
               "required": [
@@ -1811,6 +1815,10 @@
                   "maxItems": 128,
                   "minItems": 1,
                   "type": "array"
+                },
+                "starMarks": {
+                  "const": 1,
+                  "type": "number"
                 }
               },
               "required": [

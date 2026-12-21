@@ -1,6 +1,7 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { starReasonCode, STAR_CHECK_GUSTS, STAR_CHECK_WIND_LOW, type StarFactor } from '@av/soaring';
 import { mapFrameCount, PRODUCTS } from '@av/contracts/models';
 import { packedTerrainColumnBudget } from '@av/forecast/refinement';
 import { loadCoverage } from './coverage.js';
@@ -416,7 +417,7 @@ describe('lift pyramid', () => {
     return { stored: view.getUint16(pos, true), status: view.getUint8(pos + 2) };
   };
   /** Writes one frame whose only scalar field is `layer`, through a writer whose FIELD_ENCODINGS hold just `encoding`. */
-  async function writeMockedField(layer: string, encoding: object, edit: (field: { values: Float32Array; flags: Uint8Array; cloud?: Uint8Array }, coverage: SparseCoverage) => void) {
+  async function writeMockedField(layer: string, encoding: object, edit: (field: { values: Float32Array; flags: Uint8Array; cloud?: Uint8Array }, coverage: SparseCoverage, reasons?: ReturnType<typeof lift>) => void) {
     vi.resetModules();
     vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({ ...await importOriginal(), FIELD_ENCODINGS: { [layer]: encoding } }));
     try {
@@ -426,10 +427,11 @@ describe('lift pyramid', () => {
       const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
       const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(native.width * native.height);
       const field = { ...lift(nativeStored, 0), coverage: nativeCoverage };
-      edit(field, nativeCoverage);
+      const reasons = layer === 'star-rating' ? { ...lift(nativeStored, 0), coverage: nativeCoverage } : undefined;
+      edit(field, nativeCoverage, reasons);
       const msl = lift(stored(coverage), 1500);
       await writerAt(root, plan, { activeIndices, fineCoverage: coverage }, create).writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl },
-        prepare(plan, coverage, nativeCoverage), terrainOf(fine.width * fine.height), undefined, { [layer]: field });
+        prepare(plan, coverage, nativeCoverage), terrainOf(fine.width * fine.height), undefined, { [layer]: field, 'star-rating-reason': reasons });
       return { descriptor: await descriptorAt(root), view: await fieldShard(root, layer) };
     } finally { vi.doUnmock('@av/contracts/wind-data'); vi.resetModules(); }
   }
@@ -609,11 +611,14 @@ describe('lift pyramid', () => {
   });
 
   it('keeps a lone star rating hazard at regional levels and the second-best stars', async () => {
-    const { view } = await writeMockedField('star-rating', { scale: 20, offset: 0, aggregate: 'stars' }, (stars, coverage) => {
+    vi.stubEnv('AV_STAR_MARKS', undefined);
+    const { descriptor, view } = await writeMockedField('star-rating', { scale: 20, offset: 0, aggregate: 'stars' }, (stars, coverage, reasons) => {
       stars.values.fill(2);
       const set = (x: number, y: number, value: number, flags = STATUS_VALID) => { const o = sparseCoverageLookup(coverage, x, y)!.offset; stars.values[o] = value; stars.flags[o] = flags; };
       set(5, 3, 0, STATUS_NO_LIFT); set(6, 3, 5); set(7, 3, 4); set(9, 3, 4.5);
+      reasons!.values.fill(starReasonCode({ status: 'hazard', stars: 0, factor: 'storm', flags: 0, checks: 0 })!);
     });
+    expect(descriptor.fields[0]).not.toHaveProperty('starMarks');
     const at = (chunk: number, x: number, y: number) => { const { stored, status } = fieldAt(view)(chunk, x, y); return { stored, flags: status }; };
     // Native: the hazard is no-lift with a full share; stride 2 (chunk 4) cell (2,1) holds the hazard, 5, 2 and 2.
     expect(at(0, 5, 3)).toEqual({ stored: 0, flags: STATUS_NO_LIFT | (15 << 2) });
@@ -621,6 +626,39 @@ describe('lift pyramid', () => {
     // Stride 4 (chunk 6) spans 16 cells: one hazard rounds to 1/15 and the second-best is 4 under 5; a lone 4.5 gives way to 2.
     expect(at(6, 1, 0)).toEqual({ stored: 80, flags: STATUS_VALID | (1 << 2) });
     expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
+  });
+
+  it('keeps the legacy Stars encoding when reason and rating arrays differ in length', async () => {
+    vi.stubEnv('AV_STAR_MARKS', 'true');
+    const { descriptor, view } = await writeMockedField('star-rating', FIELD_ENCODINGS['star-rating']!, (stars, _coverage, reasons) => {
+      stars.flags[0] = STATUS_NO_LIFT;
+      reasons!.values = Float32Array.of(starReasonCode({ status: 'hazard', stars: 0, factor: 'storm', flags: 0, checks: 0 })!);
+    });
+    expect(descriptor.fields[0]).not.toHaveProperty('starMarks');
+    expect(fieldAt(view)(0, 0, 0).status).toBe(STATUS_NO_LIFT | (15 << 2));
+  });
+
+  it('packs the strongest cause without changing a Stars block’s share, status or rating', async () => {
+    vi.stubEnv('AV_STAR_MARKS', 'true');
+    const { descriptor, view } = await writeMockedField('star-rating', FIELD_ENCODINGS['star-rating']!, (stars, coverage, reasons) => {
+      stars.values.fill(3);
+      const mark = (x: number, factor: StarFactor, checks: number) => {
+        const i = sparseCoverageLookup(coverage, x, 0)!.offset;
+        stars.flags[i] = STATUS_NO_LIFT;
+        reasons!.values[i] = starReasonCode({ status: 'hazard', stars: 0, factor, flags: 0, checks })!;
+      };
+      mark(0, 'gusts', STAR_CHECK_GUSTS);
+      mark(1, 'gusts', STAR_CHECK_GUSTS | STAR_CHECK_WIND_LOW);
+      mark(2, 'storm-nearby', STAR_CHECK_WIND_LOW);
+      mark(3, 'rain', 0);
+    });
+    expect(descriptor.fields[0]).toMatchObject({ layer: 'star-rating', starMarks: 1 });
+    const at = fieldAt(view);
+    for (const [x, code] of [1, 2, 3, 0].entries()) {
+      expect(at(0, x, 0)).toEqual({ stored: 0, status: STATUS_NO_LIFT | (15 << 2) | (code << 6) });
+    }
+    expect(at(4, 0, 0)).toEqual({ stored: 60, status: STATUS_NO_LIFT | (8 << 2) | (2 << 6) });
+    expect(at(6, 0, 0)).toEqual({ stored: 60, status: STATUS_VALID | (4 << 2) | (3 << 6) });
   });
 
   it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {

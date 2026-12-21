@@ -1,3 +1,4 @@
+import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_GUSTS } from '@av/soaring';
 import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
@@ -66,6 +67,17 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
 export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
 export const STAR_HAZARD_SHIFT = 2;
+/** With starMarks v1, zero is generic and higher codes win within a block. */
+export const STAR_CAUSE_SHIFT = 6;
+export const STAR_GUST = 1, STAR_WIND = 2, STAR_STORM = 3;
+
+/** The optional primary mark for a hard Stars cell. The point keeps all causes. */
+export function starMapCause(reason: number): number {
+  const { factor, checks } = decodeStarReason(reason);
+  if (factor === 'storm' || factor === 'storm-nearby') return STAR_STORM;
+  if (checks & (STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_ALOFT) || factor === 'wind-low' || factor === 'wind-aloft') return STAR_WIND;
+  return checks & STAR_CHECK_GUSTS || factor === 'gusts' ? STAR_GUST : 0;
+}
 /**
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_DRY_LIGHTNING` (1) dry lightning
  * (model lightning with CAPE nearby, rain below `rainMmPerHour`, RRFS), `PRECIP_STORM` (2) a thunderstorm (rain with CAPE
@@ -260,8 +272,10 @@ const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.un
    * costs a page or two of objects rather than one per level.
    */
   fields: z.optional(z.array(z.strictObject({ layer: z.string().check(z.regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/)), scale: z.number().check(z.positive(), z.lte(1e6)), offset: z.number().check(z.int(), z.gte(0), z.lte(0xffff)),
+    starMarks: z.optional(z.literal(1)),
     levels: z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(1), z.lte(65536)), mask: z.optional(tileMaskString) })).check(z.minLength(1), z.maxLength(17)),
-    shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.maxLength(MAX_FRAME_FIELDS)))
+    shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })
+    .check(z.refine(field => field.starMarks === undefined || field.layer === 'star-rating', { message: 'Star marks require star-rating' }))).check(z.maxLength(MAX_FRAME_FIELDS)))
 });
 const fieldsNeedV5 = [(frame: { version: number; fields?: unknown }) => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' }] as const;
 const { version, ...frameRest } = frameShape(shard);

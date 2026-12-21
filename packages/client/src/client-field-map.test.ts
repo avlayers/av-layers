@@ -11,7 +11,7 @@ const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, 
 const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };
 
 /** Rain at native cell (x, y) is x mm/h, except cell (3, 0), which is unavailable; level 2 node (X, Y) holds 500 + X. */
-function mapData(withFields = true) {
+function mapData(kind: 'rain' | 'absent' | 'legacy' | 'marked' = 'rain') {
   const pinned = fixtureBuild();
   pinned.expiresAtMs = Date.now() + 60_000; pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
   for (const surface of pinned.manifest.surfaces) surface.grid = surface.kind === 'native' ? native : fine;
@@ -23,10 +23,11 @@ function mapData(withFields = true) {
   });
   const wind = windLayout(native.width, native.height, 16, 1), fineCount = windLayout(fine.width, fine.height, 64).count;
   const levels = fieldStrides(native).map(stride => ({ stride }));
+  const layer = kind === 'legacy' || kind === 'marked' ? 'star-rating' : 'precip-rate';
   const descriptor = { version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
     wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
-    ...(withFields ? { fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] } : {}) };
+    ...(kind !== 'absent' ? { fields: [{ layer, ...(kind === 'marked' ? { starMarks: 1 } : {}), scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] } : {}) };
   const chunk = (id: number) => {
     const cells = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(cells.buffer), stride = id < 2 ? 1 : 2, tx = id < 2 ? id : 0;
     for (let i = 0; i < 64 * 64; i++) {
@@ -35,6 +36,7 @@ function mapData(withFields = true) {
       if (stride === 1 && x === 3 && y === 0) { view.setUint8(pos + 2, STATUS_UNAVAILABLE); continue; }
       view.setUint16(pos, stride === 1 ? x * 100 : (500 + x) * 100, true);
     }
+    if (layer === 'star-rating') view.setUint8(2, 0xfd); // High bits set, full hazard share, blocked cell.
     return toBytePlanes(cells, 3);
   };
   const requests: string[] = [];
@@ -44,7 +46,7 @@ function mapData(withFields = true) {
     const asked = pinned.manifest.frames.find(item => path.endsWith(`/data/${item.id}`));
     if (asked) return new Response(JSON.stringify({ ...descriptor, frame: asked.id }), { headers: { 'content-type': 'application/json' } });
     const [kind, tile] = path.split('/').slice(-2) as [string, string];
-    if (kind !== 'field-precip-rate') return new Response(null, { status: 404 });
+    if (kind !== `field-${layer}`) return new Response(null, { status: 404 });
     const [start, end = start] = tile.split('-').map(Number) as [number, number?];
     const body = new Uint8Array((end! - start + 1) * FIELD_CHUNK_BYTES);
     for (let id = start; id <= end!; id++) body.set(chunk(id), (id - start) * FIELD_CHUNK_BYTES);
@@ -78,6 +80,16 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   fineView.release(); coarse.release(); cells.release();
 });
 
+it.each(['legacy', 'marked'] as const)('reads %s Stars flags using the descriptor for that frame', async stars => {
+  const fixture = mapData(stars);
+  const source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const mosaic = await source.load(view(fixture, 'star-rating', [1, 1, 100, 30], 50_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(mosaic.starMarks).toBe(stars === 'marked' ? true : undefined);
+  expect(mosaic.flags[0]).toBe(stars === 'marked' ? 0xfd : 0x3d);
+  mosaic.release();
+});
+
 it('gives unavailable for a layer the build does not publish as a field, and says so once', async () => {
   const onFieldMissing = vi.fn(), fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onFieldMissing });
   for (let i = 0; i < 2; i++) expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
@@ -90,7 +102,7 @@ it('gives unavailable for a layer the build does not publish as a field, and say
 });
 
 it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {
-  const onUnsupported = vi.fn(), fixture = mapData(false), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onUnsupported });
+  const onUnsupported = vi.fn(), fixture = mapData('absent'), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onUnsupported });
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
   expect(await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000))).toBe('unavailable');
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(true);
