@@ -6,6 +6,7 @@
  */
 function missedTargets(): string[] {
   const CONTROL = 'button, summary, [role="button"], a[href], .launches-shell :is(input, select, [role="slider"])';
+  const NEIGHBOUR = `${CONTROL}, [role="slider"]`;
   const EXEMPT = '.maplibregl-ctrl, .sr-only, details:not(.pop) > summary, .av-windgram-key-btn';
   const controls = [...document.querySelectorAll<HTMLElement>(CONTROL)].filter(control => {
     const box = control.getBoundingClientRect();
@@ -20,7 +21,7 @@ function missedTargets(): string[] {
     const top = document.elementFromPoint(x, y);
     if (!control.contains(top)) {
       // A control whose pad alone reaches the centre takes its taps; a control or layer over the box covers it.
-      const other = top?.closest(CONTROL), at = other?.getBoundingClientRect();
+      const other = top?.closest(NEIGHBOUR), at = other?.getBoundingClientRect();
       const apart = at && (at.right <= box.left || at.left >= box.right || at.bottom <= box.top || at.top >= box.bottom);
       return other && apart ? [`${name(control)} centre taken by ${name(other)}`] : [];
     }
@@ -32,7 +33,7 @@ function missedTargets(): string[] {
       // An open popover over the probe covers it, and a summary's own popover sits beside it.
       const pop = hit.closest('details[open]');
       if (pop && (!pop.contains(control) || control.parentElement === pop)) return false;
-      const other = hit.closest(CONTROL);
+      const other = hit.closest(NEIGHBOUR);
       for (let set = control.closest(GROUP); other && set; set = set.parentElement?.closest(GROUP) ?? null) if (set.contains(other)) return false;
       return true;
     });
