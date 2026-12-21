@@ -359,10 +359,8 @@
   .ck-read { font-size: min(var(--av-type-2), 5vw); display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
   .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-time { font-size: min(26px, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
-  .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* On the narrowest phones the UTC gives way first. */
-  .ck-utc, .ck-note { min-width: 0; }
+  .ck-time { font-size: min(1.7em, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-utc, .ck-note { min-width: 0; font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The map still on another hour says so in place of the UTC and the stars. */
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
