@@ -4,6 +4,9 @@ import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { parseProvenance } from '@av/contracts';
+import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
+import { FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_INDEX_ENTRIES, assertWindFrameLayout, decodeLift, liftOverviewStrides, parseWindFrame } from '@av/contracts/wind-data';
+import { validateChunk, validateLiftChunk } from '../packages/client/src/client-wind-sampling.ts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { offlinePreviewFixture } from './fixtures/offline-preview.js';
 import { seedLocalBuild, type LocalPreviewStore } from './sample-preview.js';
@@ -45,6 +48,35 @@ describe('offline fixture and local seeding', () => {
     expect(Date.parse(manifest.expiresAt)).toBeGreaterThan(Date.now());
     expect(Math.abs(Date.parse(manifest.cycle) - Date.now())).toBeLessThan(86_400_000);
     expect(getProduct(manifest.model)!.id).not.toBe(OFFLINE_PRODUCT.id);
+  });
+
+  it('writes valid fine cells and reduces them into a lift pyramid', async () => {
+    const { root, manifest, native, fine } = await fixture(), id = manifest.frames[0]!.id;
+    const base = join(root, `builds/${manifest.model}/${manifest.buildId}/map-data`);
+    expect(manifest.mapData).toBeDefined();
+    const descriptor = parseWindFrame(await readFile(join(base, `${id}.json`)));
+    expect(descriptor.version).toBe(WIND_FRAME_VERSION);
+    assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
+    expect(descriptor.lift.map(level => level.stride)).toEqual(liftOverviewStrides(fine.grid));
+    expect(descriptor.fine[0]!.count).toBeLessThanOrEqual(WIND_INDEX_ENTRIES);
+    const size = descriptor.fineTileSize, chunk = size ** 2 * WIND_FINE_CELL_BYTES;
+    const fineBytes = await readFile(join(base, id, 'fine-0.bin'));
+    expect(fineBytes.length).toBe(descriptor.fine[0]!.count * chunk);
+    for (let at = 0; at < fineBytes.length; at += chunk) validateChunk('fine', fineBytes.subarray(at, at + chunk), size, 0, false, true);
+    const fineView = new DataView(fineBytes.buffer, fineBytes.byteOffset, fineBytes.byteLength);
+    const liftChunk = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
+    let checked = 0;
+    for (const level of descriptor.lift) {
+      for (const [page, shard] of level.shards.entries()) {
+        const bytes = await readFile(join(base, id, `lift-${level.stride}-${page}.bin`));
+        expect(bytes.length).toBe(shard.count * liftChunk);
+        for (let tile = 0; tile < shard.count; tile++) {
+          const view = validateLiftChunk(bytes.subarray(tile * liftChunk, (tile + 1) * liftChunk), true);
+          if (level.stride === 2 && !page && !tile) checked = checkLiftMeans(fineView, size, view);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('seeds each dependency before the immutable manifest and latest pointer in one session', async () => {
@@ -170,3 +202,18 @@ describe('offline fixture and local seeding', () => {
     expect(memory.dispose).toHaveBeenCalledTimes(2);
   });
 });
+
+/** Each valid 2×2 patch in the first fine tile contributes its rounded mean MSL lift. */
+function checkLiftMeans(fine: DataView, size: number, lift: DataView) {
+  let checked = 0;
+  for (let y = 0; y < size; y += 2) for (let x = 0; x < size; x += 2) {
+    const cells = [0, 1, size, size + 1].map(offset => (y * size + x + offset) * WIND_FINE_CELL_BYTES);
+    if (!cells.every(pos => (fine.getUint8(pos + FINE_CELL.packed) & FINE_CELL_OUTPUT) && (fine.getUint8(pos + FINE_CELL.mslFlags) & STATUS_MASK) === STATUS_VALID)) continue;
+    const mean = Math.round(cells.reduce((total, pos) => total + decodeLift(fine.getUint16(pos + FINE_CELL.liftMsl, true)), 0) / 4);
+    const pos = (y / 2 * LIFT_OVERVIEW_TILE_SIZE + x / 2) * LIFT_OVERVIEW_CELL_BYTES;
+    expect(lift.getUint8(pos + 4) & STATUS_MASK).toBe(STATUS_VALID);
+    expect(decodeLift(lift.getUint16(pos, true))).toBe(mean);
+    checked++;
+  }
+  return checked;
+}

@@ -1,8 +1,9 @@
+import { waitFor } from '~tests/wait-for.js';
 import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { loadCoverage, describeCoverage } from './coverage.js';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CELL_BYTES, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, validateSampleFlags, type CoverageMask, type ProductDefinition } from '@av/contracts';
 import { prepareShardedSamplePackLayout, resolveProductFrameHours, deriveFrame } from '@av/forecast';
 import { sampleGrid } from '~tests/sample-grid.js';
@@ -113,7 +114,7 @@ describe('packed sample and concurrent archive validation', () => {
       if (item === 0) { await failure; throw new Error('corrupt WebP'); }
       await completion;
     }).catch(error => { settled = true; return error; });
-    await vi.waitFor(() => expect(started).toEqual([0, 1]));
+    await waitFor(() => expect(started).toEqual([0, 1]));
     fail(); await Promise.resolve(); await Promise.resolve();
     expect(settled).toBe(false);
     finish();

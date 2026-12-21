@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, signal } from '@preact/signals';
@@ -147,7 +148,7 @@ it('draws the builder’s terrain through the real worker and scheduler in one g
   const t = await golden();
   expect(t.request.mock.calls[0]![0].url).toMatch(/\/manifest$/);
   expect(t.jobs).toHaveLength(0);
-  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  await waitFor(() => expect(t.uploads).toHaveLength(1));
   const root = `https://api.test/v1/terrain/ridge/${RIDGE_BUILD}`;
   expect(t.request.mock.calls.map(([r]) => r.url)).toEqual([`${root}/manifest`, `${root}/10/100/368`]);
   for (const [spec] of t.request.mock.calls) expect(spec).toMatchObject({ priority: 'foreground', kind: 'raster', maxResponseBytes: 1 << 20 });
@@ -174,7 +175,7 @@ it('reads the raw net climb for just the settled pin and hour with the map layer
   await tick(100);
   expect(t.wind).not.toHaveBeenCalled();
   await tick(20);
-  await vi.waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
+  await waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
   expect(t.load.mock.calls.map(([r]) => [r.frame, r.overview])).toEqual([[c, false]]);
   expect(t.wind.mock.calls.flat()).toEqual(['background']);
   expect(t.jobs).toMatchObject([{ width: 1, height: 1, sampleIndex: 0, tiles: [{ x: 201, y: 736, drawX: -86, drawY: -310 }] }]);
@@ -187,7 +188,7 @@ it('reads the raw net climb for just the settled pin and hour with the map layer
   expect(t.jobs).toHaveLength(1);
   t.matching.value = true;
   await tick(120);
-  await vi.waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
+  await waitFor(() => expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5)));
   expect(t.request).toHaveBeenCalledTimes(2); // One manifest and one terrain tile across both hours.
   t.point.value = { ...pin, lon: lon(100.1) };
   expect(t.onPoint).toHaveBeenLastCalledWith(null);
@@ -268,9 +269,9 @@ it('keeps climb on known ground when the upwind terrain stalls', async () => {
   });
   onTestFinished(() => timeout.mockRestore());
   const t = await golden({ stalled: true });
-  await vi.waitFor(() => expect(t.sent.some(reply => reply.path.endsWith('/100/368'))).toBe(true));
+  await waitFor(() => expect(t.sent.some(reply => reply.path.endsWith('/100/368'))).toBe(true));
   await tick(5_000);
-  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  await waitFor(() => expect(t.uploads).toHaveLength(1));
   expect(t.onFailed).toHaveBeenLastCalledWith(true);
   expect(t.uploads[0]!.image.data.some((byte, i) => i % 4 === 3 && byte === 255)).toBe(true);
   expect(t.sent.find(reply => reply.path.endsWith('/99/368'))?.bytes).toBeUndefined();
@@ -830,12 +831,12 @@ it.each(['expire', 'pressure', 'missing', 'scrub', 'build', 'zoom', 'hide'] as c
 it('renders a complete four-child upgrade through the scheduler without a second weather fetch', async () => {
   const t = await golden({ detail: true });
   t.point.value = pin;
-  await vi.waitFor(() => expect(t.uploads).toHaveLength(1));
+  await waitFor(() => expect(t.uploads).toHaveLength(1));
   const base = t.onDisplay.mock.lastCall![0]!;
   expect(t.onPoint).toHaveBeenLastCalledWith(expect.closeTo(0.309908, 5));
   expect(t.request).toHaveBeenCalledTimes(2);
   t.fire('idle');
-  await vi.waitFor(() => expect(t.uploads).toHaveLength(2));
+  await waitFor(() => expect(t.uploads).toHaveLength(2));
   const fine = t.onDisplay.mock.lastCall![0]!;
   expect(fine.pixels.some((cell, i) => cell !== base.pixels[i])).toBe(true);
   expect(t.onPoint).toHaveBeenLastCalledWith(null);
@@ -845,7 +846,7 @@ it('renders a complete four-child upgrade through the scheduler without a second
     '/manifest', '/11/200/736', '/11/201/736', '/11/200/737', '/11/201/737'
   ]);
   t.frame.value = c;
-  await vi.waitFor(() => expect(t.uploads).toHaveLength(3));
+  await waitFor(() => expect(t.uploads).toHaveLength(3));
   expect(t.resampling).toHaveBeenLastCalledWith('av-ridge', 'raster-resampling', 'nearest');
   expect(t.request).toHaveBeenCalledTimes(7);
 });

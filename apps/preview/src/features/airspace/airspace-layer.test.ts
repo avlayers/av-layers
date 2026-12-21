@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
@@ -51,7 +52,7 @@ const AIRSPACE = ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edg
 async function shown(ids = BASEMAP) {
   const map = fakeMap(ids), channel = new AirspaceChannel(map as unknown as Map);
   channel.update(view());
-  await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+  await waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
   return { map, channel };
 }
 
@@ -134,7 +135,7 @@ describe('AirspaceChannel', () => {
     const map = fakeMap([]), channel = new AirspaceChannel(map as unknown as Map);
     map.styled = false;
     channel.update(view());
-    await vi.waitFor(() => expect(map.on).toHaveBeenCalledWith('style.load', expect.any(Function)));
+    await waitFor(() => expect(map.on).toHaveBeenCalledWith('style.load', expect.any(Function)));
     expect(map.order).toEqual([]);
     map.styled = true;
     map.reload(BASEMAP);
@@ -288,7 +289,7 @@ describe('AirspaceChannel', () => {
     Object.assign(map, { getBounds: () => bounds, getZoom: () => zoom });
     const channel = new AirspaceChannel(map as unknown as Map, failed => heard.push(failed));
     channel.update(view());
-    await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+    await waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
     let up = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('tiles.json') ? new Response(JSON.stringify([66 * 128 + 45])) : up ? new Response(new Uint8Array([1])) : new Response(null, { status: 503 })));
     const tile = (x: number, y: number, controller = new AbortController()) => protocol.handler!({ url: `av-airspace://7/${x}/${y}` }, controller);
@@ -352,7 +353,7 @@ describe('AirspaceChannel', () => {
     });
     const channel = new AirspaceChannel(map as unknown as Map);
     channel.update(view());
-    await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+    await waitFor(() => expect(map.setFilter).toHaveBeenCalled());
     // 5×5 grid samples 25 points across the viewport.
     expect(sampledLons).toHaveLength(25);
 
@@ -405,14 +406,14 @@ describe('AirspaceChannel', () => {
       Object.assign(map, { getBounds: () => bounds, getZoom: () => 9 });
       const channel = new AirspaceChannel(map as unknown as Map);
       channel.update(view());
-      await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+      await waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
       // While terrain-relief is hidden at startup, no DEM fetch runs.
       expect(fetchSpy).not.toHaveBeenCalled();
 
       // Revealing terrain-relief triggers the z6 DEM fetch.
       map.setLayoutProperty('terrain-relief', 'visibility', 'visible');
       map.emit('styledata');
-      await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+      await waitFor(() => expect(map.setFilter).toHaveBeenCalled());
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(String(fetchSpy.mock.calls[0]![0])).toContain('/6/');
       // 2800 m rounds to 2750 m → strong floor 6250 m.

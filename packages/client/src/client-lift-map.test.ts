@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
@@ -373,7 +374,7 @@ it('keeps the hysteresis of the latest foreground view when an older load finish
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => { if (gated && String(input instanceof Request ? input.url : input).includes('/lift-')) { gated = false; await gate; } return fixture.fetchImpl(input, init); });
   const source = liftSource(fetchImpl);
   const older = source.load(view(fixture, [20, 5, 30, 10], 400_000));
-  await vi.waitFor(() => expect(gated).toBe(false));
+  await waitFor(() => expect(gated).toBe(false));
   const newer = await source.load(view(fixture, [20, 5, 30, 10], 1_000));
   open();
   const old = await older;

@@ -290,17 +290,15 @@ describe('immutable publication', () => {
     expect(peak).toBeLessThanOrEqual(20);
     expect(active).toBe(0);
   });
-  it('bounds numeric uploads to one shard so buffer plus transport stay within the reservation', async () => {
-    const largest = 100, reservation = 2 * largest;
-    let active = 0, peak = 0, concurrent = 0, maxConcurrent = 0;
-    await uploadBounded(Array.from({ length: 8 }, () => ({ size: largest })), 8 * largest, async item => {
-      active += item.size * 2; peak = Math.max(peak, active);
-      concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent);
+  it.each([[undefined, 4], [1, 1]] as const)('limits concurrent uploads (concurrency %s)', async (concurrency, expected) => {
+    const files = Array.from({ length: 8 }, () => ({ size: 1 }));
+    let active = 0, peak = 0;
+    await uploadBounded(files, 2 * files.length, async () => {
+      peak = Math.max(peak, ++active);
       await new Promise(resolve => setImmediate(resolve));
-      active -= item.size * 2; concurrent--;
-    }, 1);
-    expect(maxConcurrent).toBe(1);
-    expect(peak).toBeLessThanOrEqual(reservation);
+      active--;
+    }, concurrency);
+    expect(peak).toBe(expected);
     expect(active).toBe(0);
   });
   /** A 36-hour hourly wrf-va-1km frame list from `cycle`. */

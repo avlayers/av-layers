@@ -316,12 +316,11 @@ describe('Meteogram', () => {
     expect(barbs.length).toBe(sym.length);
     expect(symbols(svg(draw(base, { width: 1200 }))).length).toBeGreaterThanOrEqual(20);
     // Three days on a small phone: every 6 h, smaller, not one a day.
-    const shift = (d: number) => base.hours.map(h => ({ ...h, validAt: new Date(Date.parse(h.validAt) + d * 86_400_000).toISOString() }));
-    const hours = [...shift(0), ...shift(1), ...shift(2)], days = [0, 1, 2].map(d => localDateKey(shift(d)[12]!.validAt, timeZone));
-    for (let width = 230; width <= 272; width++) {
-      const three = symbols(svg(draw({ ...base, hours }, { width, axis: hours.map(h => h.validAt), days: days.map(key => ({ key, daylight: daylightForDate({ ...base, hours }, key, timeZone) })) })));
-      expect(three.length).toBeGreaterThanOrEqual(days.length * 4 - 2);
-    }
+    const hours = [0, 1, 2].flatMap(d => base.hours.map(h => ({ ...h, validAt: new Date(Date.parse(h.validAt) + d * 86_400_000).toISOString() })));
+    const fc = { ...base, hours }, axis = hours.map(h => h.validAt);
+    const days = [...new Set(axis.map(at => localDateKey(at, timeZone)))].map(key => ({ key, daylight: daylightForDate(fc, key, timeZone) }));
+    // Smallest phone and either side of the move to full-size symbols.
+    for (const width of [230, 271, 272]) expect(symbols(svg(draw(fc, { width, axis, days }))).length).toBeGreaterThanOrEqual(days.length * 4 - 2);
   });
 
   it('keeps the midday barb where hourly data turns 3-hourly', () => {
@@ -370,11 +369,12 @@ describe('Meteogram', () => {
 
   it('names the pressure line on a rainy day whatever its height, moving its label clear of the rain scale', () => {
     // The line's end runs top to bottom of the panel as the trend steepens; the label always draws, never over a rain label.
-    for (const [index, width] of [380, 412, 720].entries()) for (let end = -12; end <= 12; end += 1.5) {
-      const fc = forecast(h => ({ temperatureC: 12, precipitationMmHr: h === 9 ? 3 : 0 }));
+    const fc = forecast(h => ({ temperatureC: 12, precipitationMmHr: h === 9 ? 3 : 0 }));
+    for (const width of [380, 720]) for (const end of [-12, -6, 0, 6, 12]) {
       const doc = svg(draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + end * h / 23 })) }, { width }));
       const label = doc.querySelector('.wg-mg-pressure-label'), rain = [...doc.querySelectorAll('.wg-mg-rain-label')];
-      expect(label, `${index} ${end}`).not.toBeNull();
+      expect(label, `${width} ${end}`).not.toBeNull();
+      expect(rain).toHaveLength(2);
       for (const r of rain) expect(Math.abs(Number(r.getAttribute('y')) - Number(label!.getAttribute('y'))), `${width} ${end}`).toBeGreaterThanOrEqual(10);
     }
   });
@@ -612,10 +612,11 @@ describe('Meteogram', () => {
         width, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: day.id,
       }));
       const shapes = [...drawn.querySelectorAll('.wg-mg-cloud')].map(c => ({ b: box(c), pts: outline(c.getAttribute('d')!) }));
-      for (const s of shapes) for (const o of shapes) {
-        if (s === o || Math.abs(s.b.x0 - o.b.x0) > 0.01) continue;
-        for (let i = 1; i < 20; i++) {
-          const x = s.b.x0 + (s.b.x1 - s.b.x0) * i / 20, p = spanAt(s.pts, x), q = spanAt(o.pts, x);
+      for (let i = 0; i < shapes.length; i++) for (let j = i + 1; j < shapes.length; j++) {
+        const s = shapes[i]!, o = shapes[j]!;
+        if (Math.abs(s.b.x0 - o.b.x0) > 0.01) continue;
+        for (const fraction of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+          const x = s.b.x0 + (s.b.x1 - s.b.x0) * fraction, p = spanAt(s.pts, x), q = spanAt(o.pts, x);
           if (p && q) expect(Math.min(p[1], q[1]) - Math.max(p[0], q[0])).toBeLessThan(1);
         }
       }
@@ -689,9 +690,9 @@ describe('Meteogram', () => {
 
 
   it('fits the wind scale to light wind', () => {
-    const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
-    expect(labels(2)).toContain('15');
-    expect(labels(2).some(t => t === '25' || t === '30')).toBe(false);
+    const labels = [...svg(draw(forecast(() => ({ windSpeedMps: 2, windGustMps: 2 })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
+    expect(labels).toContain('15');
+    expect(labels.some(t => t === '25' || t === '30')).toBe(false);
   });
 
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {

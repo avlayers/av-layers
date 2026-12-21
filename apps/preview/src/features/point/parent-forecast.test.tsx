@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
@@ -247,13 +248,13 @@ describe('nested parent check', () => {
     }
     try {
       render(<Wrapper />, host);
-      await vi.waitFor(() => expect(host.querySelector('[data-clear]')?.getAttribute('data-clear')).toBe('true'));
+      await waitFor(() => expect(host.querySelector('[data-clear]')?.getAttribute('data-clear')).toBe('true'));
       await new Promise(r => setTimeout(r, 20));
       expect(sample).toHaveBeenCalledTimes(1);
       expect(states.at(-1)).toBe(true);
       await api.catalog();
       expect(states.at(-1)).toBe(false);
-      await vi.waitFor(() => expect(host.querySelector('[data-warning]')?.textContent).toContain('RRFS 00Z'));
+      await waitFor(() => expect(host.querySelector('[data-warning]')?.textContent).toContain('RRFS 00Z'));
       expect(sample).toHaveBeenCalledTimes(2);
 
       // Unknown forcing model (parentLookup === null) must call onClear(false), not true.

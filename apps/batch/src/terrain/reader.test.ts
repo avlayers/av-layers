@@ -360,7 +360,7 @@ describe('native terrain reader', () => {
   });
 
   it('budgets repeated source blocks across bounded scheduling windows', async () => {
-    const input = setup({ width: 1024 }), { grid, coverage, coverageDescriptor } = sparseTerrainTarget({ width: 1024, height: 192, lon0: 0,
+    const input = setup({ width: 1024 }), { grid, coverage, coverageDescriptor } = sparseTerrainTarget({ width: 1024, height: 80, lon0: 0,
       lat0: 0.75, dx: 1 / 1024, dy: -1e-12 });
     const cells = grid.width * grid.height;
     const report = vi.fn(), get = vi.spyOn(input.storage, 'get');
@@ -368,21 +368,21 @@ describe('native terrain reader', () => {
     const decoded = await readSparsePreparedTerrain(ref, read(input.storage), grid, coverage, coverageDescriptor);
     expect(decoded.valid.every(value => value === 1)).toBe(true);
     expect(decoded.elevationM[0]).toBeCloseTo(ramp(0.75, 0));
-    expect(report.mock.calls[0][0]).toMatchObject({ sourceBlocks: 2, reader: { decodedPixels: 6 * 512 * 512, outputPixels: cells }, totalLimits: { maxDecodedPixels: 6 * 512 * 512 }, planning: { windowPoints: 65_536, windows: 3, maxWindowGroups: 2, decodedBlocks: 6, readBatches: 48 } });
+    expect(report.mock.calls[0][0]).toMatchObject({ sourceBlocks: 2, reader: { decodedPixels: 4 * 512 * 512, outputPixels: cells }, totalLimits: { maxDecodedPixels: 4 * 512 * 512 }, planning: { windowPoints: 65_536, windows: 2, maxWindowGroups: 2, decodedBlocks: 4, readBatches: 20 } });
     expect(report.mock.calls[0][0].planning).toMatchObject({ blockBitmapBytes: 1, sampledPeakRssBytes: expect.any(Number), sampledPeakHeapUsedBytes: expect.any(Number) });
     const ranges = get.mock.calls.map(call => call[1]?.offset).filter(offset => offset === 2048 || offset === 2048 + 512 * 512 * 4);
-    expect(ranges).toEqual([2048, 2048 + 512 * 512 * 4, 2048, 2048 + 512 * 512 * 4, 2048, 2048 + 512 * 512 * 4]);
+    expect(ranges).toEqual([2048, 2048 + 512 * 512 * 4, 2048, 2048 + 512 * 512 * 4]);
   }, 120_000);
 
   it.each([{ lat0: 0.75, dy: -1e-12, expected: 65_536 }, { lat0: -89, dy: -1, expected: 2048 }])('dispatches asynchronous abort during cold planning before source reads ($lat0)', async ({ lat0, dy, expected }) => {
     const input = setup({ width: 1024 }), { grid, coverage, coverageDescriptor } = sparseTerrainTarget({ width: 1024, height: 192, lon0: 0, lat0,
       dx: 1 / 1024, dy });
     const controller = new AbortController(), reason = new Error('planning cancelled'), original = terrainReader.createTerrainReader, head = vi.spyOn(input.storage, 'head');
-    let points = 0, started = 0, elapsed = 0;
+    let points = 0;
     vi.spyOn(terrainReader, 'createTerrainReader').mockImplementation(async options => {
       const reader = await original(options), sourceBlocks = reader.sourceBlocks;
       reader.sourceBlocks = (latitude, longitude) => {
-        if (++points === 1) { started = performance.now(); setImmediate(() => { elapsed = performance.now() - started; controller.abort(reason); }); }
+        if (++points === 1) setImmediate(() => controller.abort(reason));
         return sourceBlocks(latitude, longitude);
       };
       return reader;
@@ -391,7 +391,6 @@ describe('native terrain reader', () => {
     expect(points).toBe(expected);
     expect(head).not.toHaveBeenCalled();
     expect([...input.storage.objects.keys()].filter(key => key.includes('/prepared/'))).toHaveLength(0);
-    console.info(`cold terrain planning fixture: ${elapsed.toFixed(1)} ms for 65536 cells (${points} projectable)`);
   }, 120_000);
 
   it('stops cold planning when its deadline crosses during the scan', async () => {

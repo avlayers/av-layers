@@ -1,6 +1,7 @@
+import { waitFor } from '~tests/wait-for.js';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, writeFile } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dataIdentity } from './contract.js';
@@ -10,9 +11,8 @@ import { terrainCatalogFixture } from '~tests/terrain-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 
 let directory: string;
-const caches: TerrainSourceCache[] = [];
-beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'terrain-source-cache-')); });
-afterEach(async () => { await Promise.all(caches.splice(0).map(cache => cache.close())); await rm(directory, { recursive: true, force: true }); });
+const temp = useTempDirs();
+beforeEach(async () => { directory = await temp.dir('terrain-source-cache-'); });
 
 function fixture(count = 6) {
   const storage = new MemoryStorage(), catalog = terrainCatalogFixture();
@@ -27,8 +27,8 @@ function fixture(count = 6) {
   const keys = catalog.tiles.map(tile => tile.asset.key);
   return { storage, catalog, bytes, keys };
 }
-async function open(input: ReturnType<typeof fixture>, maxBytes = 96) {
-  const cache = await openTerrainSourceCache({ ...input, directory, maxBytes }); caches.push(cache); return cache;
+async function open(input: ReturnType<typeof fixture>, maxBytes = 96): Promise<TerrainSourceCache> {
+  return temp.closeLater(await openTerrainSourceCache({ ...input, directory, maxBytes }));
 }
 function blocked(signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -48,7 +48,7 @@ it('coalesces immutable downloads and serves exact ranges with locally verified 
   const head = vi.spyOn(input.storage, 'head'), put = vi.spyOn(input.storage, 'put');
   const cache = await open(input), key = input.keys[0];
   const first = cache.storage.head(key), ranges = Array.from({ length: 8 }, () => cache.storage.get(key, { offset: 3, length: 7 }, 7));
-  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   releases.splice(0).forEach(release => release());
   const proof = await first, values = await Promise.all(ranges);
   const etag = `"${createHash('md5').update(input.bytes[0]).digest('hex')}"`;
@@ -72,10 +72,10 @@ it('bounds downloads at four and reserves disk bytes before starting each transf
   const input = fixture(), original = input.storage.get.bind(input.storage);
   const get = vi.spyOn(input.storage, 'get').mockImplementation(async (...args) => { await blocked(args[3]); return original(...args); });
   const cache = await open(input), pending = cache.prefetch(input.keys);
-  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(4));
   expect(cache.stats()).toMatchObject({ activeDownloads: 4, reservedBytes: 64, peakDownloads: 4 });
   releases.splice(0).forEach(release => release());
-  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(6));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(6));
   releases.splice(0).forEach(release => release());
   const release = await pending; release(); release();
   expect(cache.stats()).toMatchObject({ downloads: 6, cachedBytes: 96, reservedBytes: 0, peakDownloads: 4 });
@@ -138,7 +138,7 @@ it('cancels one coalesced waiter while retaining the shared download for its sur
   const get = vi.spyOn(input.storage, 'get').mockImplementation(async (...args) => { ownerSignal = args[3]; await blocked(ownerSignal); return original(...args); });
   const cache = await open(input, 16), controller = new AbortController(), reason = new Error('cancel waiter');
   const first = cache.storage.head(input.keys[0], controller.signal), survivor = cache.storage.head(input.keys[0]);
-  await vi.waitFor(() => expect(get).toHaveBeenCalledOnce()); controller.abort(reason);
+  await waitFor(() => expect(get).toHaveBeenCalledOnce()); controller.abort(reason);
   await expect(first).rejects.toBe(reason); expect(ownerSignal?.aborted).toBe(false);
   releases.splice(0).forEach(release => release());
   expect((await survivor)?.computedSha256).toBe(sha256(input.bytes[0]));
@@ -189,7 +189,7 @@ it('drains active and queued downloads on window cancellation without publishing
   const input = fixture(), get = vi.spyOn(input.storage, 'get').mockImplementation(async (_key, _range, _maximum, signal) => { await blocked(signal); return null; });
   const cache = await open(input), controller = new AbortController(), reason = new Error('cancel source window');
   const pending = cache.prefetch(input.keys, controller.signal);
-  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(4)); controller.abort(reason);
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(4)); controller.abort(reason);
   await expect(pending).rejects.toBe(reason); await cache.close();
   expect(get).toHaveBeenCalledTimes(4);
   expect(cache.stats()).toMatchObject({ downloads: 0, cachedBytes: 0, reservedBytes: 0, activeDownloads: 0 });

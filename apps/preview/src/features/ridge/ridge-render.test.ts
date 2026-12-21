@@ -32,7 +32,11 @@ const states = (z: number, x: number, y: number, tileAt: RidgeTileAt, w: RidgeWi
   return state;
 };
 /** State at the centre of map tile 10/500/380, over one response tile. */
-const centre = (tile: ReturnType<RidgeTileAt>, w: RidgeWind) => states(10, 500, 380, () => tile, w)[256 * TILE_PX + 256];
+const centre = (tile: ReturnType<RidgeTileAt>, w: RidgeWind) => {
+  const state = new Uint8Array(1), image = { width: 1, height: 1, data: new Uint8ClampedArray(1) };
+  renderRidgeTile(10, 500, 380, () => tile, w, ramp, 5, state, { image, drawX: -256, drawY: -256 });
+  return state[0];
+};
 
 describe('renderRidgeTile', () => {
   it('clips both sides of a tile seam without moving a single hatch or wind sample', () => {

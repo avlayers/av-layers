@@ -1,9 +1,15 @@
+import { cpSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { vi } from 'vitest';
-import { manifestV5Schema, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { manifestV5Schema, planWholeDomainGrid, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { fillTarget, normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
+import { denseFixtureMask } from '../../scripts/fixtures/whole-domain.js';
+import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
+import { describeSparseCoverage } from './src/coverage.js';
+import { nativeSparseMask } from './src/whole-domain/coverage.js';
 import type { ForecastProvider } from './src/provider.js';
 
 export const CYCLE = '2026-06-21T00:00:00.000Z';
@@ -26,6 +32,24 @@ export const mask: CoverageMask = {
 };
 for (let index = 0; index < cellCount - 1; index++) setBit(mask.output, index);
 setBit(mask.halo, cellCount - 1);
+
+export const twoFrameProduct = { ...product, frameHours: [2, 4] };
+
+export function fineCoverage(configured: ProductDefinition = twoFrameProduct) {
+  const { fine } = planWholeDomainGrid(configured.grid, configured.terrainSubdivisionFactor!);
+  return nativeSparseMask(denseFixtureMask(configured, fine));
+}
+
+export function terrainFixture(configured: ProductDefinition = twoFrameProduct) {
+  const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), mask = fineCoverage(configured);
+  return { storage, catalogRef, fine: { mask, ...describeSparseCoverage(mask, configured) } };
+}
+
+/** A worker needs the frozen plan and dependencies. Only finalization needs the outputs. */
+export function copyFixture(root: string, out: string, planOnly = false) {
+  cpSync(root, out, { recursive: true, filter: path => !planOnly || (path !== join(root, 'shards') && path !== join(root, 'builds')) });
+  return out;
+}
 
 export function fixtureProvider(options: { failHour?: number; abort?: AbortController; returnedCycle?: string; beforeAcquire?: (hour: number) => Promise<void> } = {}) {
   const observed = { cycles: [] as (string | undefined)[], hours: [] as number[], closed: 0, sessions: 0, peakSessions: 0 };

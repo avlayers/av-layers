@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures';
 import { laneBarrier } from '~tests/lane-barrier';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -90,7 +91,7 @@ describe('frame-group v5 serving', () => {
       return original(key, options);
     });
     const pending = fixture.sample(commonPoint.lat, commonPoint.lon, '&frame=all');
-    try { await vi.waitFor(() => expect(active).toBe(8)); } finally { held.release(); }
+    try { await waitFor(() => expect(active).toBe(8)); } finally { held.release(); }
     const body = await sampleBody(await pending);
     expectFrames(body, fixture.manifest, fixture.manifest.frames.map((_, index) => index));
     const ranges = rangeCalls(fixture.get).map(([, options]) => options!.range!);

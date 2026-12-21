@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { manifestV5Schema, parseProvenance } from '@av/contracts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { fillTarget, normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
@@ -14,15 +14,10 @@ import { assertValidatedBuild, finalizeValidatedMetrics, type ValidatedBuild } f
 const cycle = '2026-10-30T00:00:00.000Z';
 const product = { ...OFFLINE_PRODUCT, maxNativeZoom: 0, mapEndHour: 1, execution: { ...OFFLINE_PRODUCT.execution, workers: 0 } };
 const mask = denseFixtureMask(product, product.grid);
-const roots: string[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
-});
+const temp = useTempDirs();
 
 async function fixture() {
-  const out = await mkdtemp(join(tmpdir(), 'av-serial-v5-'));
-  roots.push(out);
+  const out = await temp.dir('av-serial-v5-');
   const wholeDomain = await syntheticWholeDomain(out, product);
   const close = vi.fn(async () => {});
   const frame = (hour: number, active: Uint32Array) => normalizedFixtureFrame(product.grid, active, cycle, hour, product.intervalHours);

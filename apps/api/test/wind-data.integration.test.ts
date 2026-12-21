@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -305,8 +306,8 @@ it('shares the binary read budget and drops canceled queued wind reads', async (
   const queued = chunkOf(shared, 'fine', 0, entry(), queueContext, canceled.signal);
   const results = Promise.allSettled([...occupied, ...pending, queued]);
   try {
-    await vi.waitFor(() => expect(active).toBe(32));
-    await vi.waitFor(() => expect(queueContext.waitUntil).toHaveBeenCalledOnce());
+    await waitFor(() => expect(active).toBe(32));
+    await waitFor(() => expect(queueContext.waitUntil).toHaveBeenCalledOnce());
     canceled.abort(new Error('canceled queued chunk'));
     canceledOwner.abort(new Error('canceled waiter'));
     await expect(queued).rejects.toThrow('canceled queued chunk');
@@ -349,7 +350,7 @@ it('rejects excess coalesced wind waiters during a burst', async () => {
   holding = true;
   const metrics = requestMetrics(), context = { waitUntil() {}, metrics };
   const results = Promise.allSettled(Array.from({ length: 206 }, () => chunkOf(shared, 'wind', 0, entry(), context)));
-  try { await vi.waitFor(() => expect(metrics.coalesced).toBe(191)); } finally { held.release(); }
+  try { await waitFor(() => expect(metrics.coalesced).toBe(191)); } finally { held.release(); }
   const settled = await results, rejected = settled.filter(result => result.status === 'rejected');
   expect(settled.filter(result => result.status === 'fulfilled')).toHaveLength(192);
   expect(rejected).toHaveLength(14);

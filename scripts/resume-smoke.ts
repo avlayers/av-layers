@@ -1,13 +1,14 @@
 // Resume smoke check: the preview on the synthetic fixture at a phone's size, touch and time zone.
-// Usage: node --import tsx scripts/resume-smoke.ts [--chrome /path/to/chrome]
+// Usage: node --import tsx scripts/resume-smoke.ts [--chrome /path/to/chrome] [--wind]
 // Checks: the time shown is the time in the link; an hour whose reads fail on the network shows the hour before, marked
 // unavailable; once the browser is back online that hour loads without another tap. Phone layout is the compact-viewport
 // smoke's, offline packs pack-smoke's. Other hosts (basemap, fonts, terrain) answer empty, so a run asks nothing of them.
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
+import { runWindFeatureSmoke } from './wind-feature-smoke.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
-const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
+const { values } = parseArgs({ options: { chrome: { type: 'string' }, wind: { type: 'boolean' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
@@ -26,6 +27,10 @@ const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 const browser = values.chrome ? await chromium.launch({ executablePath: values.chrome, args })
   : await chromium.launch({ args }).catch(() => chromium.launch({ channel: 'chrome', args }));
 try {
+  if (values.wind) {
+    const wind = await runWindFeatureSmoke({ baseUrl: stack.baseUrl }, browser);
+    if (!wind.ok) throw new Error('Wind smoke failed');
+  }
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'America/Denver' });
   await context.route(url => !url.href.startsWith(stack.baseUrl) && !url.href.startsWith(stack.apiUrl), route => route.fulfill({ status: 200, contentType: 'application/x-protobuf', body: '' }));
   // The fixture's run is the current hour; its second hour's map reads, and the shared data layout, fail as a lost

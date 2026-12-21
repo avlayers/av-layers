@@ -36,6 +36,10 @@ describe('PointPanel', () => {
 
       render(<PointPanel store={store} commands={commands} />, host);
 
+      const settings = host.querySelector<HTMLDetailsElement>('#point-card > #point-settings')!;
+      settings.querySelector<HTMLDetailsElement>('#point-build-details')!.open = true;
+      expect(settings.open).toBe(false);
+
       const backBtn = host.querySelector<HTMLButtonElement>('#point-card-back');
       expect(backBtn).not.toBeNull();
       expect(backBtn?.getAttribute('aria-label')).toBe('Back to point card');

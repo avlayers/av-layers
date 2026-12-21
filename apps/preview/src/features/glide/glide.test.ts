@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { signal } from '@preact/signals';
 import type { PinnedBuild } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
@@ -236,18 +237,18 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
       if ((grid.size >> 1) * grid.stepM === 24000) hold48 = true;
     });
     [...root.querySelectorAll('button')].find(b => b.textContent === 'Still air')?.click();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(deferred48.length).toBeGreaterThan(0);
-    }, { timeout: 2000 });
+    }, 2000);
     // While 48 km tiles are still in flight, fitBounds must not have fired prematurely.
     expect(map.fitBounds).not.toHaveBeenCalled();
     hold48 = false;
     for (const release of deferred48.splice(0)) release();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const lastGrid = overlay.draw.mock.calls.at(-1)?.[0] as { size: number; stepM: number } | undefined;
       expect(lastGrid && (lastGrid.size >> 1) * lastGrid.stepM).toBe(48000);
       expect(map.fitBounds).toHaveBeenCalledTimes(1);
-    }, { timeout: 2000 });
+    }, 2000);
     const [[, ], [east]] = map.fitBounds.mock.calls[0]![0] as [[number, number], [number, number]];
     expect(east).toBeGreaterThan(0.24);
     expect(map.fitBounds.mock.calls[0]![2]).toEqual({ previewHistory: true });
@@ -297,7 +298,7 @@ async function withStillAir(
     });
     await check(draws, async ratio => {
       root.querySelector<HTMLButtonElement>('button[aria-label="Wing settings"]')?.click();
-      const ratioInput = await vi.waitFor(() => {
+      const ratioInput = await waitFor(() => {
         const el = root.querySelector<HTMLInputElement>('input[aria-label="Glide ratio"]');
         expect(el).not.toBeNull();
         return el!;
@@ -322,15 +323,15 @@ function cliff(plateauM: number) {
 
 it('expands to 24 km when reach clips the initial 12 km edge', async () => {
   await withStillAir({ lat: 0, lon: -0.0002 }, cliff(3500), async draws => {
-    await vi.waitFor(() => expect(draws.map(d => d.radius)).toEqual([12000, 24000]));
+    await waitFor(() => expect(draws.map(d => d.radius)).toEqual([12000, 24000]));
   });
 });
 
 it('shrinks the grid after a wing setting reduces reach below 40% of the expanded span', async () => {
   await withStillAir({ lat: 0, lon: -0.0002 }, cliff(3000), async (draws, setRatio) => {
-    await vi.waitFor(() => expect(draws.at(-1)?.radius).toBe(24000));
+    await waitFor(() => expect(draws.at(-1)?.radius).toBe(24000));
     await setRatio(4);
-    await vi.waitFor(() => expect(draws.at(-1)?.radius).toBe(12000));
+    await waitFor(() => expect(draws.at(-1)?.radius).toBe(12000));
   });
 });
 
@@ -347,12 +348,12 @@ it('settles on the finer clipped reach if a coarser grid loses the launch cleara
     for (let y = 0; y < TILE; y++) tile.set(row, y * TILE);
     return tile;
   }, async (draws, setRatio) => {
-    await vi.waitFor(() => expect(draws.length).toBeGreaterThanOrEqual(3));
+    await waitFor(() => expect(draws.length).toBeGreaterThanOrEqual(3));
     expect(draws.map(d => d.radius)).toEqual([12000, 24000, 12000]);
     expect(draws.at(-1)).toMatchObject({ extent: 12000, limit: 12000 });
     draws.length = 0;
     await setRatio(10);
-    await vi.waitFor(() => expect(draws.some(d => d.radius === 24000)).toBe(true));
+    await waitFor(() => expect(draws.some(d => d.radius === 24000)).toBe(true));
     expect(draws.length).toBeLessThan(6);
   });
 });
@@ -387,7 +388,7 @@ it('shows the default wing settings and launch hazards without a pin', async () 
     expect(root.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')?.value).toBe('0');
     expect(root.querySelector('.glide-details')?.textContent).toContain('Sink 1.25 m/s');
     const cell = root.querySelector<HTMLElement>('.ck-cell')!;
-    await vi.waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
+    await waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
     expect(cell.title).toBe('Gusts');
     expect(load).toHaveBeenCalledWith('day', expect.any(AbortSignal), expect.anything());
     controller.abort();
@@ -454,7 +455,7 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     const [, moveLaunch, moveArrival] = vi.mocked(glideMap).mock.calls.at(-1)!;
 
     glide.open(at);
-    await vi.waitFor(() => expect(root.querySelector('.glide-key')).not.toBeNull());
+    await waitFor(() => expect(root.querySelector('.glide-key')).not.toBeNull());
     expect(changed).not.toHaveBeenCalled();
 
     // Dragging launch without finishing does not write history; drag end writes replace once.
@@ -472,14 +473,14 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch, to: arrivalA });
 
     // Wait for launch move terrain + reach to settle.
-    await vi.waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
+    await waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
 
     // Switch hour -> pending. Pressing plan() queues a hand-off that fires once on settle.
     frame.value = 'h2';
     expect(glide.plan()).toBe(true);
     expect(plan).not.toHaveBeenCalled();
     resolveWind(wind);
-    await vi.waitFor(() => expect(plan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(plan).toHaveBeenCalledTimes(1));
 
     // Switch hour back to pending via a new unresolved read, queue plan(), then move arrival -> cancelled.
     winds.delete('h2');

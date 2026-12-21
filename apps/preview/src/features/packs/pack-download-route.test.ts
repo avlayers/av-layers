@@ -10,6 +10,7 @@ import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
 import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
+import * as assets from './pack-assets';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator } from './pack-estimate';
@@ -23,7 +24,13 @@ vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
 // Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
-beforeEach(async () => { vi.stubGlobal('CompressionStream', undefined); db = await openPackStore(); });
+beforeEach(async () => {
+  vi.stubGlobal('CompressionStream', undefined);
+  db = await openPackStore();
+  // pack-download-assets exercises the basemap and terrain pyramids.
+  vi.spyOn(assets, 'packAssets').mockReturnValue([]);
+  vi.spyOn(assets, 'packAssetUrls').mockReturnValue([]);
+});
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 

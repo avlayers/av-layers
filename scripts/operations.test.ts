@@ -1,5 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -21,6 +21,8 @@ import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+
+const temp = useTempDirs();
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -167,7 +169,7 @@ it('fails a push deploy that main has moved past when /healthz names no commit o
 });
 
 it('skips a push deploy that production passes while the app builds, before wrangler, and reports no release', async () => {
-  const output = join(mkdtempSync(join(tmpdir(), 'deploy-output-')), 'output');
+  const output = join(await temp.dir(), 'output');
   writeFileSync(output, '');
   stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com', GITHUB_OUTPUT: output });
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -201,7 +203,7 @@ it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('jou
   const activation = { kind: 'rollback' as const, seq: 2, buildId, cycle, intentAt: manifest.createdAt };
   const manifestKey = `builds/${model}/${buildId}/manifest.json`;
   const pointer = { version: 1, model, latestBuildId: buildId, epoch: 1, activations: [activation], retained: [{ buildId, cycle, expiresAt, manifestKey }] };
-  const dir = mkdtempSync(join(tmpdir(), 'av-rollback-')), receiptPath = join(dir, 'maintenance.json');
+  const dir = await temp.dir(), receiptPath = join(dir, 'maintenance.json');
   const put = vi.fn(), get = vi.fn(async (key: string) => {
     if (key === manifestKey && outcome === 'missing') return null;
     return { bytes: Buffer.from(JSON.stringify(key === manifestKey ? manifest : pointer)), etag: 'v1' };
@@ -234,14 +236,14 @@ it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('jou
     expect(put).toHaveBeenCalledTimes(outcome === 'verified' ? 1 : 0);
     if (outcome === 'slow' || outcome === 'superseded') expect(log).toHaveBeenCalledWith(expect.stringMatching(`^::warning::.*${outcome}`));
   } finally {
-    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks(); vi.unstubAllEnvs();
   }
 });
 
 it('probes the rollback candidate before moving the pointer when API_BASE_URL is set', async () => {
   const manifest = fixtureManifestV5(), { model, buildId, cycle, expiresAt } = manifest;
   const entry = { buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` };
-  const dir = mkdtempSync(join(tmpdir(), 'av-rollback-preflight-')), receiptPath = join(dir, 'maintenance.json');
+  const dir = await temp.dir(), receiptPath = join(dir, 'maintenance.json');
   const storeMock = { get: vi.fn(), put: vi.fn(), head: vi.fn(), list: vi.fn(), delete: vi.fn() };
   stubEnv({ ...inputs, ...workflow, ACTION: 'rollback', MODEL: model, BUILD_ID: buildId, API_BASE_URL: base.API_BASE_URL });
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -263,7 +265,7 @@ it('probes the rollback candidate before moving the pointer when API_BASE_URL is
     );
     expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({ status: 'failed', rollbackOutcome: 'not-attempted', servingOutcome: 'skipped' });
   } finally {
-    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks(); vi.unstubAllEnvs();
   }
 });
 
@@ -331,7 +333,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {
   const plan = { ...shardPlan(), groups: [[1]], cycle: new Date().toISOString() };
-  const root = mkdtempSync(join(tmpdir(), 'av-key-')), output = join(root, 'output'), key = 'ab'.repeat(32);
+  const root = await temp.dir(), output = join(root, 'output'), key = 'ab'.repeat(32);
   stubEnv({ ...base, ...workflow, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key, TERRAIN_CATALOG_REF: '{}',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: undefined });
   vi.mocked(planForecast).mockReset();
@@ -365,7 +367,7 @@ it('seals the plan with the environment key only after the bucket lock and contr
     expect(writeFile).toHaveBeenCalledOnce();
     expect(uploadForecastControlPlan).toHaveBeenCalledOnce();
   } finally {
-    rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs();
+    vi.unstubAllEnvs();
     vi.mocked(writeFile).mockReset(); vi.mocked(planForecast).mockReset(); vi.mocked(assertBuildBucketLock).mockReset();
   }
 });
@@ -403,14 +405,11 @@ it('caps each address at 100,000 point and 200,000 numeric requests per 10 s in 
   expect(new Set(ids).size).toBe(6);
 });
 
-it('reads the named BUCKET binding rather than the first binding', () => {
-  const root = mkdtempSync(join(tmpdir(), 'av-config-'));
-  try {
-    const path = join(root, 'wrangler.json');
-    writeFileSync(path, JSON.stringify({ env: Object.fromEntries(Object.entries(config).map(([name, value]) => [name, { name: value.name, r2_buckets: [{ binding: 'OTHER', bucket_name: 'other' }, { binding: 'BUCKET', bucket_name: value.bucket }] }])) }));
-    expect(loadWranglerConfig(path)).toEqual(config);
-    writeFileSync(path, '{}'); expect(() => loadWranglerConfig(path)).toThrow('BUCKET');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+it('reads the BUCKET binding by name', async () => {
+  const path = join(await temp.dir(), 'wrangler.json');
+  writeFileSync(path, JSON.stringify({ env: Object.fromEntries(Object.entries(config).map(([name, value]) => [name, { name: value.name, r2_buckets: [{ binding: 'OTHER', bucket_name: 'other' }, { binding: 'BUCKET', bucket_name: value.bucket }] }])) }));
+  expect(loadWranglerConfig(path)).toEqual(config);
+  writeFileSync(path, '{}'); expect(() => loadWranglerConfig(path)).toThrow('BUCKET');
 });
 
 it('uses the authenticated canonical Pages hostname and rejects wrong destinations or branches', async () => {
@@ -923,7 +922,7 @@ describe('MCP deploy', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const output = join(mkdtempSync(join(tmpdir(), 'mcp-')), 'output');
+    const output = join(await temp.dir(), 'output');
     vi.stubEnv('GITHUB_OUTPUT', output);
     await expect(deployMcp('production', failing)).resolves.toBe(false);
     expect(calls).toEqual(['deploy', 'rollback v1']);

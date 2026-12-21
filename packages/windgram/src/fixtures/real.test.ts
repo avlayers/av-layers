@@ -3,12 +3,11 @@ import type { SiteForecast } from '../internal-meteo.ts';
 import { buildWindgramView } from '../windgram-view.ts';
 import { loadRealDay, REAL_DAYS } from './real.ts';
 
-const days = new Map(await Promise.all(REAL_DAYS.map(async day => [day.id, { day, forecast: await loadRealDay(day) }] as const)));
-const view = (id: string) => {
-  const { day, forecast } = days.get(id)!;
-  const timeZone = forecast.site.timeZone;
-  return buildWindgramView(forecast, { unitSystem: 'metric', timeZone, heightRange: 'soaring', hours: { timeZone, dateKey: day.date } });
-};
+const views = new Map(await Promise.all(REAL_DAYS.map(async day => {
+  const forecast = await loadRealDay(day), timeZone = forecast.site.timeZone;
+  return [day.id, buildWindgramView(forecast, { unitSystem: 'metric', timeZone, heightRange: 'soaring', hours: { timeZone, dateKey: day.date } })] as const;
+})));
+const view = (id: string) => views.get(id)!;
 const hours = (id: string): SiteForecast['hours'] => view(id).sourceHours;
 const most = (id: string, read: (hour: SiteForecast['hours'][number]) => number | null | undefined) =>
   Math.max(...hours(id).map(read).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)));
@@ -16,7 +15,7 @@ const fields = (id: string) => new Set(view(id).fields.map(field => field.classN
 
 describe('real Windgram examples', () => {
   it('draw a profiled soaring day for every example', () => {
-    expect(new Set(REAL_DAYS.map(day => day.id)).size).toBe(REAL_DAYS.length);
+    expect(views.size).toBe(REAL_DAYS.length);
     for (const { id } of REAL_DAYS) expect(hours(id).filter(hour => hour.levels.length).length, id).toBeGreaterThanOrEqual(6);
   });
 

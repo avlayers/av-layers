@@ -62,7 +62,7 @@ it('overlaps independent instantaneous decodes while preserving output and recei
   sample.mockImplementation(async (...args) => {
     active++; peak = Math.max(peak, active);
     // Terrain decodes alone before the frame fields, so only the frame fields wait for a second lane.
-    try { if (args[0].receipt.kind !== 'terrain') await filled(); await new Promise(resolve => setTimeout(resolve, 1)); return await original(...args); }
+    try { if (args[0].receipt.kind !== 'terrain') await filled(); return await original(...args); }
     finally { active--; }
   });
   const options = { cycle, activeIndices: Uint32Array.of(0, 1), fetchImpl };
@@ -254,7 +254,7 @@ it('drains a sibling inventory request before returning an initial inventory fai
       void cleanup.then(() => reject(init!.signal!.reason));
     }, { once: true }));
   });
-  const session = await createIndexedGribAcquisitionSession(profile, { cycle, activeIndices: Uint32Array.of(0), fetchImpl });
+  const session = await createIndexedGribAcquisitionSession(profile, { cycle, activeIndices: Uint32Array.of(0), fetchImpl, retry: { maxAttempts: 1 } });
   const work = session.acquire(3).catch(error => { settled = true; return error; });
   await aborted;
   expect(settled).toBe(false); finish();

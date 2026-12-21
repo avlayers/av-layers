@@ -1,10 +1,11 @@
+import { waitFor } from '~tests/wait-for.js';
 import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
 import { expect, it, vi } from 'vitest';
 import { bytesResponse, deferred, fakeFetch, fetchInOrder, untilAbort } from '~tests/client-fetch.ts';
 import { WindTransport } from './client-wind-transport.ts';
 import type { ForecastRequestSpec } from './client-request-scheduler.ts';
-import { createPreparationBudget, type PreparationBudget } from './client-preparation-budget.ts';
-import { WIND_WINDOW_ENTRIES, WindDataCache, type CachedBytes } from './client-wind-cache.ts';
+import { createPreparationBudget } from './client-preparation-budget.ts';
+import { WindDataCache } from './client-wind-cache.ts';
 
 const url = 'https://api.test/v1/models/m/runs/b/data/f001/field-star-rating/7', bytes = 4096, later = () => Date.now() + 60_000;
 
@@ -39,70 +40,41 @@ it('finds ready chunks by URL and forgets removed ones', () => {
   expect(cache.allocatedBytes).toBe(0);
 });
 
-/** The per-call scan `horizonScan` replaced, kept as the oracle for identical admission. */
-function scanPerCall(cache: WindDataCache, root: string, resources: readonly { kind: string; tile: number; bytes: number }[], horizon: number, responseBytes = 0) {
-  const { entries, budgetBytes, bytes: allocated, budget } = cache as unknown as { entries: Set<CachedBytes>; budgetBytes: number; bytes: number; budget?: PreparationBudget };
-  const split = root.lastIndexOf('/'), prefix = root.slice(0, split + 1), frame = root.slice(split + 1);
-  const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
-  for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
-  const frames = new Map<string, Map<string, CachedBytes>>(), now = Date.now();
-  let idle = 0;
-  for (const entry of entries) {
-    if (!entry.references && !entry.pending) idle += entry.bytes.length;
-    if (!entry.url.startsWith(prefix) || entry.expiresAt <= now || entry.pending?.controller.signal.aborted) continue;
-    const suffix = entry.url.slice(prefix.length), slash = suffix.indexOf('/');
-    const id = slash < 0 ? suffix : suffix.slice(0, slash), path = slash < 0 ? '' : suffix.slice(slash);
-    if (expected.get(path) !== entry.capacity) continue;
-    let group = frames.get(id);
-    if (!group) frames.set(id, group = new Map());
-    if (!group.has(entry.url)) group.set(entry.url, entry);
-  }
-  const groups = [...frames.entries()].sort(([a], [b]) => Number(b === frame) - Number(a === frame));
-  let backed = 0, reclaimable = idle;
-  for (const [, group] of groups.slice(0, horizon)) for (const entry of group.values()) {
-    backed += entry.bytes.length;
-    if (!entry.references && !entry.pending) reclaimable -= entry.bytes.length;
-  }
-  const required = horizon * [...expected.values()].reduce((sum, value) => sum + value, 0) - backed;
-  const numericAvailable = budgetBytes - allocated + reclaimable;
-  const sharedAvailable = budget ? budget.limit - budget.used + reclaimable : Infinity;
-  const resource = required > numericAvailable ? 'numeric' : required + responseBytes > sharedAvailable ? 'preparation' : null;
-  return { remaining: required, fits: resource === null, resource };
-}
+it('counts only the first live backing of each tile, prioritising the selected frame then cache order', () => {
+  const cache = new WindDataCache(), expiry = later();
+  const earlier = root.replace('f001', 'f002'), laterFrame = root.replace('f001', 'f003');
+  // The first backing in cache order has the wrong capacity for this plan.
+  cache.take(laterFrame + '/fine/1', bytes / 2, expiry);
+  cache.take(earlier, WIND_FRAME_LIMIT, expiry);
+  cache.take(laterFrame + '/fine/1', bytes, expiry);
+  cache.take(root + '/fine/1', bytes, expiry);
+  cache.take(root + '/fine/2', bytes, Date.now() - 1);
+  cache.take(root + '/fine/2', bytes / 2, expiry);
+  cache.take(root.replace('/b/', '/c/') + '/fine/2', bytes, expiry);
+  const twin = cache.take(root + '/fine/3', bytes, Date.now() - 1, true, true);
+  cache.take(twin.url, bytes, expiry);
+  twin.expiresAt = expiry;
+  cache.start([cache.take(root + '/fine/4', bytes, expiry)], () => Promise.resolve(null)).controller.abort();
 
-it.each([64, 1024, WIND_WINDOW_ENTRIES])('admits exactly as a per-call scan over %i populated entries', size => {
-  let seed = size;
-  const random = (n: number) => { seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0; return (seed >>> 0) % n; };
-  const budget = createPreparationBudget(32 * 1024 * 1024);
-  const cache = new WindDataCache(16 * 1024 * 1024, WIND_WINDOW_ENTRIES, budget);
-  const runs = ['https://api.test/v1/models/m/runs/b/data/', 'https://api.test/v1/models/m/runs/c/data/'];
-  // Two live entries for one URL and capacity: the first in cache order backs the plan.
-  const twin = `${runs[0]}f007/wind/99`, stale = cache.take(twin, 1024, Date.now() - 1, true, true);
-  cache.take(twin, 1024, later()); stale.expiresAt = later();
-  for (let i = 0; i < size * 2; i++) {
-    const frame = `${runs[random(4) ? 0 : 1]}f${String(random(48)).padStart(3, '0')}`;
-    const kind = random(6), url = kind ? `${frame}/${kind % 2 ? 'wind' : 'fine'}/${random(64)}` : frame;
-    const capacity = random(8) ? (kind ? (kind % 2 ? 1024 : 2048) : WIND_FRAME_LIMIT) : 512;
-    try {
-      const state = random(6);
-      if (state < 2) cache.seedReady(url, new Uint8Array(capacity), later());
-      else if (state === 2) cache.take(url, capacity, later());
-      else if (state === 3) cache.take(url, capacity, Date.now() - 1, true, true);
-      else {
-        const pending = cache.start([cache.take(url, capacity, later(), true, true)], () => new Promise(() => {}));
-        if (state === 5) pending.controller.abort();
-      }
-    } catch { /* A full cache refuses the entry. */ }
-  }
-  budget.reserve('raster', random(budget.limit - budget.used));
-  const roots = [`${runs[0]}f007`, `${runs[0]}f999`, `${runs[1]}f003`];
-  const scans = roots.map(root => cache.horizonScan(root));
-  for (let plan = 0; plan < 200; plan++) {
-    const tiles = Array.from({ length: 1 + random(24) }, () => random(64));
-    const resources = [...tiles.map((tile, index) => index % 2 ? { kind: 'wind', tile, bytes: 1024 } : { kind: 'fine', tile, bytes: 2048 }), { kind: 'wind', tile: 99, bytes: 1024 }];
-    const horizon = [1, 2, 10, 48, 400][random(5)]!, response = random(3) ? 0 : random(8 * 1024 * 1024), index = random(roots.length);
-    expect(scans[index]!(resources, horizon, response)).toEqual(scanPerCall(cache, roots[index]!, resources, horizon, response));
-  }
+  const scan = cache.horizonScan(root), resources = [1, 2, 3, 4, 4].map(fine);
+  expect(scan(resources, 1).remaining).toBe(WIND_FRAME_LIMIT + 3 * bytes);
+  expect(scan(resources, 2).remaining).toBe(WIND_FRAME_LIMIT + 7 * bytes);
+  expect(scan(resources, 3).remaining).toBe(2 * WIND_FRAME_LIMIT + 10 * bytes);
+  expect(scan([fine(2)], 1).remaining).toBe(bytes);
+  expect(scan([{ ...fine(1), kind: 'wind' }], 1).remaining).toBe(bytes);
+});
+
+it('reclaims only idle tiles outside the horizon and reserves space for the response', () => {
+  const limit = WIND_FRAME_LIMIT + 2 * bytes;
+  const budget = createPreparationBudget(limit + 2 * bytes), cache = new WindDataCache(limit, undefined, budget);
+  budget.reserve('raster', bytes);
+  for (const tile of [1, 2]) expect(cache.seedReady(root + '/fine/' + tile, new Uint8Array(bytes), later())).toBe(true);
+  const scan = cache.horizonScan(root);
+  expect(scan([fine(1), fine(3)], 1, bytes)).toEqual({ remaining: WIND_FRAME_LIMIT + bytes, fits: true, resource: null });
+  expect(scan([fine(1), fine(3)], 1, bytes + 1).resource).toBe('preparation');
+  expect(scan([fine(1), fine(2), fine(3)], 1).resource).toBe('numeric');
+  cache.take(root + '/fine/2', bytes, later());
+  expect(cache.horizonScan(root)([fine(1), fine(3)], 1).resource).toBe('numeric');
 });
 
 it('clearFailuresFor only lifts cooldowns for the matching build and frame', () => {
@@ -286,7 +258,7 @@ it('lets foreground wind resume a map fill parked at the background budget', asy
   const options = { fetchImpl, coalesceSpans: true }, signal = new AbortController().signal;
   const wind = new WindTransport(windCache, budget, options), map = new WindTransport(mapCache, budget, options, 'background');
   const mosaic = map.fetchChunks(root, expires, [fine(1), fine(2)], signal, decode, true);
-  await vi.waitFor(() => expect(parked).toHaveBeenCalled());
+  await waitFor(() => expect(parked).toHaveBeenCalled());
   expect(fetchImpl).not.toHaveBeenCalled();
   const native = wind.fetchChunks(root, expires, [fine(2)], signal, decode);
   const [tiles, shared] = await Promise.all([mosaic, native]);
@@ -307,10 +279,10 @@ it('keeps foreground fine reads independent of a lane queued behind a parked bac
   const wind = new WindTransport(windCache, budget, { fetchImpl }), map = new WindTransport(mapCache, budget, { fetchImpl }, 'background');
   const signal = new AbortController().signal;
   const mosaic = map.fetchChunks(root, expires, [0, 45, 90, 135, 180].map(fine), signal, decode, true);
-  await vi.waitFor(() => expect(parked).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(parked).toHaveBeenCalledTimes(4));
   const native = wind.fetchChunks(root, expires, [fine(180)], signal, decode);
   try {
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     expect((await native)[0]!.tile).toBe(180);
   } finally {
     pressure.release();

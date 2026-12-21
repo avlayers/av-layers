@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { dateView } from '~tests/windgram-harness.ts';
 import { pointCardValues, type PointFrame } from '@av/client';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
-import { cappedPeakNetClimbMps, pilotCeiling } from '@av/contracts/units';
+import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
-import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
+import type { PublishedForecastHour } from './internal-meteo.ts';
 import { renderSounding } from './sounding.ts';
 import { bandField, bandsBetween } from './windgram-geometry.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
@@ -19,18 +20,15 @@ import { buildWindgramView } from './windgram-view.ts';
 const baseSite = scenarioForecast(SCENARIOS[0]!);
 const baseHour = baseSite.hours[14]!;
 
-function withHourOverrides(overrides: Partial<PublishedForecastHour>): PublishedForecastHour {
-  return {
-    ...baseHour,
-    ...overrides,
-    surface: { ...baseHour.surface, ...overrides.surface },
-    mapLift: overrides.mapLift ?? baseHour.mapLift,
-  };
+function afternoon(overrides: Partial<PublishedForecastHour>) {
+  const hour = { ...baseHour, ...overrides };
+  const hours = baseSite.hours.map((h, i) => i === 14 ? hour : { ...h, thermalVelocityMps: 0, cloudCapped: false, overdeveloped: false });
+  const view = dateView({ ...baseSite, hours }, hour.validAt.slice(0, 10));
+  return { hour, hours, view, idx: view.sourceHours.findIndex(h => h.validAt === hour.validAt) };
 }
 
-function forecastWithAfternoon(hour: PublishedForecastHour): SiteForecast {
-  const hours = baseSite.hours.map((h, i) => (i === 14 ? hour : { ...h, thermalVelocityMps: 0, cloudCapped: false, overdeveloped: false }));
-  return { ...baseSite, hours };
+async function realView(day: typeof REAL_DAYS[number]) {
+  return dateView(await loadRealDay(day), day.date);
 }
 
 function drawSounding(hours: readonly PublishedForecastHour[], index: number): string {
@@ -53,8 +51,10 @@ describe('Stacked cloud profiles', () => {
     return buildWindgramView(scenarioForecast(s), { widthPx: 800, unitSystem: 'metric', timeZone: baseSite.site.timeZone, heightRange });
   };
 
+  const streets = day('cumulus-streets'), storm = day('overdevelopment');
+
   it('draws the unthinned base and top at each hour below lift and wind marks', () => {
-    const view = day('cumulus-streets');
+    const view = streets;
     const svg = renderWindgramSvg(view, { idPrefix: 'streets' });
     const bodies = [...svg.matchAll(/class="wg-stack"[^>]*><title>[^<]+<\/title><path d="([^"]+)"/g)];
     // The 12 h and 19 h caps sit below their taller neighbours' bases.
@@ -72,7 +72,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('breaks at missing samples, clear hours and disjoint heights, and blends a change of regime', () => {
-    const scene = day('cumulus-streets');
+    const scene = streets;
     const middle = scene.clouds.filter(c => c.cumulus.depthM > 600);
     const count = (view: typeof scene) => renderWindgramSvg(view).match(/data-cloud-body/g)?.length;
     expect(count({ ...scene, clouds: middle })).toBe(1);
@@ -105,7 +105,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
-    const h = day('cumulus-streets').sourceHours.find(h => (h.thermalTopM ?? 0) > 3200)!;
+    const h = streets.sourceHours.find(h => (h.thermalTopM ?? 0) > 3200)!;
     const count = (times: number[]) => {
       const hours = times.map(t => ({ ...h, validAt: new Date(Date.parse(h.validAt) + 3_600_000 * t).toISOString() }));
       const view = buildWindgramView({ ...baseSite, hours }, { hours, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
@@ -117,7 +117,6 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('reveals the whole layer above a launch inside cloud, even with a short profile', () => {
-    const storm = day('overdevelopment');
     const h = storm.sourceHours[storm.hours.findIndex(h => h.label === '15')]!;
     const hour = { ...h, thermalTopM: 8000, cuPotentialM: 5500, fineTerrainM: 2400, nativeUsableLiftTopM: 2600,
       mapLift: { ...h.mapLift, mslM: null }, levels: h.levels.filter(l => (l.heightM ?? Infinity) < 3000) };
@@ -132,7 +131,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('marks each off-chart run of one kind, so a Cu and an OD top each keep their chevron', () => {
-    const view = day('overdevelopment');
+    const view = storm;
     const od = view.clouds.filter(c => c.cumulus.topM > view.topM).slice(0, 2);
     expect(od[1]!.hourIndex).toBe(od[0]!.hourIndex + 1);
     const marks = (kinds: ('cumulus' | 'overdeveloped')[]) => renderWindgramSvg({ ...view,
@@ -147,7 +146,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
-    const view = day('overdevelopment');
+    const view = storm;
     const od = view.clouds.filter(c => c.cumulus.topM > view.topM).slice(0, 2);
     const clouds = od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, glaciated: i === 1 } }));
     const svg = renderWindgramSvg({ ...view, clouds });
@@ -159,7 +158,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('keeps an isolated clipped sample inside a narrow day panel', () => {
-    const view = day('overdevelopment');
+    const view = storm;
     const c = view.clouds.find(c => c.cumulus.topM > view.topM)!;
     const cloud = { ...c, x: 109, left: 107, right: 111, panelLeft: 52, panelRight: 112 };
     const svg = renderWindgramSvg({ ...view, clouds: [cloud] });
@@ -167,7 +166,7 @@ describe('Stacked cloud profiles', () => {
   });
 
   it('marks each off-scale stretch once and retains the full depth in the SVG', () => {
-    const view = day('overdevelopment');
+    const view = storm;
     const svg = renderWindgramSvg(view);
     expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
     expect(svg.indexOf('data-cloud-overflow')).toBeGreaterThan(svg.lastIndexOf('data-wind-source'));
@@ -178,7 +177,7 @@ describe('Stacked cloud profiles', () => {
 
 describe('convective cloud regime and base alignment', () => {
   it('keeps a dry high-desert column blue when only mixedLayerLclM is below thermalTopM', () => {
-    const desertHour = withHourOverrides({
+    const { hour: desertHour, hours, view } = afternoon({
       thermalVelocityMps: 3.4,
       thermalTopM: 6700,
       nativeUsableLiftTopM: 6500,
@@ -195,36 +194,20 @@ describe('convective cloud regime and base alignment', () => {
     expect(classifyConvectiveCloudRegime(desertHour)).toBe('none');
     expect(convectiveCloudBaseM(desertHour)).toBeNull();
 
-    const site = forecastWithAfternoon(desertHour);
-    const timeZone = site.site.timeZone;
-    const dateKey = desertHour.validAt.slice(0, 10);
-    const view = buildWindgramView(site, {
-      unitSystem: 'metric',
-      timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone, dateKey },
-    });
     expect(view.clouds.some(c => c.cumulus)).toBe(false);
 
     const windgramSvg = renderWindgramSvg(view);
     expect(windgramSvg).not.toContain('data-cumulus="cu"');
     expect(windgramSvg).not.toContain('data-cumulus="od"');
 
-    const soundingSvg = drawSounding(site.hours, 14);
+    const soundingSvg = drawSounding(hours, 14);
     expect(soundingSvg).not.toContain('wg-cloud-symbol');
     expect(soundingSvg).not.toContain('Cloud base');
   });
 
   it('prevents spurious clear-sky Cu above dry thermal tops in the saved Alice Springs snapshot', async () => {
     const aliceDay = REAL_DAYS.find(d => d.id === 'alice-springs')!;
-    const forecast = await loadRealDay(aliceDay);
-    const timeZone = forecast.site.timeZone;
-    const view = buildWindgramView(forecast, {
-      unitSystem: 'metric',
-      timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone, dateKey: aliceDay.date },
-    });
+    const view = await realView(aliceDay);
 
     // 04:00Z has thermalTopM = 4456, surfaceLclM = 4515, mixedLayerLclM = 4360, cloudCapped = false, overdeveloped = false.
     const dryIdx = view.sourceHours.findIndex(h => h.validAt === '2026-12-10T04:00:00.000Z');
@@ -253,7 +236,7 @@ describe('convective cloud regime and base alignment', () => {
   });
 
   it('preserves fair-weather Cu at surfaceLclM and OD spreadout at mixedLayerLclM', () => {
-    const cuHour = withHourOverrides({
+    const { hour: cuHour, hours: cuHours, view: cuView } = afternoon({
       thermalVelocityMps: 2.2,
       thermalTopM: 2600,
       nativeUsableLiftTopM: 1824,
@@ -269,19 +252,12 @@ describe('convective cloud regime and base alignment', () => {
     expect(classifyConvectiveCloudRegime(cuHour)).toBe('cu');
     expect(convectiveCloudBaseM(cuHour)).toBe(1824);
 
-    const cuSite = forecastWithAfternoon(cuHour);
-    const cuView = buildWindgramView(cuSite, {
-      unitSystem: 'metric',
-      timeZone: cuSite.site.timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone: cuSite.site.timeZone, dateKey: cuHour.validAt.slice(0, 10) },
-    });
     expect(renderWindgramSvg(cuView)).toContain('data-cumulus="cu"');
-    const cuSoundingSvg = drawSounding(cuSite.hours, 14);
+    const cuSoundingSvg = drawSounding(cuHours, 14);
     expect(cuSoundingSvg).toContain('wg-cloud-cu');
     expect(cuSoundingSvg).toContain('Cloud base');
 
-    const odHour = withHourOverrides({
+    const { hour: odHour, hours: odHours, view: odView } = afternoon({
       thermalVelocityMps: 2.5,
       thermalTopM: 3400,
       nativeUsableLiftTopM: 2450,
@@ -297,26 +273,12 @@ describe('convective cloud regime and base alignment', () => {
     expect(convectiveCloudBaseM(odHour)).toBe(2450);
 
     // OD still classifies and places at mixedLayerLclM even when surfaceLclM / effectiveCloudLimitM are absent.
-    const odMixedOnly = withHourOverrides({
-      thermalVelocityMps: 2.5,
-      thermalTopM: 3400,
-      surfaceLclM: null,
-      effectiveCloudLimitM: null,
-      mixedLayerLclM: 2450,
-      overdeveloped: true,
-    });
+    const odMixedOnly = { ...odHour, surfaceLclM: null, effectiveCloudLimitM: null };
     expect(classifyConvectiveCloudRegime(odMixedOnly)).toBe('od');
     expect(convectiveCloudBaseM(odMixedOnly)).toBe(2450);
 
-    const odSite = forecastWithAfternoon(odHour);
-    const odView = buildWindgramView(odSite, {
-      unitSystem: 'metric',
-      timeZone: odSite.site.timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone: odSite.site.timeZone, dateKey: odHour.validAt.slice(0, 10) },
-    });
     expect(renderWindgramSvg(odView)).toContain('data-cumulus="od"');
-    expect(drawSounding(odSite.hours, 14)).toContain('wg-cloud-od');
+    expect(drawSounding(odHours, 14)).toContain('wg-cloud-od');
   });
 });
 
@@ -353,14 +315,7 @@ function pointFrameForHour(hour: PublishedForecastHour): PointFrame {
 describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
   it('caps snapped top of lift and Cu base caption to surfaceLclM on Wanaka 2026-12-10T01:00Z, matching PointCard', async () => {
     const wanakaDay = REAL_DAYS.find(d => d.id === 'wanaka')!;
-    const forecast = await loadRealDay(wanakaDay);
-    const timeZone = forecast.site.timeZone;
-    const view = buildWindgramView(forecast, {
-      unitSystem: 'metric',
-      timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone, dateKey: wanakaDay.date },
-    });
+    const view = await realView(wanakaDay);
 
     const idx = view.sourceHours.findIndex(h => h.validAt === '2026-12-10T01:00:00.000Z');
     expect(idx).toBeGreaterThan(-1);
@@ -405,14 +360,7 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
     let checkedBelowLcl = 0;
 
     for (const day of REAL_DAYS) {
-      const forecast = await loadRealDay(day);
-      const timeZone = forecast.site.timeZone;
-      const view = buildWindgramView(forecast, {
-        unitSystem: 'metric',
-        timeZone,
-        heightRange: 'soaring',
-        hours: { timeZone, dateKey: day.date },
-      });
+      const view = await realView(day);
 
       for (let i = 0; i < view.sourceHours.length; i++) {
         const hour = view.sourceHours[i]!;
@@ -449,7 +397,7 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
   });
 
   it('matches cappedPeakNetClimbMps on a shallow cloud-capped column where LCL sits below 0.422 z_i', () => {
-    const shallowHour = withHourOverrides({
+    const { view, idx } = afternoon({
       fineTerrainM: 500,
       modelTerrainM: 500,
       thermalVelocityMps: 2.5,
@@ -460,17 +408,7 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
       cloudCapped: true,
       overdeveloped: false,
     });
-    const site = forecastWithAfternoon(shallowHour);
-    const view = buildWindgramView(site, {
-      unitSystem: 'metric',
-      timeZone: site.site.timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone: site.site.timeZone, dateKey: shallowHour.validAt.slice(0, 10) },
-    });
-    const idx = view.sourceHours.findIndex(h => h.validAt === shallowHour.validAt);
     expect(view.hours[idx]!.usableLiftTopM).toBe(1000);
-    const expectedCeiling = pilotCeiling(2500, 1000);
-    expect(expectedCeiling).toEqual({ m: 1000, cloudBase: true });
     const expectedPeak = cappedPeakNetClimbMps(2.5, 2500, 2000, 1000);
     const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
     expect(snapped.peakClimbMps).toBeCloseTo(expectedPeak!, 4);
@@ -478,7 +416,7 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
   });
 
   it('keeps snapped cloudBaseM aligned with surfaceLclM on OD hours where mixedLayerLclM < surfaceLclM', () => {
-    const odHour = withHourOverrides({
+    const { hour: odHour, view, idx } = afternoon({
       fineTerrainM: 1000,
       modelTerrainM: 1000,
       thermalVelocityMps: 2.4,
@@ -491,14 +429,6 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
       cloudCapped: true,
       overdeveloped: true,
     });
-    const site = forecastWithAfternoon(odHour);
-    const view = buildWindgramView(site, {
-      unitSystem: 'metric',
-      timeZone: site.site.timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone: site.site.timeZone, dateKey: odHour.validAt.slice(0, 10) },
-    });
-    const idx = view.sourceHours.findIndex(h => h.validAt === odHour.validAt);
     const card = pointCardValues(pointFrameForHour(odHour));
     expect(card.cloudBase).toBe(true);
     expect(card.liftMslM).toBe(2600);
@@ -512,7 +442,7 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
   });
 
   it('does not cap a blue native column when fine-DEM terrain elevates mapLift.mslM above surfaceLclM', () => {
-    const blueElevated = withHourOverrides({
+    const { hour: blueElevated, view, idx } = afternoon({
       fineTerrainM: 1200,
       modelTerrainM: 800,
       thermalVelocityMps: 2.0,
@@ -525,14 +455,6 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
       cloudCapped: false,
       overdeveloped: false,
     });
-    const site = forecastWithAfternoon(blueElevated);
-    const view = buildWindgramView(site, {
-      unitSystem: 'metric',
-      timeZone: site.site.timeZone,
-      heightRange: 'soaring',
-      hours: { timeZone: site.site.timeZone, dateKey: blueElevated.validAt.slice(0, 10) },
-    });
-    const idx = view.sourceHours.findIndex(h => h.validAt === blueElevated.validAt);
     const card = pointCardValues(pointFrameForHour(blueElevated));
     expect(card.cloudBase).toBe(false);
     expect(card.liftMslM).toBe(2450);

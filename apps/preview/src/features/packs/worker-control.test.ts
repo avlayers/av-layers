@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import { observeWorker } from './worker-observation';
 import { registerWorkerWhenPresented } from './worker-registration';
@@ -174,7 +175,7 @@ it.each([true, false])('runs a waiting update on reload (packs %s)', async packs
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming]);
   registration.waiting = worker;
   const opening = observeWorker();
-  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
   service.dispatchEvent(new Event('controllerchange'));
   expect(await opening).toBe(true);
   expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting', [expect.any(MessagePort)]);
@@ -188,7 +189,7 @@ it('keeps requests off the old worker until another visible window refuses takeo
   registration.waiting = worker;
   const start = vi.fn();
   const ready = observeWorker().then(start);
-  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
   expect(start).not.toHaveBeenCalled();
   const reply = worker.postMessage.mock.calls[0]![1][0] as MessagePort;
   reply.postMessage(false);

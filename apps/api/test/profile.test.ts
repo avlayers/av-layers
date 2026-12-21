@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pointSeriesSelection } from '@av/client';
 import { getProduct } from '@av/contracts/models';
@@ -351,7 +352,7 @@ describe('native profile API', () => {
   it('bounds profile and scalar concurrency together at eight reads and coalesces scalar group spans across pages', async () => {
     const f = attachNativeProfiles(createGroupedV5Fixture({ groups: [[1], [2], [3], [4], [5], [6]], nativeLayers: layers, nativeValue }), { groupSize: 1 });
     const hold = holdRanges(f), pending = f.request(path(f, 'lat=8.8&lon=-115.3125&frame=all'));
-    try { await vi.waitFor(() => expect(hold.active).toBe(8)); } finally { hold.release(); }
+    try { await waitFor(() => expect(hold.active).toBe(8)); } finally { hold.release(); }
     expect((await read(await pending)).frames).toHaveLength(6);
     expect(hold.peak).toBe(8);
     expect(hold.peak).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
@@ -361,7 +362,8 @@ describe('native profile API', () => {
     const scalar = holdRanges(shared, key => key.includes('/samples/'));
     const first = shared.request(path(shared, 'lat=8.8&lon=-115.3125&frame=h001,h002'));
     const second = shared.request(path(shared, 'lat=8.8&lon=-115.3125&frame=h003,h004'));
-    try { await vi.waitFor(() => expect(scalar.calls).toBe(1)); } finally { scalar.release(); }
+    // Both pages must reach their profile reads before the shared scalar read can finish.
+    try { await waitFor(() => expect(profileReads(shared)).toHaveLength(4)); } finally { scalar.release(); }
     const [firstRes, secondRes] = await Promise.all([first, second]);
     expect((await read(firstRes)).frames.map(frame => frame.id)).toEqual(['h001', 'h002']);
     expect((await read(secondRes)).frames.map(frame => frame.id)).toEqual(['h003', 'h004']);
@@ -636,7 +638,7 @@ describe('native profile API', () => {
   it('shares the eight reads across profiles, scalars and two fine tiles', async () => {
     const { f, url } = coldProfile(), hold = holdRanges(f);
     const pending = f.request(url);
-    try { await vi.waitFor(() => expect(hold.active).toBeGreaterThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST)); }
+    try { await waitFor(() => expect(hold.active).toBeGreaterThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST)); }
     finally { hold.release(); }
     expect((await read(await pending)).frames).toHaveLength(24);
     expect(ranges(f).filter(([key]) => key.endsWith('fine-0.bin'))).toHaveLength(2);

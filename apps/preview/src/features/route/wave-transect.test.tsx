@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as transects from '@av/client/transect';
@@ -91,7 +92,7 @@ async function showWave(payload: TransectResponse) {
   const host = mount(), scrub = vi.fn();
   render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }]} frameId="h001"
     baseUrl="https://api.example.com" units="metric" theme="paper" onScrub={scrub} fetchImpl={async () => Response.json(payload)} />, host);
-  await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+  await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
   const svg = host.querySelector<SVGSVGElement>('svg.wave-svg')!;
   const bounds = vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
   const move = async (clientX: number, clientY: number) => {
@@ -187,7 +188,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       />,
       host
     );
-    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
     expect(host.querySelectorAll('[data-isentrope]').length).toBeGreaterThan(0);
     expect(host.querySelectorAll('[data-wave-cloud]').length).toBeGreaterThan(0);
     expect(host.querySelectorAll('[data-wave-rotor]').length).toBeGreaterThan(0);
@@ -213,7 +214,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       />,
       coarseHost
     );
-    await vi.waitFor(() => expect(coarseHost.querySelector('svg.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(coarseHost.querySelector('svg.wave-svg')).not.toBeNull());
     expect(coarseHost.querySelectorAll('[data-wave-rotor]').length).toBe(0);
     expect(coarseHost.querySelector('[data-wave-capable="false"]')).not.toBeNull();
     expect(coarseHost.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('13 km');
@@ -230,7 +231,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       })) };
       render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }]} frameId="h001" baseUrl="https://api.example.com"
         units="metric" theme="paper" onScrub={vi.fn()} fetchImpl={vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(payload), { status: 200 }))} />, host);
-      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+      await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
       return Math.max(...[...host.querySelectorAll('svg.wave-svg text[text-anchor="end"]')].map(label => Number(label.textContent!.replace(/[^0-9]/g, ''))));
     };
     expect(await topTick(2200)).toBe(6000);
@@ -261,7 +262,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       />,
       host
     );
-    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
     expect(host.querySelector('[data-wave-capable="false"]')).not.toBeNull();
     expect(host.querySelectorAll('[data-wave-rotor]').length).toBe(0);
     expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('1.0 km');
@@ -335,14 +336,14 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
         />,
         host
       );
-      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+      await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
       const svg = host.querySelector('svg.wave-svg') as SVGSVGElement;
       vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
         left: 0, top: 0, width: 640, height: 216, right: 640, bottom: 216, x: 0, y: 0, toJSON: () => ({})
       });
       // Hover near col 2 (w = 2.1 at z = 2200)
       svg.dispatchEvent(new PointerEvent('pointermove', { clientX: 44 + (2 / 47) * 586, clientY: 140, bubbles: true }));
-      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).not.toBe('Rotor'));
+      await waitFor(() => expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).not.toBe('Rotor'));
       return host.querySelector('svg.wave-svg > text[y="13"]')!.textContent ?? '';
     };
 
@@ -398,7 +399,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     const fetch = vi.spyOn(transects, 'fetchTransect').mockResolvedValueOnce(waveTransectFixture(true))
       .mockImplementation(() => new Promise(() => {}));
     draw('half');
-    await vi.waitFor(() => expect(host.querySelector('.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('.wave-svg')).not.toBeNull());
     for (let i = 0; i < 2; i++) {
       const svg = host.querySelector('.wave-svg')!;
       vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
@@ -428,7 +429,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
       .mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
       .mockImplementation(() => new Promise(() => {}));
     draw('half');
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     draw('peek');
     expect(fetch.mock.calls[0]![2].signal?.aborted).toBe(true);
     draw('half');
@@ -478,7 +479,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
 
     // 1) Initial load succeeds
     render(<WaveTransect build={build2} points={pts} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={scrub} fetchImpl={fetchImpl} />, host);
-    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
 
     const old = host.querySelector('svg.wave-svg')!;
     vi.spyOn(old, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 216));
@@ -494,14 +495,14 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     scrub.mockClear();
     move();
     expect(scrub).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    await waitFor(() => expect(signals).toHaveLength(2));
     expect(signals[1]!.aborted).toBe(false);
 
     // 3) Trigger failing reload (call 3) -> aborts call 2, clears stale SVG, shows Retry button
     const pts2 = [{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.1 }];
     render(<WaveTransect build={build2} points={pts2} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={scrub} fetchImpl={fetchImpl} />, host);
-    await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true));
-    await vi.waitFor(() => expect(host.querySelector('button[aria-label="Retry transect"]')).not.toBeNull());
+    await waitFor(() => expect(signals[1]!.aborted).toBe(true));
+    await waitFor(() => expect(host.querySelector('button[aria-label="Retry transect"]')).not.toBeNull());
     expect(host.querySelector('svg.wave-svg')).toBeNull();
 
     late(Response.json(h2));
@@ -510,13 +511,13 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
 
     // 4) Click Retry -> call 4 succeeds and renders new transect
     (host.querySelector('button[aria-label="Retry transect"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
 
     expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('Rotor');
 
     // 5) Unmount aborts active signal
     render(null, host);
-    await vi.waitFor(() => expect(signals[3]!.aborted).toBe(true));
+    await waitFor(() => expect(signals[3]!.aborted).toBe(true));
   });
 
   it('offers retry when a transect never responds', async () => {
@@ -538,7 +539,7 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     const cols = gapped.columns.map((c, i) => i >= 20 && i <= 25 ? { ...c, status: 'outside-domain' as const, terrainM: null, z: [], theta: [], w: [], rh: [], uAlong: [], vCross: [] } : c);
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ...gapped, columns: cols }), { status: 200 }));
     render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }]} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="paper" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
-    await vi.waitFor(() => expect(host.querySelector('[data-wave-terrain]')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('[data-wave-terrain]')).not.toBeNull());
     const d = host.querySelector('[data-wave-terrain]')!.getAttribute('d') ?? '';
     expect(d.match(/M/g)?.length).toBe(2);
   });

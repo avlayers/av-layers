@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import { deferred, fetchInOrder, slowCancelResponse, streamResponse, untilAbort } from '~tests/client-fetch';
 import { createForecastRequestScheduler, createSourceRasterTileProtocol } from './client-raster';
@@ -157,7 +158,7 @@ it('retains an aborted fetch slot until its late response releases the body', as
   expect(scheduler.stats()).toEqual({ active: 1, queued: 1 });
   headers.resolve(late.response);
   await next;
-  await vi.waitFor(() => expect(late.cancel).toHaveBeenCalledOnce());
+  await waitFor(() => expect(late.cancel).toHaveBeenCalledOnce());
   expect(scheduler.stats()).toEqual(idle);
   scheduler.dispose();
 });
@@ -205,7 +206,7 @@ it('opens eight raster requests inside 4 MiB before their bodies finish', async 
   const items = streams(8, { headers: { 'content-length': '12', 'content-encoding': 'identity' } }), fetchImpl = streamFetch(items);
   const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 8, maxInFlightBytes: 4 * MiB });
   const requests = items.map((_, i) => scheduler.fetch(url(String(i))));
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(8));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(8));
   expect(scheduler.stats().queued).toBe(0);
   const bodies = requests.map(read);
   items.forEach(item => { item.stream.enqueue(new Uint8Array([1])); item.stream.close(); });
@@ -218,13 +219,13 @@ it('holds further raster requests once declared bodies reach 4 MiB', async () =>
   const items = streams(6, { headers: { 'content-length': String(MiB) } }), fetchImpl = streamFetch(items);
   const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 8, maxInFlightBytes: 4 * MiB });
   const requests = items.map((_, i) => scheduler.fetch(url(String(i))));
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
   await Promise.resolve();
   expect(fetchImpl).toHaveBeenCalledTimes(4);
   expect(scheduler.stats()).toEqual({ active: 4, queued: 2 });
   items.slice(0, 4).forEach(item => item.stream.close());
   await Promise.all(requests.slice(0, 4).map(read));
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(6));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(6));
   items.slice(4).forEach(item => item.stream.close());
   await Promise.all(requests.slice(4).map(read));
   scheduler.dispose();
@@ -250,7 +251,7 @@ it('bounds the queue when byte pressure stops dispatch below the concurrency lim
   const items = streams(80, { headers: { 'content-length': String(MiB) } }), fetchImpl = streamFetch(items);
   const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 8, maxQueued: 64, maxInFlightBytes: 4 * MiB });
   const requests = items.map((_, i) => scheduler.fetch(url(String(i))).catch(() => undefined));
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
   await Promise.resolve();
   expect(scheduler.stats()).toEqual({ active: 4, queued: 64 });
   scheduler.dispose();
@@ -270,12 +271,12 @@ it('keeps eight live bodies while headers arrive immediately', async () => {
   const items = streams(10, { headers: { 'content-length': '12', 'content-encoding': 'identity' } });
   const scheduler = createForecastRequestScheduler({ fetchImpl: streamFetch(items), maxActive: 8 });
   const requests = items.map((_, i) => scheduler.fetch(url(String(i))).catch(() => null));
-  await vi.waitFor(() => expect(scheduler.detail().live).toBe(8));
+  await waitFor(() => expect(scheduler.detail().live).toBe(8));
   expect(scheduler.stats()).toEqual({ active: 8, queued: 2 });
   const reader = (await requests[0])!.body!.getReader();
   items[0].stream.enqueue(new Uint8Array([1])); items[0].stream.close();
   await reader.read(); await reader.read();
-  await vi.waitFor(() => expect(scheduler.detail().live).toBe(8));
+  await waitFor(() => expect(scheduler.detail().live).toBe(8));
   expect(scheduler.stats()).toEqual({ active: 8, queued: 1 });
   for (const item of items) { try { item.stream.close(); } catch { /* already closed */ } }
   scheduler.dispose();
@@ -285,11 +286,11 @@ it('keeps speculative count and byte headroom while a full background queue admi
   const scheduler = createForecastRequestScheduler({ fetchImpl: streamFetch(streams(70)), maxActive: 8, maxInFlightBytes: 4 * MiB, maxQueued: 64 });
   const raster = { kind: 'raster', maxResponseBytes: MiB, initialReserveBytes: MiB } as const;
   const background = Array.from({ length: 68 }, (_, i) => scheduler.request({ ...spec(`bg/${i}`, raster), priority: 'background' }).response.catch(() => null));
-  await vi.waitFor(() => expect(scheduler.detail().backgroundActive).toBe(2));
+  await waitFor(() => expect(scheduler.detail().backgroundActive).toBe(2));
   expect(scheduler.detail().backgroundBytes).toBeLessThanOrEqual(2 * MiB);
   expect(scheduler.stats()).toEqual({ active: 2, queued: 64 });
   const selected = scheduler.request(spec('selected', raster));
-  await vi.waitFor(() => expect(scheduler.stats().active).toBe(3));
+  await waitFor(() => expect(scheduler.stats().active).toBe(3));
   expect(scheduler.detail().live).toBeLessThanOrEqual(8);
   expect(scheduler.stats().active).toBe(3);
   scheduler.dispose();
@@ -303,7 +304,7 @@ it('reserves unknown, malformed and compressed lengths at the header watermark',
     .map(headers => new Response(new ReadableStream<Uint8Array>({ start() {} }), { headers }));
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetchInOrder(responses), maxActive: 8, maxInFlightBytes: 4 * MiB });
   const requests = [0, 1, 2, 3].map(i => scheduler.fetch(url(String(i))));
-  await vi.waitFor(() => expect(scheduler.detail().active).toBe(4));
+  await waitFor(() => expect(scheduler.detail().active).toBe(4));
   expect(scheduler.detail().bodyBytes).toBe(3 * MiB + 12);
   scheduler.dispose();
   await Promise.allSettled(requests);
@@ -318,7 +319,7 @@ it('rejects an oversized task and starts smaller runnable work past a non-fittin
   const large = scheduler.request(spec('large-1', { kind: 'raster', maxResponseBytes: 4 * MiB, exactResponseBytes: 3 * MiB }));
   const blocked = scheduler.request(spec('large-2', { kind: 'json', maxResponseBytes: 4 * MiB, exactResponseBytes: 3 * MiB }));
   const small = scheduler.request(spec('small', { kind: 'json', maxResponseBytes: 4 * MiB, exactResponseBytes: MiB }));
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
   expect(fetchImpl.mock.calls.map(call => call[0])).toEqual([url('large-1'), url('small')]);
   first.resolve(new Response(new Uint8Array(4)));
   await large.response; await small.response;
@@ -335,7 +336,7 @@ it('retains admission through a late response body cancellation', async () => {
   void handle.settled.then(() => { settled = true; });
   expect(scheduler.stats()).toEqual({ active: 1, queued: 0 });
   headers.resolve(slow.response);
-  await vi.waitFor(() => expect(slow.cancel).toHaveBeenCalledOnce());
+  await waitFor(() => expect(slow.cancel).toHaveBeenCalledOnce());
   expect(settled).toBe(false);
   expect(scheduler.detail().bodyBytes).toBe(16 * 1024);
   slow.release();
@@ -377,7 +378,7 @@ it('keeps a hidden encoding reservation conservative instead of trusting the wir
   const responses = ([{ 'content-length': '12' }, { 'content-length': '12', 'content-encoding': 'br' }] as Record<string, string>[]).map(headers => new Response(new ReadableStream<Uint8Array>({ start() {} }), { headers }));
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetchInOrder(responses), maxActive: 4, maxInFlightBytes: 4 * MiB });
   const requests = [0, 1].map(i => scheduler.fetch(url(String(i))).catch(() => null));
-  await vi.waitFor(() => expect(scheduler.detail().active).toBe(2));
+  await waitFor(() => expect(scheduler.detail().active).toBe(2));
   expect(scheduler.detail().bodyBytes).toBe(2 * MiB);
   scheduler.dispose();
   await Promise.all(requests);
@@ -410,7 +411,7 @@ it('dispatches a small explicit request under a tiny byte ceiling', async () => 
 it('reserves only the initial admission watermark before headers arrive', async () => {
   const scheduler = createForecastRequestScheduler({ fetchImpl: vi.fn(() => new Promise<Response>(() => {})), maxActive: 4, maxInFlightBytes: 4 * MiB });
   const handle = scheduler.request(spec('unknown', { kind: 'raster', maxResponseBytes: 3 * MiB }));
-  await vi.waitFor(() => expect(scheduler.detail().bodyBytes).toBe(16 * 1024));
+  await waitFor(() => expect(scheduler.detail().bodyBytes).toBe(16 * 1024));
   scheduler.dispose();
   await handle.response.catch(() => {});
 });
@@ -601,7 +602,7 @@ it('waits for shared budget pressure and holds response bytes until body settlem
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(scheduler.stats()).toEqual({ active: 0, queued: 1 });
     blocker.release();
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
     const response = await handle.response;
     expect(budget.snapshot()).toEqual({ response: 1024 });
     const reading = response.arrayBuffer();
@@ -823,7 +824,7 @@ it('cancels the physical body when a declared length exceeds remaining capacity'
   const handle = scheduler.request(spec('large', { kind: 'raster', maxResponseBytes: 4096, initialReserveBytes: 1024 }));
   try {
     await expect(handle.response).rejects.toThrow('budget');
-    await vi.waitFor(() => expect(item.cancel).toHaveBeenCalled());
+    await waitFor(() => expect(item.cancel).toHaveBeenCalled());
     expect(budget.used).toBe(0);
   } finally { await teardown(scheduler, handle); }
 });
@@ -868,7 +869,7 @@ it.each([
     expect(response.status).toBe(404);
     if (budget) await response.body?.cancel();
     else expect(await response.text()).toBe('');
-    await vi.waitFor(() => expect(item.cancel).toHaveBeenCalled());
+    await waitFor(() => expect(item.cancel).toHaveBeenCalled());
     await handle.settled;
   } finally { await teardown(scheduler, handle); }
 });

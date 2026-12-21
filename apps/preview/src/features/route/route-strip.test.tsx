@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -36,10 +37,10 @@ it('reprojects airspace when one terrain gap fills and another remains', async (
   };
   try {
     draw(Float32Array.of(900, NaN, NaN, 900));
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     act(() => draw(Float32Array.of(900, NaN, NaN, 900)));
     draw(Float32Array.of(900, 2100, NaN, 900));
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(read.mock.calls[1]![1].ground[1]).toBe(2100);
   } finally {
     render(null, host);

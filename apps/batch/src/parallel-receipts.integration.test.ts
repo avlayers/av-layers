@@ -1,19 +1,14 @@
-import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
-import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { canonicalGridJson, manifestV5Schema, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProvenanceFrameReference, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
+import { manifestV5Schema, type ProvenanceFrameReference } from '@av/contracts';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { describeSparseCoverage } from './coverage.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
-import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
-import { MemoryStorage } from '~tests/memory-storage.js';
-import { CYCLE, fixtureProvider } from '../parallel-fixtures.js';
+import { CYCLE, fixtureProvider, copyFixture, terrainFixture, mask, twoFrameProduct as product } from '../parallel-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
@@ -45,6 +40,7 @@ vi.mock('./validate.js', async importOriginal => {
     const result = await actual.validateBuild(...args); metricsHooks.afterValidate?.(); return result;
   } };
 });
+vi.mock('./identity.js', () => import('../fixture-identity.js'));
 vi.mock('./ts-worker.js', async importOriginal => ({
   ...await importOriginal<typeof import('./ts-worker.js')>(),
   deriveWorkerCount: () => 0
@@ -77,31 +73,6 @@ afterEach(async () => {
 });
 
 describe('whole-domain parallel receipt integrity', () => {
-  const wholeProduct: ProductDefinition = {
-    ...INDEXED_PRODUCT,
-    modelId: 'whole-domain-receipt-fixture', id: 'whole-domain-receipt-recipe',
-    source: { modelFamily: 'fixture-model', configurationId: 'whole-domain-receipt-provider', domainId: 'synthetic' },
-    label: 'Whole-domain receipt fixture', attribution: 'Synthetic test data',
-    coverageDescription: 'Synthetic wrapping grid at a fine subdivision', coverageId: 'whole-domain-receipt-coverage',
-    bounds: [-180, 70, 180, 72], grid: { kind: 'regular-latlon', width: 18, height: 3, earthRadiusM: 6371229, lon0: -180, lat0: 72, dx: 20, dy: -1, wrapLongitude: true },
-    maxNativeZoom: 0, frameHours: [2, 4], intervalHours: 2, terrainSubdivisionFactor: 2,
-    layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate']
-  };
-  const wholeCells = wholeProduct.grid.width * wholeProduct.grid.height;
-  const wholeMask: CoverageMask = {
-    grid: wholeProduct.grid, bounds: wholeProduct.bounds, maxZoom: 0,
-    output: new Uint8Array(Math.ceil(wholeCells / 8)), halo: new Uint8Array(Math.ceil(wholeCells / 8)), tiles: Uint8Array.of(1)
-  };
-  for (let index = 0; index < wholeCells - 1; index++) setBit(wholeMask.output, index);
-  setBit(wholeMask.halo, wholeCells - 1);
-  function fineCoverage(): SparseCoverageMask {
-    const plan = planWholeDomainGrid(wholeProduct.grid as RegularLatLonGrid, 2), count = plan.fine.width * plan.fine.height;
-    const output = new Uint8Array(Math.ceil(count / 8));
-    for (let index = 0; index < count; index++) setBit(output, index);
-    return { grid: plan.fine, bounds: wholeProduct.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
-      coverage: sparseCoverageFromDense({ width: plan.fine.width, height: plan.fine.height, wrapLongitude: plan.fine.wrapLongitude,
-        gridHash: createHash('sha256').update(canonicalGridJson(plan.fine)).digest('hex'), output, halo: new Uint8Array(output.length) }) };
-  }
   type WholeReceipt = {
     planHash: string; shard: number;
     artifacts: { layer: string; frame: string; tilesKey: string; tilesSha256: string }[];
@@ -109,27 +80,20 @@ describe('whole-domain parallel receipt integrity', () => {
     surfaces: { id: 'native' | 'fine'; channelCount: number; shards: { firstBlock: number; blockCount: number; storedCells: number; bytes: number; key: string; sha256: string }[] }[];
     metrics: { frames: Record<string, unknown> };
   };
-  let fixtureRoot: string, receiptRoot: string, plan: BuildPlan, source: ReturnType<typeof fixtureProvider>;
+  let receiptRoot: string, plan: BuildPlan, source: ReturnType<typeof fixtureProvider>;
   beforeAll(async () => {
-    fixtureRoot = await mkdtemp(join(tmpdir(), 'av-wd-receipt-'));
-    receiptRoot = join(fixtureRoot, 'parallel');
+    receiptRoot = await mkdtemp(join(tmpdir(), 'av-wd-receipt-'));
     source = fixtureProvider();
-    const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
-    const description = describeSparseCoverage(fine, wholeProduct);
-    const wholeDomain = { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } };
-    plan = await createBuildPlan({ out: receiptRoot, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider, wholeDomain, shards: 2, numericWind: true });
+    plan = await createBuildPlan({ out: receiptRoot, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: terrainFixture(), shards: 2, numericWind: true });
     for (let shard = 0; shard < plan.groups.length; shard++) {
-      await buildShard({ plan, shard, out: receiptRoot, product: wholeProduct, mask: wholeMask, provider: source.provider });
+      await buildShard({ plan, shard, out: receiptRoot, product, mask, provider: source.provider });
     }
   }, 60_000);
-  afterAll(async () => { if (fixtureRoot) await rm(fixtureRoot, { recursive: true, force: true }); });
+  afterAll(async () => { if (receiptRoot) await rm(receiptRoot, { recursive: true, force: true }); });
 
-  async function copyCompleted(): Promise<string> {
-    const out = await temp.dir('av-parallel-test-');
-    await cp(receiptRoot, out, { recursive: true });
-    return out;
-  }
-  const manifestPath = (out: string) => join(out, 'builds', wholeProduct.modelId, plan.buildId, 'manifest.json');
+  const copyCompleted = async () => copyFixture(receiptRoot, await temp.dir());
+  const copyPlan = async () => copyFixture(receiptRoot, await temp.dir(), true);
+  const manifestPath = (out: string) => join(out, 'builds', product.modelId, plan.buildId, 'manifest.json');
   const receiptPath = (out: string, shard: number) => join(out, 'shards', String(shard), 'receipt.json');
   async function mutate(out: string, shard: number, change: (receipt: WholeReceipt) => void) {
     const path = receiptPath(out, shard), receipt = JSON.parse(await readFile(path, 'utf8')) as WholeReceipt;
@@ -137,7 +101,7 @@ describe('whole-domain parallel receipt integrity', () => {
     await writeFile(path, JSON.stringify(receipt));
   }
   const finalize = (out: string, onValidated?: Parameters<typeof finalizeBuild>[0]['onValidated']) =>
-    finalizeBuild({ plan, out, product: wholeProduct, mask: wholeMask, provider: source.provider, onValidated });
+    finalizeBuild({ plan, out, product, mask, provider: source.provider, onValidated });
 
   it('publishes honest whole-domain receipts', async () => {
     const out = await copyCompleted(), onValidated = vi.fn();
@@ -163,14 +127,13 @@ describe('whole-domain parallel receipt integrity', () => {
   }, 60_000);
 
   it.each(['over-budget', 'higher', 'lower'] as const)('gates the post-validation shard RSS peak when it is %s', async kind => {
-    const out = await copyCompleted();
-    await rm(join(out, 'shards'), { recursive: true }); await rm(join(out, 'builds'), { recursive: true });
+    const out = await copyPlan();
     const usage = process.resourceUsage(), core = 1024 ** 3;
     let measured = core;
     vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
     const peak = kind === 'over-budget' ? BUILD_BUDGETS.peakRssBytes + 1024 : kind === 'higher' ? core * 1.5 : core / 2;
     metricsHooks.afterShardValidate = () => { measured = peak; };
-    const pending = buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider });
+    const pending = buildShard({ plan, shard: 0, out, product, mask, provider: source.provider });
     if (kind === 'over-budget') {
       await expect(pending).rejects.toThrow('peakRssBytes');
       await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
@@ -185,12 +148,11 @@ describe('whole-domain parallel receipt integrity', () => {
   }, 60_000);
 
   it('rejects a shard RSS peak from the frame build before validating or uploading outputs', async () => {
-    const out = await copyCompleted();
-    await rm(join(out, 'shards'), { recursive: true }); await rm(join(out, 'builds'), { recursive: true });
+    const out = await copyPlan();
     const usage = process.resourceUsage(), peak = BUILD_BUDGETS.peakRssBytes + 1024, validated = vi.fn();
     vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: peak / 1024 }));
     metricsHooks.afterShardValidate = validated;
-    await expect(buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider })).rejects.toThrow('peakRssBytes');
+    await expect(buildShard({ plan, shard: 0, out, product, mask, provider: source.provider })).rejects.toThrow('peakRssBytes');
     expect(validated).not.toHaveBeenCalled();
     await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
   }, 60_000);
@@ -210,37 +172,35 @@ describe('whole-domain parallel receipt integrity', () => {
   }, 60_000);
 
   it.each(['rss', 'elapsed'])('rejects over-budget planning %s before writing a plan', async kind => {
-    const out = await temp.dir('av-parallel-test-'), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
-    const description = describeSparseCoverage(fine, wholeProduct), originalUsage = process.resourceUsage.bind(process), originalNow = Date.now.bind(Date);
+    const out = await temp.dir('av-parallel-test-'), originalUsage = process.resourceUsage.bind(process), originalNow = Date.now.bind(Date);
     const rss = vi.spyOn(process, 'resourceUsage'), clock = vi.spyOn(Date, 'now');
     rss.mockImplementation(originalUsage); clock.mockImplementation(originalNow);
     metricsHooks.afterPrepare = kind === 'rss'
       ? () => rss.mockImplementation(() => ({ ...originalUsage(), maxRSS: BUILD_BUDGETS.peakRssBytes / 1024 + 1 }))
       : () => clock.mockImplementation(() => originalNow() + BUILD_BUDGETS.elapsedMs + 1);
-    await expect(createBuildPlan({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider,
-      wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } }, shards: 2 })).rejects.toThrow();
+    await expect(createBuildPlan({ out, cycle: CYCLE, product, mask, provider: source.provider,
+      wholeDomain: terrainFixture(), shards: 2, numericWind: true })).rejects.toThrow(kind === 'rss' ? 'peakRssBytes' : 'elapsedMs');
     await expect(readFile(join(out, 'plan.json'))).rejects.toThrow();
   }, 60_000);
 
   it.each(['missing', 'rss', 'elapsed'])('rejects invalid frozen planning %s before worker acquisition', async kind => {
-    const out = await copyCompleted(), changed = structuredClone(plan), provider = fixtureProvider();
+    const out = await temp.dir(), changed = structuredClone(plan), provider = fixtureProvider();
     if (kind === 'missing') Reflect.deleteProperty(changed, 'preparation');
     else if (kind === 'rss') changed.preparation!.peakRssBytes = BUILD_BUDGETS.peakRssBytes + 1;
     else changed.preparation!.elapsedMs = BUILD_BUDGETS.elapsedMs + 1;
-    await expect(buildShard({ plan: changed, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: provider.provider })).rejects.toThrow('Invalid forecast plan');
+    await expect(buildShard({ plan: changed, shard: 0, out, product, mask, provider: provider.provider })).rejects.toThrow('Invalid forecast plan');
     expect(provider.open).not.toHaveBeenCalled();
   });
 
   it('includes sequential preparation and validation in sealed metrics', async () => {
-    const out = await temp.dir('av-parallel-test-'), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
-    const description = describeSparseCoverage(fine, wholeProduct), onValidated = vi.fn();
+    const out = await temp.dir('av-parallel-test-'), onValidated = vi.fn();
     const originalNow = Date.now.bind(Date), clock = vi.spyOn(Date, 'now');
     let offset = 0;
     clock.mockImplementation(() => originalNow() + offset);
     metricsHooks.afterPrepare = () => { offset += 25; };
     metricsHooks.afterValidate = () => { offset += 50; };
-    const path = await buildForecast({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: fixtureProvider().provider, onValidated,
-      wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
+    const path = await buildForecast({ out, cycle: CYCLE, product, mask, provider: fixtureProvider().provider, onValidated,
+      wholeDomain: terrainFixture() });
     const manifest = manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
     const phases = manifest.metrics.phasesMs as { preparationMs: number; assemblyMs: number; validateMs: number };
     expect(phases.preparationMs).toBeGreaterThanOrEqual(25);

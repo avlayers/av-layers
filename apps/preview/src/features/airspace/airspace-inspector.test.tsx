@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
 import { render, type ComponentProps } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDismissStack } from '../../app/dismiss-stack';
@@ -100,7 +101,7 @@ describe('AirspaceInspector component', () => {
       await flush();
       // Default scale is FL180 for 950 m terrain.
       expect(pressed(buttons('Altitude scale'))).toEqual([false, true, false]);
-      await vi.waitFor(() => expect(shelves()).toHaveLength(3));
+      await waitFor(() => expect(shelves()).toHaveLength(3));
       const idle = status(), rects = shelves();
 
       // Tapping a shelf isolates it and names it in the strip; tapping it again clears.
@@ -127,7 +128,7 @@ describe('AirspaceInspector component', () => {
       // Presets rotate the slice: N–S to 0°, Wind to 225°.
       for (const [index, deg] of [[0, 0], [2, 225]] as const) {
         buttons('Azimuth presets')[index]!.click();
-        await vi.waitFor(() => {
+        await waitFor(() => {
           expect(azimuth()).toBe(String(deg));
           expect(loadSlice).toHaveBeenLastCalledWith(expect.objectContaining({ azimuthDeg: deg }));
         });
@@ -136,12 +137,12 @@ describe('AirspaceInspector component', () => {
       // The compass slider turns 15° a key, and to where a pointer presses.
       const slider = host.querySelector<SVGElement>('[role="slider"]')!;
       slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      await vi.waitFor(() => expect(azimuth()).toBe('240'));
+      await waitFor(() => expect(azimuth()).toBe('240'));
       slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-      await vi.waitFor(() => expect(azimuth()).toBe('225'));
+      await waitFor(() => expect(azimuth()).toBe('225'));
       slider.getBoundingClientRect = () => ({ left: 0, top: 0, width: 72, height: 72, right: 72, bottom: 72, x: 0, y: 0, toJSON: () => ({}) });
       slider.dispatchEvent(new PointerEvent('pointerdown', { clientX: 60, clientY: 36, pointerId: 1, bubbles: true }));
-      await vi.waitFor(() => expect(azimuth()).toBe('90'));
+      await waitFor(() => expect(azimuth()).toBe('90'));
 
       expect(stack.closeTop(document.activeElement)).toBe(true);
       expect(onClose).toHaveBeenCalledTimes(1);
@@ -154,7 +155,7 @@ describe('AirspaceInspector component', () => {
     const loadSlice = mockSlice([]);
     const props = { loadGround, loadSlice };
     mount(props);
-    await vi.waitFor(() => expect(status()).toBe('0 zones · 20 km'));
+    await waitFor(() => expect(status()).toBe('0 zones · 20 km'));
     buttons('Altitude scale')[0]!.click();
     loadGround.mockImplementationOnce(() => new Promise(resolve => { groundReady = resolve; }));
     loadSlice.mockImplementationOnce(() => new Promise(resolve => { sliceReady = resolve; }));
@@ -164,14 +165,14 @@ describe('AirspaceInspector component', () => {
       expect(host.querySelector('.as-svg[data-loading]')).not.toBeNull();
       expect(host.querySelector('.airspace-terrain, .as-ring path, .airspace-shelf')).toBeNull();
     };
-    await vi.waitFor(() => expect(loadGround).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(loadGround).toHaveBeenCalledTimes(2));
     pending();
     groundReady(Float32Array.of(4100, 3900));
-    await vi.waitFor(() => expect(loadSlice).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(loadSlice).toHaveBeenCalledTimes(2));
     pending();
     loadSlice.mockRejectedValueOnce(new Error('offline'));
     buttons('Azimuth presets')[1]!.click();
-    await vi.waitFor(() => expect(status()).toBe('Airspace unavailable'));
+    await waitFor(() => expect(status()).toBe('Airspace unavailable'));
     expect(loadGround.mock.calls[1]![1].aborted).toBe(true);
     sliceReady(await mockSlice()({ azimuthDeg: 0 }));
     await flush();
@@ -179,7 +180,7 @@ describe('AirspaceInspector component', () => {
     expect(shelves()).toHaveLength(0);
     loadSlice.mockResolvedValueOnce(await mockSlice()({ azimuthDeg: 0 }));
     buttons('Azimuth presets')[0]!.click();
-    await vi.waitFor(() => expect(shelves()).toHaveLength(3));
+    await waitFor(() => expect(shelves()).toHaveLength(3));
     expect(pressed(buttons('Altitude scale'))).toEqual([true, false, false]);
     shelves()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flush();
@@ -187,7 +188,7 @@ describe('AirspaceInspector component', () => {
     loadSlice.mockResolvedValueOnce(await mockSlice()({ azimuthDeg: 0 }));
     mount({ ...props, levels: [{ pressureHpa: 900, heightM: 960 }] });
     pending();
-    await vi.waitFor(() => expect(pressed(shelves())).toEqual([false, false, false]));
+    await waitFor(() => expect(pressed(shelves())).toEqual([false, false, false]));
   });
 
   it('auto-starts on FL250 when terrain exceeds 3,000 m MSL', async () => {
@@ -207,7 +208,7 @@ describe('AirspaceInspector component', () => {
       return arr;
     });
     mount({ elevationM: 700, loadSlice: mockSlice([aglMissing]) as never, loadGround: loadGround as never });
-    await vi.waitFor(() => expect(shelves()).toHaveLength(1));
+    await waitFor(() => expect(shelves()).toHaveLength(1));
     const d = host.querySelector('.airspace-terrain')?.getAttribute('d') ?? '';
     // Two disconnected subpaths (two `M` commands) across the NaN gap, never one flat plateau.
     expect(d.match(/M/g)?.length).toBe(2);
@@ -215,7 +216,7 @@ describe('AirspaceInspector component', () => {
 
     // Offline slice rejection renders 'Airspace unavailable' instead of staying on 'Loading…'.
     mount({ at: { lat: 46.0, lon: 6.2 }, elevationM: 700, loadSlice: vi.fn(async () => { throw new Error('offline'); }) as never, loadGround: loadGround as never });
-    await vi.waitFor(() => expect(status()).toBe('Airspace unavailable'));
+    await waitFor(() => expect(status()).toBe('Airspace unavailable'));
   });
 
   it('starts the height axis under the lowest terrain and draws nothing below the plot floor', async () => {
@@ -226,7 +227,7 @@ describe('AirspaceInspector component', () => {
     expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(true);
     mount({ elevationM: 1300, liftMslM: 2600, loadGround: vi.fn(async (pts: readonly unknown[]) => new Float32Array(pts.length).fill(1150)) as never });
     // The 762 m valley RMZ lies wholly under the 1 km chart floor.
-    await vi.waitFor(() => expect(shelves().map(s => s.dataset.shelfId)).toEqual(['ctr-1', 'r-42']));
+    await waitFor(() => expect(shelves().map(s => s.dataset.shelfId)).toEqual(['ctr-1', 'r-42']));
     expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(false);
     expect(tickLabels()[0]).toBe('1 km');
     // A surface floor and a floor under the chart floor end on the plot floor; the ground covers them.

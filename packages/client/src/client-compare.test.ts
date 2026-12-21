@@ -5,10 +5,10 @@ import { peakNetClimbMps, thermalVelocityForNetClimb } from '@av/contracts/units
 import { starReasonCode } from '@av/soaring';
 import { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDaysRow } from './client-compare.ts';
 import { ApiClient } from './client-api.ts';
-import { formatAltitude, formatClimbRate, pointCardValues } from './client-view.ts';
+import { pointCardValues } from './client-view.ts';
 import { zoneClock } from './client-time.ts';
-import { fixturePointFetch, fixturePointSample, fixtureProfileBuild } from '~tests/client-point-fixture';
-import { fakeFetch } from '~tests/client-fetch';
+import { fixtureProfileResponse, fixturePointSample, fixtureProfileBuild } from '~tests/client-point-fixture';
+import { fakeFetch, jsonResponse } from '~tests/client-fetch';
 import { starHour } from '~tests/hour-fixture';
 import { assessHour, type HourAssessment } from './client-assessment.ts';
 import type { FrameSampleLayer, PinnedBuild } from './client-types.ts';
@@ -177,29 +177,26 @@ it('chooses a supported lift hour over stronger no-lift or missing-lift hours', 
   expect(row.state === 'ready' && row.days[days[0]!]).toMatchObject({ climbMps: peakNetClimbMps(2), climbAt: frames[1]!.validTime, liftTopMslM: 1800, windSpeedMps: 1 });
 });
 
-it('assesses star-rating and storm-level layers and excludes hazard peaks from strongestClimb', async () => {
-  const hazardLayers = [...all, 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
-  const frames = hourly('2026-12-01T12:00:00Z', 2);
-  const client = api({ builds: { gfs: build('gfs', hazardLayers, frames), 'icon-eu': build('icon-eu', hazardLayers, frames) } });
-  // GFS: thunderstorm peak (w* producing ~3.5 m/s net climb, storm-level = 3).
-  // ICON-EU: clean 4★ peak (w* producing ~2.2 m/s net climb, storm-level = 0).
-  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+function assessedSamples(client: ReturnType<typeof api>, readings: (model: string, frame: string) => Record<string, ReturnType<typeof value>>) {
+  client.sample.mockImplementation(async (pinned, request) => ({
     frames: (request.frames as string[]).map(id => {
-      const storm = pinned.manifest.model === 'gfs';
       const read: Record<string, ReturnType<typeof value>> = {
-        'usable-lift-msl': value(2500),
-        'thermal-velocity': value(storm ? 4.5 : 3.2),
-        'bl-mean-wind-u': value(-3),
-        'bl-mean-wind-v': value(0),
-        'star-rating': storm ? value(null, 'hazard') : value(4),
-        'star-rating-reason': value(storm ? 14 : 3),
-        'storm-level': value(storm ? 3 : 0),
-        'wind-gust-10m': value(5),
-        'precip-rate': value(0),
-        'cape-jkg': value(storm ? 1200 : 100)
+        'usable-lift-msl': value(2500), 'usable-lift-agl': value(2000), 'surface-lcl-msl': value(3000),
+        'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0), 'star-rating': value(4), 'star-rating-reason': value(reason('climb')),
+        'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(100),
+        ...readings(pinned.manifest.model, id)
       };
-      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+      return { id, layers: Object.fromEntries(request.layers!.map(layer => [layer, read[layer]!])) };
     })
+  }));
+}
+
+it('assesses star-rating and storm-level layers and excludes hazard peaks from strongestClimb', async () => {
+  const frames = hourly('2026-12-01T12:00:00Z', 2);
+  const client = api({ builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) } });
+  assessedSamples(client, model => ({
+    'thermal-velocity': value(model === 'gfs' ? 4.5 : 3.2),
+    ...(model === 'gfs' && { 'star-rating': value(null, 'hazard'), 'star-rating-reason': value(reason('storm')), 'storm-level': value(3), 'cape-jkg': value(1200) })
   }));
   const rows = await compareModelDays(client as never, { point, days: [days[0]!], timeZone, signal: new AbortController().signal });
   expect(client.sample.mock.calls[0]![1].layers).toEqual(expect.arrayContaining(['star-rating', 'star-rating-reason', 'storm-level']));
@@ -384,23 +381,9 @@ it('keeps raw climbs on unassessed and incompletely checked rows while gating st
       icon: build('icon', assessedLayers, frames)
     }
   });
-  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-    frames: (request.frames as string[]).map(id => {
-      const m = pinned.manifest.model;
-      const read: Record<string, ReturnType<typeof value>> = {
-        'usable-lift-msl': value(2400),
-        'thermal-velocity': value(m === 'gfs' ? 4.0 : m === 'icon-eu' ? 3.5 : 2.5),
-        'bl-mean-wind-u': value(-3),
-        'bl-mean-wind-v': value(0),
-        'star-rating': value(4),
-        'star-rating-reason': value(3),
-        'storm-level': m === 'icon-eu' ? value(null, 'unavailable') : value(0),
-        'wind-gust-10m': value(5),
-        'precip-rate': value(0),
-        'cape-jkg': value(100)
-      };
-      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-    })
+  assessedSamples(client, model => ({
+    'thermal-velocity': value(model === 'gfs' ? 4 : model === 'icon-eu' ? 3.5 : 2.5),
+    'storm-level': model === 'icon-eu' ? value(null, 'unavailable') : value(0)
   }));
   const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
   const gfs = rows.find(row => row.model === 'gfs')!, iconEu = rows.find(row => row.model === 'icon-eu')!, icon = rows.find(row => row.model === 'icon')!;
@@ -429,54 +412,20 @@ it('requests all 12 COMPARE_LAYERS in 1 /sample call per model for a 2-day 18-ho
   expect(threeDayClient.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([21, 6]);
 });
 
-it('rejects missing or unread gust, precip, cape, or storm-level from strongestClimb and strongestHourClimb (#690)', async () => {
+it('excludes the stronger climb if a hazard layer is unavailable or unpublished (#690)', async () => {
   const frames = hourly('2026-12-01T12:00:00Z', 1);
-  for (const missingLayer of ['wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] as const) {
-    // Case A: layer requested but STATUS_UNAVAILABLE at the point -> missing.
-    const unavailableClient = api({
-      builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) }
-    });
-    unavailableClient.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-      frames: (request.frames as string[]).map(id => {
-        const incomplete = pinned.manifest.model === 'gfs';
-        const read: Record<string, ReturnType<typeof value>> = {
-          'usable-lift-msl': value(2500), 'usable-lift-agl': value(2000), 'surface-lcl-msl': value(3000),
-          'thermal-velocity': value(incomplete ? 4.0 : 2.5),
-          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
-          'star-rating': value(4), 'star-rating-reason': value(reason('climb')),
-          'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(100)
-        };
-        if (incomplete) read[missingLayer] = value(null, 'unavailable');
-        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-      })
-    }));
-    const unavailableRows = await compareModelDays(unavailableClient as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
-    expect(strongestClimb(unavailableRows, '2026-12-01')).toBe(peakNetClimbMps(2.5));
-    expect(strongestHourClimb(unavailableRows, '2026-12-01T12:00:00Z')).toBe(peakNetClimbMps(2.5));
-
-    // Case B: layer omitted from the build -> unread.
-    const unreadClient = api({
-      builds: {
-        gfs: build('gfs', fullCompareLayers.filter(layer => layer !== missingLayer), frames),
-        'icon-eu': build('icon-eu', fullCompareLayers, frames)
-      }
-    });
-    unreadClient.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-      frames: (request.frames as string[]).map(id => {
-        const incomplete = pinned.manifest.model === 'gfs';
-        const read: Record<string, ReturnType<typeof value>> = {
-          'usable-lift-msl': value(2500), 'usable-lift-agl': value(2000), 'surface-lcl-msl': value(3000),
-          'thermal-velocity': value(incomplete ? 4.0 : 2.5),
-          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
-          'star-rating': value(4), 'star-rating-reason': value(reason('climb')),
-          'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(100)
-        };
-        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-      })
-    }));
-    const unreadRows = await compareModelDays(unreadClient as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
-    expect(strongestClimb(unreadRows, '2026-12-01')).toBe(peakNetClimbMps(2.5));
-    expect(strongestHourClimb(unreadRows, '2026-12-01T12:00:00Z')).toBe(peakNetClimbMps(2.5));
+  for (const missing of ['wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level']) {
+    for (const published of [true, false]) {
+      const layers = fullCompareLayers.filter(layer => published || layer !== missing);
+      const client = api({ builds: { gfs: build('gfs', layers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) } });
+      assessedSamples(client, model => ({
+        'thermal-velocity': value(model === 'gfs' ? 4 : 2.5),
+        ...(model === 'gfs' && { [missing]: value(null, 'unavailable') })
+      }));
+      const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+      expect(strongestClimb(rows, '2026-12-01'), missing).toBe(peakNetClimbMps(2.5));
+      expect(strongestHourClimb(rows, '2026-12-01T12:00:00Z'), missing).toBe(peakNetClimbMps(2.5));
+    }
   }
 });
 
@@ -493,19 +442,7 @@ it('rejects retained v7 builds with unknown wind checks in favor of checked v9 b
     ],
     builds: { icon: iconV7, 'wrf-nz-alps-1p5km': wrfV9 }
   });
-  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-    frames: (request.frames as string[]).map(id => {
-      const climb = pinned.manifest.model === 'icon' ? 1.190 : 0.996;
-      const read: Record<string, ReturnType<typeof value>> = {
-        'usable-lift-msl': value(2200), 'usable-lift-agl': value(1800), 'surface-lcl-msl': value(2600),
-        'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
-        'bl-mean-wind-u': value(-4), 'bl-mean-wind-v': value(0),
-        'star-rating': value(4), 'star-rating-reason': value(reason('climb')),
-        'storm-level': value(0), 'wind-gust-10m': value(6), 'precip-rate': value(0), 'cape-jkg': value(80)
-      };
-      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-    })
-  }));
+  assessedSamples(client, model => ({ 'thermal-velocity': value(thermalVelocityForNetClimb(model === 'icon' ? 1.190 : 0.996)) }));
   const rows = await compareModelDays(client as never, { point: wanaka, days: ['2026-12-16'], timeZone: nzTimeZone, signal: new AbortController().signal });
   const icon = rows.find(row => row.model === 'icon')!, wrf = rows.find(row => row.model === 'wrf-nz-alps-1p5km')!;
   if (icon.state !== 'ready' || wrf.state !== 'ready') throw new Error('not ready');
@@ -532,23 +469,14 @@ it('rejects hazard-data-missing 3★ peaks and excludes post-sunset night hours 
     ],
     builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) }
   });
-  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-    frames: (request.frames as string[]).map(id => {
-      const isNight = id === 'f016', isGfs = pinned.manifest.model === 'gfs';
-      // GFS: 13Z is 3★ hazard-data-missing at 1.6 m/s; 16Z is 0★ night trailing flux at 1.37 m/s.
-      // ICON-EU: 13Z is clean 4★ at 1.0 m/s; 16Z is 0★ night trailing flux at 1.37 m/s (stronger than 13Z, must NOT win day peak).
-      const climb = isNight ? 1.37 : isGfs ? 1.6 : 1.0;
-      const read: Record<string, ReturnType<typeof value>> = {
-        'usable-lift-msl': value(2100), 'usable-lift-agl': value(1600), 'surface-lcl-msl': value(2500),
-        'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
-        'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
-        'star-rating': value(isNight ? 0 : isGfs ? 3 : 4),
-        'star-rating-reason': value(reason(isNight ? 'night' : isGfs ? 'hazard-data-missing' : 'climb')),
-        'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(80)
-      };
-      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-    })
-  }));
+  assessedSamples(client, (model, id) => {
+    const night = id === 'f016', gfs = model === 'gfs';
+    return {
+      'thermal-velocity': value(thermalVelocityForNetClimb(night ? 1.37 : gfs ? 1.6 : 1)),
+      'star-rating': value(night ? 0 : gfs ? 3 : 4),
+      'star-rating-reason': value(reason(night ? 'night' : gfs ? 'hazard-data-missing' : 'climb'))
+    };
+  });
   const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, selectedMs: Date.parse('2026-12-01T16:00:00Z'), signal: new AbortController().signal });
   const gfs = rows.find(row => row.model === 'gfs')!, iconEu = rows.find(row => row.model === 'icon-eu')!;
   if (gfs.state !== 'ready' || iconEu.state !== 'ready') throw new Error('not ready');
@@ -593,309 +521,82 @@ it('marks a cut-off run partial and deduplicates the selected daylight frame', a
   expect(client.sample.mock.calls[0]![1].frames).toEqual(frames.map(f => f.id));
 });
 
-describe('reconciled point headline vs Selected Hour model comparison (#865)', () => {
-  interface PairedFixture {
-    readonly name: string;
-    readonly model: 'gfs' | 'icon-eu' | 'icon' | 'rrfs' | 'av-wrf';
-    readonly point: { readonly lat: number; readonly lon: number };
-    readonly timeZone: string;
-    readonly day: string;
-    readonly frameId: string;
-    readonly sample: {
-      readonly liftMsl: FrameSampleLayer;
-      readonly liftAgl: FrameSampleLayer;
-      readonly wStar: FrameSampleLayer;
-      readonly lcl: FrameSampleLayer;
-      readonly u10: number;
-      readonly v10: number;
-      readonly blU: number;
-      readonly blV: number;
+describe('point headline and selected hour (#865)', () => {
+  // The profile fixture has its own w*, LCL and 10 m wind. Both headlines must follow the bilinear sample.
+  function siteModel(model: string, hour: number, lift: number | 'no-usable-lift' | 'unavailable', support: number, climb: number, lcl: number) {
+    const pinned = fixtureProfileBuild({ frameHours: [hour], mapFrameCount: 1 });
+    Object.assign(pinned.manifest, { model, buildId: `${model}-pinned-865` });
+    pinned.manifest.descriptors.bounds = [-180, -90, 180, 90];
+    const fine = (agl: boolean): FrameSampleLayer => ({
+      value: typeof lift === 'number' ? lift - (agl ? 1500 : 0) : agl && lift === 'no-usable-lift' ? 0 : null,
+      status: typeof lift === 'number' ? 'valid' : lift, support, interpolated: typeof lift === 'number', surfaceId: 'gfs-fine'
+    });
+    const native = (value: number, support = 0): FrameSampleLayer => ({ value, status: 'valid', support, interpolated: true, surfaceId: 'gfs-native' });
+    const sample = {
+      'usable-lift-msl': fine(false), 'usable-lift-agl': fine(true),
+      'thermal-velocity': native(thermalVelocityForNetClimb(climb), support), 'surface-lcl-msl': native(lcl),
+      'wind-10m-u': native(0), 'wind-10m-v': native(2.5), 'bl-mean-wind-u': native(-6), 'bl-mean-wind-v': native(0)
     };
-    /** Single-donor /profile scalars that intentionally disagree with bilinear /sample. */
-    readonly profile: {
-      readonly wStar: FrameSampleLayer;
-      readonly lcl: FrameSampleLayer;
-      readonly u10: number;
-      readonly v10: number;
-    };
-    /** Ground-truth headline values derived from `/sample` (not `/profile` and never vacuous). */
-    readonly expected: {
-      readonly climbMps: number | null;
-      readonly liftMslM: number | null;
-      readonly cloudBase: boolean;
-      readonly noLift: boolean;
-    };
+    return { model, pinned, sample };
   }
 
-  const cell = (v: number | null, status: FrameSampleLayer['status'] = 'valid', support = 0, interpolated = true, surfaceId = 'native'): FrameSampleLayer =>
-    ({ value: v, status, support, interpolated, surfaceId });
-
-  function modelProfileBuild(model: PairedFixture['model'], frameHours: readonly number[]): PinnedBuild {
-    const built = fixtureProfileBuild({ frameHours, mapFrameCount: frameHours.length });
-    built.manifest.model = model;
-    built.manifest.buildId = `${model}-pinned-865`;
-    built.manifest.descriptors.bounds = [-180, -90, 180, 90];
-    return built;
-  }
-
-  const pairedFixtures: readonly PairedFixture[] = [
-    {
-      name: 'Alps / GFS dry convective climb (87 ft/min sample-vs-profile w* gap)',
-      model: 'gfs',
-      point: { lat: 46.5, lon: 10 },
-      timeZone: 'Europe/Zurich',
-      day: '2026-12-01',
-      frameId: 'f012',
-      sample: {
-        liftMsl: cell(2650, 'valid', 0, true, 'gfs-fine'),
-        liftAgl: cell(1150, 'valid', 0, true, 'gfs-fine'),
-        wStar: cell(thermalVelocityForNetClimb(1.82), 'valid', 0, true, 'gfs-native'),
-        lcl: cell(3100, 'valid', 0, true, 'gfs-native'),
-        u10: 0, v10: 2.5, blU: -6, blV: 0
-      },
-      profile: {
-        wStar: cell(thermalVelocityForNetClimb(2.26), 'valid', 0, false, 'gfs-native'),
-        lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
-        u10: 0, v10: -4.2
-      },
-      expected: { climbMps: 1.82, liftMslM: 2650, cloudBase: false, noLift: false }
-    },
-    {
-      name: 'Alps / ICON-EU cumulus-capped ceiling (50.3 m sample-vs-profile LCL gap)',
-      model: 'icon-eu',
-      point: { lat: 46.5, lon: 10 },
-      timeZone: 'Europe/Zurich',
-      day: '2026-12-01',
-      frameId: 'f012',
-      sample: {
-        liftMsl: cell(2820, 'valid', SUPPORT_CUMULUS, true, 'gfs-fine'),
-        liftAgl: cell(1320, 'valid', SUPPORT_CUMULUS, true, 'gfs-fine'),
-        wStar: cell(thermalVelocityForNetClimb(1.45), 'valid', SUPPORT_CUMULUS, true, 'gfs-native'),
-        lcl: cell(2410.4, 'valid', 0, true, 'gfs-native'),
-        u10: 1.2, v10: 1.8, blU: -4, blV: 3
-      },
-      profile: {
-        wStar: cell(thermalVelocityForNetClimb(1.62), 'valid', 0, false, 'gfs-native'),
-        lcl: cell(2460.7, 'valid', 0, false, 'gfs-native'),
-        u10: -3, v10: 0
-      },
-      expected: { climbMps: 1.45, liftMslM: 2410.4, cloudBase: true, noLift: false }
-    },
-    {
-      name: 'Alps / AV-WRF shallow cloud cap leaves no climbable depth (missing climb)',
-      model: 'av-wrf',
-      point: { lat: 46.5, lon: 10 },
-      timeZone: 'Europe/Zurich',
-      day: '2026-12-01',
-      frameId: 'f012',
-      sample: {
-        liftMsl: cell(2400, 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-fine'),
-        liftAgl: cell(900, 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-fine'),
-        wStar: cell(thermalVelocityForNetClimb(2.1), 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-native'),
-        lcl: cell(1502, 'valid', 0, true, 'gfs-native'),
-        u10: 2, v10: 0, blU: 0, blV: -5
-      },
-      profile: {
-        wStar: cell(thermalVelocityForNetClimb(2.5), 'valid', 0, false, 'gfs-native'),
-        lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
-        u10: -2, v10: 0
-      },
-      expected: { climbMps: null, liftMslM: 1502, cloudBase: true, noLift: false }
-    },
-    {
-      name: 'Wanaka / ICON no usable lift',
-      model: 'icon',
-      point: { lat: -44.7, lon: 169.15 },
-      timeZone: 'Pacific/Auckland',
-      day: '2026-12-01',
-      frameId: 'f001',
-      sample: {
-        liftMsl: cell(null, 'no-usable-lift', 0, false, 'gfs-fine'),
-        liftAgl: cell(0, 'no-usable-lift', 0, false, 'gfs-fine'),
-        wStar: cell(0.4, 'valid', 0, true, 'gfs-native'),
-        lcl: cell(2200, 'valid', 0, true, 'gfs-native'),
-        u10: 1.5, v10: 0, blU: -7, blV: 0
-      },
-      profile: {
-        wStar: cell(2.4, 'valid', 0, false, 'gfs-native'),
-        lcl: cell(2300, 'valid', 0, false, 'gfs-native'),
-        u10: 0, v10: 3
-      },
-      expected: { climbMps: null, liftMslM: null, cloudBase: false, noLift: true }
-    },
-    {
-      name: 'Torrey / RRFS unavailable lift state',
-      model: 'rrfs',
-      point: { lat: 32.9, lon: -117.25 },
-      timeZone: 'America/Los_Angeles',
-      day: '2026-12-01',
-      frameId: 'f018',
-      sample: {
-        liftMsl: cell(null, 'unavailable', 0, false, 'gfs-fine'),
-        liftAgl: cell(null, 'unavailable', 0, false, 'gfs-fine'),
-        wStar: cell(2.1, 'valid', 0, true, 'gfs-native'),
-        lcl: cell(1950, 'valid', 0, true, 'gfs-native'),
-        u10: 3, v10: 1, blU: -2, blV: 4
-      },
-      profile: {
-        wStar: cell(2.8, 'valid', 0, false, 'gfs-native'),
-        lcl: cell(2100, 'valid', 0, false, 'gfs-native'),
-        u10: -1, v10: -1
-      },
-      expected: { climbMps: null, liftMslM: null, cloudBase: false, noLift: false }
-    }
-  ];
-
-  function createPairedApi(buildsByModel: ReadonlyMap<PairedFixture['model'], { readonly build: PinnedBuild; readonly fixture: PairedFixture }>) {
-    const fetchImpl = fakeFetch(async input => {
-      const url = new URL(input);
-      if (url.pathname === '/v1/catalog') {
-        const models = [...buildsByModel.values()].map(({ build: b }) => ({
-          model: b.manifest.model, available: true, latestBuildId: b.manifest.buildId, bounds: [-180, -90, 180, 90]
-        }));
-        return new Response(JSON.stringify({ version: 1, models }));
-      }
-      const match = [...buildsByModel.values()].find(({ build: b }) => url.pathname.includes(`/${b.manifest.model}/`));
+  function compareAt(site: typeof point, zone: string, models: ReturnType<typeof siteModel>[]) {
+    const fetchImpl = fakeFetch(input => {
+      const path = new URL(input).pathname;
+      if (path === '/v1/catalog') return jsonResponse({ version: 1, models: models.map(({ model, pinned }) => ({
+        model, available: true, latestBuildId: pinned.manifest.buildId, bounds: pinned.manifest.descriptors.bounds
+      })) });
+      const match = models.find(({ model }) => path.includes(`/${model}/`));
       if (!match) return new Response(null, { status: 404 });
-      const { build: b, fixture: f } = match;
-      if (url.pathname.endsWith('/sample')) {
-        const payload = fixturePointSample(b, input);
-        for (const frame of payload.frames) {
-          if (frame.layers['usable-lift-msl']) frame.layers['usable-lift-msl'] = f.sample.liftMsl;
-          if (frame.layers['usable-lift-agl']) frame.layers['usable-lift-agl'] = f.sample.liftAgl;
-          if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'] = f.sample.wStar;
-          if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'] = f.sample.lcl;
-          if (frame.layers['wind-10m-u']) frame.layers['wind-10m-u'] = cell(f.sample.u10, 'valid', 0, true, 'gfs-native');
-          if (frame.layers['wind-10m-v']) frame.layers['wind-10m-v'] = cell(f.sample.v10, 'valid', 0, true, 'gfs-native');
-          if (frame.layers['bl-mean-wind-u']) frame.layers['bl-mean-wind-u'] = cell(f.sample.blU, 'valid', 0, true, 'gfs-native');
-          if (frame.layers['bl-mean-wind-v']) frame.layers['bl-mean-wind-v'] = cell(f.sample.blV, 'valid', 0, true, 'gfs-native');
-        }
-        return new Response(JSON.stringify(payload));
+      if (path.endsWith('/profile')) return jsonResponse(fixtureProfileResponse(match.pinned, input));
+      const payload = fixturePointSample(match.pinned, input);
+      for (const { layers } of payload.frames) {
+        for (const [layer, cell] of Object.entries(match.sample)) if (layer in layers) Object.assign(layers, { [layer]: cell });
       }
-      if (url.pathname.endsWith('/profile')) {
-        const payload = fixturePointFetch(b, input) as { frames: Array<{ layers: Record<string, FrameSampleLayer> }> };
-        for (const frame of payload.frames) {
-          if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'] = f.profile.wStar;
-          if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'] = f.profile.lcl;
-          if (frame.layers['wind-10m-u']) frame.layers['wind-10m-u'] = cell(f.profile.u10, 'valid', 0, false, 'gfs-native');
-          if (frame.layers['wind-10m-v']) frame.layers['wind-10m-v'] = cell(f.profile.v10, 'valid', 0, false, 'gfs-native');
-        }
-        return new Response(JSON.stringify(payload));
-      }
-      return new Response(null, { status: 404 });
+      return jsonResponse(payload);
     });
-    const firstBuild = [...buildsByModel.values()][0]!.build;
-    return new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(firstBuild.manifest.createdAt) });
+    const now = () => Date.parse(models[0]!.pinned.manifest.createdAt);
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now });
+    const { id, validTime } = models[0]!.pinned.manifest.frames[0]!, selectedMs = Date.parse(validTime);
+    return async (active: PinnedBuild) => {
+      const series = await client.pointSeries(active, site).load('day', undefined, { frameId: id });
+      const frame = series.frames[0]!, card = pointCardValues(frame, active);
+      expect(frame.profile?.status).toBe('valid');
+      expect(frame.derived?.effectiveCloudLimitM).toBe(2800);
+      expect(card.windMps).toBeCloseTo(2.5);
+      const rows = await compareModelDays(client, {
+        point: site, days: [zoneClock(selectedMs, zone)!.day], timeZone: zone, selectedMs,
+        pinned: [active], builds: models.map(m => m.pinned), signal: new AbortController().signal, now
+      });
+      const sample = (model: string) => hourSampleAt(rows.find(r => r.model === model)!, validTime)!;
+      const compared = sample(active.manifest.model);
+      expect(compared).toMatchObject({
+        climbMps: card.climbMps, liftTopMslM: card.liftMslM, cloudBase: card.cloudBase, noLift: card.noLift, windSpeedMps: 6
+      });
+      return { card, sample };
+    };
   }
 
-  it.each(pairedFixtures)('matches peak net climb, ceiling, and missing state identically for $name', async fixture => {
-    const hour = Number(fixture.frameId.slice(1));
-    const pinnedBuild = modelProfileBuild(fixture.model, [hour]);
-    const validTime = pinnedBuild.manifest.frames[0]!.validTime;
-    const localDay = zoneClock(Date.parse(validTime), fixture.timeZone)!.day;
-    const client = createPairedApi(new Map([[fixture.model, { build: pinnedBuild, fixture }]]));
-
-    const series = await client.pointSeries(pinnedBuild, fixture.point).load('day', undefined, { frameId: fixture.frameId });
-    const pointFrame = series.frames.find(f => f.id === fixture.frameId)!;
-    const card = pointCardValues(pointFrame, pinnedBuild);
-
-    const rows = await compareModelDays(client, {
-      point: fixture.point,
-      days: [localDay],
-      timeZone: fixture.timeZone,
-      selectedMs: Date.parse(validTime),
-      pinned: [pinnedBuild],
-      signal: new AbortController().signal,
-      now: () => Date.parse(pinnedBuild.manifest.createdAt)
-    });
-    const row = rows.find(r => r.model === fixture.model)!;
-    expect(row.state).toBe('ready');
-    const compared = hourSampleAt(row, validTime)!;
-    expect(compared).not.toBeNull();
-
-    // Ground-truth assertions against `/sample` values (prevents vacuous null === null passes).
-    if (fixture.expected.climbMps === null) expect(card.climbMps).toBeNull();
-    else expect(card.climbMps).toBeCloseTo(fixture.expected.climbMps, 6);
-    expect(card.liftMslM).toBe(fixture.expected.liftMslM);
-    expect(card.cloudBase).toBe(fixture.expected.cloudBase);
-    expect(card.noLift).toBe(fixture.expected.noLift);
-
-    // Exact raw and rounded display equality in both metric and imperial units.
-    expect(card.climbMps).toBe(compared.climbMps);
-    expect(card.liftMslM).toBe(compared.liftTopMslM);
-    expect(card.cloudBase).toBe(compared.cloudBase);
-    expect(card.noLift).toBe(compared.noLift);
-    for (const units of ['metric', 'imperial'] as const) {
-      expect(formatClimbRate(card.climbMps, units)).toBe(formatClimbRate(compared.climbMps, units));
-      expect(formatAltitude(card.liftMslM, units)).toBe(formatAltitude(compared.liftTopMslM, units));
-    }
-    // Native sounding profile stays intact, and 10 m / BL-mean / aloft winds remain distinct.
-    expect(pointFrame.profile?.status).toBe('valid');
-    expect(pointFrame.derived?.effectiveCloudLimitM).toBe(2800);
-    expect(card.windMps).toBeCloseTo(Math.hypot(fixture.sample.u10, fixture.sample.v10), 6);
-    expect(compared.windSpeedMps).toBeCloseTo(Math.hypot(fixture.sample.blU, fixture.sample.blV), 6);
-    expect(card.windMps).not.toBeCloseTo(compared.windSpeedMps!, 2);
+  it('keeps dry, cumulus and shallow capped readings aligned when the active model switches', async () => {
+    const gfs = siteModel('gfs', 12, 2650, 0, 1.82, 3100);
+    const icon = siteModel('icon-eu', 12, 2820, SUPPORT_CUMULUS, 1.45, 2410.4);
+    const wrf = siteModel('av-wrf', 12, 2400, SUPPORT_CLOUD_CAPPED, 2.1, 1502);
+    const select = compareAt(point, timeZone, [gfs, icon, wrf]);
+    const dry = await select(gfs.pinned), cu = await select(icon.pinned), shallow = await select(wrf.pinned);
+    expect(dry.card).toMatchObject({ climbMps: expect.closeTo(1.82, 6), liftMslM: 2650, cloudBase: false, noLift: false });
+    expect(cu.card).toMatchObject({ climbMps: expect.closeTo(1.45, 6), liftMslM: 2410.4, cloudBase: true, noLift: false });
+    expect(shallow.card).toMatchObject({ climbMps: null, liftMslM: 1502, cloudBase: true, noLift: false });
+    expect(dry.sample(icon.model)).toEqual(cu.sample(icon.model));
+    expect(cu.sample(wrf.model)).toEqual(shallow.sample(wrf.model));
   });
 
-  it('stays identically reconciled before and after switching active models at the same site and hour', async () => {
-    const alpsFixtures = pairedFixtures.filter(f => f.point.lat === 46.5);
-    const entries = new Map(alpsFixtures.map(f => [f.model, { build: modelProfileBuild(f.model, [12]), fixture: f }] as const));
-    const gfsBuild = entries.get('gfs')!.build;
-    const iconEuBuild = entries.get('icon-eu')!.build;
-    const wrfBuild = entries.get('av-wrf')!.build;
-    const validTime = gfsBuild.manifest.frames[0]!.validTime;
-    const localDay = zoneClock(Date.parse(validTime), timeZone)!.day;
-    const client = createPairedApi(entries);
-
-    // 1. Active model starts on GFS; compare loads all three models for the Alps.
-    const gfsSeries = await client.pointSeries(gfsBuild, point).load('day', undefined, { frameId: 'f012' });
-    const gfsCard = pointCardValues(gfsSeries.frames[0]!, gfsBuild);
-    const initialRows = await compareModelDays(client, {
-      point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
-      pinned: [gfsBuild],
-      builds: [iconEuBuild, wrfBuild],
-      signal: new AbortController().signal,
-      now: () => Date.parse(gfsBuild.manifest.createdAt)
-    });
-    const gfsCompared = hourSampleAt(initialRows.find(r => r.model === 'gfs')!, validTime)!;
-    expect(gfsCard.climbMps).toBeCloseTo(1.82, 6);
-    expect(formatClimbRate(gfsCard.climbMps, 'imperial')).toBe(formatClimbRate(gfsCompared.climbMps, 'imperial'));
-    expect(formatAltitude(gfsCard.liftMslM, 'metric')).toBe(formatAltitude(gfsCompared.liftTopMslM, 'metric'));
-
-    // 2. Switch active model to ICON-EU: headline matches BOTH the already-loaded compare row and a refreshed compare.
-    const iconSeries = await client.pointSeries(iconEuBuild, point).load('day', undefined, { frameId: 'f012' });
-    const iconCard = pointCardValues(iconSeries.frames[0]!, iconEuBuild);
-    const existingIconCompared = hourSampleAt(initialRows.find(r => r.model === 'icon-eu')!, validTime)!;
-    expect(iconCard.climbMps).toBeCloseTo(1.45, 6);
-    expect(iconCard.liftMslM).toBe(2410.4);
-    expect(iconCard.climbMps).toBe(existingIconCompared.climbMps);
-    expect(iconCard.liftMslM).toBe(existingIconCompared.liftTopMslM);
-    expect(iconCard.cloudBase).toBe(existingIconCompared.cloudBase);
-    expect(iconCard.noLift).toBe(existingIconCompared.noLift);
-    expect(formatClimbRate(iconCard.climbMps, 'imperial')).toBe(formatClimbRate(existingIconCompared.climbMps, 'imperial'));
-    expect(formatAltitude(iconCard.liftMslM, 'metric')).toBe(formatAltitude(existingIconCompared.liftTopMslM, 'metric'));
-
-    const refreshedRows = await compareModelDays(client, {
-      point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
-      pinned: [iconEuBuild],
-      builds: [gfsBuild, wrfBuild],
-      signal: new AbortController().signal,
-      now: () => Date.parse(iconEuBuild.manifest.createdAt)
-    });
-    const refreshedIconCompared = hourSampleAt(refreshedRows.find(r => r.model === 'icon-eu')!, validTime)!;
-    expect(iconCard.climbMps).toBe(refreshedIconCompared.climbMps);
-    expect(iconCard.liftMslM).toBe(refreshedIconCompared.liftTopMslM);
-    expect(iconCard.cloudBase).toBe(refreshedIconCompared.cloudBase);
-
-    // 3. Switch active model to AV-WRF (shallow cloud cap -> missing climb): headline and compare agree on null climb & ceiling.
-    const wrfSeries = await client.pointSeries(wrfBuild, point).load('day', undefined, { frameId: 'f012' });
-    const wrfCard = pointCardValues(wrfSeries.frames[0]!, wrfBuild);
-    const wrfCompared = hourSampleAt(refreshedRows.find(r => r.model === 'av-wrf')!, validTime)!;
-    expect(wrfCard.climbMps).toBeNull();
-    expect(wrfCompared.climbMps).toBeNull();
-    expect(wrfCard.liftMslM).toBe(wrfCompared.liftTopMslM);
-    expect(wrfCard.cloudBase).toBe(wrfCompared.cloudBase);
-    expect(wrfCard.noLift).toBe(wrfCompared.noLift);
+  it.each([
+    { model: 'icon', hour: 1, site: { lat: -44.7, lon: 169.15 }, zone: 'Pacific/Auckland', status: 'no-usable-lift' },
+    { model: 'rrfs', hour: 18, site: { lat: 32.9, lon: -117.25 }, zone: 'America/Los_Angeles', status: 'unavailable' }
+  ] as const)('distinguishes $status on $model', async ({ model, hour, site, zone, status }) => {
+    const source = siteModel(model, hour, status, 0, 1.5, 2200);
+    const { card } = await compareAt(site, zone, [source])(source.pinned);
+    expect(card).toMatchObject({ climbMps: null, liftMslM: null, cloudBase: false, noLift: status === 'no-usable-lift' });
   });
 });
 
@@ -906,81 +607,29 @@ describe('day peak hazard separation (#935)', () => {
     { id: 'f014', validTime: '2026-12-01T14:00:00.000Z', intervalStart: '2026-12-01T14:00:00.000Z', intervalEnd: '2026-12-01T14:00:00.000Z' }
   ];
 
-  it('keeps the clean 12Z peak and carries a 14Z storm-nearby hour as dayHazard', async () => {
-    const client = api({
-      catalog: [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90] }],
-      builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': new Error('404') }
+  it.each(['storm-nearby', 'storm'] as const)('keeps the clean peak and carries the worst daylight hazard (%s)', async hazard => {
+    const client = api({ builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) } });
+    assessedSamples(client, (model, id) => {
+      const gfs = model === 'gfs', direct = hazard === 'storm';
+      const kind = gfs && id === 'f014' ? hazard : gfs && id === 'f011' && direct ? 'rain' : null;
+      const climb = !gfs ? 2 : id === 'f012' ? 2.6 : kind === 'storm' ? 3.8 : 1.8;
+      return {
+        'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
+        'star-rating': kind ? value(null, 'hazard') : value(3), 'star-rating-reason': value(reason(kind ?? 'climb')),
+        'storm-level': value(kind === 'storm' ? 3 : 0), 'precip-rate': value(kind === 'rain' ? 2 : 0)
+      };
     });
-    client.sample.mockImplementation(async (_pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-      frames: (request.frames as string[]).map(id => {
-        const isStorm = id === 'f014';
-        const climb = id === 'f012' ? 2.4 : 1.5;
-        const read: Record<string, ReturnType<typeof value>> = {
-          'usable-lift-msl': value(2300), 'usable-lift-agl': value(1800), 'surface-lcl-msl': value(2800),
-          'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
-          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
-          'star-rating': isStorm ? value(null, 'hazard') : value(3),
-          'star-rating-reason': value(reason(isStorm ? 'storm-nearby' : 'climb')),
-          'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(100)
-        };
-        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-      })
-    }));
     const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
     const gfs = rows.find(row => row.model === 'gfs')!;
     if (gfs.state !== 'ready') throw new Error('not ready');
-    const dayPeak = gfs.days['2026-12-01']!;
-    expect(dayPeak.climbAt).toBe('2026-12-01T12:00:00.000Z');
-    expect(dayPeak.climbMps).toBeCloseTo(2.4, 3);
-    expect(dayPeak.assessment?.status).toBe('valid');
-    expect(dayPeak.assessment?.stars).toBe(3);
-    expect(dayPeak.dayHazard?.at).toBe('2026-12-01T14:00:00.000Z');
-    expect(dayPeak.dayHazard?.assessment.hazards).toContainEqual({ id: 'storm-nearby' });
-    expect(isPeakHazard(dayPeak)).toBe(true);
-    expect(isCleanPeak(dayPeak)).toBe(true);
-  });
-
-  it('picks a clean 3★ hour over a stronger hazard hour and ranks the worst daylight hazard', async () => {
-    const client = api({
-      catalog: [
-        { model: 'gfs', available: true, bounds: [-180, -90, 180, 90] },
-        { model: 'icon-eu', available: true, bounds: [-180, -90, 180, 90] }
-      ],
-      builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) }
+    const peak = gfs.days['2026-12-01']!;
+    expect(peak).toMatchObject({
+      climbAt: '2026-12-01T12:00:00.000Z', climbMps: expect.closeTo(2.6, 3), assessment: { status: 'valid', stars: 3 },
+      dayHazard: { at: '2026-12-01T14:00:00.000Z' }
     });
-    client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-      frames: (request.frames as string[]).map(id => {
-        const isGfs = pinned.manifest.model === 'gfs';
-        // GFS: 11Z rain hazard (1.8 m/s), 12Z clean 3★ (2.6 m/s), 14Z storm hazard with strongest climb (3.8 m/s).
-        // ICON-EU: clean 3★ all day (2.0 m/s).
-        const hazardKind = isGfs ? (id === 'f014' ? 'storm' : id === 'f011' ? 'rain' : null) : null;
-        const climb = isGfs ? (id === 'f014' ? 3.8 : id === 'f012' ? 2.6 : 1.8) : 2.0;
-        const read: Record<string, ReturnType<typeof value>> = {
-          'usable-lift-msl': value(2400), 'usable-lift-agl': value(1900), 'surface-lcl-msl': value(2900),
-          'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
-          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
-          'star-rating': hazardKind ? value(null, 'hazard') : value(3),
-          'star-rating-reason': value(reason(hazardKind ?? 'climb')),
-          'storm-level': value(hazardKind === 'storm' ? 3 : 0),
-          'wind-gust-10m': value(5), 'precip-rate': value(hazardKind === 'rain' ? 2 : 0), 'cape-jkg': value(100)
-        };
-        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
-      })
-    }));
-    const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
-    const gfs = rows.find(row => row.model === 'gfs')!;
-    if (gfs.state !== 'ready') throw new Error('not ready');
-    const dayPeak = gfs.days['2026-12-01']!;
-    // Clean 12Z 3★ wins the day peak over the stronger 14Z storm climb.
-    expect(dayPeak.climbAt).toBe('2026-12-01T12:00:00.000Z');
-    expect(dayPeak.climbMps).toBeCloseTo(2.6, 3);
-    expect(dayPeak.assessment?.stars).toBe(3);
-    // dayHazard picks the worse 14Z storm over the 11Z rain.
-    expect(dayPeak.dayHazard?.at).toBe('2026-12-01T14:00:00.000Z');
-    expect(dayPeak.dayHazard?.assessment.hazards).toContainEqual({ id: 'storm', level: 3 });
-    expect(isPeakHazard(dayPeak)).toBe(true);
-    expect(isCleanPeak(dayPeak)).toBe(true);
-    // Clean 12Z peak (2.6 m/s) still wins strongestClimb over ICON-EU's 2.0 m/s.
+    expect(peak.dayHazard?.assessment.hazards).toContainEqual(hazard === 'storm' ? { id: 'storm', level: 3 } : { id: hazard });
+    expect(isPeakHazard(peak)).toBe(true);
+    expect(isCleanPeak(peak)).toBe(true);
     expect(strongestClimb(rows, '2026-12-01')).toBeCloseTo(2.6, 3);
   });
 });

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,13 +100,13 @@ it.each(['complete', 'failure', 'abort'] as const)('bounds serving receipt HEADs
     });
     running = verifyBuildReceipts(inputs.out, manifest, store, controller.signal, inputs);
     void running.then(() => { settled = true; }, () => { settled = true; });
-    await vi.waitFor(() => expect(pending.size).toBe(4));
+    await waitFor(() => expect(pending.size).toBe(4));
     if (mode === 'complete') {
       let completed = 0;
       while (completed < keys.length) {
         const batch = [...pending.values()]; pending.clear(); completed += batch.length;
         for (const gate of batch.reverse()) gate.resolve();
-        if (completed < keys.length) await vi.waitFor(() => expect(pending.size).toBe(Math.min(4, keys.length - completed)));
+        if (completed < keys.length) await waitFor(() => expect(pending.size).toBe(Math.min(4, keys.length - completed)));
       }
       const objects = await running;
       expect(objects.slice(0, keys.length).map(object => object.key)).toEqual(keys);

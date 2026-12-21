@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { AUTO_MODEL_ID, ExpiredBuildError, type PinnedBuild } from '@av/client';
 import type { Decision } from '@av/client/rollback';
 import { mockDiscovery } from '~tests/forecast-fixture';
@@ -302,7 +303,7 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.subscribe(() => states.push(ctrl.getState().kind));
 
     const loading = ctrl.load({ model: 'gfs', run: null });
-    await vi.waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
 
     // Build expires while prepareBuild is in flight
     clock = BASE_MS + 35_000;
@@ -465,7 +466,7 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
       }
     });
     ctrl.setPolling(true);
-    await vi.waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
 
     // Hidden suppresses non-forced checkNewRun and visibilitychange
     expect(await ctrl.checkNewRun(false)).toBe(false);
@@ -482,10 +483,10 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     hidden = false;
     latest.mockResolvedValueOnce(build1);
     target.dispatchEvent(new Event('online'));
-    await vi.waitFor(() => expect(ctrl.getState().kind === 'expired' || ctrl.getState().kind === 'ready').toBe(true));
+    await waitFor(() => expect(ctrl.getState().kind === 'expired' || ctrl.getState().kind === 'ready').toBe(true));
 
     // Device withdrawal from readWithdrawals marks build1 withdrawn even when catalog didn't list rolledBackFrom
-    await vi.waitFor(() => expect(ctrl.getState().kind).toBe('expired'));
+    await waitFor(() => expect(ctrl.getState().kind).toBe('expired'));
     const withdrawnState = ctrl.getState();
     expect(withdrawnState.kind === 'expired' && withdrawnState.reason).toBe('withdrawn');
     expect(ctrl.withdrawn.get(build1.manifest.buildId)).toBe('20261029T180000Z-gfs-0');

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
@@ -216,15 +217,15 @@ it('clears downloaded status in open and reopened pack lists without a sync', as
     return area && packWhole(area, Date.now());
   };
   try {
-    await vi.waitFor(() => expect(whole()).toBe(true));
+    await waitFor(() => expect(whole()).toBe(true));
     await get(held, latestUrl);
-    await vi.waitFor(() => expect(whole()).toBe(false));
+    await waitFor(() => expect(whole()).toBe(false));
     estimate.resolve({ usage: 10 });
-    await vi.waitFor(() => expect(packs.state.value.usage).toBe(10));
+    await waitFor(() => expect(packs.state.value.usage).toBe(10));
     expect(whole()).toBe(false);
     packs.dispose();
     packs = open();
-    await vi.waitFor(() => expect(whole()).toBe(false));
+    await waitFor(() => expect(whole()).toBe(false));
     expect(packs.state.value.packs).toMatchObject([{ id: 'pack', builds: [] }]);
   } finally { channel.close(); packs.dispose(); }
 });
@@ -488,7 +489,7 @@ it('answers latest and the catalog from the network, and from the device when it
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
   const held = responder(slow, caches), pending = get(held, latestUrl);
-  await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+  await waitFor(() => expect(slow).toHaveBeenCalled());
   await vi.advanceTimersByTimeAsync(3_000);
   expect(await (await pending).json()).toEqual(heldLatest);
   slow.mockResolvedValueOnce(Response.json({ live: true }));
@@ -700,11 +701,11 @@ it('does not take a slow answer for a dead network', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
   const held = responder(slow), first = get(held, `${RUN}/data/f000/lift-2/7`);
-  await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+  await waitFor(() => expect(slow).toHaveBeenCalled());
   await vi.advanceTimersByTimeAsync(4_000);
   expect((await first).status).toBe(404);
   const second = get(held, `${RUN}/data/f000/lift-2/7`);
-  await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
   await vi.advanceTimersByTimeAsync(4_000);
   await second;
 });
@@ -859,7 +860,7 @@ it('never substitutes tiles or route packs across builds on offline, 503, or tim
   }));
   const stalled = responder(fetchStalled, rpCaches, () => now);
   const pending = stalled.respond(new Request(tile12Miss, { signal: abort.signal }), new URL(tile12Miss));
-  await vi.waitFor(() => expect(fetchStalled).toHaveBeenCalled());
+  await waitFor(() => expect(fetchStalled).toHaveBeenCalled());
   abort.abort();
   await expect(pending).rejects.toThrow('aborted');
 });
@@ -977,7 +978,7 @@ it('falls back to stored catalog and latest on truncated, invalid, or stalled 20
   const held = responder(stalledFetch, caches);
   await held.refresh();
   const pendingCatalog = get(held, catalogUrl);
-  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
   await vi.advanceTimersByTimeAsync(3_000);
   const resCatalog = await pendingCatalog;
   expect(resCatalog.headers.get(DEVICE_HEADER)).toBe('1');
@@ -985,7 +986,7 @@ it('falls back to stored catalog and latest on truncated, invalid, or stalled 20
   expect(cancelled).toBe(1);
 
   const pendingLatest = get(held, latestUrl);
-  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(2));
   await vi.advanceTimersByTimeAsync(3_000);
   const resLatest = await pendingLatest;
   expect(resLatest.headers.get(DEVICE_HEADER)).toBe('1');
@@ -1091,7 +1092,7 @@ it('preserves caller AbortSignal, 400/404/410 client errors, and unbuffered bina
   await held.refresh();
   const abort = new AbortController();
   const pending = held.respond(new Request(latestUrl, { signal: abort.signal }), new URL(latestUrl));
-  await vi.waitFor(() => expect(bodyFetch).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(bodyFetch).toHaveBeenCalledTimes(1));
   abort.abort(new DOMException('caller cancelled', 'AbortError'));
   await expect(pending).rejects.toThrow('caller cancelled');
   expect(streamCancelled).toBe(true);
@@ -1144,7 +1145,7 @@ it('keeps an active 429 Retry-After cooldown intact across concurrent 503, netwo
     const held = responder(fetchConcurrent, caches, () => clock);
     await held.refresh();
     const inFlight = get(held, catalogUrl);
-    await vi.waitFor(() => expect(fetchConcurrent).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchConcurrent).toHaveBeenCalledTimes(1));
 
     // Second concurrent request gets 429 Retry-After: 60 before the first settles.
     expect((await get(held, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');

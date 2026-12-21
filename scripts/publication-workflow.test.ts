@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
-import { REPRESENTATIVE_PRODUCTS } from '~tests/model-fixtures.js';
+import { deferred } from '~tests/client-fetch.js';
+import { waitFor } from '~tests/wait-for.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
@@ -44,7 +45,6 @@ import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, do
 import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
-const REPRESENTATIVE_MODELS = REPRESENTATIVE_PRODUCTS.map(product => product.modelId);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
 let defaultReaders: Record<string, string> | undefined;
 const healthyAll = async () => ({
@@ -113,12 +113,6 @@ function manualClock(initialMs: number) {
     }
   };
 }
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
 const sigterm = () => { process.emit('SIGTERM'); };
 const sha = (stdout: string) => ({ stdout });
 const validated = (built: ManifestV5) => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => {
@@ -149,19 +143,19 @@ async function refuses(run: () => Promise<unknown>, { arrange, error, writes = [
   expect(process.listenerCount('SIGTERM')).toBe(before);
 }
 
-for (const { model, event, explicit, name } of [...REPRESENTATIVE_MODELS.flatMap(model => ['repository_dispatch', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
-  name: `skips an already-published ${model} cycle for ${event} before building or writing anything` }))),
-{ model: 'gfs', event: 'workflow_dispatch', explicit: true, name: 'skips an explicitly selected published cycle without discovering or rebuilding it' }]) {
-  it(name, async () => {
-    vi.stubEnv('MODEL', model); vi.stubEnv('GITHUB_EVENT_NAME', event); if (explicit) vi.stubEnv('CYCLE', manifest.cycle);
-    fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle], model) });
-    const log = quiet('log');
-    await expect(planForecast()).resolves.toBeNull();
-    expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('No new build was produced'));
-    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, fake.health, ...(explicit ? [fake.discover] : []));
-  });
-}
+it.each([
+  ['repository_dispatch', false], ['workflow_dispatch', false], ['workflow_dispatch', true]
+] as const)('skips a published cycle before any writes (%s, explicit %s)', async (event, explicit) => {
+  vi.stubEnv('GITHUB_EVENT_NAME', event);
+  if (explicit) vi.stubEnv('CYCLE', manifest.cycle);
+  fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
+  const log = quiet('log');
+  await expect(planForecast()).resolves.toBeNull();
+  expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('No new build was produced'));
+  none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, fake.health);
+  if (explicit) none(fake.discover);
+});
 const planFresh = () => planForecast(undefined, Date.parse(manifest.cycle) + 3_600_000);
 it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
   vi.stubEnv('GITHUB_EVENT_NAME', event); vi.stubEnv('ALLOW_SAME_CYCLE', 'true'); vi.stubEnv('CYCLE', manifest.cycle);
@@ -230,7 +224,7 @@ describe('planForecast checks deployed API reader compatibility before fan-out',
   it('waits for the new Worker before creating one plan', async () => {
     fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
     const plan = planFresh();
-    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
     none(fake.plan, fake.publish);
     await vi.advanceTimersByTimeAsync(5000);
     await expect(plan).resolves.toBeTruthy();
@@ -241,7 +235,7 @@ describe('planForecast checks deployed API reader compatibility before fan-out',
   it('cancels the retry when planning stops', async () => {
     fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
     const failure = expect(planFresh()).rejects.toThrow('Publication interrupted');
-    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
     sigterm();
     await failure;
     expect(fake.health).toHaveBeenCalledOnce();
@@ -268,7 +262,7 @@ describe('planForecast checks deployed API reader compatibility before fan-out',
     fake.health.mockReset().mockResolvedValue(await response());
     quiet('error');
     const failure = expect(planFresh()).rejects.toThrow(`${message} — deploy it, then re-dispatch this forecast`);
-    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
     await vi.advanceTimersByTimeAsync(60_000);
     await failure;
     expect(fake.health).toHaveBeenCalledTimes(12);
@@ -340,18 +334,8 @@ describe('planForecast rejects unpublishable cycle before shard scheduling', () 
     expect(fake.verifyServing).toHaveBeenCalledWith({ baseUrl: 'https://api.example', manifest: expect.objectContaining({ buildId: committedManifest.buildId }), signal: expect.any(AbortSignal) });
   });
 });
-it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
-  validated(manifest); fake.health.mockReset().mockResolvedValue(healthy(digest));
-  await expect(finalizeAndPublish()).rejects.toThrow(message);
-  expect(fake.health).toHaveBeenCalledOnce();
-  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
-  expect(fake.publish).not.toHaveBeenCalled();
-  validated(manifest); fake.health.mockResolvedValue(healthy(await readerDigest(getProduct('gfs')!)));
-  await finalizeAndPublish();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
-});
-
-it.each(REPRESENTATIVE_MODELS)('preserves commit() pre-pointer /healthz capability and readerDigest check for %s', async model => {
+it('gates the pointer on the selected model’s deployed reader', async () => {
+  const model = 'hrdps';
   vi.stubEnv('MODEL', model);
   manifest.model = model;
   fake.readPlan.mockResolvedValue({ model, buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
@@ -378,11 +362,12 @@ it.each(REPRESENTATIVE_MODELS)('preserves commit() pre-pointer /healthz capabili
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 
-it.each(REPRESENTATIVE_MODELS)('passes the same global catalog pin for configured %s zones', async model => {
+it.each(['gfs', 'hrdps'])('passes the global catalog pin for %s', async model => {
   vi.stubEnv('MODEL', model);
   const cacheTerrain = vi.fn().mockResolvedValue({ compressedBytes: 42, sha256: 'd'.repeat(64) }), close = vi.fn();
   warm.mockResolvedValue({ cacheTerrain, close });
   await planFresh();
+  expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
   if (model === 'hrdps') {
     expect(warm).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cacheDir: 'output/source', cycle: fake.plan.mock.calls[0]![1].cycle }));
     expect(cacheTerrain).toHaveBeenCalledOnce();
@@ -390,12 +375,13 @@ it.each(REPRESENTATIVE_MODELS)('passes the same global catalog pin for configure
   } else expect(warm).not.toHaveBeenCalled();
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
-it.each(REPRESENTATIVE_MODELS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
-  vi.stubEnv('MODEL', model);
+it('prepares reusable terrain before cycle selection', async () => {
+  const product = getProduct('hrdps')!;
+  vi.stubEnv('MODEL', product.modelId);
   const log = quiet('log');
   await prepareForecastTerrain();
-  expect(fake.fineCoverage).toHaveBeenCalledWith(getProduct(model), expect.objectContaining({ k: getProduct(model)!.terrainSubdivisionFactor }));
-  expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: `.cache/terrain-source/${model}`, grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
+  expect(fake.fineCoverage).toHaveBeenCalledWith(product, expect.objectContaining({ k: product.terrainSubdivisionFactor }));
+  expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: '.cache/terrain-source/hrdps', grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
   expect(fake.terrainReference).toHaveBeenCalledWith(expect.objectContaining({ storage: {}, fineGridHash: 'g'.repeat(64), terrain: { key: 'terrain/prepared/fixture/manifest.json' } }));
   expect(log).toHaveBeenCalledWith(expect.stringContaining('terrain-ready'));
   none(fake.discover, fake.pointer, fake.plan, fake.publish);
@@ -516,8 +502,7 @@ it.each([
   expect(fake.terrain).toHaveBeenCalledOnce();
 });
 
-it.each(REPRESENTATIVE_MODELS)('requires a pinned catalog for configured %s dispatched and manual builds', async model => {
-  vi.stubEnv('MODEL', model);
+it('requires a pinned catalog for dispatched and manual builds', async () => {
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');

@@ -1,15 +1,17 @@
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { readCommittedBuild, recordPublishedBuild } from './published-build.js';
+
+const temp = useTempDirs();
 
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000';
 const B = '20261030T060000Z-00000000-0000-4000-8000-000000000001';
 const publication = (buildId: string, status = 'committed') => JSON.stringify({ version: 1, status, buildId });
 
 it('records one committed build and ignores a publication that has not committed', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'published-build-'));
+  const root = await temp.dir();
   await mkdir(join(root, 'builds', 'gfs', A), { recursive: true });
   await writeFile(join(root, 'builds', 'gfs', A, 'publication.json'), publication(A, 'publishing'));
   expect(await readCommittedBuild(root, 'gfs')).toBeUndefined();
@@ -22,7 +24,7 @@ it('records one committed build and ignores a publication that has not committed
 });
 
 it('refuses two committed publications and a build id that differs from its directory', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'published-build-'));
+  const root = await temp.dir();
   await mkdir(join(root, 'builds', 'gfs', A), { recursive: true });
   await mkdir(join(root, 'builds', 'gfs', B), { recursive: true });
   await writeFile(join(root, 'builds', 'gfs', A, 'publication.json'), publication(B));

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +60,7 @@ it('cancels retry backoff without starting another request', async () => {
   const transport = new IndexedGribTransport({ fetchImpl, signal: controller.signal, retry: { ...retry, baseDelayMs: 500, maxDelayMs: 500 } });
   const request = transport.index(url, stamp);
   const rejected = expect(request).rejects.toThrow();
-  await vi.waitFor(() => expect(transport.stats.retries).toBe(1));
+  await waitFor(() => expect(transport.stats.retries).toBe(1));
   controller.abort(new Error('cancel build'));
   await rejected;
   expect(fetchImpl).toHaveBeenCalledOnce();

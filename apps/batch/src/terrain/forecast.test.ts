@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { afterEach, expect, it, vi } from 'vitest';
+import { useTempDirs } from '~tests/temp-dirs.js';
+import { expect, it, vi } from 'vitest';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../../scripts/fixtures/whole-domain.js';
 import { buildShard, createBuildPlan, readBuildPlan } from '../parallel.js';
@@ -9,13 +9,9 @@ import type { ForecastProvider } from '../provider.js';
 import * as localFiles from '../local-file.js';
 
 const product = { ...OFFLINE_PRODUCT, maxNativeZoom: 0, frameHours: [1] };
-const roots: string[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
-});
+const temp = useTempDirs();
 async function fixture() {
-  const out = await mkdtemp(join(tmpdir(), 'av-terrain-plan-')); roots.push(out);
+  const out = await temp.dir('av-terrain-plan-');
   const open = vi.fn<ForecastProvider['open']>(async () => { throw new Error('fixture acquisition reached'); });
   const provider = { id: product.source.configurationId, provider: 'Synthetic', maxLevels: 3, open };
   return { out, open, provider, product, mask: denseFixtureMask(product, product.grid), cycle: '2026-06-21T00:00:00.000Z' };
@@ -56,5 +52,6 @@ it('rejects a changed pinned reference before opening weather acquisition', asyn
 it('rejects planning without numeric map-data when no raster layers are rendered', async () => {
   const options = await fixture(), wholeDomain = await syntheticWholeDomain(options.out, product);
   await expect(createBuildPlan({ ...options, wholeDomain, numericWind: false })).rejects.toThrow('require numeric map-data');
+  await expect(readFile(join(options.out, 'plan.json'))).rejects.toThrow('ENOENT');
   expect(options.open).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
 import { Compression, TileType } from 'pmtiles';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
@@ -65,6 +66,8 @@ it('rechecks retained membership and deployed product compatibility before using
   expect(second.get).not.toHaveBeenCalled();
   vi.setSystemTime(NOW + 15_000);
   const removed = createV5Fixture({ buildId: nextBuild }), third = context();
+  await pointer(removed.bucket, removed.manifest.model, false, third.ctx);
+  vi.setSystemTime(NOW + 16_000);
   await expect(admit(removed.bucket, removed.manifest.model, fixture.buildId, third.ctx)).rejects.toMatchObject({ code: 'not-retained' });
   await third.settle();
   expect(removed.get.mock.calls.every(([key]) => key.startsWith('catalog/'))).toBe(true);
@@ -106,7 +109,7 @@ it('holds the cache-write permit until settlement and preserves allocations on o
   cachePut.mockImplementationOnce(async () => { await gate; });
   const owner = context(), bytes = new Uint8Array(1024);
   const put = storeStorageBytes('held', { bytes, until: NOW + 1000 }, owner.ctx);
-  await vi.waitFor(() => expect(cachePut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(cachePut).toHaveBeenCalledTimes(1));
   expect(inFlightAllocationBytes()).toBe(2048);
   release(); await put; expect(inFlightAllocationBytes()).toBe(0);
   await storeStorageBytes('oversized', { bytes, until: NOW + 1000 }, owner.ctx);
@@ -150,7 +153,7 @@ it('skips optional cache fills once pending fills hold their share, keeping the 
   cachePut.mockImplementation(() => new Promise<void>(resolve => { stalled.push(resolve); }));
   const bytes = new Uint8Array(512 * 1024);
   const fills = Array.from({ length: 32 }, (_, i) => storeStorageBytes(`fill-${i}`, { bytes, until: NOW + 60_000 }, owner.ctx));
-  await vi.waitFor(() => expect(stalled).toHaveLength(8));
+  await waitFor(() => expect(stalled).toHaveLength(8));
   expect(inFlightAllocationBytes()).toBe(8 * 1024 * 1024);
   const release = reserveAllocation(24 * 1024 * 1024);
   release();
