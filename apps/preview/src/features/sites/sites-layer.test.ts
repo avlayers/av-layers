@@ -2,6 +2,8 @@ import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { nativeMethodId } from '@av/contracts/layers';
+import { STAR_CHECK_HAZARD_INPUT_MISSING } from '@av/soaring';
+import { starHour } from '~tests/hour-fixture';
 import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { roseFit } from '../point/point-widgets';
@@ -411,16 +413,16 @@ it('replaces an on-wind mark with a rain warning and drops it on scrub', async (
 });
 
 const starLayer = { 'star-rating': { methodId: nativeMethodId('star-rating') } };
-const gustBuild = (layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg']) =>
-  ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: starLayer }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
+const gustBuild = (layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors = starLayer) =>
+  ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: descriptors }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
 
 const clearLayers = Object.fromEntries(['star-rating', 'star-rating-reason', 'cape-jkg', 'precip-rate'].map(layer =>
   [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }]));
 
-async function gustFits(gustMps: number, build = gustBuild()) {
+async function gustFits(gustMps: number, build = gustBuild(), layers: Record<string, unknown> = clearLayers) {
   vi.useFakeTimers();
   const map = fakeMap(), site = { lat: 46, lon: 7 };
-  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: gustMps } } }] } })) }));
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...layers, 'wind-gust-10m': { status: 'valid', value: gustMps } } }] } })) }));
   const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
   const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
     { api: { samples } as never, current: () => ({ build, frame: 'f1' }) });
@@ -430,19 +432,36 @@ async function gustFits(gustMps: number, build = gustBuild()) {
     seen.push([channel.marksFor().mark(site), map.states[0]]);
     await vi.advanceTimersByTimeAsync(600);
     seen.push([channel.marksFor().mark(site), map.states[0]]);
+    return { seen, hazards: [channel.marksFor().hazard(site), map.hazards[0]], layers: samples.mock.calls[0]?.[1].layers };
   } finally { channel.destroy(); vi.useRealTimers(); }
-  return seen;
 }
+
+it.each([
+  [STAR_CHECK_HAZARD_INPUT_MISSING, 0, 0, 'unknown', FIT_PLAIN],
+  [STAR_CHECK_HAZARD_INPUT_MISSING, 0.5, 0, 'unknown', FIT_PLAIN],
+  [STAR_CHECK_HAZARD_INPUT_MISSING, 1, 0, 'hazard', FIT_PLAIN],
+  [STAR_CHECK_HAZARD_INPUT_MISSING, 0, 2, 'hazard', FIT_PLAIN],
+  [0, 0, 0, 'clear', FIT_ON],
+  [0, 0, 0, 'clear', FIT_ON, { 'star-rating': { methodId: 'native-star-rating-v14' } }]
+] as const)('map and search #%# with checks %i, rain %f and storm %i', async (checks, rain, storm, hazard, fit, method?: typeof starLayer) => {
+  const layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'];
+  const build = gustBuild([...layers, 'cape-jkg'], method);
+  const hour = starHour(0.5, 'height', 0, { 'precip-rate': rain, 'storm-level': storm }, checks);
+  const marks = await gustFits(5, build, hour.layers);
+  expect(marks.layers).toEqual(layers);
+  expect(marks.hazards).toEqual([hazard, hazard]);
+  expect(marks.seen[1]).toEqual([fit, fit]);
+});
 
 it('keeps a launch plain until all checks arrive, then re-fits it', async () => {
   // 9 m/s is 32 km/h: still cross once read.
-  expect(await gustFits(9)).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_CROSS, FIT_CROSS]]);
+  expect((await gustFits(9)).seen).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_CROSS, FIT_CROSS]]);
   // 7 m/s is 25 km/h: the marker is promoted to a disc once read.
-  expect(await gustFits(7)).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_ON, FIT_ON]]);
+  expect((await gustFits(7)).seen).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_ON, FIT_ON]]);
 });
 
 it('withholds green where the build has no launch gust to read', async () => {
-  expect(await gustFits(9, gustBuild(['star-rating']))).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_PLAIN, FIT_PLAIN]]);
+  expect((await gustFits(9, gustBuild(['star-rating']))).seen).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_PLAIN, FIT_PLAIN]]);
 });
 
 describe('the map gust', () => {
