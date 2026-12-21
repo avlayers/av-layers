@@ -19,9 +19,9 @@ const tileReply = (bytes: Uint8Array): Response =>
 
 const markDevice = (response: Response): Response => {
   if (response.headers.has(DEVICE_HEADER)) return response;
-  const headers = new Headers(response.headers);
-  headers.set(DEVICE_HEADER, '1');
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  const marked = new Response(response.body, response);
+  marked.headers.set(DEVICE_HEADER, '1');
+  return marked;
 };
 
 function target(url: URL): Target | null {
@@ -43,15 +43,23 @@ function target(url: URL): Target | null {
 }
 
 /** Reads `response` as UTF-8 text, cancelling the stream if `signal` aborts before it finishes. */
-function readText(response: Response, signal: AbortSignal): Promise<string> {
+export function readText(response: Response, signal: AbortSignal, limit = 1024 * 1024): Promise<string> {
   let bytes = 0;
   const bounded = new TransformStream<Uint8Array, Uint8Array>({
     transform(value, controller) {
-      if ((bytes += value.length) > 1024 * 1024) throw new RangeError();
+      if ((bytes += value.length) > limit) throw new RangeError();
       controller.enqueue(value);
     }
   });
   return new Response(response.body?.pipeThrough(bounded, { signal })).text();
+}
+
+/** Fetch decodes the wire representation before the worker reads it. */
+export function decodedResponse(text: string, response: Response): Response {
+  const page = new Response(text, response);
+  page.headers.delete('content-encoding');
+  page.headers.delete('content-length');
+  return page;
 }
 
 /** A stored discovery copy, marked so the page knows the API did not give it. */
@@ -186,10 +194,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
           if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, discovery.model)) return stored ? stored() : deviceMiss();
           request.signal.throwIfAborted();
-          const headers = new Headers(response.headers);
-          headers.delete('content-encoding');
-          headers.delete('content-length');
-          return new Response(text, { status: response.status, statusText: response.statusText, headers });
+          return decodedResponse(text, response);
         }
         return response;
       }

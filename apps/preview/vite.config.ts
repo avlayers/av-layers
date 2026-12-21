@@ -198,7 +198,8 @@ function serviceWorker(base: string | undefined): Plugin {
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'self.__WB_ASSETS': JSON.stringify(assets), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
-          terserOptions,
+          // Workbox's private fields stay inside this one bundle. Keep quoted keys and the __WB_* manifest names.
+          terserOptions: { ...terserOptions, mangle: { properties: { regex: /^_[a-zA-Z]/, keep_quoted: true } } },
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
