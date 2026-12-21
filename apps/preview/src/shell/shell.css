@@ -356,10 +356,10 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: max(36px, 2em); padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
+  .ck-read { --read-height: 30px; font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: calc(var(--read-height) + 6px); padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
   .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-time { font-size: min(1.7em, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-time { font-size: min(1.7em, var(--av-type-5), var(--read-height)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
   .ck-utc, .ck-note { font-size: .85em; color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The map still on another hour says so in place of the UTC and the stars. */
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
