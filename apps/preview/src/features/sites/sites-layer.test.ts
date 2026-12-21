@@ -394,20 +394,26 @@ it('replaces an on-wind mark with a rain warning and drops it on scrub', async (
   const build = { manifest: { buildId: 'b1', layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }, { id: 'f2', validTime: '2026-12-08T13:00:00Z' }] } } as unknown as import('@av/client').PinnedBuild;
   let frame = 'f1';
   const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'precip-rate': { status: 'valid', value: 10 }, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
-  const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime), sample: () => ({ mps: 4, fromDeg: 180 }) };
+  let wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime), sample: () => ({ mps: 4, fromDeg: 180 }) };
   const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
     { api: { samples } as never, current: () => ({ build, frame }) });
   try {
     await vi.advanceTimersByTimeAsync(601);
     expect(channel.marksFor().mark(site)).toBe(FIT_PLAIN);
     expect(map.states[0]).toBe(FIT_PLAIN);
-    expect(channel.marksFor().hazard(site)).toBe('hazard');
+    const marks = channel.marksFor();
+    expect(marks.hazard(site)).toBe('hazard');
+    expect(marks.wind(site)).toEqual({ mps: 4, fromDeg: 180, gustMps: 5 });
     expect(map.hazards[0]).toBe('hazard');
     expect(map.images['av-sites-hazard']).toEqual({ warning: true });
     expect(map.images['av-sites-unknown']).toEqual({ warning: false });
+    wind = { ...wind, overview: true }; channel.refit();
+    expect(channel.marksFor().wind(site)).toEqual({ mps: null, fromDeg: null, gustMps: 5 });
     frame = 'f2'; channel.refit();
     expect(channel.marksFor().mark(site)).toBe(FIT_PLAIN);
     expect(channel.marksFor().hazard(site)).toBe('unknown');
+    expect(channel.marksFor().wind(site)).toBeNull();
+    expect(marks.wind(site)).toBeNull();
     expect(channel.marksFor().validMs).toBe(Date.parse(build.manifest.frames[1]!.validTime));
   } finally { channel.destroy(); vi.useRealTimers(); }
 });
@@ -633,6 +639,8 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       expect(ui.rose.off).toBe(false);
       expect(ui.rose.lee).toBe(false);
       expect(ui.card.windFromDeg).toBeCloseTo(180, 6);
+      expect(channel.marksFor().gustWindowH).toBe(ui.card.gustWindowH);
+      expect(channel.marksFor().wind(southSite)).toEqual({ ...ground, gustMps: ui.card.gustMps });
 
       // 2. Uniform southerly control (donor and bilinear both S 21.6 km/h, G20).
       ground = { mps: 6, fromDeg: 180 }; gustMps = 20 / 3.6; frame = 'f2';
@@ -640,6 +648,7 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
       ui = verdicts(makeFrame(0, 6, 20 / 3.6, 6, 180, 4), aloft);
+      expect(channel.marksFor().wind(southSite)).toEqual({ ...ground, gustMps: ui.card.gustMps });
       expect(ui.rose.off).toBe(false);
 
       // 3. Sourced-sector tailwind (>= 10 km/h: N 14 km/h on south launch) -> FIT_OFF on the map and the WindRose.
@@ -683,6 +692,7 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       ui = verdicts(makeFrame(0, 15 / 3.6, null), aloft);
       expect(ui.rose.off).toBe(false);
       expect(ui.card.gustMps).toBeNull();
+      expect(channel.marksFor().wind(southSite)).toEqual({ ...ground, gustMps: null });
     } finally {
       channel.destroy();
       vi.useRealTimers();

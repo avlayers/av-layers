@@ -57,8 +57,11 @@ within 40 km of them, region or country matches, then mid-word matches.
 and appends nearby launches after all matching sites.
 
 Before typing, the box lists saved places, recently opened launches, launches
-nearest the map center, and launches nearest the user. Starred non-launch points
-rename in place and estimate facing sectors from basemap DEM tiles
+nearest the map center, and launches nearest the user. Favourites pair the map's
+native surface wind with gusts from the displayed hour's visible-site batch.
+A dash marks a missing reading.
+
+Starred non-launch points rename in place and estimate facing sectors from basemap DEM tiles
 ([site-facing.ts](site-facing.ts)). An open point serializes as
 `site=<lat>,<lon>` in the URL.
 
