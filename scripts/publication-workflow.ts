@@ -324,10 +324,12 @@ async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, 
   return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
+const forecastCache = (model: string) => model === 'hrdps' ? 'output/source' : `.cache/${model}`;
+
 /** Resolve the cycle once before independent workers receive the immutable plan. */
 export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): Promise<BuildPlan | null> {
   return publicationWorkflow('plan', async ({ root, signal, store, model, identifyBuild }) => {
-    const cacheDir = `.cache/${model}`;
+    const cacheDir = forecastCache(model);
     console.error(JSON.stringify({ phase: 'cycle-discovery', model, state: 'started' }));
     const provider = getForecastProvider(model), request = { cycle: parseWorkflowEnv(['CYCLE']).CYCLE, cacheDir, signal };
     const pinned = provider.resolveRun ? await provider.resolveRun({ ...request, store }) : undefined;
@@ -358,6 +360,16 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
     if (!numericWind) throw new Error('Forecast publication requires numeric map-data');
     const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
     await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
+    if (model === 'hrdps') {
+      const { splitSource } = await import('../apps/batch/src/split-grib/source.js');
+      const { createSplitGribAcquisitionSession } = await import('../apps/batch/src/split-grib/acquire.js');
+      // One cell validates the object. Each shard still decodes its own cells and records the source digest.
+      const session = await createSplitGribAcquisitionSession(splitSource(product), { cycle, cacheDir, signal, activeIndices: Uint32Array.of(0) });
+      try {
+        const { compressedBytes, sha256 } = await session.cacheTerrain();
+        console.log(JSON.stringify({ phase: 'surface-analysis', model, cycle, compressedBytes, sha256 }));
+      } finally { await session.close(); }
+    }
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, numericWind,
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), ...(pinned?.forcingModel ? { forcingModel: pinned.forcingModel } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
@@ -387,7 +399,7 @@ export async function runForecastShard(shard: number, store?: ObjectStorage): Pr
     if (!product) throw new Error('Forecast shard requires a configured model');
     const scopedStore = store && shardStorage(store, plan, product);
     const shardSetupWallMs = Date.now() - started;
-    const build = () => buildForecastShard('output/plan.json', shard, { out: 'output', cacheDir: `.cache/${authority.model}`, signal: controller.signal, store: scopedStore });
+    const build = () => buildForecastShard('output/plan.json', shard, { out: 'output', cacheDir: forecastCache(authority.model), signal: controller.signal, store: scopedStore });
     if (scopedStore) await completeForecastControlShard(scopedStore, plan, shard, join('output', 'shards', String(shard), 'receipt.json'), build,
       forecastPlanSignal(plan, controller.signal), parseWorkflowEnv(['RETAIN_FULL_ARTIFACTS']).RETAIN_FULL_ARTIFACTS ? 'output' : undefined);
     else await build();

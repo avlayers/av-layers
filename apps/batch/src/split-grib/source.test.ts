@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getProduct } from '@av/contracts/models';
 import { describe, expect, it, vi } from 'vitest';
@@ -859,6 +859,29 @@ describe('ECCC HRDPS rotated-latlon isobaric adapter', () => {
     const u10 = frame.auxSurface!.u10mMps!.values[0]!, v10 = frame.auxSurface!.v10mMps!.values[0]!;
     expect(Math.hypot(u10, v10)).toBeCloseTo(10, 5);
     expect(Math.abs(v10)).toBeGreaterThan(1);
+  });
+
+  it('reuses only the planned HRDPS cycle terrain in isolated shards and verifies the source receipt', async () => {
+    const cacheDir = await temp.dir(), requests: string[] = [];
+    const fetchImpl: typeof fetch = async input => {
+      requests.push(String(input));
+      return hrdpsResponse(String(input));
+    };
+    const planner = await open(hrdpsSource, { cacheDir, fetchImpl });
+    const receipt = await planner.cacheTerrain();
+    expect(requests).toEqual([splitGribFieldUrl(hrdpsSource, 'HGT_Sfc', CYCLE)]);
+    for (const hour of [1, 2]) {
+      const shardDir = await temp.dir();
+      await cp(cacheDir, shardDir, { recursive: true });
+      const shard = await open(hrdpsSource, { cacheDir: shardDir, activeIndices: Uint32Array.of(0, 1), fetchImpl });
+      const frame = await shard.acquire(hour, target());
+      expect(frame.receipt.objects).toContainEqual({ ...receipt, cacheHit: true });
+      expect([...frame.terrainM]).toEqual([250, 250]);
+      expect(shard.stats.cacheHits).toBe(1);
+    }
+    expect(requests.filter(url => url.includes('_HGT_Sfc_'))).toEqual([receipt.url]);
+    const other = await open(hrdpsSource, { cacheDir, cycle: '2026-10-08T06:00:00Z', offline: true });
+    await expect(other.cacheTerrain()).rejects.toThrow('offline cache miss');
   });
 
   it('reads objects from a configured mirror, falls back to the primary host per object and stops trying a failing mirror', async () => {
