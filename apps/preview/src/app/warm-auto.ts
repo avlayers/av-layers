@@ -8,7 +8,7 @@ import type { DiscoveryHandoff } from './discovery-handoff';
 import type { Services } from './services';
 
 /** Start center metadata before the map loads. The session ranks the full viewport and checks coverage. */
-export async function warmAuto(services: Services, handoff: DiscoveryHandoff, params: URLSearchParams, area: Promise<FirstVisitArea | null> | null, started: () => boolean): Promise<void> {
+export async function warmAuto(services: Services, handoff: DiscoveryHandoff, params: URLSearchParams, area: Promise<Pick<FirstVisitArea, 'zone' | 'lat' | 'lon'> | null> | null, started: () => boolean): Promise<void> {
   const [models, first] = await Promise.all([handoff.result, area]);
   const signal = handoff.controller.signal;
   if (started() || signal.aborted || handoff.latest || !handoff.prepare) return;

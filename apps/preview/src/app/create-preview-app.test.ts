@@ -10,10 +10,11 @@ import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 import { pointLaunchHref } from '../features/point/point-card';
 import { Toasts } from '../features/controls/toasts';
+import { firstVisitArea } from './first-visit';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -101,7 +102,7 @@ vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: {
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
-vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
+vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime: mocks.locationPrime, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../shell/clock', () => ({
   createClock(_host: unknown, options: ClockOptions) {
     timelineOptions = options;
@@ -229,6 +230,13 @@ function pointSelect(id: string): void {
 
 let started: ReturnType<typeof createPreviewApp> | null = null;
 afterEach(() => { started?.dispose(); started = null; });
+
+it.each(['America/Toronto', 'UTC'])('leaves even previously granted location idle on a bare first visit in %s', async zone => {
+  mocks.locationPrime.mockClear();
+  const { app } = await harness(false, '', false, { firstVisit: firstVisitArea(zone) });
+  expect(Boolean(app.Example)).toBe(zone === 'America/Toronto');
+  expect(mocks.locationPrime).toHaveBeenCalledWith(false);
+});
 
 /** Polls every millisecond: the default 50 ms interval dominated this file's run time. */
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });

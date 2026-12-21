@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { previewQuery } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
 import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
+import { firstVisitArea } from './first-visit';
 import { createStartup, localeUnits, resolveDisplay } from './startup';
 
 function memoryStorage(entries: Record<string, string>) {
@@ -121,20 +122,24 @@ describe('createStartup camera', () => {
 });
 
 describe('first visit', () => {
-  const first = { zone: 'Europe/Zurich', lat: 46.69, lon: 7.86 }, morning = Date.parse('2026-12-13T09:00:00Z');
-  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, { first, now: morning });
+  const first = firstVisitArea('Europe/Zurich')!, now = Date.parse('2026-12-13T09:00:00Z');
+  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, { first, now });
   it('opens a bare open without a stored view on its area and hour', () => {
-    const { camera, initial } = open('');
+    const { camera, initial, Example } = open('');
+    expect(Example).toBe(first.Example);
     expect(camera).toEqual({ center: [7.86, 46.69], zoom: 7 });
     expect(initial.intent.requestedTime).toBe('2026-12-13T12:00:00Z');
   });
   it('keeps a stored view, a link and the offline fixture as they were', () => {
     const view = open('', { 'av.view.v1': JSON.stringify({ lat: '-45', lon: '168.75', z: '9' }) });
     expect(view.camera?.zoom).toBe(9);
+    expect(view.Example).toBeUndefined();
+    expect(createStartup('', null, false, { first: firstVisitArea('UTC') }).Example).toBeUndefined();
+    for (const search of ['?lat=39&lon=-105&z=8', '?site=Mystic', '?model=gfs', '?route=abcd']) expect(open(search).Example).toBeUndefined();
     expect(view.initial.intent.requestedTime).toBeNull();
     expect(open('?model=gfs').camera).toBeNull();
     expect(open('?site=Mystic').initial.intent.requestedTime).toBeNull();
-    expect(createStartup('', memoryStorage({}), true, { first, now: morning }).camera).toBeNull();
+    expect(createStartup('', memoryStorage({}), true, { first }).camera).toBeNull();
   });
 });
 

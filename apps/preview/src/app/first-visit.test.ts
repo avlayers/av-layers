@@ -14,6 +14,8 @@ const inside = (model: string, lat: number, lon: number) => {
 describe('firstVisitArea', () => {
   it('opens a zone on its own row or its alias\'s, else nowhere', () => {
     expect(area('Europe/London').lat).toBe(53.35);
+    expect(area('America/Toronto')).toMatchObject({ zone: 'America/New_York', name: 'New York' });
+    expect(area('Pacific/Auckland').name).toBe('Wānaka');
     expect(area('Europe/Amsterdam').zone).toBe('Europe/Paris');
     expect(area('America/Buenos_Aires').zone).toBe('America/Argentina/Buenos_Aires');
     expect(area('Asia/Calcutta').zone).toBe('Asia/Kolkata');
@@ -29,7 +31,8 @@ describe('firstVisitArea', () => {
       'Australia/Hobart', 'Pacific/Auckland', 'Pacific/Honolulu'];
     const offset = (zone: string) => new Date(at('2026-12-13T09:00:00Z')).toLocaleString('en-GB', { timeZone: zone });
     for (const zone of rows) {
-      const { lat, lon } = area(zone);
+      const { lat, lon, name } = area(zone);
+      expect(name, zone).toBeTruthy();
       expect(offset(mapClockTimeZone(lat, lon)), zone).toBe(offset(zone));
     }
   });

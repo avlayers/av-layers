@@ -73,6 +73,7 @@ import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 const TERRAIN_WAIT_MS = 3000;
 
 export interface PreviewApp {
+  readonly Example?: FirstVisitArea['Example'];
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
   start(root: HTMLElement): void;
@@ -88,7 +89,7 @@ export function createPreviewApp(options: {
   services?: Services; handoff?: DiscoveryHandoff;
   /** The route planner chunk; without it the planner stays closed. */
   routePlanner?: () => Promise<RoutePlannerModule>;
-  /** Where a bare first visit opens (`first-visit.ts`). */
+  /** Where a bare first visit opens (`first-visit.tsx`). */
   firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
   const ctx = createPreviewContext(options.services, options.firstVisit);
@@ -508,7 +509,7 @@ export function createPreviewApp(options: {
       fixes: createFixStore(safeStorage()),
       onJump: commands.autoAfterJump
     });
-    live.locationController.prime();
+    live.locationController.prime(!startup.firstVisit);
 
     const signal = ctx.lifecycle.signal;
     /** Steps the selection with `pick` (shared with the Clock's own keys); false when there is nothing to step. */
@@ -737,5 +738,5 @@ export function createPreviewApp(options: {
     void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
-  return { store, commands, start, dispose: page.disposePermanently };
+  return { store, commands, Example: startup.Example, start, dispose: page.disposePermanently };
 }

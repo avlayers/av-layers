@@ -32,8 +32,8 @@ interface LocationController {
    * their accuracy circles do not overlap; null when neither has one or location is denied.
    */
   position(answer: (fix: Fix | null) => void): void;
-  /** Refreshes the last known fix in the background when location is already allowed, so the first tap jumps at once. */
-  prime(): void;
+  /** Forget revoked fixes. Only returning pilots refresh an allowed fix in the background. */
+  prime(refresh: boolean): void;
   /** Erases the stored fix and any companion saved location state, stopping in-flight lookups. */
   clear(): void;
   reset(): void;
@@ -250,12 +250,12 @@ export function createLocationController(options: LocationControllerOptions): Lo
       const failed = (error: GeolocationPositionError): void => { if (error.code === 1) answer(null); else if (!given) answer(fixes.last()); };
       try { askCoarse(position => fresh(fixOf(position)), failed); } catch { if (!given) answer(fixes.last()); }
     },
-    prime() {
+    prime(refresh) {
       if (!navigator.geolocation || !navigator.permissions) return;
       navigator.permissions.query({ name: 'geolocation' }).then(status => {
         // Once location is no longer allowed, the stored fix goes too: no jump before the browser asks.
         if (status.state !== 'granted') fixes.forget();
-        if (status.state !== 'granted' || coarseWaiting || options.isAborted()) return;
+        if (!refresh || status.state !== 'granted' || coarseWaiting || options.isAborted()) return;
         askCoarse(() => {}, () => {});
       }).catch(() => { /* no permission state: the first tap asks */ });
     },

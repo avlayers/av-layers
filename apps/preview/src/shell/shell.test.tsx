@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
 import { renderToString } from 'preact-render-to-string';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createDismissStack } from '../app/dismiss-stack';
 import type { PreviewCommands } from '../app/preview-commands';
+import { firstVisitArea } from '../app/first-visit';
 import { createStartup } from '../app/startup';
 import { otherRowLayers } from '../features/controls/field-overlays';
 import { layerOptions } from '../features/forecast/forecast-model';
@@ -42,6 +44,56 @@ const pointer = (target: Element, type: string, init: Record<string, unknown> = 
   Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, buttons: 1, ...init });
   target.dispatchEvent(event);
 };
+
+describe('first visit', () => {
+  function open() {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-10-30T02:00:00Z')); // 22:00 in New York.
+    const first = firstVisitArea('America/Toronto')!;
+    const { initial, Example } = createStartup('', null, false, { first, zone: first.zone });
+    const store = createPreviewStore(initial), build = fixtureBuild();
+    const frame = (index: number) => store.writer.forecast({ build, selectedFrame: build.manifest.frames[index]!.id });
+    const locate = vi.fn(() => store.writer.location({ message: 'Location permission denied' }));
+    const commands = { ...world().as, locate, pointElsewhere: () => null };
+    act(() => render(<App store={store} commands={commands} Example={Example} />, host));
+    return { store, frame, locate, cue: () => host.querySelector<HTMLButtonElement>('.example-area') };
+  }
+
+  it('uses the displayed local day, keeps Search on denial and closes on request', () => {
+    const { cue, frame, locate } = open();
+    expect(locate).not.toHaveBeenCalled();
+    expect(cue()?.textContent).toBe('Example · New York');
+    act(() => frame(1)); // 02:00 tomorrow.
+    expect(cue()?.textContent).toContain('Tomorrow');
+    act(() => host.querySelector<HTMLButtonElement>('.locate')!.click());
+    expect(locate).toHaveBeenCalledOnce();
+    expect(host.querySelector('#site-search')).toBeTruthy();
+    expect(cue()?.textContent).toContain('Tomorrow');
+    act(() => frame(0)); // Now rounds to 23:00 today.
+    expect(cue()?.textContent).toBe('Example · New York');
+    act(() => cue()!.click());
+    expect(cue()).toBeNull();
+  });
+
+  it('drops Tomorrow at local midnight and retires the example on a place pick', () => {
+    const { store, frame, cue } = open();
+    act(() => frame(1));
+    expect(cue()?.textContent).toContain('Tomorrow');
+    act(() => { vi.advanceTimersByTime(2 * 3_600_000); });
+    expect(cue()?.textContent).toBe('Example · New York');
+    const mapCenter = store.view.forecast.value.mapCenter;
+    act(() => store.writer.forecast({ mapCenter: { lat: 40.3, lng: 44.6 }, timeZone: 'Asia/Yerevan' }));
+    act(() => store.writer.forecast({ mapCenter }));
+    expect(cue()).toBeNull();
+  });
+
+  it('stays dismissed after inspecting a point in the example area', () => {
+    const { store, cue } = open();
+    act(() => store.writer.point({ open: true }));
+    act(() => store.writer.point({ open: false }));
+    expect(cue()).toBeNull();
+  });
+});
 
 describe('FieldDock', () => {
   const mount = (w: ReturnType<typeof world>) => {

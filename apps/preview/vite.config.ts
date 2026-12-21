@@ -337,6 +337,12 @@ export default defineConfig(({ mode }) => ({
         onlyExplicitManualChunks: true,
         manualChunks: id => {
           const path = id.replaceAll('\\', '/');
+          // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
+          if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
+            || /\/src\/(?:client-(?:auto|time)|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
+            || /\/features\/(?:navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
+          if (path.endsWith('/src/ui/distance.ts')) return 'distance';
+          if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';
           // Both modules load together on every first forecast.
           if (FIRST_FORECAST_MODULES.test(path)) return 'forecast';
           // The deck chunk imports Vite's preload helper; alone, the helper keeps app code and stylesheet hashes out of the deck chunk's name.

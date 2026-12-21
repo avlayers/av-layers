@@ -116,6 +116,8 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
 }
 
 interface StartupSnapshot {
+  readonly firstVisit: boolean;
+  readonly Example?: FirstVisitArea['Example'];
   readonly query: PreviewQuery;
   /** The camera the map opens on: the link's, on a bare open the stored view's, else a first visit's area. `query.camera` alone marks a view link. */
   readonly camera: PreviewQuery['camera'];
@@ -128,7 +130,7 @@ export { localeUnits };
 
 /** What startup reads from the browser beyond the URL and storage; tests pass their own. */
 interface StartupEnv {
-  /** Where a bare open without a stored view starts (`first-visit.ts`). */
+  /** Where a bare open without a stored view starts (`first-visit.tsx`). */
   readonly first?: FirstVisitArea | null;
   readonly now?: number;
   readonly reducedMotion?: boolean;
@@ -175,7 +177,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   };
   const query = previewQuery(search, offline);
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
-  const area = bare && !stored && !offline ? first : null;
+  const firstVisit = bare && !stored && !offline, area = firstVisit ? first : null;
   const camera = query.camera ?? stored ?? (area && firstVisitCamera(area));
   const storedWind = preferences.wind(query.reference), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
@@ -207,5 +209,5 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     location: { message: '', detail: '', busy: false },
     notices: { error: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
   };
-  return { query, camera, preferences, initial, browserZone };
+  return { query, camera, preferences, initial, browserZone, firstVisit, Example: area?.Example };
 }
