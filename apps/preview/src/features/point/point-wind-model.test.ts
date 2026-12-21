@@ -377,6 +377,8 @@ describe('day-wind ribbon model', () => {
     const frame = makeFrame(first.id, first.validTime, { modelTerrainM: 1100, fineTerrainM: 250 });
     const input = { build, series: { layers: [], frames: [frame], siteTerrain: terrainOf(250) },
       timeZone: 'UTC', units: 'metric', dayKey: '2026-07-15', reference: 'agl' } as const;
+    const missing = { ...frame, profile: undefined };
+    expect(pointCardValues(missing, build, { aloft: crestWind(missing, 250) }).aloft).toBeNull();
     expect(crestWind(frame, 250)).toBeNull();
     expect(buildPointWindRibbonSeries({ ...input, windHeight: 750 })!.cells[0]).toMatchObject({ skyStatus: 'unavailable', skyMps: null });
     const msl = (windHeight: number) => buildPointWindRibbonSeries({ ...input, reference: 'msl', windHeight })!.cells[0]!;
