@@ -60,8 +60,8 @@ const signedAltitude = (metres: number | null, units: UnitSystem): string => for
 export const aboveLaunch = (m: number, units: UnitSystem) =>
   `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
 
-// The launch page scrolls above the time dock. The profile or site index can add the third row.
-function revealTerrain(panel: Element | null) {
+// The launch page scrolls above the time dock.
+function revealLaunchPanel(panel: Element | null) {
   if (panel?.closest('.launch-page details[open]')) panel.scrollIntoView({ block: 'nearest' });
 }
 
@@ -80,9 +80,9 @@ function Terrain({ id, units, launch, ground, model }: {
     </tr>;
   };
   return (
-    <details class="pop ceiling-terrain" onToggle={event => revealTerrain(event.currentTarget.lastElementChild)}>
+    <details class="pop ceiling-terrain" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
       <summary class="point-close" aria-label="Terrain" aria-controls={id}><Glyph id="terrain" width={15} height={10} /></summary>
-      <div id={id} class="pop-body ceiling-levels" ref={model != null && launch != null ? revealTerrain : undefined}>
+      <div id={id} class="pop-body ceiling-levels" ref={model != null && launch != null ? revealLaunchPanel : undefined}>
         <table>
           <thead><tr><th>Elevation ({imperial ? 'ft' : 'm'})</th><th>MSL</th><th>{launch != null ? 'Δ Launch' : 'Δ Ground'}</th></tr></thead>
           <tbody>
@@ -182,7 +182,7 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {items.length ? cue ? (
-        <details class="pop">
+        <details class="pop" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
           <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
           <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
         </details>

@@ -1621,8 +1621,13 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       const dock = launchHost.querySelector<HTMLElement>('.launch-time-dock')!;
       for (const panel of [launchSummary, dock]) {
         const badge = panel.querySelector<HTMLElement>('summary.point-hazard')!;
+        const cue = panel.querySelector<HTMLElement>('.point-cue')!;
+        cue.scrollIntoView = vi.fn();
         badge.click();
+        await flushEffects();
         expect(panel.querySelector('details[open] .point-cue')?.textContent).toContain('Gusts 33 km/h');
+        if (panel === launchSummary) expect(cue.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+        else expect(cue.scrollIntoView).not.toHaveBeenCalled();
         badge.click();
         expect(panel.querySelector('details[open] .point-cue')).toBeNull();
       }

@@ -111,7 +111,7 @@ try {
     await checkLaunches(await context.newPage(), stack.baseUrl);
     await context.close();
   }
-  for (const viewport of [{ width: 317, height: 508 }, { width: 206, height: 330 }]) {
+  for (const viewport of [{ width: 317, height: 508 }, { width: 206, height: 330 }, { width: 360, height: 561 }]) {
     const context = await browser.newContext({ viewport, hasTouch: true, serviceWorkers: 'block' });
     await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
     await checkLaunchLargeText(await context.newPage(), `${stack.baseUrl}/launches/@20.50000,-105.40000?model=gfs`);
