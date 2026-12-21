@@ -4,7 +4,7 @@ declare const LAUNCH_HEAD: {
   shell: string;
   policy: string;
   revision: string;
-  names: Record<string, [name: string, region: string]>;
+  names: Record<string, [name: string, region: string, timeZone: string]>;
 };
 
 function escape(text: string): string {
@@ -15,6 +15,26 @@ function segment(path: string): string {
   const value = /^\/launches\/([^/]+)\/?$/.exec(path)?.[1];
   try { return value ? decodeURIComponent(value).trim().toLowerCase() : ''; }
   catch { return ''; }
+}
+
+function sharedHour(params: URLSearchParams): Date | null {
+  const [value, duplicate] = params.getAll('t');
+  if (!value || duplicate !== undefined || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return null;
+  const hour = new Date(value);
+  // Date can silently roll 30 February into March. Check the supplied day before applying its offset.
+  const day = value.slice(0, 10);
+  return Number.isFinite(hour.getTime()) && new Date(day).toISOString().startsWith(day) ? hour : null;
+}
+
+function localTime(hour: Date, timeZone: string): string {
+  try {
+    return hour.toLocaleString('en-GB', {
+      timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset'
+    });
+  } catch {
+    return hour.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  }
 }
 
 /** Pages Function for launch details. The static directory and the offline shell keep their own routes. */
@@ -32,7 +52,7 @@ export default {
       headers.set('Allow', 'GET, HEAD');
       return new Response(null, { status: 405, headers });
     }
-    const slug = segment(new URL(request.url).pathname);
+    const url = new URL(request.url), slug = segment(url.pathname);
     const html = (body: string, status = 200) => new Response(request.method === 'HEAD' ? null : body, { status, headers });
     if (parseSpotSlug(slug)) {
       headers.set('X-Robots-Tag', 'noindex');
@@ -44,14 +64,17 @@ export default {
         .replace('<body>', '<body><noscript><a href="/launches">Launches</a></noscript>'), 404);
     }
 
-    const [name, region] = names[slug]!;
-    const etag = `W/"${revision}-${slug}"`;
+    const [name, region, timeZone] = names[slug]!;
+    const hour = sharedHour(url.searchParams);
+    const etag = `W/"${revision}-${slug}${hour ? `:${hour.getTime()}` : ''}"`;
     headers.set('ETag', etag);
     headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
     if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
 
     const canonical = `https://www.windmark.app/launches/${slug}`;
     const title = `${escape(name)} · AV Layers`;
+    const socialTitle = hour ? `${escape(name)} · ${localTime(hour, timeZone)} · AV Layers` : title;
+    const socialUrl = hour ? `${canonical}?t=${encodeURIComponent(hour.toISOString())}` : canonical;
     const description = escape([name, region].filter(Boolean).join(' · '));
     const tags = [
       `<title>${title}</title>`,
@@ -59,9 +82,9 @@ export default {
       `<meta name="description" content="${description}">`,
       '<meta property="og:site_name" content="AV Layers">',
       '<meta property="og:type" content="website">',
-      `<meta property="og:title" content="${title}">`,
+      `<meta property="og:title" content="${socialTitle}">`,
       `<meta property="og:description" content="${description}">`,
-      `<meta property="og:url" content="${canonical}">`
+      `<meta property="og:url" content="${socialUrl}">`
     ];
     // Only a public launch may load the visit script. The cached shell also serves private links.
     return html(shell.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')

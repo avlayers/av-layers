@@ -25,9 +25,10 @@ pnpm --filter @av/preview build
   per-launch forecast page (Windgram, Meteogram, Sounding, Models, nearby
   launches, and day/hour bar). [Launch links](src/features/launches/launch-link.ts)
   carry the forecast time and display settings. A run pin requires a concrete
-  model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed. [launch-worker.ts](launch-worker.ts) injects titles, canonical
-  URLs, and Open Graph tags; [public/_routes.json](public/_routes.json) keeps
-  static assets direct.
+  model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed.
+  [launch-worker.ts](launch-worker.ts) names the selected hour in launch time
+  in public Open Graph previews. The canonical URL stays with the launch.
+  [public/_routes.json](public/_routes.json) keeps static assets direct.
 - **`/windgram-fixtures.html`** renders synthetic and recorded forecasts.
   Try `?height=full&units=imperial` or change the theme in the gallery.
 

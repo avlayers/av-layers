@@ -89,8 +89,11 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
   const dir = join(dist, 'sites', SITE_TILES.version);
   const index = launchIndex(dir);
   for (const [file, body] of slugShards(index)) await writeFile(join(dir, file), body);
+  // The client uses .js specifiers for TypeScript sources that Node loads outside Vite.
+  const { tsImport } = await import('tsx/esm/api');
+  const { resolveSiteTimeZone }: typeof import('@av/client/timezone') = await tsImport('@av/client/timezone', import.meta.url);
   const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
-    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ')]]));
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
   const shell = await readFile(join(dist, 'launches.html'), 'utf8');
   const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
   await build({
