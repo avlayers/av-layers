@@ -1781,6 +1781,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
     expect(loadedFrameId).toBe('f132');
     expect(loadedHorizon).toBe('forecast');
+    expect(unavailableMap()).not.toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
 
     // Advance past the 300 ms debounced URL sync and verify ?t= is preserved.
@@ -1867,6 +1868,28 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
   const instant = (hour: number) => new Date(CYCLE_MS + hour * 3_600_000).toISOString();
   const offered = () => host.querySelector<HTMLButtonElement>('.launches-error-row button')!;
   const link = (selector: string) => new URL(host.querySelector<HTMLAnchorElement>(selector)!.href);
+  const unavailableMap = () => host.querySelector('.launch-map-btn[aria-disabled="true"]:not([href])');
+
+  it.each(['gfs', 'auto'])('keeps the %s outlook selected until the pilot returns to a mapped hour', async model => {
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(build);
+    mocks.resolveAutoBuild.mockResolvedValue({ build, frame: build.manifest.frames[39] });
+    mountPage(makeRoute({ model, validTime: instant(72) }));
+    await flushEffects(8);
+    const select = mocks.deckMount.mock.lastCall![3].onFrame;
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(72));
+    for (const hour of [75, 132, 168]) {
+      select(`f${String(hour).padStart(3, '0')}`);
+      await flushEffects();
+      expect(unavailableMap()).not.toBeNull();
+      expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(hour));
+      expect(host.querySelector('.launch-summary')).not.toBeNull();
+    }
+    select('f072');
+    await flushEffects();
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(72));
+  });
 
   it.each(['gfs', null] as const)('offers the last hour on an out-of-range %s link and waits for consent', async model => {
     const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
@@ -1912,7 +1935,8 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(mocks.deckStep).not.toHaveBeenCalled();
     mocks.deckMount.mock.calls[0]![3].onFrame('f001');
     await flushEffects();
-    expect(link('.launch-map-btn').searchParams.get('t')).toBe(validTime);
+    if (hour === 120) expect(unavailableMap()).not.toBeNull();
+    else expect(link('.launch-map-btn').searchParams.get('t')).toBe(validTime);
     mocks.compareClose.mockClear();
     mocks.compareRefresh.mockClear();
     pending.resolve(regional);
@@ -1921,7 +1945,8 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(mocks.compareRefresh).not.toHaveBeenCalled();
     expect(offered().textContent).toContain(hour === 120 ? '-48 h' : '-2 h');
     host.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click();
-    for (const url of [link('.launch-nearby-chip'), link('.launch-map-btn'), new URL(writeText.mock.calls[0]![0])]) {
+    expect(unavailableMap()).not.toBeNull();
+    for (const url of [link('.launch-nearby-chip'), new URL(writeText.mock.calls[0]![0])]) {
       expect(url.searchParams.get('t')).toBe(validTime);
       expect(url.searchParams.get('model')).toBe('icon-eu');
     }
@@ -1978,8 +2003,9 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     await flushEffects(7);
     expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
     expect(offered().textContent).toContain('-48 h');
-    expect(link('.launch-map-btn').searchParams.has('run')).toBe(false);
-    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(120));
+    expect(unavailableMap()).not.toBeNull();
+    expect(link('.launch-nearby-chip').searchParams.has('run')).toBe(false);
+    expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(120));
   });
 });
 
