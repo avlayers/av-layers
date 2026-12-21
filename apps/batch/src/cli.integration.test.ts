@@ -4,20 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
-import configuration from '../../../packages/contracts/config/models.json' with { type: 'json' };
-import { defineProduct, getProduct, MODEL_IDS, type ModelDefinition } from '@av/contracts/models';
-import { planWholeDomainGrid, renderedLayers, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
+import { getProduct, MODEL_IDS } from '@av/contracts/models';
+import { planWholeDomainGrid, renderedLayers, RETENTION_DAYS } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
-const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), sweep: vi.fn(), product: undefined as ModelDefinition | undefined }));
+const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), sweep: vi.fn() }));
 vi.mock('./build.js', () => ({ buildProduct: fake.build }));
 vi.mock('./input-proof.js', () => ({ proveForecastInputs: fake.proof }));
 vi.mock('./wind-series.js', () => ({ sweepWindSeries: fake.sweep }));
-// A test may stand a synthetic product in for its registered model ID.
-vi.mock('@av/contracts/models', async importOriginal => {
-  const actual = await importOriginal<typeof import('@av/contracts/models')>();
-  return { ...actual, getProduct: (model: string) => fake.product?.modelId === model ? fake.product : actual.getProduct(model) };
-});
 vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
@@ -29,7 +23,6 @@ const readRealFiles = async () => { fake.read.mockImplementation((await vi.impor
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 beforeEach(() => {
   vi.clearAllMocks();
-  fake.product = undefined;
   fake.proof.mockResolvedValue([{ hour: 6 }]);
   fake.sweep.mockResolvedValue({ model: 'gfs', dryRun: true, deleted: 0 });
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -145,11 +138,13 @@ it.each(['terrain-catalog-ref', 'terrain-store-dir'])('accepts %s only for the b
   untouched(fake.read, fake.storage);
 });
 
-it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrain store', async model => {
+// wind-data.integration covers every model and shard shape. Exercise CLI output on a small grid.
+it('reports whole-domain capacity without a terrain store', async () => {
+  const model = 'av-wrf';
   await readRealFiles();
   await runBatch(['capacity', '--model', model]);
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
-  const product = getProduct(model)!, plan = planWholeDomainGrid(product.grid as RegularLatLonGrid, product.terrainSubdivisionFactor!);
+  const product = getProduct(model)!, plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor!);
   expect(report).toMatchObject({ mode: 'whole-domain', model, k: product.terrainSubdivisionFactor });
   expect(renderedLayers(product.layers)).toEqual([]);
   expect(report.fineGrid).toEqual(plan.fine);
@@ -184,36 +179,15 @@ it('omits numeric wind from capacity reports when AV_NUMERIC_WIND is false', asy
   await readRealFiles();
   vi.stubEnv('AV_NUMERIC_WIND', 'false');
   try {
-    await runBatch(['capacity', '--model', 'gfs']);
+    await runBatch(['capacity', '--model', 'av-wrf']);
   } finally {
     vi.unstubAllEnvs();
   }
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
-  const product = getProduct('gfs')!, retained = product.expectedRunsPerDay * RETENTION_DAYS;
+  const product = getProduct('av-wrf')!, retained = product.expectedRunsPerDay * RETENTION_DAYS;
   expect(report).not.toHaveProperty('wind');
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
     retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
-});
-
-it('reports a product whose maps end before its frames with map and tail shard shapes', async () => {
-  await readRealFiles();
-  // Both windows are pinned, so the comparison holds whatever GFS's configured window is.
-  const gfs = structuredClone(configuration.models.find(model => model.modelId === 'gfs')!);
-  const report = async (window: Record<string, number>) => {
-    fake.product = defineProduct({ ...gfs, forecast: { ...gfs.forecast, window } });
-    await runBatch(['capacity', '--model', 'gfs']);
-    return JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
-  };
-  const single = await report({ hourlyThrough: 24, endHour: 72, tailStepHours: 3, minHorizonHours: 48, framesPerShard: 1 });
-  const twoRate = await report({ hourlyThrough: 24, endHour: 168, tailStepHours: 3, mapEndHour: 72, minHorizonHours: 48, framesPerShard: 1, tailFramesPerShard: 4 });
-  expect(single.capacity).toMatchObject({ frames: 40, mapFrames: 40, shardMapFrames: 1 });
-  // 40 one-frame map groups and 8 four-frame tail groups: no map frame joins a tail group, an even 48-way split would give 2.
-  expect(twoRate.capacity).toMatchObject({ frames: 72, mapFrames: 40, shardMapFrames: 1, tiles: single.capacity.tiles, fineSampleBytes: single.capacity.fineSampleBytes });
-  expect(twoRate.capacity.nativeSampleBytes).toBe(single.capacity.nativeSampleBytes * 72 / 40);
-  expect(twoRate.capacity.profileBytes).toBeGreaterThan(single.capacity.profileBytes * 1.7);
-  // The working set is the worst shard the plan runs, a one-frame map shard, not four map frames with a prefetch frame.
-  expect(twoRate.capacity).toMatchObject({ prefetchFrameCount: 0, workingSet: single.capacity.workingSet, estimatedPeakBytes: single.capacity.estimatedPeakBytes });
-  expect(twoRate.violations).toEqual([]);
 });
 
 it('passes repeated --hour values to the input proof and prints every hour', async () => {

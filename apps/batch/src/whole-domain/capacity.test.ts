@@ -77,6 +77,17 @@ describe('forecastShardGroups', () => {
     expect(groups.flat()).toEqual(product.frameHours);
   });
 
+  it.each([
+    { end: 3, tail: 2, shards: 6, groups: [[1], [2], [3], [6, 9], [12, 15], [18]] },
+    { end: 6, tail: 4, shards: 3, groups: [[1, 2], [3, 6], [9, 12, 15, 18]] },
+    { end: 6, tail: 3, shards: 2, groups: [[1, 2], [3, 6]] },
+    { end: 2, tail: 4, shards: 3, groups: [[1, 2], [3, 6, 9, 12], [15, 18]] }
+  ])('partitions partial and full tails after hour $end', ({ end, tail, shards, groups }) => {
+    const frameHours = groups.flat();
+    const configured = { frameHours, mapEndHour: end, tailFramesPerShard: tail, execution: { ...twoRate.execution, shards } };
+    expect(forecastShardGroups(configured, frameHours)).toEqual(groups);
+  });
+
   it('refuses a tail that leaves the map no shard', () => {
     expect(() => forecastShardGroups({ ...twoRate, execution: { ...twoRate.execution, shards: 8 } }, twoRate.frameHours)).toThrow('Invalid forecast shard count');
   });

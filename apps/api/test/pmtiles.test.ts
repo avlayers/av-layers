@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ tile: undefined as ArrayBuffer | undefined, compression: 1, load: undefined as (() => Promise<ArrayBuffer>) | undefined }));
@@ -31,7 +32,7 @@ describe('PMTiles tile admission', () => {
     const ownerCanceled = expect(first).rejects.toThrow('Owner disconnected');
     const queuedCanceled = expect(waiting).rejects.toThrow('Waiter disconnected');
     try {
-      await vi.waitFor(() => expect(started).toBe(8));
+      await waitFor(() => expect(started).toBe(8));
       owner.abort(new Error('Owner disconnected'));
       queued.abort(new Error('Waiter disconnected'));
       await Promise.all([ownerCanceled, queuedCanceled]);
@@ -51,7 +52,7 @@ describe('PMTiles tile admission', () => {
       finally { active--; }
     };
     const bucket = {} as R2Bucket, pending = Promise.allSettled(Array.from({ length: 48 }, (_, index) => readTile(bucket, 'archive', 6, index, 0)));
-    try { await vi.waitFor(() => expect(active).toBe(8)); }
+    try { await waitFor(() => expect(active).toBe(8)); }
     finally { finish(); }
     const outcomes = await pending;
     expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(fail ? 47 : 48);
@@ -104,7 +105,7 @@ it.each([4, 20])('keeps maximum-sized archive reads inside the shared pool with 
   const pending = Promise.allSettled(Array.from({ length: 24 }, (_, index) => source.getBytes(index * size, size)));
   let outcomes: Awaited<typeof pending>;
   try {
-    try { await vi.waitFor(() => expect(inFlightAllocationBytes()).toBe((heldMiB === 4 ? 20 : 32) * size)); }
+    try { await waitFor(() => expect(inFlightAllocationBytes()).toBe((heldMiB === 4 ? 20 : 32) * size)); }
     finally { finish(); }
     outcomes = await pending;
     expect(peak).toBe(8); expect(active).toBe(0); expect(peakBytes).toBeLessThanOrEqual(32 * size);

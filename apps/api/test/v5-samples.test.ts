@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { LAYERS, MAX_SAMPLE_POINTS, MAX_SAMPLE_RANGE_BYTES, layerSurface, multiPointSampleResponseSchema, sampleResponseV5Schema } from '@av/contracts';
@@ -196,7 +197,7 @@ describe('version-5 batch samples', () => {
   it('limits frame-group reads to eight and drains every lease', async () => {
     const fixture = createGroupedV5Fixture({ groups: [[1], [2], [3], [4], [5], [6]] }), held = holdGet(fixture, (_key, range) => range);
     const pending = batch(fixture, '9,-180;8.9,-179.9', '&frame=all');
-    try { await vi.waitFor(() => expect(held.active).toBe(8)); } finally { held.release(); }
+    try { await waitFor(() => expect(held.active).toBe(8)); } finally { held.release(); }
     const result = await body(await pending);
     expect(result.points.every(({ sample }) => sample.frames.length === 6)).toBe(true);
     expect(held.peak).toBe(8);
@@ -213,7 +214,7 @@ describe('version-5 batch samples', () => {
     const pending = serveSamples(new Request(url), fixture.bucket, { waitUntil: promise => { owners.push(promise); }, responseCacheEnabled: false }, fixture.manifest, url);
     void pending.catch(() => {});
     await held.opened;
-    await vi.waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(1));
+    await waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(1));
     held.release();
     await expect(pending).rejects.toThrow('Coverage descriptor missing');
     await Promise.allSettled(owners);
@@ -235,7 +236,7 @@ describe('version-5 batch samples', () => {
     const controller = new AbortController(), first = batch(fixture, '9,-180;8.9,-179.9', '&layers=precip-rate', controller.signal);
     const second = batch(fixture, '9,-180;8.9,-179.9', '&layers=precip-rate');
     await held.opened;
-    await vi.waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(2));
+    await waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(2));
     controller.abort(new Error('batch cancelled'));
     await expect(first).rejects.toThrow('batch cancelled');
     expect(coverageMemory(fixture.bucket).leaseRefs).toBe(1);

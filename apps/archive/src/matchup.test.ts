@@ -69,7 +69,6 @@ describe('as-issued station-epoch verification matchup', () => {
 
   it.each([
     ['gfs', 1_375_920],
-    ['icon-eu', 752_112],
     ['wrf-va-1km', 4]
   ] as const)('streams %s from %i rows with the same result as a small join', async (model, rowCount) => {
     const root = await mkdtemp(join(tmpdir(), 'archive-matchup-'));

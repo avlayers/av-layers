@@ -1,7 +1,7 @@
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
@@ -10,12 +10,13 @@ import { BUILD_BUDGETS } from './capacity.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
-import { CYCLE, fixtureProvider, mask, product, readManifest } from '../parallel-fixtures.js';
+import { CYCLE, copyFixture, fixtureProvider, mask, product, readManifest } from '../parallel-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 
 // Run the small fixture inline.
+vi.mock('./identity.js', () => import('../fixture-identity.js'));
 vi.mock('./ts-worker.js', async importOriginal => ({
   ...await importOriginal<typeof import('./ts-worker.js')>(),
   deriveWorkerCount: () => 0
@@ -25,10 +26,6 @@ vi.mock('./terrain/reader.js', () => ({ createTerrainReader: async () => ({
   async sample(lat: number, lon: number) { return { elevationM: 200 + lat + 50 * lon, source: 'dem' as const }; },
   stats: () => ({ requests: 1, bytesRead: 100, decodedPixels: 4, outputPixels: 100, cacheHits: 0 })
 }) }));
-
-afterEach(async () => {
-  vi.unstubAllEnvs();
-});
 
 describe('forecast hour-group builds', () => {
   let fixtureRoot: string, serialRoot: string, shardRoot: string;
@@ -68,16 +65,8 @@ describe('forecast hour-group builds', () => {
   }, 60_000);
   afterAll(async () => { if (fixtureRoot) await rm(fixtureRoot, { recursive: true, force: true }); });
 
-  async function copyCompleted(): Promise<string> {
-    const out = await temp.dir('av-parallel-test-');
-    await cp(shardRoot, out, { recursive: true });
-    return out;
-  }
-  async function copyPlan(): Promise<string> {
-    const out = await copyCompleted();
-    await Promise.all(['shards', 'builds'].map(name => rm(join(out, name), { recursive: true, force: true })));
-    return out;
-  }
+  const copyCompleted = async () => copyFixture(shardRoot, await temp.dir());
+  const copyPlan = async () => copyFixture(shardRoot, await temp.dir(), true);
   const manifestPath = (out: string) => join(out, 'builds', product.modelId, plan.buildId, 'manifest.json');
   const receiptPath = (out: string, shard: number) => join(out, relative(shardRoot, receipts[shard]));
   async function mutateReceipt(out: string, shard: number, change: (receipt: Record<string, unknown>) => void) {
@@ -292,45 +281,6 @@ describe('forecast hour-group builds', () => {
       await expect(buildShard({ plan: { ...plan, groups }, shard: 0, out, product, mask, provider: provider.provider })).rejects.toThrow();
     }
     expect(provider.open).not.toHaveBeenCalled();
-  });
-
-  it('assigns the extra hour to the early group and preserves forecast order', async () => {
-    const hours = [1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
-    const configured = { ...product, frameHours: hours, intervalHours: 1 };
-    const out = await temp.dir('av-parallel-test-'), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, shards: 4, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
-    expect(planned.groups).toEqual([[1, 2, 3, 4, 5], [6, 7, 15, 16], [17, 18, 19, 20], [21, 22, 23, 24]]);
-    expect(planned.groups.flat()).toEqual(hours);
-    expect(source.open).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { hours: [1, 2, 3, 4, 5, 6], shards: 3 },
-    { hours: [1, 9, 10, 11, 12, 17, 18], shards: 4 },
-    { hours: [1, 2, 3, 4], shards: 8 }
-  ])('partitions the configured timeline with shard target $shards', async ({ hours, shards }) => {
-    const configured = { ...product, frameHours: hours, intervalHours: 1, execution: { ...product.execution, shards } };
-    const out = await temp.dir('av-parallel-test-'), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
-    expect(planned.groups).toHaveLength(Math.min(shards, hours.length));
-    expect(planned.groups.flat()).toEqual(hours);
-    const sizes = planned.groups.map(group => group.length);
-    expect(Math.min(...sizes)).toBeGreaterThan(0);
-    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
-    expect(source.open).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 3, tail: 2, shards: 6, groups: [[1], [2], [3], [6, 9], [12, 15], [18]] },
-    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 6, tail: 4, shards: 3, groups: [[1, 2], [3, 6], [9, 12, 15, 18]] },
-    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 2, tail: 4, shards: 3, groups: [[1, 2], [3, 6, 9, 12], [15, 18]] },
-    { hours: [1, 2, 3, 6], mapEndHour: 6, tail: 3, shards: 2, groups: [[1, 2], [3, 6]] }
-  ])('partitions map frames by the target and the tail by its own size: $groups', async ({ hours, mapEndHour, tail, shards, groups }) => {
-    const configured = { ...product, frameHours: hours, intervalHours: 1, mapEndHour, tailFramesPerShard: tail, execution: { ...product.execution, shards } };
-    const out = await temp.dir('av-parallel-test-'), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
-    expect(planned.groups).toEqual(groups);
-    expect(source.open).not.toHaveBeenCalled();
   });
 
   it.each([0, -1, 1.5, MAX_FORECAST_SHARDS + 1])('rejects an unbounded or invalid shard count %s before acquisition', async shards => {

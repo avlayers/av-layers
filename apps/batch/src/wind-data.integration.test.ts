@@ -1,7 +1,12 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { getProduct, PRODUCTS } from '@av/contracts/models';
+import { mapFrameCount, PRODUCTS } from '@av/contracts/models';
+import { packedTerrainColumnBudget } from '@av/forecast/refinement';
+import { loadCoverage } from './coverage.js';
+import { getForecastProvider } from './providers.js';
+import { wholeDomainPlan, loadBundledFineCoverage, acquisitionSupport, nativeSparseMask } from './whole-domain/coverage.js';
+import { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput } from './whole-domain/capacity.js';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD,
   WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
@@ -83,34 +88,6 @@ it('admits the complete encoded, index and descriptor estimate before creating a
   expect(await readdir(root)).toEqual([]);
 });
 
-const cachedSupport = new Map<string, Promise<{
-  mask: Awaited<ReturnType<typeof import('./coverage.js').loadCoverage>>;
-  plan: NonNullable<ReturnType<typeof import('./whole-domain/coverage.js').wholeDomainPlan>>;
-  fine: Awaited<ReturnType<typeof import('./whole-domain/coverage.js').loadBundledFineCoverage>>;
-  active: Uint32Array;
-}>>();
-/** Read-only coverage, plan and acquisition support of `product`, loaded once per model. */
-function loadProductSupport(product: (typeof PRODUCTS)[number]) {
-  let pending = cachedSupport.get(product.modelId);
-  if (!pending) {
-    pending = (async () => {
-      const [{ loadCoverage }, { wholeDomainPlan, loadBundledFineCoverage, acquisitionSupport }] = await Promise.all([import('./coverage.js'), import('./whole-domain/coverage.js')]);
-      const plan = wholeDomainPlan(product)!;
-      const [mask, fine] = await Promise.all([loadCoverage(product), loadBundledFineCoverage(product, plan)]);
-      return { mask, plan, fine, active: acquisitionSupport(plan, fine.mask.coverage, mask).active };
-    })();
-    cachedSupport.set(product.modelId, pending);
-  }
-  return pending;
-}
-
-it('admits the GFS sparse wind estimate with multi-level headroom alongside existing numeric products', async () => {
-  const product = getProduct('gfs')!, { plan, fine, active } = await loadProductSupport(product);
-  // Admits +15 extra vertical levels within the 64 MiB shard cap while leaving >35 GiB of numericBytes free.
-  expect(() => createWindDataWriter('.', 'gfs', 'build', product.capabilities.maxVerticalLevels + 15, plan,
-    { mapFrames: 40, numericBytes: 11_696_592_960 + 35 * 1024 ** 3, estimatedPeakBytes: 0 }, undefined, { activeIndices: active, fineCoverage: fine.mask.coverage })).not.toThrow();
-});
-
 it.each(PRODUCTS)('admits actual full and partial shard pages for $modelId', product => {
   const plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor!), levels = product.capabilities.maxVerticalLevels;
   // A dense GFS frame (every fine tile, nine lift levels) needs about 34 KiB of descriptor; its
@@ -120,10 +97,9 @@ it.each(PRODUCTS)('admits actual full and partial shard pages for $modelId', pro
 });
 
 it.each(PRODUCTS)('admits sparse wind alongside configured whole-domain and shard capacity for $modelId', async product => {
-  const [{ getForecastProvider }, { nativeSparseMask }, { packedTerrainColumnBudget }, { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput }] = await Promise.all([
-    import('./providers.js'), import('./whole-domain/coverage.js'), import('@av/forecast/refinement'), import('./whole-domain/capacity.js')
-  ]);
-  const { mask, plan, fine, active } = await loadProductSupport(product), provider = getForecastProvider(product.modelId);
+  const plan = wholeDomainPlan(product)!, provider = getForecastProvider(product.modelId, { numericWind: true });
+  const [mask, fine] = await Promise.all([loadCoverage(product), loadBundledFineCoverage(product, plan)]);
+  const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
   const columns = packedTerrainColumnBudget(plan, fine.mask.coverage, active, provider.maxLevels,
     { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
   const geometry = { plan, native: { mask: nativeSparseMask(mask) }, nativeMask: mask, fine, acquisitionActive: active, columns };
@@ -132,7 +108,19 @@ it.each(PRODUCTS)('admits sparse wind alongside configured whole-domain and shar
     expect(capacity.violations).toEqual([]);
     if (capacity.mapFrames > 0) expect(() => createWindDataWriter('.', product.modelId, 'build', provider.maxLevels, plan, capacity, undefined, sparsity)).not.toThrow();
   };
-  admits(admitWholeDomain(wholeDomainCapacityInput(product, provider, geometry, groups, true)));
+  const total = admitWholeDomain(wholeDomainCapacityInput(product, provider, geometry, groups, true));
+  admits(total);
+  if (product.modelId === 'gfs') {
+    // One frame per map shard sets the peak. Native-only tail groups add profile and sample bytes.
+    const mapFrames = mapFrameCount(product);
+    const maps = admitWholeDomain(wholeDomainCapacityInput(product, provider, geometry, groups.slice(0, mapFrames), true));
+    expect(total).toMatchObject({ frames: product.frameHours.length, mapFrames, shardMapFrames: 1,
+      fineSampleBytes: maps.fineSampleBytes, prefetchFrameCount: 0, workingSet: maps.workingSet, estimatedPeakBytes: maps.estimatedPeakBytes });
+    expect(total.nativeSampleBytes * mapFrames).toBe(maps.nativeSampleBytes * total.frames);
+    expect(total.profileBytes * mapFrames).toBe(maps.profileBytes * total.frames);
+    expect(() => createWindDataWriter('.', 'gfs', 'build', product.capabilities.maxVerticalLevels + 15, plan,
+      { mapFrames: 40, numericBytes: 11_696_592_960 + 35 * 1024 ** 3, estimatedPeakBytes: 0 }, undefined, sparsity)).not.toThrow();
+  }
   // A shard's capacity input depends only on its frame and map-frame counts, so one group per distinct pair stands for the rest.
   const checked = new Set<string>();
   for (const group of groups) {

@@ -71,7 +71,7 @@ it.each(['isobaric', 'model-levels'] as const)('matches serial packed derivation
     await expect(pool.derive({ generation: 3, frame: invalid, time })).rejects.toThrow('active-index identity mismatch');
     const snapshot = new Uint8Array(output['usable-lift-agl'].values.buffer).slice();
     await new Promise(resolve => setTimeout(resolve, 25));
-    expect(new Uint8Array(output['usable-lift-agl'].values.buffer)).toEqual(snapshot);
+    expect(Buffer.from(output['usable-lift-agl'].values.buffer).equals(snapshot)).toBe(true);
     await expect(pool.derive({ generation: 3, frame, time })).rejects.toThrow('active-index identity mismatch');
   } finally { await pool.close(); }
 }, 30_000);
@@ -102,6 +102,6 @@ it('terminates every active writer before an aborted generation rejects', async 
     try { await expect(pending).rejects.toThrow('stop active writers'); } finally { clearInterval(interval); }
     const snapshot = new Uint8Array(output['usable-lift-agl'].values.buffer).slice();
     await new Promise(resolve => setTimeout(resolve, 25));
-    expect(new Uint8Array(output['usable-lift-agl'].values.buffer)).toEqual(snapshot);
+    expect(Buffer.from(output['usable-lift-agl'].values.buffer).equals(snapshot)).toBe(true);
   } finally { await pool.close(); }
 }, 30_000);

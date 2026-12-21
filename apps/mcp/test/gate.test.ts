@@ -146,7 +146,12 @@ describe('upstreamClient', () => {
       return Response.json({ models: [] });
     } } as unknown as Fetcher;
     const meter = { units: 0, closed: false };
-    expect(await upstreamClient(api, '203.0.113.7', meter, 'https://api.example').catalog()).toEqual([]);
+    vi.useFakeTimers();
+    try {
+      const result = upstreamClient(api, '203.0.113.7', meter, 'https://api.example').catalog();
+      await vi.runAllTimersAsync();
+      expect(await result).toEqual([]);
+    } finally { vi.useRealTimers(); }
     expect([seen, meter.units]).toEqual([['https://api.example 203.0.113.7', 'https://api.example 203.0.113.7'], 2]);
   });
 

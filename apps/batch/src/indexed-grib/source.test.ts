@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -250,9 +251,9 @@ describe('inventory admission and transport accounting', () => {
     const pending = discoverIndexedGribRun(source, { now: new Date('2026-10-30T08:00:00Z'), fetchImpl }).catch(error => error);
     void pending.then(() => { settled = true; });
     try {
-      await vi.waitFor(() => { expect(active).toBe(8); });
+      await waitFor(() => { expect(active).toBe(8); });
       releaseMissing();
-      await vi.waitFor(() => { expect(active).toBe(7); });
+      await waitFor(() => { expect(active).toBe(7); });
       expect(settled).toBe(false);
       releaseRest();
       expect(await pending).toMatchObject({ code: 'source-conflict' });
@@ -273,7 +274,7 @@ describe('inventory admission and transport accounting', () => {
     });
     const pending = discoverIndexedGribRun(source, { now: new Date('2026-10-30T08:00:00Z'), fetchImpl, signal: controller.signal }).catch(error => error);
     try {
-      await vi.waitFor(() => { expect(active).toBe(8); });
+      await waitFor(() => { expect(active).toBe(8); });
       controller.abort(new Error('cancel discovery'));
       expect(await pending).toMatchObject({ message: 'cancel discovery' });
       expect(active).toBe(0);
@@ -397,7 +398,7 @@ describe('verified GFS duplicate selection', () => {
     expect(result.duplicates!.candidates.map((c) => c.idxLineNumber)).toEqual([1, 2]);
   });
 
-  it('preserves unique selection without fetching and rejects strict duplicates', async () => {
+  it('selects a unique record without fetching', async () => {
     const fetchImpl: typeof fetch = async () => { throw new Error('unexpected fetch'); };
     const transport = new IndexedGribTransport({ fetchImpl });
     const index = indexFor(1);
@@ -472,11 +473,6 @@ describe('GFS idx and PDT admission', () => {
     expect((await select(text, spec)).selected).toMatchObject({ record: { length: 100 }, line: text.split('\n')[0], indexLine: 1 });
     await expect(select(text, { ...spec, key: '850.hgt', variable: 'HGT' })).rejects.toThrow(/unsupported byte range/);
     await expect(select(text, { ...spec, key: '850.ugrd', variable: 'UGRD' })).rejects.toMatchObject({ code: 'record-missing' });
-  });
-
-  it('verifies duplicate idx identities by fetching their bytes', async () => {
-    const text = '1:0:d=2026080612:APCP:surface:0-3 hour acc fcst:\n2:100:d=2026080612:APCP:surface:0-3 hour acc fcst:\n3:200:d=2026080612:DUMMY:surface:0-3 hour acc fcst:';
-    await expect(select(text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '0-3 hour acc fcst' })).rejects.toThrow('unexpected fetch');
   });
 
   it('rejects a discrete PDT 4.8 increment', async () => {

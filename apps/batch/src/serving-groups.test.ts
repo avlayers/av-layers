@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { createHash } from 'node:crypto';
 import { link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -163,19 +164,11 @@ it('lets the merger reject corrupted linked inputs before publishing serving obj
   expect(input.store.buffers).toEqual([]);
   expect(await staged(input.root)).toEqual([]);
 });
-it('streams40 frames across a source-part boundary with exact values/flags and one GET per input', async () => {
-  const input = await fixture(), get = input.store.get.bind(input.store);
-  let active = 0, peak = 0, opened!: () => void;
-  // Holds the first reads until three are in flight, so the peak never depends on timer order; a short cap fails a lower lane count.
-  const together = new Promise<void>(resolve => { opened = resolve; });
-  vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
-    active++; peak = Math.max(peak, active);
-    if (active === 3) opened();
-    try { await Promise.race([together, new Promise(resolve => setTimeout(resolve, 1000))]); return await get(...args); } finally { active--; }
-  });
+it('streams 40 frames across a source-part boundary with exact values/flags and one GET per input', async () => {
+  const input = await fixture(), stage = lanes(input.store, 'get', 2, 3);
   const result = await writeServingGroups(input);
   // The first group stages its three source parts together.
-  expect(peak).toBe(3);
+  expect(stage.peak()).toBe(3);
   expect(result.shards.map(shard => [shard.firstFrame, shard.frameCount])).toEqual([[0, 24], [24, 16]]);
   for (const shard of result.shards) {
     expect(digest(await readFile(join(input.root, shard.key)))).toBe(expected(shard));
@@ -334,7 +327,7 @@ it('merges the next group while the previous group is still uploading', async ()
   });
   const work = writeServingGroups(input);
   const next = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 1));
-  await vi.waitFor(async () => { expect(uploading).toBeGreaterThan(0); await readFile(next); });
+  await waitFor(async () => { expect(uploading).toBeGreaterThan(0); await readFile(next); });
   release();
   const result = await work;
   expect(result.shards.map(shard => [shard.firstFrame, shard.frameCount])).toEqual([[0, 24], [24, 16]]);

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, gridSchema, manifestV5Schema, gridToGeographic, MAX_NATIVE_ZOOM, MAX_SAMPLE_RANGE_BYTES, PRECIPITATION_ALL_HOURS_METHOD, sampleResponseV5Schema } from '@av/contracts';
 import { ApiClient } from '@av/client';
@@ -69,7 +70,7 @@ describe('API v5 metadata', () => {
     const first = fetchSignal(fixture, owners, commonSample(fixture), abort.signal);
     const second = fetchSignal(fixture, owners, commonSample(fixture), abortSecond.signal);
     await hold.opened;
-    await vi.waitFor(() => expect(memory(fixture).leaseRefs).toBe(2));
+    await waitFor(() => expect(memory(fixture).leaseRefs).toBe(2));
     abort.abort();
     expect((await first).status).toBe(499);
     expect(memory(fixture).leaseRefs).toBe(1);
@@ -96,7 +97,7 @@ describe('API v5 metadata', () => {
     const abort = new AbortController(), owners = waitContext();
     const first = fetchSignal(fixture, owners, commonSample(fixture), abort.signal), second = fetchSignal(fixture, owners, commonSample(fixture));
     await hold.opened;
-    await vi.waitFor(() => expect(memory(fixture).leaseRefs).toBe(2));
+    await waitFor(() => expect(memory(fixture).leaseRefs).toBe(2));
     const before = memory(fixture).leasedBytes;
     abort.abort();
     expect((await first).status).toBe(499);

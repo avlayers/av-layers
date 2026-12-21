@@ -6,7 +6,7 @@ import { storedModelPointerSchema, type CoverageMask, type ProductDefinition } f
 import type { ForecastProvider } from './provider.js';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { fixtureProvider, mask, product, publicationStore } from '../parallel-fixtures.js';
-import { workflowAuthority } from './authority.js';
+import { testAuthority } from '~tests/batch-fixtures.js';
 import { buildShard, createBuildPlan, finalizeBuild, parseForecastShardReceipt, verifyBuildReceipts } from './parallel.js';
 import { publish, rollback } from './publication.js';
 import { buildObjects, forecastObjects } from './publication-objects.js';
@@ -22,24 +22,31 @@ vi.mock('@av/contracts/models', async importOriginal => {
 vi.mock('./providers.js', async importOriginal => ({ ...await importOriginal<typeof import('./providers.js')>(), getForecastProvider: () => overrides.provider }));
 vi.mock('./coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('./coverage.js')>(), loadCoverage: async () => overrides.mask }));
 vi.mock('./whole-domain/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('./whole-domain/coverage.js')>(), loadBundledFineCoverage: async () => overrides.fine }));
+vi.mock('./identity.js', () => import('../fixture-identity.js'));
 vi.mock('./ts-worker.js', async importOriginal => ({ ...await importOriginal<typeof import('./ts-worker.js')>(), deriveWorkerCount: () => 0 }));
+
+async function numericFixture(root: string, configured: ProductDefinition, zoomed: CoverageMask) {
+  const source = fixtureProvider().provider;
+  const provider: ForecastProvider = { ...source, async open(options) {
+    const session = await source.open(options);
+    return { ...session, async acquire(hour, target) {
+      const frame = await session.acquire(hour, target), field = (value: number) => ({ values: new Float32Array(frame.activeIndices.length).fill(value), missing: new Uint8Array(frame.activeIndices.length) });
+      frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
+      frame.auxLevels = { uWindMps: [field(6), field(8), field(10)], vWindMps: [field(3), field(4), field(5)] };
+      return frame;
+    } };
+  } };
+  overrides.product = configured; overrides.provider = provider; overrides.mask = zoomed;
+  const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
+  const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
+  return { cycle, provider, wholeDomain };
+}
 
 it('publishes opted-in sharded numeric data and serves its retained HTTP chunk', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-numeric-workflow-')), store = publicationStore();
   try {
-    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24] }, source = fixtureProvider().provider;
-    const provider: ForecastProvider = { ...source, async open(options) {
-      const session = await source.open(options);
-      return { ...session, async acquire(hour, target) {
-        const frame = await session.acquire(hour, target), field = (value: number) => ({ values: new Float32Array(frame.activeIndices.length).fill(value), missing: new Uint8Array(frame.activeIndices.length) });
-        frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
-        frame.auxLevels = { uWindMps: [field(6), field(8), field(10)], vWindMps: [field(3), field(4), field(5)] };
-        return frame;
-      } };
-    } };
-    overrides.product = configured; overrides.provider = provider; overrides.mask = mask;
-    const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
-    const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
+    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24] };
+    const { cycle, provider, wholeDomain } = await numericFixture(root, configured, mask);
     const plan = await createBuildPlan({ out: root, cycle, product: configured, mask, provider, shards: 2, store, numericWind: true, wholeDomain });
     expect(plan.numericWind).toBe(true);
     for (const hash of new Set([plan.wholeDomain.nativeCoverageHash, plan.wholeDomain.fineCoverage.hash])) {
@@ -78,7 +85,7 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
     await writeFile(receiptPath, JSON.stringify(invalidOverview));
     await expect(finalizeBuild({ out: root, plan, product: configured, mask, provider, store })).rejects.toThrow('numeric object mismatch');
     await writeFile(receiptPath, original);
-    const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
+    const authority = testAuthority();
     const manifestPath = await finalizeBuild({ out: root, plan, product: configured, mask, provider, store,
       onValidated: async result => {
         const get = vi.spyOn(store, 'get'), key = [...store.objects.keys()].find(item => /\/map-data\/.*\/wind-0\.bin$/.test(item))!;
@@ -126,7 +133,7 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         const rangeSpy = vi.spyOn(store, 'get').mockImplementation(async (name, range, ...rest) => {
           if (!name.includes('/map-data/') || !range) return rawGet(name, range, ...rest);
           activeRange++; peakRange = Math.max(peakRange, activeRange);
-          try { await rangesFilled(); await new Promise(resolve => setTimeout(resolve, 15)); return await rawGet(name, range, ...rest); }
+          try { await rangesFilled(); return await rawGet(name, range, ...rest); }
           finally { activeRange--; }
         });
         try {
@@ -175,13 +182,13 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         const putSpy = vi.spyOn(store, 'put').mockImplementation(async (name, bytes, ...rest) => {
           if (!wind(name)) return put(name, bytes, ...rest);
           active++; activeBytes += bytes.byteLength; peak = Math.max(peak, active); peakBytes = Math.max(peakBytes, activeBytes);
-          try { await putsFilled(); await new Promise(resolve => setTimeout(resolve, 5)); return await put(name, bytes, ...rest); }
+          try { await putsFilled(); return await put(name, bytes, ...rest); }
           finally { active--; activeBytes -= bytes.byteLength; }
         });
         const headSpy = vi.spyOn(store, 'head').mockImplementation(async name => {
           if (!wind(name)) return head(name);
           heads++; peakHeads = Math.max(peakHeads, heads);
-          try { await headsFilled(); await new Promise(resolve => setTimeout(resolve, 5)); return await head(name); }
+          try { await headsFilled(); return await head(name); }
           finally { heads--; }
         });
         try {
@@ -236,58 +243,23 @@ it.each([
 ])('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour ($name)', async ({ frameHours, shards, tail }) => {
   const root = await mkdtemp(join(tmpdir(), 'av-numeric-short-map-')), store = publicationStore();
   try {
-    const configured = { ...product, modelId: 'gfs', frameHours, mapEndHour: 12, ...tail }, source = fixtureProvider().provider;
-    const provider: ForecastProvider = { ...source, async open(options) {
-      const session = await source.open(options);
-      return { ...session, async acquire(hour, target) {
-        const frame = await session.acquire(hour, target), field = (value: number) => ({ values: new Float32Array(frame.activeIndices.length).fill(value), missing: new Uint8Array(frame.activeIndices.length) });
-        frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
-        frame.auxLevels = { uWindMps: [field(6), field(8), field(10)], vWindMps: [field(3), field(4), field(5)] };
-        return frame;
-      } };
-    } };
-    overrides.product = configured; overrides.provider = provider; overrides.mask = mask;
-    const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
-    const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
-    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask, provider, shards, store, numericWind: true, wholeDomain });
+    const configured = { ...product, modelId: 'gfs', frameHours, mapEndHour: 12, ...tail, maxNativeZoom: 2 };
+    const zoomed = { ...mask, maxZoom: 2, tiles: Uint8Array.of(255, 255, 31) };
+    const { cycle, provider, wholeDomain } = await numericFixture(root, configured, zoomed);
+    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards, store, numericWind: true, wholeDomain });
     expect(plan.groups).toEqual([[12], frameHours.slice(1)]);
-    for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask, provider, store });
+    for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask: zoomed, provider, store });
     const tailReceiptPath = join(root, 'shards/1/receipt.json'), tailReceipt = JSON.parse(await readFile(tailReceiptPath, 'utf8'));
     expect(tailReceipt.numeric).toEqual({ frames: [], objects: [] });
     delete tailReceipt.numeric;
     await writeFile(tailReceiptPath, JSON.stringify(tailReceipt));
-    const manifestPath = await finalizeBuild({ out: root, plan, product: configured, mask, provider, store });
+    const manifestPath = await finalizeBuild({ out: root, plan, product: configured, mask: zoomed, provider, store });
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     expect(manifest.mapFrameCount).toBe(1);
+    expect(manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine').coverage.maxZoom).toBe(2);
+    expect(manifest.artifacts).toEqual([]);
     expect(manifest.mapData).toBeDefined();
     const mapData = JSON.parse(Buffer.from(store.objects.get(`builds/gfs/${plan.buildId}/map-data.json`)!.bytes).toString());
     expect(mapData.frames).toHaveLength(1);
-  } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
-}, 120_000);
-
-it('preserves fine coverage zoom in numeric shards', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-numeric-coarse-')), store = publicationStore();
-  try {
-    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 }, source = fixtureProvider().provider;
-    const provider: ForecastProvider = { ...source, async open(options) {
-      const session = await source.open(options);
-      return { ...session, async acquire(hour, target) {
-        const frame = await session.acquire(hour, target), field = (value: number) => ({ values: new Float32Array(frame.activeIndices.length).fill(value), missing: new Uint8Array(frame.activeIndices.length) });
-        frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
-        frame.auxLevels = { uWindMps: [field(6), field(8), field(10)], vWindMps: [field(3), field(4), field(5)] };
-        return frame;
-      } };
-    } };
-    const zoomed = { ...mask, maxZoom: 2, tiles: Uint8Array.of(255, 255, 31) };
-    overrides.product = configured; overrides.provider = provider; overrides.mask = zoomed;
-    const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
-    const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
-    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, wholeDomain });
-    for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask: zoomed, provider, store });
-    const manifest = JSON.parse(await readFile(await finalizeBuild({ out: root, plan, product: configured, mask: zoomed, provider, store }), 'utf8'));
-    const fine = manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine');
-    expect(manifest.mapData).toBeDefined();
-    expect(fine.coverage.maxZoom).toBe(2);
-    expect(manifest.artifacts).toEqual([]);
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);

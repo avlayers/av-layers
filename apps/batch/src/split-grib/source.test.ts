@@ -960,7 +960,6 @@ describe('ECCC HRDPS rotated-latlon isobaric adapter', () => {
       active += 1; peak = Math.max(peak, active);
       // Terrain (HGT_Sfc) is fetched alone before the frame fields, so only the frame fields wait for three lanes.
       if (!String(input).includes('_HGT_Sfc_')) await filled();
-      await new Promise(resolve => setTimeout(resolve, 5));
       active -= 1;
       return hrdpsResponse(String(input));
     };

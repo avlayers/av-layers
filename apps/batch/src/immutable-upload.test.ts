@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
@@ -57,7 +58,7 @@ it('bounds metadata checks to sixteen and drains admitted checks after failure',
     } finally { active--; }
   });
   const result = verifyObjectReceipts({ head }, receipts).catch(error => error).finally(() => { settled = true; });
-  await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(16));
+  await waitFor(() => expect(head).toHaveBeenCalledTimes(16));
   expect(settled).toBe(false);
   expect(peak).toBeLessThanOrEqual(16);
   release();
@@ -74,7 +75,7 @@ it('checks every receipt with sixteen HEADs in flight', async () => {
     try { await gate; return { size: 10, etag: 'etag', metadata: { sha256: 'a'.repeat(64) } }; } finally { active--; }
   });
   const result = verifyObjectReceipts({ head }, receipts);
-  await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(16));
+  await waitFor(() => expect(head).toHaveBeenCalledTimes(16));
   release();
   await result;
   expect(head).toHaveBeenCalledTimes(receipts.length);

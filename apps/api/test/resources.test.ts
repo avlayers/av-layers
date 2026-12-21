@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ describe('serving resource bounds', () => {
       await Promise.all(Array.from({ length: MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST }, worker));
     };
     const pending = Promise.all([page(0), page(1), page(2), page(3), page(4)]);
-    try { await vi.waitFor(() => expect(active).toBe(MAX_BINARY_READ_CONCURRENCY)); }
+    try { await waitFor(() => expect(active).toBe(MAX_BINARY_READ_CONCURRENCY)); }
     finally { release(); }
     await pending;
     expect(peak).toBe(MAX_BINARY_READ_CONCURRENCY); expect(active).toBe(0); expect(completed).toBe(230);
