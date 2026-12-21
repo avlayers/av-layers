@@ -387,10 +387,14 @@ describe('R2 S3 client configuration', () => {
         ? { statusCode: 503, headers: { 'content-length': '4096' }, body }
         : { statusCode: 206, headers: { 'content-length': '2', etag: 'etag' }, body: Readable.from([Uint8Array.of(1, 2)]) } };
     });
-    const result = await withBackoff(() => store().get('tile', { offset: 0, length: 2 }, 2, undefined, () => { order.push('reserve'); }));
+    // SDK setup can take real I/O turns before the first response schedules a retry.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = store().get('tile', { offset: 0, length: 2 }, 2, undefined, () => { order.push('reserve'); });
+    await vi.waitFor(() => expect(body.destroyed).toBe(true));
+    await vi.runAllTimersAsync();
+    const result = await pending;
     expect([...result!.bytes]).toEqual([1, 2]);
     expect(order).toEqual(['send', 'reserve', 'send']);
-    expect(body.destroyed).toBe(true);
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
