@@ -75,28 +75,29 @@ describe('mobile touch targets and sunlight contrast', () => {
     expect(parsePx(requiredDeclaration(base.body, 'height'))).toBe(44);
   });
 
-  it('pads route Undo/Close to a 42×44 px target that stays inside the gap of the head', () => {
+  it('pads route Undo/Close to a 44×44 px target that stays inside the gap of the head', () => {
     const css = read('../features/route/route.css');
-    const head = extractBlock(css, /\.route-strip \.route-head\s*\{/);
-    const close = extractBlock(css, /\.route-strip \.route-close\s*\{/);
-    const closePad = extractBlock(css, /\.route-strip \.route-close::before\s*\{/);
+    const head = extractBlock(css, /\.route-head\s*\{/);
+    const close = extractBlock(css, /\.route-close\s*\{/);
+    const closePad = extractBlock(css, /\.route-close::before\s*\{/);
     const width = parsePx(requiredDeclaration(close.body, 'width'));
     const height = parsePx(requiredDeclaration(close.body, 'height'));
     const inset = parseInset(requiredDeclaration(closePad.body, 'inset'));
-    expect(width - inset.left - inset.right).toBeGreaterThanOrEqual(42);
+    expect(width - inset.left - inset.right).toBeGreaterThanOrEqual(44);
     expect(height - inset.top - inset.bottom).toBeGreaterThanOrEqual(44);
     // Neighbouring targets meet in the gap and never overlap.
     expect(-inset.left - inset.right).toBeLessThanOrEqual(parsePx(requiredDeclaration(head.body, 'gap')));
 
     const landscape = extractBlock(css, /@media\s*\(max-height:\s*560px\)\s*and\s*\(orientation:\s*landscape\)\s*\{/);
-    const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-profile,\s*\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
+    const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
     // Short landscape phones keep the controls below the profile in view.
-    expect(requiredDeclaration(landscapeProfile.body, 'height')).toBe('clamp(100px, var(--route-room-y) - 206px, 190px)');
+    expect(requiredDeclaration(landscapeProfile.body, 'height')).toBe('var(--route-height)');
+    expect(landscape.body).toContain('--route-height: clamp(100px, var(--route-room-y) - 232px, 190px)');
     expect(landscape.body).toContain('--route-room-y: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))');
 
     // The tallest sheet stops under the top row on a wide screen and under the right column on a phone.
     expect(css).toMatch(/^\.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - var\(--row-clearance, 254px\) - var\(--topbar-clearance, 64px\) - 212px\)\); \}$/m);
-    expect(css).toMatch(/\[data-route\] \.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - 240px, 100dvh - var\(--rail-clearance, 0px\) - 160px\)\); \}/);
+    expect(css).toMatch(/\[data-route\] \.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - 268px, 100dvh - var\(--rail-clearance, 0px\) - 188px\)\); \}/);
   });
 
   it('splits the 6 px gap between airspace azimuth presets without sibling hit-pad overlap', () => {

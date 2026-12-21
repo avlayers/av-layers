@@ -128,7 +128,8 @@
 .route-recent-name { overflow: hidden; font: 700 0.81rem/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
 .route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
-.route-close { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--av-surface-hover); color: inherit; cursor: pointer; }
+.route-close::before { inset: -6px; }
+.route-close { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--av-surface-hover); color: inherit; cursor: pointer; }
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
   /* Read by shell.css, which stands the map tools just above the sheet. */
