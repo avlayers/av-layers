@@ -380,7 +380,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const ms = win.framesMs[index]!, date = formatsNow.date.formatToParts(ms);
       text(dayText, `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`);
       text(timeText, formatsNow.time.format(ms));
-      text(utcText, win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`);
+      text(utcText, win.timeZone === 'UTC' ? 'UTC' : `${formatsNow.utc.format(ms)}Z`);
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
       const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
       const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '') + (storm ? ', storm risk' : '');

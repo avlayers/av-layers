@@ -116,7 +116,7 @@
     --wind-foot: calc(var(--dock-clearance, 0px) + 10px);
     --wind-room: calc(100dvh - 8px - var(--rail-clearance, 0px) - var(--wind-foot));
     /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 44 px stub. */
-    --end-h: clamp(0px, (var(--wind-room) - 160px) * 1000, 36px);
+    --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, min(36px, (var(--wind-room) - 88px) / 2));
     --ref-room: 232px;
     --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
     --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
@@ -356,23 +356,22 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
+  .ck-read { font-size: min(var(--av-type-2), 5vw); display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
-  .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
+  .ck-time { font-size: min(26px, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
   .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* On the narrowest phones the UTC gives way first. */
-  .ck-utc { flex: 0 1 auto; min-width: 0; }
+  .ck-utc, .ck-note { min-width: 0; }
   /* The map still on another hour says so in place of the UTC and the stars. */
-  .ck-note { min-width: 0; }
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
-  .ck-stars { flex: none; min-width: 3.7em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars { flex: none; min-width: 3.7em; font-weight: 650; color: var(--av-text-muted); }
   .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
   :not([data-storm]) > .ck-storm { visibility: hidden; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
-    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
+    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-weight: 650; cursor: pointer;
     transition: opacity var(--av-fast) var(--av-ease);
   }
   .ck-now::before { content: ""; position: absolute; inset: -8px 0; }

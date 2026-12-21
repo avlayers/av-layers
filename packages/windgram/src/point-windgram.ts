@@ -1,5 +1,6 @@
 // Point popup controller: frame selection, 1-day / 3-day views, day stepping, and the mounted chart lifecycle.
 
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
 import {
   formatMapLiftCell,
@@ -52,6 +53,7 @@ import type { ChartAirspace } from './airspace-limit.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
+  model: string,
   isUtcFallback: boolean,
   pointValidTime: string | null,
   pointOffsetMinutes: number,
@@ -62,7 +64,7 @@ function formatSplitClocks(
   const stamp = (iso: string, offset: number) => formatPlaceTime(Date.parse(iso), offset, 'local') + (isUtcFallback && offset === 0 ? ' UTC' : '');
   const point = stamp(pointValidTime, pointOffsetMinutes);
   if (pointValidTime === mapValidTime && pointOffsetMinutes === mapOffsetMinutes) return point;
-  return `Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
+  return `${model}Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
 }
 
 /** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
@@ -131,6 +133,7 @@ function createPointWindgram(
   const owner = container.ownerDocument;
   const browser = owner.defaultView;
   const lift = pointLiftExpectation(build);
+  const model = MODEL_OPTIONS.find(item => item.modelId === build.manifest.model)?.label;
   const { layers: liftLayers, frames: mapFrames } = lift;
   const manifestFrameById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
   const usesDsm = build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM');
@@ -406,6 +409,7 @@ function createPointWindgram(
     const pointOffset = resolvePointOffsetMinutes(pointFrame?.validTime);
     const resolvedMapOffset = explicitMapOffset ?? resolvePointOffsetMinutes(mapFrame?.validTime);
     time.textContent = formatSplitClocks(
+      model ? `${model} · ` : '',
       Boolean(initialProbeSite.isUtcFallback),
       pointFrame?.validTime ?? null,
       pointOffset,
