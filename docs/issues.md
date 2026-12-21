@@ -33,7 +33,8 @@ whole repository (`<type>: <imperative summary>`).
 | `chore` | `chore` | Cleanup, dead-code removal, CI/workflow, or tooling maintenance |
 | `research` | `enhancement` | Data study, replay validation, or design spike before implementation |
 
-Prefer an `area:*` suffix (from the Area table below) or a narrower component
+For `<scope>`, use the part after `area:` in the [area table](#area-one-or-two)
+or a narrower component
 (`batch`, `windgram`, `clock`, `stations`, `ci`). Pilot submissions from
 `bug.yml`, `forecast.yml` (`Forecast: `), and blank issues stay free-form until
 triaged.
@@ -49,9 +50,9 @@ Examples:
 
 `av-layers`, `av-wrf`, and `av-stations` are public repositories. Report active
 vulnerabilities, leaked secrets, auth bypasses, or exploitable quota-drain
-paths privately following [SECURITY.md](../SECURITY.md): use **Security →
-Report a vulnerability** when enabled, or open an issue asking for a private
-contact with technical details omitted. Autonomous agents discovering an active
+paths privately following [SECURITY.md](../SECURITY.md): email
+[contact@windmark.app](mailto:contact@windmark.app) or use **Security →
+Report a vulnerability** where enabled. Autonomous agents discovering an active
 vulnerability or leaked secret stop and escalate privately to the maintainer.
 Reserve public `sec` issues for non-sensitive hardening, licensing, and
 post-remediation follow-ups.
@@ -59,9 +60,8 @@ post-remediation follow-ups.
 ## Labels
 
 Every triaged engineering issue carries one priority, at most one readiness
-gate, one or two areas, and one kind. All four `avlayers` repositories share
-these exact 21 issue labels (four `P*`, four readiness gates, nine `area:*`,
-and four kind labels).
+gate, one or two areas, and one kind. The 21 engineering labels below cover
+priority, readiness, area and kind.
 
 ### Priority (exactly one)
 
@@ -102,8 +102,7 @@ study outcome is recorded in the issue body.
 
 ### Kind (exactly one)
 
-`bug`, `enhancement`, `chore`, or `documentation`, matching the `## Titles`
-table.
+`bug`, `enhancement`, `chore`, or `documentation`, matching the [title type](#titles).
 
 ## Description structure
 

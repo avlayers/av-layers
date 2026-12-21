@@ -30,10 +30,7 @@ export const recipeIdentitySchema = z.object({
   source: z.object({ modelFamily: modelIdSchema, configurationId: z.string().check(z.minLength(1)), domainId: z.string().check(z.minLength(1)) }),
   sourceRevision: z.string().check(z.minLength(1), z.maxLength(128)), sourceDirty: z.boolean(), lockHash: z.string().check(z.regex(/^[a-f0-9]{64}$/))
 });
-/**
- * `maxZoom` is the archive's highest zoom when it stops below its surface's coverage zoom: builds with
- * numeric map-data keep only a coarse raster fallback. Older clients strip the field and keep working.
- */
+/** Retained raster archives can stop at `maxZoom` below the surface's coverage zoom. */
 export const artifactSchema = z.object({ layer: layerIdSchema, frame: key, tilesKey: key, tilesSha256: sha256,
   maxZoom: z.optional(z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM))) });
 const methodIdentitySchema = z.object({ id: key, hash: sha256 });
@@ -42,7 +39,7 @@ const publicationShape = {
   descriptors: descriptorSchema, recipe: recipeIdentitySchema, model: modelIdSchema,
   buildId: key, cycle: timestamp, createdAt: timestamp, expiresAt: timestamp, method: methodIdentitySchema,
   frames: z.array(frameSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)), layers: z.array(layerIdSchema).check(z.minLength(1), z.maxLength(LAYER_IDS.length)),
-  // Empty once no layer renders raster tiles; the count rule in `validateV5Records` still asks for one per map frame and rendered layer.
+  // Current builds write an empty array. Legacy builds require one archive per map frame and rendered layer.
   artifacts: z.array(artifactSchema).check(z.maxLength(MAX_JSON_CONTAINER_ENTRIES)),
   source: z.catchall(z.object({ provider: key, provenanceKey: key, provenanceSha256: sha256 }), z.unknown()),
   tool: z.looseObject({

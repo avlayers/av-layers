@@ -80,14 +80,12 @@ export interface SpeedSpan {
   readonly speedMps: number | null;
 }
 
-/** Turnpoints within this distance (m) of an even sample or earlier turnpoint reuse one sample. */
+/** An interior turnpoint replaces even samples within this distance (m). Endpoints and earlier turnpoints take priority. */
 const TURNPOINT_DEDUPE_M = 50;
 
 /**
- * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus
- * interior turnpoints (deduplicated within 50 m of existing samples) and the middle of any leg at least half that
- * spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the
- * frame nearest that time.
+ * Space samples by distance and nominal flight duration, then include interior turnpoints and the middle of
+ * skipped legs at least half the minimum spacing. Pick the frame nearest each arrival from `flightMs`.
  */
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;

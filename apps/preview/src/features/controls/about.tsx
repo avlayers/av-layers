@@ -52,7 +52,6 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
     <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
   return (
     <div class="about">
-      {/* D1: John's decision on a one-line notice; it goes here if he wants one. */}
       <table class="about-models">
         <tbody>
           {MODEL_OPTIONS.map(option => (

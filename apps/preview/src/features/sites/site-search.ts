@@ -46,7 +46,7 @@ export function siteHit(site: Site, near: GeoPoint): SiteHit {
 const validPoint = (lat: number, lon: number): GeoPoint | null =>
   Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 
-/** Parses decimal, cardinal N/S/E/W, DMS, `geo:`, or map URLs (Google, Apple, OSM, Windy, Windmark), or null. */
+/** Parses decimal, cardinal N/S/E/W, DMS, `geo:`, or map URLs (Google, Apple, OSM, Windy, AV Layers), or null. */
 export function parsePoint(query: string): GeoPoint | null {
   const s = query.trim();
   if (!s) return null;
@@ -210,7 +210,7 @@ export function directorySites(sites: readonly Site[], places: readonly Site[], 
  * Results for a typed `query`, measured from `near`, in the order shown, each launch once:
  * - launches whose name (or English name) holds every word at the start of a name word, those `inView` first and
  *   whole-word matches before longer words;
- * - for a town's whole name or four letters of it, the launches around that town, measured from it;
+ * - towns matching a full name or a prefix of at least four letters, then nearby launches by distance from each town;
  * - launches whose region or country, with the name, holds every word, nearest first;
  * - launches holding a word mid-name, nearest first;
  * - when nothing matched, names one letter off a long typed word.

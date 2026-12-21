@@ -22,7 +22,6 @@ const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.
 const GLYPHS = {
   // Row: stacked map sheets, the forecast field drawn over the base map.
   field: row(path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')),
-  // Folded map: link back to the Windmark map view.
   map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),
   // Up from the ground to the ceiling: how high.
   lift: row(path('M5 4.5h14'), path('M12 20V8.5M8 12.5l4-4 4 4'), path('M7 20h10')),

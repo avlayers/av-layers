@@ -26,7 +26,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     '# Generated reference', '',
     'Generated from the source files linked below. After editing them, run:', '',
     '```sh', regenerate, '```', '',
-    '`pnpm docs:check` verifies that generated files and Markdown links are up to date.', '',
+    '`pnpm docs:check` checks generated files and local Markdown file targets.', '',
     '## Batch CLI', '',
     'Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the options below. See [development](development.md) for local usage and [operations](operations.md) for GitHub workflows.', '',
     'Source: [command definitions](../apps/batch/src/commands.ts), consumed by [CLI](../apps/batch/src/cli.ts).', ''
@@ -53,7 +53,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
       `- Native tile zoom: 0–${product.maxNativeZoom}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
-      `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} hours; frame policy: ${code(product.capabilities.daylightFrames)}.`,
+      `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} h; frame policy: ${code(product.capabilities.daylightFrames)}.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),
       ...(product.tailFramesPerShard === undefined ? [] : [`- Frames after the map prefix (${product.frameHours.length - contracts.mapFrameCount(product)} of ${product.frameHours.length}) build ${product.tailFramesPerShard} per shard.`]),
       ...(product.intervalChange === undefined ? [] : [`- Source interval changes at hour ${product.intervalChange.fromHour} to ${product.intervalChange.hours} hours.`]),
@@ -68,7 +68,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Publication timing: cycle age at most ${product.freshness.maxCycleAgeHours} hours; remaining horizon at least ${product.freshness.minHorizonHours} hours.`,
       `- Monitoring: environments ${product.monitoring.environments.length ? product.monitoring.environments.map(code).join(', ') : 'none'}; cycle age at most ${product.monitoring.maxCycleAgeHours} hours; remaining horizon at least ${product.monitoring.minHorizonHours} hours.`, '');
   }
-  lines.push('## Scalar quantities and units', '', 'Source: [layer definitions](../packages/contracts/src/layers.ts). Each product selects the method matching its vertical coordinate. See [the data guide](data.md).', '');
+  lines.push('## Scalar quantities and units', '', 'These [base layers](../packages/contracts/src/layers.ts) describe native quantities. [Whole-domain manifests](../packages/contracts/src/descriptors.ts) use the terrain-column method for both lift layers and measure AGL above the prepared terrain. See [the data guide](data.md).', '');
   for (const [id, layer] of entries(contracts.LAYERS)) {
     lines.push(`### ${layer.label} (${id})`, '',
       `- Kind: ${code(layer.kind)}; quantity: ${code(layer.quantity)}; units: ${code(layer.units)}.`,

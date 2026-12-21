@@ -6,7 +6,7 @@ scalar fallback chart.
 ```ts
 import { disposePointWindgram, renderPointWindgram } from '@av/windgram';
 
-const update = renderPointWindgram(pointBody, { frames }, build, {
+const update = renderPointWindgram(pointBody, { frames, siteTerrain }, build, {
   point, frameId, unitSystem, totalFrames, loading, onFrame: id => selectFrame(id)
 });
 update(nextFrameId);
@@ -25,8 +25,11 @@ disposePointWindgram(pointBody);
   route charts.
 - [`@av/windgram/sky`](src/sky.ts) sets the weather symbol thresholds for
   the Meteogram and point card.
-- [`@av/windgram/fixtures`](src/fixtures/gallery.ts): synthetic sounding gallery
-  linked from the chart key's **Examples** button.
+- [`@av/windgram/glyphs`](src/windgram-glyphs.ts) supplies chart marks to the preview.
+- [`@av/windgram/airspace`](src/airspace-limit.ts) resolves published limits
+  for charts and the point card.
+- [`@av/windgram/fixtures`](src/fixtures/gallery.ts) renders synthetic and recorded
+  forecasts from the chart key's **Examples** link.
 
 ## Module layout
 
@@ -61,8 +64,9 @@ disposePointWindgram(pointBody);
   hour); [`meteogram.ts`](src/meteogram.ts) (temperature, dew point, pressure,
   precipitation, wind, gusts, and sky cover).
 
-To add a fixture scenario, update [`scenarios.ts`](src/fixtures/scenarios.ts)
-and `VARIANTS` in [`gallery.ts`](src/fixtures/gallery.ts).
+Add synthetic cases to [`scenarios.ts`](src/fixtures/scenarios.ts) and recorded
+days to [`real.ts`](src/fixtures/real.ts). `VARIANTS` in
+[`gallery.ts`](src/fixtures/gallery.ts) controls units, height range and theme.
 
 ```sh
 pnpm test packages/windgram

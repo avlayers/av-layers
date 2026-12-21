@@ -13,8 +13,9 @@ pnpm test apps/archive
 ## Flow
 
 [`cli.ts`](src/cli.ts) runs [`cycle.ts`](src/cycle.ts) (`run-cycle`): drain the
-live catalog into an append-only ledger, extract covered point forecasts,
-profiles, and regional WRF grids for as-issued builds, then compact point parts into
+activation history into an append-only ledger and archive covered points
+and regional WRF grids. Native profiles require `--extract-profiles true`.
+[Scheduled compaction](../../docs/operations.md#forecast-archive) writes
 Morton-sorted Zstd parts with per-model date checkpoints.
 [`storage.ts`](src/storage.ts) owns the append-only write and read-only stores;
 [`matchup.ts`](src/matchup.ts) and [`splits.ts`](src/splits.ts) build the

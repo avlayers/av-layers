@@ -71,16 +71,16 @@ and [Fickle Sports](https://ficklesports.com/map?range=week&site=Portland+West&s
 | Rating inputs | Climb, usable top, cloud, wind through the lift, rain, storms ([how](../science.md#star-rating)) | Wind and gust against the wing's range, direction against launch sectors, ridge-lift wind, climb net of the wing's sink, cloud base above launch, rain, visibility; checks for storms, overdevelopment, gust fronts, lee and rotor, foehn, sea-breeze fronts, wind gradient |
 | Why a rating | Reason marks on the card | Factor-by-factor breakdown per hour |
 | Drive and distance | – | Drive time and km per site, home base |
-| Map | Climb, tops, stars, convergence, cloud base, CAPE, wind by height | GFS 10 m wind, rain radar, wind stations, kk7 thermals and skyways, webcams, satellite, 3D terrain |
+| Map | Climb, tops, stars, Ridge, convergence, cloud base, CAPE, wind by height | GFS 10 m wind, rain radar, wind stations, kk7 thermals and skyways, webcams, satellite, 3D terrain |
 | Point charts | Windgram, Sounding, Meteogram, Models | Cross-section, emagram, Stüve, sky profile, model wind |
 | Models | GFS 28 km, ICON-EU 7 km, RRFS 3 km, HRDPS 2.5 km, ICON 13 km, WRF 1–3 km | Via Open-Meteo: Auto (Best Match, blended), ICON-EU 7 km, GFS 13 km, ECMWF IFS 25 km |
-| Horizon | Maps 1½–3½ days; GFS points 7 | Scores 7 days, hourly or 3-hourly |
+| Horizon | [Maps 2–3½ days, GFS points 7](README.md#what-av-layers-does) | Scores 7 days, hourly or 3-hourly |
 | Sites | ParaglidingEarth and OpenStreetMap launches; any point | ParaglidingEarth plus community sites with wind limits, hazards, parking, notes, photos and reviews |
 | Route | Profile, arrival times, XCTrack, `.cup`, `.gpx`, `.kml` | – |
-| Airspace | Map switch | openAIP on the map |
-| Offline | Saved points, routes and areas | – |
+| Airspace | Map, point and XC profile | openAIP on the map |
+| Offline | [Downloaded points, routes and areas](README.md#what-av-layers-does) | – |
 | Account | None | Free; for your wing, limits, home base, own sites and logbook |
-| Assistant | – | Goose, an AI chat that picks days and sites |
+| Assistant | [Forecast tools for MCP clients](../../apps/mcp/README.md) | Goose, an AI chat that picks days and sites |
 | Apps | Web app, Home Screen install | Web app |
 
 Sources:
@@ -127,15 +127,15 @@ and [GlideOrNot](https://glideornot.com/#site=gmm%3A1i-z_jSA%3A42.310524%2C-107.
 | Opens on | Map of the soaring field at one hour | Site map; "Matches my conditions" badges the first fitting day |
 | Rating | Stars, ½–5, paraglider thermals | Fits or fails your limits for your shortest window, 2 h by default |
 | Rating inputs | Climb, usable top, cloud, wind through the lift, rain, storms | Wind (at launch height on launches), gust, direction, temperature, rain chance and rate, hours |
-| Nearby search | – | Sites within 40–320 km that fit, by nearest, longest window or earliest |
+| Nearby search | Launches near the map centre, your location or a town | Sites within 40–320 km that fit, by nearest, longest window or earliest |
 | Thermals | Climb, top and cloud base maps; Windgram; Sounding | Table per site: thermal word, boundary-layer top, cloud base from dew point |
 | Models | GFS 28 km, ICON-EU 7 km, RRFS 3 km, HRDPS 2.5 km, ICON 13 km, WRF 1–3 km | Open-Meteo blend; GFS, ECMWF and ICON 10 m wind side by side; NOAA forecast in the US |
-| Horizon | Maps 1½–3½ days; GFS points 7 | 7 days, hourly |
+| Horizon | [Maps 2–3½ days, GFS points 7](README.md#what-av-layers-does) | 7 days, hourly |
 | Live data | – | NOAA station readings (US), pilot reports kept 4 hours |
 | Sites | ParaglidingEarth and OpenStreetMap launches; any point | OpenStreetMap, ParaglidingEarth, community Google My Maps, pilot submissions; schools |
 | Route | Profile, arrival times, XCTrack, `.cup`, `.gpx`, `.kml` | – |
-| Airspace | Map switch | – |
-| Offline | Saved points, routes and areas | Last-loaded forecasts |
+| Airspace | Map, point and XC profile | – |
+| Offline | [Downloaded points, routes and areas](README.md#what-av-layers-does) | Last-loaded forecasts |
 | Account | None | Optional; saves limits, favourites and email alerts |
 | Apps | Web app, Home Screen install | Web app, Home Screen install |
 

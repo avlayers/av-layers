@@ -575,11 +575,8 @@ export function warnedParentByFrame(
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 
 /**
- * The route's verdict from its samples (each with the ground its ceiling must clear, as `clearedGround` gives it,
- * on a route `lengthM` long), leg winds, cruise speed and `crux`, worst first: a hazard, a long no-lift stretch, a low
- * ceiling anywhere (usually the ridge or pass the route must cross) with the crux's room, the slowest leg by ground
- * speed when it makes no progress or its wind costs much of the airspeed (a headwind or a crosswind), a long stretch
- * without forecast or ground, mostly weak lift, else the lowest ceiling.
+ * Pick one verdict for the route. A known hazard in a reached sample, crossed cell or parent model
+ * takes priority over gaps elsewhere. `groundM` is the terrain each sample must clear (`clearedGround`).
  */
 export function verdict(
   samples: readonly RouteSample[],

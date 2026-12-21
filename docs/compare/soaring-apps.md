@@ -10,8 +10,8 @@ model since September 2026. Europe, the US, Canada, Australia, New Zealand,
 Japan, Argentina and Brazil. Built around sailplanes; it also offers hang
 glider and paraglider settings. Paid only ([cost](README.md#cost)).
 
-**Choose AV Layers** for a free second opinion with no account, `.cup` task
-export, and regions SkySight leaves out, such as India, Nepal and Colombia.
+**Choose AV Layers** for free ridge lift, Wave cross-sections, `.cup` task
+export and regions SkySight leaves out, such as India, Nepal and Colombia.
 
 **Choose SkySight** for ridge lift, wave cross-sections and 3D wave, task speed
 and best start time, potential flight distance, and LXNAV, Oudie and SeeYou
@@ -51,8 +51,8 @@ to SeeYou, XCSoar, XCTrack, LXNAV and FLARM. ECMWF 9 km, ICON-CH1 1 km, ICON-D2,
 AROME, HRRR, HRDPS, GFS and ICON over listed regions. Pro unlocks more days
 and the ridge, wave, convergence and XC layers ([cost](README.md#cost)).
 
-**Choose AV Layers** for multi-day stars, convergence and the route profile
-free with no account.
+**Choose AV Layers** for multi-day stars, convergence, Ridge and the XC and Wave
+route views free with no account.
 
 **Choose Airmass** for ridge and wave, XC speed from your polar, ECMWF and
 ICON-CH1, live traffic, and flight-computer task files.

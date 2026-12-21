@@ -79,11 +79,11 @@ export function fixtureProfileBuild(options: Omit<PointBuildOptions, 'profiles'>
   return fixturePointBuild({ ...options, profiles: true });
 }
 
-/** GFS hours to 168 h: hourly to 24 h, then 3-hourly. */
+/** Earlier GFS schedule to 168 h: hourly to 24 h, then 3-hourly. */
 const OUTLOOK_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
 
 /**
- * GFS to 168 h with the map ending at 72 h (40 map frames, 32 outlook frames), published as 40 one-frame map shards and
+ * Earlier GFS run to 168 h with the map ending at 72 h (40 map frames, 32 outlook frames), published as 40 one-frame map shards and
  * 8 four-frame tail shards: one profile group per shard, and native samples in 24-frame groups.
  */
 export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): PinnedBuild {

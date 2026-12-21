@@ -1,6 +1,6 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: the route planner opens; a browser tab without a pack registers the worker after its first forecast, opens on its
+// Checks: the route planner opens; a Wi-Fi tab without a pack registers the worker after its first forecast, opens on its
 // shell across a deploy without a reload, and runs the deploy on the next fresh open or reload; a framed area downloads, basemap included, and draws with the network cut;
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are

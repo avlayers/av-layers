@@ -1,12 +1,13 @@
 import { response } from './http';
+import openApiDocument from './openapi-document.json';
 
 const cdn = 'https://unpkg.com/swagger-ui-dist@5.34.1';
 const init = 'SwaggerUIBundle({url:"/openapi.json",dom_id:"#swagger-ui",validatorUrl:null})';
 const html = new TextEncoder().encode(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aviation Forecast Layers API</title>
+<title>${openApiDocument.info.title}</title>
 <link rel="stylesheet" href="${cdn}/swagger-ui.css" integrity="sha384-4c3vsE5f+trhFyHrFrLM1fFGUn531NIaC7dcqEWIJdoRQJ5CkJbSuSCwXLpaS1KF" crossorigin="anonymous">
-</head><body><h1>Aviation Forecast Layers API</h1><p><a href="/openapi.json">OpenAPI document</a></p>
+</head><body><h1>${openApiDocument.info.title}</h1><p><a href="/openapi.json">OpenAPI document</a></p>
 <div id="swagger-ui"></div>
 <script src="${cdn}/swagger-ui-bundle.js" integrity="sha384-XFYN47VzPiDY6qPtxYKg0nqUeW/upo20xf1j2SUE7gT/i35FJB4cuS/71Iegzk8Z" crossorigin="anonymous"></script>
 <script>${init}</script></body></html>`);

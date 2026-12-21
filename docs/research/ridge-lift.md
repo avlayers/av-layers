@@ -95,7 +95,8 @@ fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
 **Client v5 close-up response** ([#1305](https://github.com/avlayers/av-layers/issues/1305)).
-At source z11 the [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
+The [detail release](../../apps/preview/src/features/ridge/ridge-release.ts)
+is pinned for the production API. At source z11 the [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
 can replace a settled view with four independent responses per z10 cell.
 This halves the spacing to about 27 m at 45°. Both scales must clear the
 cliff and shallow-face tests. The upwind sweep, relief and RIX keep their
@@ -181,12 +182,11 @@ direction more than 10° from the sweep reads unknown.
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 
-**Point Card line** (planned).
-`Ridge +0.5 m/s`, with the wind used
-(`W 25 km/h at 50 m`) in the line's detail. No top: Perdigão could not
-confirm the 150 and 300 m planes, the case the validation bar below fixed in
-advance. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
-same tiles serve the pin, so map and card agree. No knots.
+**Point card.** The [card](../../apps/preview/src/features/point/point-card.tsx)
+shows positive net ridge climb beside the thermal reading in the pilot's
+units. The pin uses the same terrain response and wind as the map.
+The [Perdigão measurements](#physics-validation-results-perdigão) left
+lift at 150–300 m unconfirmed, so the card omits a ridge top.
 
 **Stability.** Stable inland hours missed on Perdigão (no lift where the
 model put 0.29 × the wind, whatever the Froude number), so the Field hatches
@@ -202,7 +202,9 @@ extrapolation. Coastal stable onshore flow is hatched unless the land side
 mixes, until pilot truth says otherwise. Model nights are often too well
 mixed, and an isobaric level well above 100 m thins a shallow inversion: both
 make the hatch under-fire. An unknown class, or a build without the field
-(runs before the bits shipped), draws no hatch.
+(runs before the bits shipped), draws no hatch. If the stability request
+fails, [the renderer](../../apps/preview/src/features/ridge/ridge-render.ts)
+marks otherwise eligible terrain unknown at winds up to 8.1 m/s.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
@@ -410,7 +412,9 @@ the calibration check for lift and the warning thresholds.
 
 ## Validation before it ships
 
-Bars are fixed before any result is seen.
+The original plan fixed these thresholds before the measurements.
+[#1149](https://github.com/avlayers/av-layers/issues/1149) tracks the
+flight-track study.
 
 1. **Physics.** Alaiz (EVVE's ridge mast) and Perdigão (public double-ridge mast
    and lidar data), windward only, error in w/U binned by wind speed and
@@ -436,6 +440,8 @@ Bars are fixed before any result is seen.
    station, so each miss is labelled terrain or wind.
 
 ## Build order
+
+The original sequence follows. The Field and point card have shipped.
 
 1. **Spike, no UI.** Response tiles for six fixtures (Massanutten, an Alpine
    face, a small inland school hill, a forest edge on farmland, a coastal

@@ -47,7 +47,7 @@ export interface PointSeries {
   siteTerrain?: PointTerrain | null;
 }
 
-/** Create per build/location; later loads supersede pending work, and close calls dispose. */
+/** One build and location. Later loads supersede pending work. The owner calls dispose() after the last use. */
 export interface PointSeriesLoader {
   load(horizon: PointHorizon, signal?: AbortSignal, options?: {
     frameId?: string | null;

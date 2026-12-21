@@ -23,38 +23,38 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 
 ## Launch wind fit
 
-While wind is on, launches with wind sectors evaluate the displayed hour via
-[launch-fit.ts](launch-fit.ts):
+[Weather checks](site-hazards.ts) mark hazards even with wind hidden. A known
+hazard shows a red triangle at z6–9 and a red `!` disc from z10. Incomplete weather
+shows a grey ring at z6–9 and a broken `?` ring from z10.
+
+With wind on, [launch-fit.ts](launch-fit.ts) rates the displayed hour for
+launches with wind sectors once the weather checks clear.
 
 - **Green disc**: good direction, finite gust under 30 km/h, valid wind aloft,
   and clear weather checks.
 - **Green ring**: possible or terrain-estimated direction, or `30 <= gust < 36` km/h.
 - **Faded**: tailwind, strong wind, gust >= 36 km/h, rough air aloft, or lee
   750 m up.
-- **Red warning triangle / `!` disc**: known hazard (dark-rimmed triangle at z6–9, `!` disc from z10). **Broken `?` ring**: incomplete weather.
 - **Plain**: calm wind, all-round or unknown direction, or pending gust read.
 
-Where a build publishes `wind-gust-10m` map data,
-[launch-gust.ts](launch-gust.ts) reads native gust cells at the top of each
-storage step (2.5 s wait after wind, 8 s max; cache budget in
-[serving budgets](../../../../../docs/serving-budgets.md#browser-client-budgets))
-so map marks stay as conservative as batch checks. [site-hazards.ts](site-hazards.ts)
-batches visible launches nearest the map center after camera settle.
+[launch-gust.ts](launch-gust.ts) uses the upper end of each `wind-gust-10m`
+storage step ([cache budget](../../../../../docs/serving-budgets.md#browser-client-budgets)).
+`/samples` gusts take precedence. The visible launch batch
+starts with the selected site, then saved sites, then the rest by distance
+from the map centre.
 
 ## Search and saved places
 
 `/` or the search button ([site-search-box.tsx](site-search-box.tsx),
 [site-search.ts](site-search.ts)) matches case- and accent-insensitively across
 launch names, English names, regions, countries (`st`/`mt` expanded), saved
-point names, and coordinate pairs (`45.81, 6.25`).
+point names and towns. Paste decimal coordinates (`45.81, 6.25`), degrees,
+minutes and seconds, a `geo:` URI or a map link containing coordinates.
 
-Result order (nearest first within each tier):
-
-1. Prefix match on every name word (in-view first, exact words first).
-2. Launches within 40 km of a matched town (full name or >= 4 letters).
-3. Region or country matches.
-4. Mid-word name matches (or 1-edit fuzzy matches for words >= 6 letters when
-   nothing matches).
+Name matches in view lead, followed by other name matches, towns and launches
+within 40 km of them, region or country matches, then mid-word matches.
+[The launch directory](../launches/launch-directory.tsx) uses the same index
+and appends nearby launches after all matching sites.
 
 Before typing, the box lists saved places, recently opened launches, launches
 nearest the map center, and launches nearest the user. Starred non-launch points

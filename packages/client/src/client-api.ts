@@ -72,7 +72,7 @@ interface ApiClientOptions {
   now?: () => number;
   requestTimeoutMs?: number;
   retryDelayMs?: number;
-  /** Observe completed JSON transport requests, including any retry and body read. */
+  /** Observe completed API requests, including route packs, retries and body reads. */
   onMetric?: (metric: ApiClientMetric) => void;
 }
 

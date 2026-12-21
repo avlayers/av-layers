@@ -15,12 +15,11 @@ curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'acc
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}'
 ```
 
-A 2025-era request must accept both `application/json` and
-`text/event-stream` (else 406), and its answer, `initialize` and JSON-RPC
-errors included, comes as one `data: {...}` server-sent event. 2026-07-28
-requests and HTTP-level rejections answer as plain JSON; a hand-written client
-is simplest on the 2025 framing above, since 2026-07-28 also needs the
-`Mcp-Method`/`Mcp-Name` headers and a `_meta` envelope on every request.
+The example uses the 2025 protocol. Accept both `application/json` and
+`text/event-stream` to avoid 406. The SDK returns one `data: {...}` event.
+HTTP errors and rate-limit refusals can arrive as plain JSON.
+The 2026-07-28 protocol uses plain JSON with `Mcp-Method`, `Mcp-Name`
+where applicable and a `_meta` envelope.
 
 ## Tools
 
@@ -34,63 +33,63 @@ same code the app runs. Every tool is read-only.
 | `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
 | `column` | The sounding at a place and hour |
 
-Each day names its run, and `runs` holds each run's model, data age, next cycle
-and model ground height. Auto picks per day as the app does at 18:00, then
-13:00. Days past every hourly map are 3-hourly outlook days, whose hours read
-`unknown` at best. Heights are above sea level or above model ground; terrain
-reads stay in the app ([#1153](https://github.com/avlayers/av-layers/issues/1153) D4),
-and place search waits for a later tool. [instructions.ts](src/instructions.ts)
-tells the assistant how to read and word the answers.
+Use the launch coordinates. The tools read heights above sea level or model
+ground. The app handles place search and fine terrain. `point` defaults to
+three local days with hours. Ask for `detail: "day"` for summaries alone.
+Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
+Three-hourly outlook points lack the launch gust check and can only return
+`warning` or `unknown`.
 
-Stateless: no session id, one JSON-RPC message per POST (batches get 400), and
-`GET`/`DELETE` get 405. Any origin may call it (CORS). Each address (IPv6: its
-/64) may make about 120 tool calls a minute per Cloudflare location (staging 30); past that a call answers a
-tool error saying to wait a minute. Handshakes, listings and notifications are
-not limited, since hosted assistants share addresses. A spent allowance is also
-a tool error, with the app's link.
+A forecast day's `run` identifies its entry in `runs`, including the model,
+data age, next cycle and model ground height. Pass both `model` and `run` to
+`point` or `column` to reuse that forecast. Use the hour's `valid_utc` as
+`column`'s `time`. [instructions.ts](src/instructions.ts) describes how to
+brief the results.
+
+Send one JSON-RPC message per POST to `/mcp` from any origin, without a
+session ID. Batches get 400 and `GET` or `DELETE` gets 405.
+[`CALL_LIMITER`](../../docs/serving-budgets.md#object-caps-rate-limits-and-paging)
+counts tool calls per caller. Handshakes, listings and notifications pass
+through. A limited call returns a tool error asking the caller to wait a minute.
 
 ## Spend cap
 
-A tool call reads the API over the `API` service binding and passes the
-caller's `CF-Connecting-IP`, so the API's per-address rate limits apply. Each
-API request is one unit, and every tool call at least one. The `Budget` Durable Object ([budget.ts](src/budget.ts))
-holds a call's most units ([upstream.ts](src/upstream.ts)) before it runs and
-returns the rest after, so calls at once stay inside the caps; past the month,
-the UTC day or the caller's share of the day, the assistant gets a tool error
-saying so ([gate.ts](src/gate.ts)). The ledger keeps counts in memory and
-writes them every 10 s, without the holds of calls still running, so an
-eviction or redeploy drops those holds and their calls charge only what they
-spent. A hold whose call never settles returns after 5 minutes. Callers count by IPv4 address or IPv6 /64.
-Hosted assistants call from their platform's addresses, so their users share one
-address's day share and rate limit; an integrator with heavy use asks the owner
-for a larger share. Limits and refusals are tool errors, which can also come as
-plain JSON to 2025-era clients.
+The Worker forwards `CF-Connecting-IP` through the `API` service binding.
+The API's own per-address limits still apply. Hosted assistants share their
+platform's address, rate limit and day allowance (IPv4 address or IPv6 /64).
 
-Units are estimated to cost at most $2 per million, until Workers analytics measure them (Worker requests and CPU on both Workers, R2
-reads, the ledger calls), and the owner's $20 a month keeps about $4 for Durable
-Object time and requests outside the units: up to 7,000,000 production and
-1,000,000 staging units. Production starts at 4,500,000 until usage is
-measured; the day cap is the configured month over 15. Requests that reach no tool (handshakes,
-`tools/list`, notifications, refusals, limited calls, 404s, `GET`s and
-`OPTIONS`) are billed Worker requests outside the units. `CALL_LIMITER` bounds
-each caller's tool calls; only a Cloudflare WAF rate-limiting rule on both custom domains stops a flood
-before it is billed.
+Each API request costs one unit, retries included. Each admitted tool call
+costs at least one. Before work starts, the [ledger](src/budget.ts) reserves
+the [maximum per call](src/upstream.ts) against the month, UTC day and
+caller's share. It releases unused units on settlement. The [gate](src/gate.ts)
+remembers refusals until the next reset or one minute, whichever comes first.
+
+The ledger schedules writes after 10 s, leaving out active reservations.
+A restart loses unflushed counts and reservations. A late settlement charges
+actual usage. Unsettled reservations lapse after five minutes.
+
+The [$20 monthly budget](../../docs/decisions/0010-mcp-server.md) assumes
+$2 per million units and reserves $4 for Durable Object time and requests
+outside tool calls. That allows up to 7 million production and 1 million
+staging units. [Configured limits](wrangler.json) start lower in production.
+Handshakes, listings, notifications, refusals and invalid
+requests still incur Worker charges. Use zone rate limiting on both custom
+domains to intercept floods before the Worker.
 
 | Var ([wrangler.json](wrangler.json)) | Meaning |
 |---|---|
 | `AV_MCP_MONTHLY_UNITS` | Units per calendar month (UTC) |
-| `AV_MCP_DAILY_UNITS` | Units per UTC day: the month over 15 |
+| `AV_MCP_DAILY_UNITS` | Units per UTC day |
 | `AV_MCP_IP_SHARE` | Largest share of a day one caller may spend |
 
 ## Deploy
 
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
-deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
-`AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
-failed deploy or check rolls back to the version that was live (a first deploy
-has none) and, on production deploys from main, opens an issue; the release
-stays green. On a first deploy the custom domain's certificate may still be
-issuing, so its check can fail; the next deploy closes that issue.
-Production answers on the `mcp.windmark.app` custom domain and staging on
-`mcp-staging.windmark.app`; neither has a workers.dev address, so a zone
-rate-limiting rule covers every request.
+deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
+`AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`
+and one `point` call. A failure triggers rollback when possible and leaves
+the release green. A production failure opens an issue that closes after a
+successful MCP deploy. A first deploy may still be waiting for a certificate.
+
+Production uses `mcp.windmark.app` and staging uses `mcp-staging.windmark.app`.
+Both disable workers.dev and preview URLs.
