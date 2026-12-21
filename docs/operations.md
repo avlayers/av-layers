@@ -133,7 +133,9 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
     ETag still matches. The workflow run stays failed after recovery; inspect
     `serving.json` for both activations and recovery status.
 - **Retries & retention**: `gh run rerun <run_id> --failed` reuses completed
-  shards and matching provenance within the 3-hour plan deadline. Builds retain
+  shards, matching provenance, and any already-uploaded or committed manifest
+  within the 3-hour plan deadline (and finishes serving verification and cleanup
+  for an already-committed build). Builds retain
   for 2 days (`builds/` bucket lock); R2 expires `builds/` after 3 days and
   `terrain/checkpoints/` after 7 days. Terrain catalogs, prepared arrays,
   coverage, and pointers have no age-based expiry.

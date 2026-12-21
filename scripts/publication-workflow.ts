@@ -4,7 +4,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
-import { MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { MANIFEST_FORMAT_CAPABILITY, encodeBoundedJson, getProvenanceReference, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -440,6 +440,46 @@ async function shardMetrics(shard: number): Promise<{ phasesMs?: Record<string, 
   } catch { return {}; }
 }
 
+// Committed reruns without serving-receipts.json hash all remote serving shards and run batched cleanup.
+const COMMITTED_RECOVERY_WINDOW_MS = 30 * 60_000;
+
+async function loadCommittedPlanBuild(store: ObjectStorage, root: string, plan: BuildPlan, signal: AbortSignal, clock: WorkflowClock) {
+  const { pointer } = await readPointer(store, plan.model, signal);
+  const retained = pointer?.retained?.find(item => item.buildId === plan.buildId);
+  if (!retained) return null;
+  if (pointer?.latestBuildId !== plan.buildId) throw new Error('Retained build is no longer latest');
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  if (retained.manifestKey !== manifestKey || retained.cycle !== plan.cycle || Boolean(retained.mapData) !== Boolean(plan.numericWind)) {
+    throw new Error('Committed build does not match the forecast plan');
+  }
+  const planDeadline = Date.parse(plan.deadlineAt);
+  if (!Number.isFinite(planDeadline)) throw new Error('Invalid forecast plan deadline');
+  const deadline = Math.max(planDeadline, clock.now() + COMMITTED_RECOVERY_WINDOW_MS);
+  const deadlineAt = new Date(deadline).toISOString();
+  const deadlineSignal = AbortSignal.any([signal, clock.timeout(Math.max(1, deadline - clock.now()))]);
+  const object = await store.get(manifestKey, undefined, MAX_MANIFEST_BYTES, deadlineSignal);
+  if (!object) throw new Error('Committed build manifest is missing');
+  const manifest = manifestV5Schema.parse(record(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS), 'Committed manifest'));
+  const canonical = encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+  if (Buffer.compare(object.bytes, canonical) !== 0) throw new Error('Committed manifest encoding mismatch');
+  if (manifest.model !== plan.model || manifest.buildId !== plan.buildId || manifest.cycle !== plan.cycle
+      || manifest.createdAt !== plan.createdAt || manifest.expiresAt !== retained.expiresAt
+      || !sameJsonValue(manifest.recipe, plan.recipe)
+      || manifest.source.forcingCycle !== plan.forcingCycle
+      || manifest.source.forcingModel !== plan.forcingModel
+      || (retained.mapData ? (!manifest.mapData || manifest.mapData.bytes !== retained.mapData.bytes || manifest.mapData.sha256 !== retained.mapData.sha256) : Boolean(manifest.mapData))) {
+    throw new Error('Committed manifest differs from the forecast plan');
+  }
+  const provenance = getProvenanceReference(manifest);
+  const provenanceObject = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, deadlineSignal);
+  if (!provenanceObject || sha256(provenanceObject.bytes) !== provenance.sha256) throw new Error('Committed build provenance is missing or corrupt');
+  const path = localPath(root, manifestKey), provenancePath = localPath(root, provenance.key);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(provenancePath, provenanceObject.bytes, { flag: 'wx', signal: deadlineSignal });
+  await writeFile(path, canonical, { flag: 'wx', signal: deadlineSignal });
+  return { manifest, path, deadlineAt, signal: deadlineSignal };
+}
+
 /** Only the complete, validated shard set can enter the existing publication protocol. */
 export async function finalizeAndPublish(store?: ObjectStorage, clock: WorkflowClock = systemClock): Promise<void> {
   await publicationWorkflow('finalize', async ({ root, signal, store, model, identifyBuild, commit }) => {
@@ -447,6 +487,12 @@ export async function finalizeAndPublish(store?: ObjectStorage, clock: WorkflowC
     const { finalizeForecastBuild, readBuildPlan } = await import('../apps/batch/src/parallel.js');
     const plan = await readBuildPlan(join(root, 'plan.json'));
     identifyBuild(plan.buildId);
+    const committed = await loadCommittedPlanBuild(store, root, plan, signal, clock);
+    if (committed) {
+      await downloadForecastControlReceipts(store, root, plan, committed.signal);
+      await commit(committed.manifest, committed.path, undefined, undefined, { deadlineAt: committed.deadlineAt, receiptsOnly: true, committedOnly: true, publishNumericWind: plan.numericWind });
+      return;
+    }
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal, clock));
     await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: plan.deadlineAt, receiptsOnly: true, publishNumericWind: plan.numericWind }) });
   }, store, clock);
@@ -550,7 +596,7 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
       const retained = pointer?.retained.find(item => item.buildId === manifest.buildId);
       if (pointer?.latestBuildId !== manifest.buildId || retained?.manifestKey !== `builds/${model}/${manifest.buildId}/manifest.json` || retained.cycle !== manifest.cycle || retained.expiresAt !== manifest.expiresAt) throw new Error('Forecast publication deadline exceeded');
     }
-    const deadline = committedOnly ? clock.now() + 5 * 60_000 : planDeadline;
+    const deadline = committedOnly ? clock.now() + COMMITTED_RECOVERY_WINDOW_MS : planDeadline;
     const deadlineAt = new Date(deadline).toISOString();
     const deadlineSignal = AbortSignal.any([signal, clock.timeout(Math.max(1, deadline - clock.now()))]);
     let receiptsOnly = false;

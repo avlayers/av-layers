@@ -10,6 +10,8 @@ import { readBoundedBody } from './http-body.js';
 import { retriable } from './retriable.js';
 
 const R2_BODY_TIMEOUT_MS = 30_000;
+// R2 processes DeleteObjects keys internally; 100-key batches stay well under the 30 s request/socket timeout.
+const R2_DELETE_BATCH_SIZE = 100;
 /**
  * Every R2 call retries here with SDK retries off: R2 503/429 bursts outlast sub-second backoff, and the
  * SDK's shared retry quota and unabortable sleeps fail or stall calls in a sustained burst.
@@ -346,9 +348,10 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
       }
     },
     async delete(keys, signal) {
-      for (let i = 0; i < keys.length; i += 1000) {
+      signal?.throwIfAborted();
+      for (let i = 0; i < keys.length; i += R2_DELETE_BATCH_SIZE) {
         signal?.throwIfAborted();
-        const Delete = { Objects: keys.slice(i, i + 1000).map(Key => ({ Key })), Quiet: true };
+        const Delete = { Objects: keys.slice(i, i + R2_DELETE_BATCH_SIZE).map(Key => ({ Key })), Quiet: true };
         const result = await retried('delete', Delete.Objects[0]!.Key, () => client.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET, Delete }), { abortSignal: signal }), signal);
         if (result.Errors?.length) throw new Error(`Object deletion failed: ${JSON.stringify(result.Errors)}`);
       }
