@@ -541,18 +541,20 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const [west, north, east, south] = mark.dataset.at!.split(',').map(Number);
     let at = map.project([west!, north!]), far = map.project([east!, south!]);
     // At an oblique bearing only the other diagonal may reach the viewport.
-    let outside = offscreen(at.x, far.x);
+    let outside = offscreen(at.x, far.x), bottom = Math.max(at.y, far.y);
     if (outside && map.getBearing() % 90) {
       at = map.project([east!, north!]);
       far = map.project([west!, south!]);
       outside = offscreen(at.x, far.x);
+      // Keep room below the model even when the visible diagonal is horizontal.
+      bottom = Math.max(bottom, at.y, far.y);
     }
     mark.hidden = outside || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
     if (mark.hidden) return;
     // The 44 px target extends 8 px left and 36 px right of the anchor.
     const x = Math.round(Math.max(room.left, Math.min(at.x, far.x)));
-    const top = Math.round(Math.min(at.y, far.y)), bottom = Math.round(Math.max(at.y, far.y));
-    const y = `clamp(${top}px, var(--topbar-clearance, 56px) + ${x < 68 ? 96 : 64}px, ${bottom - MARK_ROOM}px)`;
+    const top = Math.round(Math.min(at.y, far.y));
+    const y = `clamp(${top}px, var(--topbar-clearance, 56px) + ${x < 68 ? 96 : 64}px, ${Math.round(bottom) - MARK_ROOM}px)`;
     mark.style.transform = `translate(min(${x}px, 100dvw - var(--rail-inset, 68px) - 36px), ${y})`;
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */

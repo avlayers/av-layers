@@ -559,8 +559,9 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
   it('keeps Retry visible as the map turns and only remeasures the viewport on resize', async () => {
     const now = Date.now();
     const env = await mountSession({ now, packs: [makePack('alps', 'Alps', [6, 45, 7, 46], [], now)] });
-    const width = vi.fn(() => 740);
+    const width = vi.fn(() => 740), height = vi.fn(() => 360);
     Object.defineProperty(env.mapContainer, 'clientWidth', { get: width });
+    Object.defineProperty(env.mapContainer, 'clientHeight', { get: height });
     env.panelMod.createPackSession({
       root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
       launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
@@ -579,6 +580,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(project).toHaveBeenCalledTimes(4);
     expect(width).toHaveBeenCalledOnce();
     width.mockReturnValue(360);
+    height.mockReturnValue(740);
     project.mockReturnValueOnce(b).mockReturnValueOnce(a);
     env.fakeMap.emit('resize');
     expect(retry.hasAttribute('hidden')).toBe(true);
@@ -594,7 +596,16 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(project.mock.calls).toEqual([[[6, 46]], [[7, 45]], [[7, 46]], [[6, 45]]]);
     expect(retry.hasAttribute('hidden')).toBe(false);
     expect(retry.getAttribute('style')).toContain('clamp(320px');
+
+    // The horizontal diagonal passes behind the model. Its southern tip leaves room below.
+    project.mockReturnValueOnce({ x: -20, y: -280 }).mockReturnValueOnce({ x: -20, y: 320 })
+      .mockReturnValueOnce({ x: 280, y: 20 }).mockReturnValueOnce({ x: -320, y: 20 });
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(20px, var(--topbar-clearance, 56px) + 96px, 276px)');
+    expect(project).toHaveBeenCalledTimes(8);
     expect(width).toHaveBeenCalledTimes(2);
+    expect(height).toHaveBeenCalledTimes(2);
     env.fakeMap.emit('remove');
   });
 
