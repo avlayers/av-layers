@@ -235,7 +235,7 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
   expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · precip' })).toEqual(['3.5★ (limited by climb) · precip', 'Precip']);
   expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · precip');
   expect(show({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_STORM, text: 'Hazard: strong wind aloft · storm nearby' })).toEqual(['Wind aloft · Storm nearby']);
-  expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby');
+  expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby · Wind ≥500 m AGL');
   // A 0★ hour draws nothing, yet a tap says why it is zero, before any flag.
   expect(show({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' })).toEqual([]);
   expect(hint).toHaveBeenLastCalledWith('0★ (no thermals)');
@@ -679,31 +679,14 @@ it('keeps the ground height under the launch name or selected hour', () => {
 });
 
 it('builds hazard cue details for wind level/speed, gust window, rain, and missing checks', () => {
-  // Wind aloft at 750 m AGL in metric and imperial units.
-  const aloftCard = { ...values, aloft: { mps: 15.3, fromDeg: 270 } } as PointCardValues;
-  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' }), aloftCard, 'metric')).toEqual({
-    lead: 'Hazard: strong wind aloft',
-    details: ['750 m AGL 55 km/h W'],
-    text: 'Hazard: strong wind aloft · 750 m AGL 55 km/h W'
-  });
-  const aloft750Card = { ...values, aloft: { mps: 12.5, fromDeg: 315 } } as PointCardValues;
-  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' }), aloft750Card, 'imperial')).toEqual({
-    lead: 'Hazard: strong wind aloft',
-    details: ['2,461 ft AGL 28 mph NW'],
-    text: 'Hazard: strong wind aloft · 2,461 ft AGL 28 mph NW'
-  });
-  // Low-level wind at 10 m.
-  const windLowCard = { ...values, windMps: 45 / 3.6, windFromDeg: 270 } as PointCardValues;
-  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' }), windLowCard, 'metric')).toEqual({
-    lead: 'Hazard: strong wind near the ground',
-    details: ['10 m 45 km/h W'],
-    text: 'Hazard: strong wind near the ground · 10 m 45 km/h W'
-  });
-  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' }), windLowCard, 'imperial')).toEqual({
-    lead: 'Hazard: strong wind near the ground',
-    details: ['10 m 28 mph W'],
-    text: 'Hazard: strong wind near the ground · 10 m 28 mph W'
-  });
+  // The fixed 750 m and surface readings alone cannot locate the trigger.
+  const aloft = stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' });
+  const fixed = { ...values, aloft: { mps: 15.3, fromDeg: 270 }, windMps: 45 / 3.6, windFromDeg: 270 };
+  expect(hazardCue(aloft, fixed, 'metric').details).toEqual(['Wind ≥500 m AGL']);
+  expect(hazardCue(aloft, fixed, 'imperial').details).toEqual(['Wind ≥1,640 ft AGL']);
+  const low = stars({ status: 'hazard', stars: null, factor: 'wind-low' });
+  expect(hazardCue(low, fixed, 'metric').details).toEqual(['Wind 0–500 m AGL']);
+  expect(hazardCue(low, fixed, 'imperial').details).toEqual(['Wind 0–1,640 ft AGL']);
   // Gust hazard with interval-maximum window, instantaneous gust, and unknown window.
   const gustStars = stars({ status: 'hazard', stars: null, factor: 'gusts', text: 'Hazard: gusts' });
   expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 3 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (3 h max)']);
@@ -734,7 +717,7 @@ it('builds hazard cue details for wind level/speed, gust window, rain, and missi
   });
 });
 
-it('reports triggering band wind peaks in hazardCue and omits sub-threshold fixed-level samples (#702)', () => {
+it('reports supported peaks or the known band, including simultaneous hazards (#702, #1022)', () => {
   const windLowHazard = stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' });
   const windAloftHazard = stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' });
   const windLowCap = stars({ status: 'valid', stars: 2.5, factor: 'wind-low', text: '2.5★ (strong wind near the ground)' });
@@ -778,17 +761,17 @@ it('reports triggering band wind peaks in hazardCue and omits sub-threshold fixe
   };
   expect(hazardCue(windLowHazard, calmFixedCard, 'metric')).toEqual({
     lead: 'Hazard: strong wind near the ground',
-    details: [],
-    text: 'Hazard: strong wind near the ground'
+    details: ['Wind 0–500 m AGL'],
+    text: 'Hazard: strong wind near the ground · Wind 0–500 m AGL'
   });
   expect(hazardCue({ ...windAloftHazard, hazards: [{ id: 'wind-aloft' }, { id: 'gusts' }], missing: ['wind-profile'] }, calmFixedCard, 'metric')).toEqual({
     lead: 'Hazard: strong wind aloft',
-    details: ['Gusts 45 km/h (1 h max)', 'Missing: wind profile'],
-    text: 'Hazard: strong wind aloft · Gusts 45 km/h (1 h max) · Missing: wind profile'
+    details: ['Wind ≥500 m AGL', 'Gusts 45 km/h (1 h max)', 'Missing: wind profile'],
+    text: 'Hazard: strong wind aloft · Wind ≥500 m AGL · Gusts 45 km/h (1 h max) · Missing: wind profile'
   });
-  // Cap hours omit speeds at or below the 15 km/h wind cap anchor and report speeds above it.
-  expect(hazardCue(windLowCap, calmFixedCard, 'metric').details).toEqual([]);
-  expect(hazardCue(windAloftCap, calmFixedCard, 'metric').details).toEqual([]);
+  // Cap hours use the same bands.
+  expect(hazardCue(windLowCap, calmFixedCard, 'metric').details).toEqual(['Wind 0–500 m AGL']);
+  expect(hazardCue(windAloftCap, calmFixedCard, 'metric').details).toEqual(['Wind ≥500 m AGL']);
   expect(hazardCue(windLowCap, { ...calmFixedCard, lowBandWind: { mps: 24 / 3.6, fromDeg: 270, aglM: 300 } }, 'metric').details).toEqual(['300 m AGL 24 km/h W']);
   expect(hazardCue(windAloftCap, { ...calmFixedCard, aloftBandWind: { mps: 26 / 3.6, fromDeg: 180, aglM: 1000 } }, 'metric').details).toEqual(['1,000 m AGL 26 km/h S']);
 
@@ -850,7 +833,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     expect(cue).not.toBeNull();
     expect(cue.querySelector('strong')?.textContent).toBe('Hazard: strong wind aloft');
     expect([...cue.querySelectorAll('span')].map(el => el.textContent)).toEqual([
-      '750 m AGL 54 km/h W',
+      'Wind ≥500 m AGL',
       'Gusts 44 km/h (3 h max)',
       'Missing: wind profile'
     ]);
@@ -895,7 +878,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
 
     // Tapping the verdict line outside the badge sends the enriched hint text.
     host.querySelector<HTMLElement>('.point-verdict')!.click();
-    expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · 750 m AGL 54 km/h W · Gusts 44 km/h (3 h max) · Missing: wind profile');
+    expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · Wind ≥500 m AGL · Gusts 44 km/h (3 h max) · Missing: wind profile');
 
     // AirspaceBox click opens the lazy airspace inspector and stays isolated from both hint and hazard cue.
     hint.mockClear();

@@ -72,7 +72,6 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
-  const flagged = (id: string) => stars?.limit === id || !!stars?.hazards.some(hazard => hazard.id === id);
   return {
     local_time: localTime(Date.parse(frame.validTime), timeZone),
     valid_utc: frame.validTime,
@@ -89,9 +88,8 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     missing_checks: [...stars ? stars.missing : [], ...stars?.status === 'valid' || stars?.status === 'hazard' ? [] : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
     wind_10m: { from_deg: degrees(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
     wind_750m_above_model_ground: card.aloft ? { from_deg: degrees(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
-    // The band peak behind a wind hazard or limit, as the app's hazard cue shows it.
-    ...flagged('wind-low') && card.lowBandWind ? { wind_low_band_peak: peak(card.lowBandWind) } : {},
-    ...flagged('wind-aloft') && card.aloftBandWind ? { wind_climb_band_peak: peak(card.aloftBandWind) } : {},
+    ...card.lowBandWind ? { wind_low_band_peak: peak(card.lowBandWind) } : {},
+    ...card.aloftBandWind ? { wind_climb_band_peak: peak(card.aloftBandWind) } : {},
     lift_top_msl_m: round(card.liftMslM),
     lift_top_above_model_ground_m: round(card.liftAglM),
     ceiling_is_cloudbase: card.cloudBase,
@@ -334,7 +332,7 @@ const GLOSSARY = {
   summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours and advisory_hours (each hazard or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
   past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over ("none" once 06:00-21:00 is over).',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
-  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (in the lowest 500 m, from 45 km/h on flat ground down to 36 among mountains), wind-aloft (higher in the climb or at ridge height, from 45 km/h down to 36 at ridge height and 40 higher in the climb among mountains, or 38 through the whole column). wind_low_band_peak and wind_climb_band_peak give the wind behind a wind-low or wind-aloft hazard or limit. Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
+  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (in the lowest 500 m, from 45 km/h on flat ground down to 36 among mountains), wind-aloft (from 500 m above model ground, including ridge or crossing wind above local lift, from 45 km/h down to 36 at ridge height and 40 higher in the climb among mountains, or 38 through the whole column). wind_low_band_peak and wind_climb_band_peak show supporting profile readings in the lowest 500 m or up to the shown lift top. The exact trigger height is unknown. Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
   cloud_regime: 'Cu means cumulus, OD means overdevelopment and takes precedence. cu_hours and od_hours list their local times. cloud_capped and cloud_capped_hours independently flag cloud limiting thermal growth. Missing flags give no evidence of clear sky.',
   cloud_total_pct: 'Total cloud cover rounded to whole percent. cloud_low_pct, cloud_mid_pct and cloud_high_pct give cover by band. Bands can overlap. The low_cloud warning is separate.',
