@@ -25,6 +25,7 @@ it('serves distinct launch HTML from the first response with stable canonical an
   expect(response.status).toBe(200);
   expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
   expect(response.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+  expect(page).not.toContain('http-equiv="Content-Security-Policy"');
   expect(page).toContain('<title>North &lt;&amp;&gt; &quot;$1&quot; · AV Layers</title>');
   expect(page).toContain(`rel="canonical" href="https://www.windmark.app/launches/${north}"`);
   expect(page).toContain(`property="og:url" content="https://www.windmark.app/launches/${north}"`);
@@ -47,6 +48,10 @@ it('excludes coordinates and malformed or missing sites from previews', async ()
   expect(response.headers.get('cache-control')).toContain('no-store');
   const html = await response.text();
   expect(html).toContain('noindex');
+  for (const body of [html, await request('@45.18,8.32').text(), await readFile(new URL('./launches.html', import.meta.url), 'utf8')]) {
+    expect(body).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src 'self'"`);
+    expect(body).toContain('<meta name="referrer" content="strict-origin"');
+  }
   expect(html).not.toMatch(/45\.18|8\.32|og:|canonical/);
   for (const slug of ['missing', '%zz', 'a%2Fb', '@99,100', 'constructor']) {
     const res = request(slug);

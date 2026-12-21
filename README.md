@@ -20,9 +20,10 @@ and defects with the
 (also linked from **About** in the app's Settings).
 
 The app sets no cookies. Cloudflare Web Analytics counts page views, referrers,
-countries, browsers and load times without cookies or fingerprinting. Your
-location, last view and recent launches stay in the browser; **Clear location
-data** in About erases them.
+countries, browsers and load times without cookies or fingerprinting. The browser
+stores your last view and recent launches. **Clear location data** in About
+erases them. Point forecasts send coordinates to the forecast API. Links to
+uncatalogued launches include coordinates and open without visit analytics.
 
 ## Quick start
 

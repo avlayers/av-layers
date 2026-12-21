@@ -78,7 +78,7 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
         <dd>No cookies · No ad tracking</dd>
         <dt>Location</dt>
         <dd>
-          This device only
+          Saved on device
           {onClearLocation ? <> · <button type="button" class="about-clear" onClick={() => { onClearLocation(); setCleared(true); }}>{cleared ? 'Cleared' : 'Clear location data'}</button></> : null}
         </dd>
         <dt>Visits</dt>
