@@ -388,10 +388,10 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
       {showSurface && <text x="4" y="5" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor">SFC</text>}
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
-      {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
+      {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
-      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text>
-        : gustWindow ? <text x="32" y={sectors && sectorLevel(sectors, 4) ? 70 : 62} class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
+      {(lee || gustWindow) && <text x="32" y={lee || sectors && sectorLevel(sectors, 4) ? 70 : 62}
+        class={lee ? 'rose-num rose-lee' : 'rose-num rose-gust-window'} font-size={lee ? 8 : 7.5}>{lee ? 'LEE' : gustWindow}</text>}
     </svg>
   );
   if (!onToggle) return svg;

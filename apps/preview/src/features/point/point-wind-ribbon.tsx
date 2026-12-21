@@ -2,9 +2,10 @@ import './point-wind-ribbon.css';
 import { zoneDateKey, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
 import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
+import { useSelectedStrip } from './use-selected-strip';
 import { cardHour } from './point-widgets';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -159,12 +160,22 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   useLayoutEffect(() => {
     last.current = intent.reference === 'agl' ? { anchor, rungs } : null;
   }, [anchor, rungs, intent.reference]);
-  if (!model || !point.open || (!quick && point.expanded) || point.failed || point.outside) return null;
+  const open = point.open && (quick || !point.expanded) && !point.failed && !point.outside;
+  // Freeze the hour positions under a captured finger until release.
+  const [dragging, setDragging] = useState(false);
+  const strip = useSelectedStrip('.pw-grid [data-selected]', open && !dragging ? model?.cells[model.selectedIndex]?.id : null, model?.columns);
+  if (!model || !open) return null;
 
   const scrubTo = (clientX: number) => {
     const state = scrubRef.current;
-    const id = state ? pickCellFromPointer(colsRef.current, model.cells, clientX) : null;
-    if (!state || !id) return;
+    const track = strip.current;
+    if (!state || !track) return;
+    if (state.locked && track.scrollWidth > track.clientWidth) {
+      const { left, right } = track.getBoundingClientRect();
+      clientX = Math.max(left + 1, Math.min(right - 1, clientX));
+    }
+    const id = pickCellFromPointer(colsRef.current, model.cells, clientX);
+    if (!id) return;
     if (id === (state.lastId ?? model.cells[model.selectedIndex]?.id)) return;
     state.lastId = id;
     commands.selectFrameId(id, 'none');
@@ -174,6 +185,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
     const state = scrubRef.current;
     if (!state || state.id !== pointerId) return;
     scrubRef.current = null;
+    setDragging(false);
     if (state.lastId) commands.selectFrameId(state.lastId, 'replace');
   };
 
@@ -209,7 +221,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
 
         <div class="pw-meta" aria-hidden="true">{model.metaLabel}</div>
 
-        <div class="pw-track" role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
+        <div ref={strip} class="pw-track" style={{ '--columns': String(model.columns), '--step': model.minuteLabels ? '6ch' : undefined }}
+          role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
           aria-valuenow={model.sliderNow} aria-valuetext={sliderText}
           onPointerDown={event => {
             if (event.button !== 0 || scrubRef.current) return;
@@ -225,6 +238,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
               if (Math.hypot(dx, dy) < SLOP_PX) return;
               if (Math.abs(dy) > Math.abs(dx)) { scrubRef.current = null; return; }
               state.locked = true;
+              setDragging(true);
             }
             scrubTo(event.clientX);
           }}
@@ -240,7 +254,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
           onKeyDown={onTrackKeyDown}>
           {!model.surfaceMode ? (
             <div class="pw-sky" aria-hidden="true">
-              <span class="pw-lead pw-sky-lead" title={model.skyTitle}><Glyph id="wind-aloft" width={12} height={12} /></span>
+              <span class="pw-lead" title={model.skyTitle}><Glyph id="wind-aloft" width={12} height={12} /></span>
               <div class="pw-cols">
                 {model.cells.map(cell => (
                   <Col key={cell.id} cell={cell}>

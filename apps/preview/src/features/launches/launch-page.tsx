@@ -49,6 +49,7 @@ import { readStored } from '../../platform/storage';
 import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
+import { useSelectedStrip } from '../point/use-selected-strip';
 import { pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
@@ -786,6 +787,7 @@ export function LaunchPage({
   }, [build, siteLat, siteLon, timeZone]);
   const availableDays = [...dates.keys()];
   const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
+  const dayStrip = useSelectedStrip('[aria-pressed="true"]', !expired && pointHours.length && activeDayKey ? `${activeId}/${activeDayKey}` : null);
   const daySummaries = useMemo(() => {
     type Acc = {
       cPeak: number | null; cId: string | null;
@@ -1294,7 +1296,7 @@ export function LaunchPage({
                 </button>
               ) : null}
             </div>
-            <div class="launch-dock-days" role="group" aria-label="Forecast day">
+            <div ref={dayStrip} class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
                 const summary = daySummaries.get(day);
                 const count = summary && summary.n < summary.exp ? `${summary.n}/${summary.exp}` : null;

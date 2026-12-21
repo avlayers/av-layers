@@ -443,10 +443,11 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
   // Missing gust renders no G… text in the dial.
   expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
   // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
-  expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
+  expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard-fill)');
   expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
   // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum or instantaneous gusts show their support.
-  expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard)', ['5', 'km/h', 'G36', '1h max']]);
+  expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard-fill)', ['5', 'km/h', 'G36', '1h max']]);
+  expect(dial({ windMps: 12, gustMps: 30, launchGustKmh: 108 })[1]).toEqual(['43', 'km/h', 'G108']);
   expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 3 })[1]).toEqual(['5', 'km/h', 'G35', '3h max']);
   expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0 })[1]).toEqual(['5', 'km/h', 'G35', 'instant']);
   expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('62');
@@ -456,7 +457,7 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
   expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('70');
   store.writer.point({ site: undefined });
   expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: null })[1]).toEqual(['5', 'km/h', 'G35']);
-  expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
+  expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard-fill)');
 });
 
 it('shows a lee warning in WindRose when 750 m wind blows from behind the launch, and stays normal on-sector', () => {
@@ -471,7 +472,9 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
   const lee = show(270);
   expect(lee.hasAttribute('data-lee')).toBe(true);
   expect(lee.querySelector('.rose-lee')?.textContent).toBe('LEE');
-  expect(lee.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  expect(lee.querySelector('.rose-lee')?.getAttribute('y')).toBe('70');
+  expect(lee.querySelector('.rose-num[opacity]')).toBeNull();
+  expect(lee.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard-fill)');
   expect(lee.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(true);
   expect(lee.getAttribute('aria-label')).toContain('Lee aloft 28 km/h W');
 
@@ -494,12 +497,12 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
     return host.querySelector<SVGElement>('.point-rose')!;
   };
   // 14 km/h northerly tailwind on south launch -> off (hazard face).
-  expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard-fill)');
   expect(show(10, 0).getAttribute('aria-label')).toContain('Tailwind');
   expect(show(9, 0).getAttribute('aria-label')).not.toContain('Tailwind');
   expect(show(14, 0, { wind: south, windEstimated: true }).getAttribute('aria-label')).not.toContain('Tailwind');
   // Exact 10 km/h threshold -> off (hazard face).
-  expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard-fill)');
   // 9 km/h light valley breeze from behind -> normal wind swatch.
   expect(show(9, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(9 / 3.6)!.bg);
   // Terrain-estimated sectors -> normal wind swatch (no direction verdict against estimated sectors).
