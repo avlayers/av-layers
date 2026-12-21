@@ -378,7 +378,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
           return (
             <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
               aria-busy={met === undefined ? 'true' : undefined} data-condition={met} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
-              aria-label={`Start ${time}${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
+              aria-label={`Start ${time}, ${met ? CONDITION_WORD[met] : 'loading'}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
               onClick={() => onStart(item.frame)}>{item.minute ? time : hour}</button>
           );
         })}
@@ -386,7 +386,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
     </div>
   );
 }
-const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
+const CONDITION_WORD: Readonly<Record<Condition, string>> = { none: 'no forecast', hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
 // Keep the first camera for model startup. The receiving map fits the task once its own strip is visible.
 function routeLink() {
@@ -542,7 +542,7 @@ const SCENARIO_IDS: readonly SensitivityId[] = ['delay30', 'delay60', 'slower'];
 const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
   id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
 
-/** Compact 1-row ±15m start-time stepping and 3-pill sensitivity strip inside `#route-profile`. */
+/** Only the ±15m steps change the start. Each scenario previews its own crux. */
 function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
   profile: RouteProfile;
   open: boolean;
@@ -590,7 +590,7 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
           <button type="button" class="route-step-btn" aria-label="15 minutes earlier" disabled={stale || !canStepEarlier} onClick={() => onStep(-15)}>−15m</button>
           <button type="button" class="route-step-btn" aria-label="15 minutes later" disabled={stale || !canStepLater} onClick={() => onStep(15)}>+15m</button>
         </div>
-        <span class="route-pop-label" aria-hidden="true">Preview</span>
+        {!active && <span class="route-pop-label" aria-hidden="true">Preview</span>}
         <div class="route-sens-pills">
           {list.map(item => {
             const tag = scenarioTag(item.id, units);

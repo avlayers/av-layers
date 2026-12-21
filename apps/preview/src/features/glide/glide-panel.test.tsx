@@ -116,8 +116,12 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     }
 
     // Reachable pinned arrival: renders profile inside .glide-section
-    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true })} />, host);
+    const onForecast = vi.fn();
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, onForecast })} />, host);
     expect(host.querySelector('.glide-reading .glide-section:not([data-empty]) .glide-profile')).not.toBeNull();
+    expect(host.querySelector('.glide-reading')!.textContent).not.toContain('250 m');
+    host.querySelector<HTMLButtonElement>('[aria-label="Arrival forecast"]')!.click();
+    expect(onForecast).toHaveBeenCalledWith(reachableHit.at);
 
     // Unreachable pinned arrival: reserves .glide-section slot to avoid height jump
     render(<GlidePanel {...baseProps({ area: baseArea, hit: unreachableHit, pinned: true })} />, host);

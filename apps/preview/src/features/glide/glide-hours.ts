@@ -4,6 +4,7 @@ import type { WindDataSource } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
+import type { GlyphId } from '../../ui/glyphs';
 import type { WindField } from './glide-wind';
 import { windField } from './glide-forecast';
 import { arrivalColour, formatClearance } from './glide-scale';
@@ -46,15 +47,14 @@ export function launchHours(sourceFor: (priority: Priority) => WindDataSource, b
 }
 
 /** How the launch's own forecast marks an hour, as the card judges it. Hours not yet read are unchecked. */
-export interface HourJudgement { mark: 'hazard' | 'storm' | 'unchecked' | null; word?: string }
+export interface HourJudgement { mark: 'hazard' | 'storm' | 'unchecked' | null; word?: string; glyph?: GlyphId }
 
 export function judgeHours(series: PointSeries, build: PinnedBuild) {
   return new Map(series.frames.map(frame => {
     const assessed = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(assessed);
     const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
-    const items = hazardItems(assessed);
-    const word = warning ? items[0]?.word ?? 'Hazard' : storm ? items.find(item => item.glyph === 'storm')?.word ?? 'Storm risk' : undefined;
-    return [frame.id, { mark, ...(word ? { word } : {}) } satisfies HourJudgement];
+    const item = warning ? hazardItems(assessed)[0] : storm ? hazardItems(assessed).find(item => item.glyph === 'storm') ?? { glyph: 'storm' as const, word: 'Storm risk' } : undefined;
+    return [frame.id, { mark, ...item } satisfies HourJudgement];
   }));
 }
 

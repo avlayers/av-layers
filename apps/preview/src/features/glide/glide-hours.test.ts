@@ -184,6 +184,8 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
     // No pin: only the launch's own hazards show.
     expect(cell('a').hasAttribute('data-hazard')).toBe(true);
     expect(cell('a').title).toBe('Gusts');
+    expect(judged.value?.get('a')?.glyph).toBe('gust');
+    expect(judged.value?.get('b')?.glyph).toBe('storm');
     expect(cell('b').hasAttribute('data-storm')).toBe(true);
     expect(cell('b').title).toBe('Storm nearby');
     for (const id of ['c', 'd']) expect([...cell(id).attributes].map(a => a.name)).toEqual(['class', 'data-index']);
