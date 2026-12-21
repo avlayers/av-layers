@@ -228,6 +228,9 @@
   .point-body :focus-visible,
   .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    /* Let the host grow after notices clear so its resize observer redraws the chart. */
+    .point-card .av-windgram-host { min-height: min(100vw - 16px, var(--av-wg-chart-max-height)); }
+    .point-card[data-wg-fit] .av-windgram-host { height: var(--av-wg-chart-max-height); }
     /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
     .point-card[data-wg-fit] {
       --av-wg-chart-max-width: none;
