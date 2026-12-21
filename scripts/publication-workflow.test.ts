@@ -637,14 +637,26 @@ it('aborts before publication when the deadline expires during API health check'
   expect(process.listenerCount('SIGTERM')).toBe(before);
 });
 it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
+  const log = quiet('log');
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance (staging, gfs, cleanup)'));
+  log.mockClear();
   expect(fake.verifyServing).toHaveBeenCalledOnce();
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"status": "verified"'));
   fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build'));
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance'));
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
+});
+
+it('withholds cleanup-only guidance when verification timed out', async () => {
+  const log = quiet('log');
+  fake.verifyServing.mockRejectedValueOnce(new ServingSlow('timeout'));
+  fake.cleanup.mockRejectedValueOnce(new Error('timeout'));
+  await expect(finalizeAndPublish()).rejects.toThrow('maintenance failed');
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance'));
 });
 
 it('ends green with a warning when the serving check only ran out of time', async () => {
