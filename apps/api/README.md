@@ -1,8 +1,7 @@
 # `@av/api`
 
 Cloudflare Worker serving forecast catalogs, manifests, numeric map data, point
-samples, profiles, transects, route packs, ridge terrain and legacy WebP tiles
-from R2.
+samples, profiles, transects, route packs and ridge terrain from R2.
 
 ```sh
 pnpm dev                          # local API (http://127.0.0.1:8787) + preview on synthetic fixture
@@ -20,10 +19,9 @@ real local forecast, see
 
 1. `GET /v1/catalog`: list registered models and availability.
 2. `GET /v1/models/:model/latest?expand=manifest`: fetch the current `buildId`,
-   manifest, and URL templates.
+   manifest and empty `templates` object.
 3. Pin `buildId` for all build-scoped routes under
-   `/v1/models/:model/runs/:buildId/...` (or `/tiles/:model/:buildId/...` on
-   retained raster builds).
+   `/v1/models/:model/runs/:buildId/...`.
 
 ```sh
 api_base='https://windy-av-api-production.jdorrance.workers.dev'

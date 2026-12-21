@@ -1680,7 +1680,6 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /docs`.
 - `GET /healthz`.
 - `GET /openapi.json`.
-- `GET /tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp`.
 - `GET /v1/catalog`.
 - `GET /v1/events/lift-fallback`.
 - `GET /v1/models/{model}/latest`.
@@ -1690,7 +1689,6 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/pack`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}`.
-- `GET /v1/models/{model}/runs/{buildId}/layers/{layer}/{frame}/tilejson.json`.
 - `GET /v1/models/{model}/runs/{buildId}/profile`.
 - `GET /v1/models/{model}/runs/{buildId}/provenance`.
 - `GET /v1/models/{model}/runs/{buildId}/route-pack`.

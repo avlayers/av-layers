@@ -13,7 +13,7 @@ import { online } from '../../platform/network';
 import { SelectionTrace } from '../../platform/trace';
 import { lonNear, MAX_LAT, tileLat } from '../map/mercator';
 import { onSettle } from '../map/settle';
-import { contains, viewBounds } from '../raster/overview-geometry';
+import { cameraBounds } from '../map/viewport-policy';
 import { BudgetedBitmapCache } from '../sky/bitmap-cache';
 import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
@@ -125,13 +125,11 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
 
 /** Undefined below Ridge's minimum zoom. Null when the eligible view exceeds the crop budget. */
 function viewport(map: MapLibreMap, previous: RasterCrop | null | undefined) {
-  const bounds = viewBounds(map), zoom = Math.min(RIDGE_MAX_ZOOM, Math.round(map.getZoom()));
+  const bounds = cameraBounds(map), zoom = Math.min(RIDGE_MAX_ZOOM, Math.round(map.getZoom()));
   if (zoom < RIDGE_MIN_ZOOM) return undefined;
   for (let z = zoom; z >= RIDGE_MIN_ZOOM; z--) for (const marginFractionPerEdge of [0.05, 0]) {
-    const crop = planRasterCrop(bounds, z, { tileSize: TILE_PX, marginFractionPerEdge });
-    if (!crop) continue;
-    // Above z11 the source zoom stays put while the visible area shrinks.
-    return previous?.zoom === z && previous.bytes <= crop.bytes * 2 && contains(previous, bounds) ? previous : crop;
+    const crop = planRasterCrop(bounds, z, { tileSize: TILE_PX, marginFractionPerEdge, previous });
+    if (crop) return crop;
   }
   return null;
 }

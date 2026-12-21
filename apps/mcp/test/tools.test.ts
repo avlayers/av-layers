@@ -6,7 +6,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import type { PointFrame } from '@av/client';
-import { fixtureLatest } from '~tests/forecast-fixture';
+import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
 import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
@@ -17,6 +17,7 @@ import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts
 // The Alps, UTC+1 in late October after the clock change.
 const place = { lat: 46.5, lon: 10 };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
+build.manifest.mapData = fixtureManifestV5().mapData;
 
 function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void) {
   return new ApiClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {

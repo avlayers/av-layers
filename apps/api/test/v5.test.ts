@@ -1,6 +1,6 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { canonicalGridJson, gridSchema, manifestV5Schema, gridToGeographic, MAX_NATIVE_ZOOM, MAX_SAMPLE_RANGE_BYTES, PRECIPITATION_ALL_HOURS_METHOD, sampleResponseV5Schema } from '@av/contracts';
+import { canonicalGridJson, gridSchema, gridToGeographic, MAX_NATIVE_ZOOM, MAX_SAMPLE_RANGE_BYTES, PRECIPITATION_ALL_HOURS_METHOD, sampleResponseV5Schema } from '@av/contracts';
 import { ApiClient } from '@av/client';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
@@ -176,9 +176,6 @@ describe('API v5 metadata', () => {
     const latest = await request('/v1/models/gfs/latest?expand=manifest');
     expect(latest.status).toBe(200);
     expect(await latest.json()).toMatchObject({ manifest: { version: 5, surfaces: [{ id: 'fine', kind: 'fine', layers: ['usable-lift-msl', 'usable-lift-agl'] }, { id: 'native', kind: 'native', layers: ['precip-rate'] }] } });
-    const tilejson = await request(`${root}/usable-lift-agl/h001/tilejson.json`);
-    expect(tilejson.status).toBe(200);
-    expect(await tilejson.json()).toMatchObject({ maxzoom: 1, bounds: manifest.descriptors.bounds });
     expect((await request(`${root}/precip-rate/h001/tilejson.json`)).status).toBe(404);
     expect((await (await request('/v1/catalog')).json() as { models: { surfaces?: unknown }[] }).models[0]!.surfaces).toHaveLength(2);
   });
@@ -188,11 +185,11 @@ describe('API v5 metadata', () => {
     const latest = await request('/v1/models/gfs/latest?expand=manifest');
     expect(latest.status).toBe(200);
     const { templates } = await latest.json() as { templates: Record<string, string> };
-    expect(Object.keys(templates)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
+    expect(templates).toEqual({});
     expect(manifest.artifacts.some(artifact => artifact.layer === 'precip-rate')).toBe(false);
     const tile = await request(`/tiles/gfs/${manifest.buildId}/precip-rate/h001/0/0/0.webp`);
     expect(tile.status).toBe(404);
-    expect(await tile.json()).toMatchObject({ title: 'unknown-resource' });
+    expect(await tile.json()).toMatchObject({ title: 'not-found' });
     const tilejson = await request(`/v1/models/gfs/runs/${manifest.buildId}/layers/precip-rate/h001/tilejson.json`);
     expect(tilejson.status).toBe(404);
     await tilejson.body?.cancel();
@@ -228,11 +225,8 @@ describe('API v5 metadata', () => {
     }
   });
 
-  it('reads descriptor and tiles without loading the sparse mask', async () => {
+  it('loads the coverage descriptor and tile mask once per sample surface', async () => {
     const fixture = createV5Fixture(), keys = () => fixture.get.mock.calls.map(([key]) => key);
-    expect((await fixture.request(`/tiles/gfs/${fixture.buildId}/usable-lift-msl/h001/0/0/0.webp`)).status).toBe(200);
-    expect(keys().some(key => key.endsWith('/sparse.bin'))).toBe(false);
-    expect(keys().filter(key => key.startsWith('coverage/')).map(key => key.split('/').pop())).toEqual(['manifest.json', 'tiles.bin']);
     expect((await fixture.sample(commonPoint.lat, commonPoint.lon, '&layers=usable-lift-msl')).status).toBe(200);
     expect(keys().filter(key => key.endsWith('/manifest.json') && key.startsWith('coverage/'))).toHaveLength(1);
     expect(keys().filter(key => key.endsWith('/tiles.bin'))).toHaveLength(1);
@@ -277,9 +271,6 @@ describe('API v5 sampling', () => {
       expect(everyCell(await all(x!, y!), cell => cell.status === 'outside-domain' && cell.value === null && cell.support === 0)).toBe(true);
     }
     expect(rangeCalls(fixture.get)).toHaveLength(before);
-    const tilejson = await fixture.request(`/v1/models/${fixture.product.modelId}/runs/${fixture.buildId}/layers/usable-lift-msl/h001/tilejson.json`);
-    expect(tilejson.status).toBe(200);
-    expect(await tilejson.json()).toMatchObject({ bounds: fixture.product.bounds, maxzoom: 1 });
     expect(memory(fixture).leaseRefs).toBe(0);
     expect(inFlightAllocationBytes()).toBe(0);
   });
@@ -451,35 +442,10 @@ describe('API v5 corruption and lifecycle', () => {
   });
 });
 
-function coarseFixture() {
-  const fixture = createV5Fixture({ maxZoom: 2 });
-  fixture.manifest = manifestV5Schema.parse({ ...fixture.manifest, mapData: { sha256: 'd'.repeat(64), bytes: 100 },
-    artifacts: fixture.manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 1 })) });
-  storeManifest(fixture);
-  return fixture;
-}
-
-describe('coarse raster fallback', () => {
-  it('advertises that tiles follow artifact maxZoom on /healthz', async () => {
+describe('installed client compatibility', () => {
+  it('keeps previously published discovery fields on /healthz', async () => {
     const response = await createV5Fixture().request('/healthz');
     expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2', 'manifest-format-3'] });
-  });
-
-  it('advertises and serves fine raster tiles only to the published raster zoom', async () => {
-    const fixture = coarseFixture();
-    const tilejson = await fixture.request(`/v1/models/gfs/runs/${fixture.buildId}/layers/usable-lift-agl/h001/tilejson.json`);
-    expect(tilejson.status).toBe(200);
-    expect(await tilejson.json()).toMatchObject({ maxzoom: 1 });
-    const above = await fixture.request(`/tiles/gfs/${fixture.buildId}/usable-lift-agl/h001/2/0/0.webp`);
-    expect(above.status).toBe(400);
-    expect(await above.json()).toMatchObject({ title: 'invalid-tile' });
-    expect(fixture.get.mock.calls.some(([key]) => key.endsWith('.pmtiles'))).toBe(false);
-  });
-
-  it('keeps the coverage zoom for builds without a raster zoom', async () => {
-    const fixture = createV5Fixture({ maxZoom: 2 });
-    const tilejson = await fixture.request(`/v1/models/gfs/runs/${fixture.buildId}/layers/usable-lift-agl/h001/tilejson.json`);
-    expect(await tilejson.json()).toMatchObject({ maxzoom: 2 });
   });
 
   it('logs well-formed fallback reports and rejects anything else', async () => {

@@ -163,8 +163,7 @@ it('samples a convergence cell next to an unevaluated one as the point API does,
 });
 
 
-it('clears Stone no-lift at high terrain on the GPU picture and fallback mask', async () => {
-  const { remapRgbaInPlace } = await import('./palette-ramp');
+it('clears Stone no-lift at high terrain', () => {
   const grid = mosaic([[[2038, STATUS_NO_LIFT, 0, STATUS_NO_LIFT], [3101, STATUS_VALID, 1071, STATUS_VALID]]]);
   for (const stride of [1, 8]) {
     for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
@@ -175,11 +174,6 @@ it('clears Stone no-lift at high terrain on the GPU picture and fallback mask', 
       expect(out[3]).toBeGreaterThan(0);
     }
   }
-  const pixels = Uint8ClampedArray.from([...hex(LIFT_COLORS[6]!), 255, ...hex(LIFT_COLORS[10]!), 255]);
-  const mask = Uint8ClampedArray.from([0, 0, 0, 0, ...hex(LIFT_COLORS[3]!), 255]);
-  remapRgbaInPlace(pixels, 2, 1, 'stone', mask);
-  expect([...pixels.subarray(0, 4)]).toEqual([0, 0, 0, 0]);
-  expect(pixels[7]).toBeGreaterThan(0);
   const classic = new Uint8Array(4);
   colourTexel(liftPicture(grid, 'usable-lift-msl', 'classic'), 0.5, 0.5, liftRamp('classic'), classic);
   expect(classic[3]).toBe(255);

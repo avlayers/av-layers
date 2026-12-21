@@ -198,7 +198,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
    * spacing is at most twice the finer one's; a coarser grid (GFS behind HRDPS) leaves the finer build, and Lift draws.
    */
   field?: LayerId | null;
-  /** Whether this device draws Lift from map-data (default true); false ranks Lift from raster tiles alone. */
+  /** Whether this device draws Lift from map-data (default true). */
   mapDataLift?: boolean;
   /** On map startup, bound the wait for a center sample missing from a downloaded area. */
   mapStartup?: boolean;
@@ -207,9 +207,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
 }): Promise<AutoForecastSelection | null> {
   const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, mapDataLift = true, currentBuild = null, signal } = options;
   const point = finitePoint(lat, lon);
-  // Lift ranks from raster tiles, or from map-data on a device that can draw it.
   const liftLayer = (build: PinnedBuild): LayerId | undefined =>
-    layers.find(id => build.templates[id] || (mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id)));
+    layers.find(id => mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id));
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
   try { models = await api.catalog({ signal }); }

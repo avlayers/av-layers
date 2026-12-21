@@ -1,5 +1,5 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
-  renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
+  renderedFrames, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
 import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client';
 import { decodePackedWindChunk } from '@av/forecast/wind';
@@ -146,7 +146,7 @@ export async function probeWeatherScalars(client: ApiClient, build: PinnedBuild,
 
 const retainedRunsSchema = z.object({ retained: z.array(z.object({ buildId: z.string() })) });
 
-const measuredRoutes = ['latest', 'sample', 'samples', 'profile', 'tile', 'provenance'] as const;
+const measuredRoutes = ['latest', 'sample', 'samples', 'profile', 'provenance'] as const;
 type MeasuredRoute = typeof measuredRoutes[number];
 export interface ProbeReading {
   status: number; elapsedMs: number; responseCache?: string; r2Reads?: number; r2Bytes?: number;
@@ -160,28 +160,19 @@ function headerCount(response: Response, name: string): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
-function isWebp(bytes: Uint8Array): boolean {
-  const decoder = new TextDecoder();
-  return bytes.length >= 25 && decoder.decode(bytes.subarray(0, 4)) === 'RIFF'
-    && decoder.decode(bytes.subarray(8, 12)) === 'WEBP';
-}
-
 function requestReading(path: string, response: Response, startedAt: number): [MeasuredRoute, ProbeReading] | undefined {
-  const name = path.startsWith('/tiles/') ? 'tile' : path.slice(path.lastIndexOf('/') + 1);
+  const name = path.slice(path.lastIndexOf('/') + 1);
   const route = measuredRoutes.find(route => route === name);
   if (!route) return;
   const cache = response.headers.get('x-av-response-cache');
   const edgeCache = response.headers.get('cf-cache-status');
-  // Reused tile headers describe the original fill; other routes still run inside the Worker.
-  const reusedTile = route === 'tile' && cache === 'not-applicable'
-    && ['HIT', 'STALE', 'UPDATING', 'REVALIDATED'].includes(edgeCache ?? '');
   const timings = (response.headers.get('server-timing') ?? '').matchAll(/(?:^|,)\s*(worker|admit|r2);dur=(\d+(?:\.\d+)?)(?=\s*(?:,|$))/g);
   const serverTimingMs = Object.fromEntries(Array.from(timings, ([, name, value]) => [name, Number(value)]).filter(([, value]) => Number.isFinite(value)));
   return [route, { status: response.status, elapsedMs: Math.round((performance.now() - startedAt) * 100) / 100,
     responseCache: cache && ['hit', 'miss', 'bypass', 'not-applicable'].includes(cache) ? cache : undefined,
     edgeCache: edgeCache ?? undefined, ageSeconds: headerCount(response, 'age'),
-    r2Reads: reusedTile ? undefined : headerCount(response, 'x-av-r2-reads'), r2Bytes: reusedTile ? undefined : headerCount(response, 'x-av-r2-bytes'),
-    ...(!reusedTile && Object.keys(serverTimingMs).length ? { serverTimingMs } : {}) }];
+    r2Reads: headerCount(response, 'x-av-r2-reads'), r2Bytes: headerCount(response, 'x-av-r2-bytes'),
+    ...(Object.keys(serverTimingMs).length ? { serverTimingMs } : {}) }];
 }
 
 function decodePublished<T>(decode: () => T): T {
@@ -249,17 +240,8 @@ export async function probeApi(options: {
   const reference = provenance.frames[0]!;
   const receipt = await json(`${provenancePath}?frame=${encodeURIComponent(reference.frame)}`, reference.bytes);
   decodePublished(() => parseFrameProvenance(receipt, manifest, manifest.frames[0]!));
-  const tileLayer = renderedLayers(manifest.layers, manifest.descriptors.layers)[0];
-  if (tileLayer) {
-    const { response, bytes } = await get(`/tiles/${options.model}/${manifest.buildId}/${tileLayer}/${frame}/0/0/0.webp`, 'image/webp');
-    invariant(response.headers.get('content-type') === 'image/webp', 'tile did not return image/webp');
-    invariant(response.headers.get('access-control-allow-origin') === '*', 'tile omitted CORS');
-    if (!options.candidate) invariant(response.headers.get('cache-control')?.includes('max-age='), 'tile omitted bounded cache-control');
-    if (!isWebp(bytes)) throw new InvalidApiResponseError('tile body is not WebP');
-  } else {
-    invariant(manifest.mapData, 'Publication has no rendered layer or map-data');
-  }
-  if (manifest.mapData) {
+  invariant(manifest.mapData, 'Publication has no map-data');
+  {
     const dataBase = `/v1/models/${options.model}/runs/${manifest.buildId}/data/${frame}`;
     const reply = await fetchImpl(`${baseUrl}${dataBase}`, { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
     if (options.allowSupersededMapData && reply.status === 503) {
@@ -286,22 +268,6 @@ export async function probeApi(options: {
   return manifest;
 }
 
-async function verifyTileCache(baseUrl: string, manifest: ManifestV5, request: typeof fetch, signal?: AbortSignal): Promise<void> {
-  const layer = renderedLayers(manifest.layers, manifest.descriptors.layers)[0];
-  if (!layer) return;
-  const url = `${baseUrl}/tiles/${manifest.model}/${manifest.buildId}/${layer}/${manifest.frames[0].id}/0/0/0.webp`;
-  await retryProbe('Tile edge cache', async () => {
-    // An ordinary GET allows the front cache to fill; cache:no-store sends bypass directives.
-    const response = await request(url, { headers: { accept: 'image/webp' }, signal: probeSignal(signal) });
-    const bytes = await readResponseBytes(response);
-    invariant(response.status === 200 && response.headers.get('content-type') === 'image/webp'
-      && isWebp(bytes), 'Tile edge cache returned an invalid tile');
-    invariant(response.headers.get('cf-cache-status') === 'HIT'
-      && headerCount(response, 'age') !== undefined
-      && response.headers.get('x-av-response-cache') === 'not-applicable',
-    'Tile was not served by the front cache');
-  }, { retries: 2, delayMs: 1000, signal });
-}
 
 /**
  * Deployment checks every registered model. The catalog names the Worker deployment that built it, so an
@@ -349,8 +315,7 @@ export async function verifyApiDeployment(options: {
   invariant(lost.length === 0, `Deployment lost the publication of ${lost.join(', ')}, available before it`);
   if (published.length === 0) console.log('Deployment: no model has a publication yet; publish forecasts to this environment next');
   for (const product of published) {
-    const manifest = await probeApi({ ...options, baseUrl, model: product.modelId, allowSupersededMapData: true });
-    await verifyTileCache(baseUrl, manifest, options.fetchImpl ?? fetch, options.signal);
+    await probeApi({ ...options, baseUrl, model: product.modelId, allowSupersededMapData: true });
   }
 }
 

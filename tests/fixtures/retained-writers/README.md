@@ -9,26 +9,20 @@ pnpm test apps/api/test/retained-writers.test.ts
 
 ## Corpus
 
-Six gzip fixtures (241,886 compressed bytes total) covering GFS, ICON
-model-level, and HRDPS instantaneous-flux variants across two revisions:
-
-- `8454aff4` (stars v7)
-- `0dd512a2` (stars v9, cloud bands)
-
-Each archive contains the prior writer's manifest, sparse coverage, scalar and
-profile shards, PMTiles archive, and recorded manifest, point, profile, tile,
-and v1 route-pack responses. `index.json` binds each file to its commit,
-SHA-256, byte count, and method IDs.
+GFS, ICON and HRDPS at `176ec6da` cover the previous terrain clearance
+method and numeric Lift delivery. Each fixture holds the publication,
+sparse coverage, scalar and profile shards, and the recorded manifest,
+point, profile and route-pack responses. [index.json](index.json) binds
+each fixture to its revision, byte count, SHA-256 and method IDs.
 
 ## Recapture a revision
 
-Create a detached checkout at the target commit, install its dependencies and
-pinned PMTiles binary, and copy
+Create a detached checkout at the target commit, install its dependencies and copy
 [`capture-retained.ts.template`](capture-retained.ts.template) to
 `apps/api/test/capture-retained.test.ts`:
 
 ```sh
-RETAINED_DEST=/absolute/path/to/corpus PMTILES_BIN="$PWD/.tools/pmtiles" \
+RETAINED_DEST=/absolute/path/to/corpus \
   pnpm exec vitest run --project unit apps/api/test/capture-retained.test.ts
 ```
 

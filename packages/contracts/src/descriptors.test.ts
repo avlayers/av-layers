@@ -99,7 +99,7 @@ it('admits a build published before the storm level against today\'s descriptors
   expect(Object.keys(descriptors.methods).some(id => id.includes('storm-level'))).toBe(false);
 });
 
-it('publishes lift layers as samples-only with lift palette kept, and reproduces legacy raster delivery when requested', () => {
+it('publishes lift layers as samples-only with lift palette kept', () => {
   const gfs = getProduct('gfs')!;
   const current = createWholeDomainDescriptors(gfs);
   expect(current.layers['usable-lift-msl']).toMatchObject({ delivery: 'samples-only', palette: 'lift' });
@@ -107,10 +107,4 @@ it('publishes lift layers as samples-only with lift palette kept, and reproduces
   expect(current.palettes.map(palette => palette.id)).toEqual(['lift']);
   expect(renderedLayers(gfs.layers)).toEqual([]);
   expect(renderedLayers(gfs.layers, current.layers)).toEqual([]);
-
-  const legacy = createWholeDomainDescriptors(gfs, { legacyLiftDelivery: true });
-  expect(legacy.layers['usable-lift-msl']?.delivery).toBeUndefined();
-  expect(legacy.layers['usable-lift-agl']?.delivery).toBeUndefined();
-  expect(legacy.palettes.map(palette => palette.id)).toEqual(['lift']);
-  expect(renderedLayers(gfs.layers, legacy.layers)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
 });

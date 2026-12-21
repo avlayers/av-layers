@@ -152,9 +152,7 @@
         }
       ]
     },
-    "remap": {
-      "lift": "1e56f4d107bb799444543c3ec881edad340b70d3c03d748c9b4433393fdbda96"
-    }
+    "liftRamp": "ee81c522a72050b7568587bfc1d66d62921fce1a868eb1845ddc054d2e7d04de"
   },
   "slate": {
     "darkChrome": true,
@@ -309,9 +307,7 @@
         }
       ]
     },
-    "remap": {
-      "lift": "9b07419a3d7a88047ca88fe6c316591f90f9505b2273c4a9086af785e1150cdf"
-    }
+    "liftRamp": "50f822f4e7294a83b07b3e6c1929c5346fc7f2c5ed06bf6660e515e64ffe8695"
   },
   "chart": {
     "darkChrome": false,
@@ -459,9 +455,7 @@
         }
       ]
     },
-    "remap": {
-      "lift": "6f51843797d139d0e57b24f1a934f9d8e3ff8d4a908c6eb5d90cba7105d936b0"
-    }
+    "liftRamp": "898c53150ba52386a529884080c13e5e057a3e7c10dc361e9035b8c22343aec3"
   },
   "classic": {
     "darkChrome": false,
@@ -616,8 +610,6 @@
         }
       ]
     },
-    "remap": {
-      "lift": "444b105e10ece9fe35ae0a41a6780d5443ee77390c3ba8bfed8be8c65504c953"
-    }
+    "liftRamp": "9999e529e626ff7de1d83c56ff21d37c40301dad6ce0395d1a73a350305a24b6"
   }
 }

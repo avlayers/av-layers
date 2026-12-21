@@ -88,10 +88,7 @@ in each build manifest. See [science](science.md) for equations.
 - **Artifacts**: v5 manifests assign each layer to a native or fine surface with
   sparse coverage (output cells plus 1-cell interpolation halo), bounded sample
   shards, numeric `map-data`, provenance, and expiry ([data](data.md#on-disk-format)).
-- **Lift delivery**: new builds publish lift via numeric `map-data` (see
-  [operations](operations.md#lift-map-delivery) and
-  [#478](https://github.com/avlayers/av-layers/issues/478) for legacy raster
-  retirement).
+- **[Lift delivery](operations.md#lift-map-delivery)** uses numeric `map-data`.
 - **Publication**: [apps/batch](../apps/batch/README.md) verifies all objects
   and receipts, commits the model's latest-build pointer with compare-and-swap
   under per-environment/model concurrency locks, and verifies live API serving

@@ -22,7 +22,7 @@ describe('validatedCustomLayer', () => {
 describe('numeric layers', () => {
   const climbBuild = (mapData: boolean, layers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'thermal-velocity', 'cape-jkg']) => {
     const build = fixtureBuild({ layers });
-    if (mapData) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+    if (!mapData) delete build.manifest.mapData;
     return build;
   };
 
@@ -45,9 +45,9 @@ describe('numeric layers', () => {
 
   it('needs map-data and the published layer', () => {
     for (const build of [climbBuild(false), climbBuild(true, ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'])]) {
-      expect(layerOptions(build).map(option => option.id)).toEqual(['lift']);
+      expect(layerOptions(build).map(option => option.id)).toEqual(build.manifest.mapData ? ['lift'] : []);
       expect(validatedCustomLayer(build, 'thermal-velocity')).toBeNull();
-      expect(activeLayer(build, 'agl', 'thermal-velocity')).toBe('usable-lift-agl');
+      expect(activeLayer(build, 'agl', 'thermal-velocity')).toBe(build.manifest.mapData ? 'usable-lift-agl' : null);
     }
   });
 
@@ -56,7 +56,7 @@ describe('numeric layers', () => {
     build.manifest.buildId = 'fieldless-build';
     expect(markFieldless('fieldless-build')).toBe(true);
     expect(markFieldless('fieldless-build')).toBe(false);
-    expect(layerOptions(build).map(option => option.id)).toEqual(['lift']);
+    expect(layerOptions(build).map(option => option.id)).toEqual(build.manifest.mapData ? ['lift'] : []);
     expect(validatedCustomLayer(build, 'thermal-velocity')).toBeNull();
   });
 
@@ -97,11 +97,6 @@ describe('Lift without raster tiles', () => {
     expect(activeLayer(unreadable, 'msl', null)).toBeNull();
   });
 
-  it('keeps Lift on raster tiles where the build has them, even when its map-data is unreadable', () => {
-    const build = fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ab', mapData: { sha256: 'a'.repeat(64), bytes: 1 } });
-    markLiftUnsupported(build.manifest.buildId);
-    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
-  });
 });
 
 describe('resumeModelFor', () => {
@@ -135,13 +130,11 @@ describe('restoredCustomLayer', () => {
 
 // Last: the device flag is page-wide and never resets.
 describe('Lift on a device that cannot draw map-data', () => {
-  it('is not offered from map-data alone, and stays offered from raster tiles', () => {
+  it('stops offering Lift', () => {
     const build = rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ac' });
     expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }]);
     markNumericUnavailable();
     expect(layerOptions(build)).toEqual([]);
     expect(activeLayer(build, 'agl', null)).toBeNull();
-    expect(layerOptions(fixtureBuild()).map(option => option.id)).toContain('lift');
-    expect(activeLayer(fixtureBuild(), 'agl', null)).toBe('usable-lift-agl');
   });
 });

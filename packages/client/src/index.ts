@@ -13,10 +13,9 @@ export { assessHour, boltLevel, checkedHour, STORM_WORD_FACTORS, type HazardId, 
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackHazardValues, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues, type RouteWeatherCap } from './client-route.ts';
-export * from './client-raster.ts';
 export * from './client-seam.ts';
 
-export { createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
+export { createForecastRequestScheduler, createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
 export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts';
 export { prefetchWindFrame } from './client-wind-descriptor.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIFT_COLORS } from '@av/contracts/layers';
+import { LIFT_EDGES } from '@av/contracts/layers';
 import { rainContourStrokePair } from './rain-contour-layer';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
 import { CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
@@ -8,7 +8,7 @@ import { precipFieldFromRates } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { RainLayerController } from './rain-layer';
 import type { SynopticField } from './synoptic-sampler';
-import { remapRgbaInPlace } from '../lift-map/palette-ramp';
+import { rampLutFor, STOP_RAMP_SIZE, MAX_LIFT_VAL } from '../lift-map/palette-ramp';
 
 function parseCssRgba(css: string): [number, number, number, number] {
   const clean = css.trim();
@@ -53,11 +53,6 @@ const ARMENIA = { west: 43.5, south: 39.5, east: 45.8, north: 41.2 };
 describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutation audit', () => {
   it('maintains crisp figure-ground contrast across all 4 themes × lift intensities × cloud regimes', () => {
     const w = 32, h = 32, representativeLiftIndices = [4, 9, 13, 16];
-    const rawLiftTile = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const [r, g, b] = parseCssRgba(LIFT_COLORS[representativeLiftIndices[(x >> 3) & 3]!]!);
-      rawLiftTile.set([r, g, b, 255], (y * w + x) * 4);
-    }
     const rainRates = new Float32Array(w * h);
     for (let y = 6; y < 26; y++) rainRates.fill(15, y * w + 6, y * w + 26);
     const precipField = precipFieldFromRates(rainRates, w, h, ARMENIA, 'armenia-cell');
@@ -67,8 +62,12 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
     let permutationsVerified = 0;
     for (const theme of MAP_THEMES) {
       const terrain = TERRAIN_BG_SAMPLE[theme] ?? reliefAt(theme, 600);
-      const remappedLift = new Uint8ClampedArray(rawLiftTile);
-      if (themeOption(theme).remap) remapRgbaInPlace(remappedLift, w, h, theme);
+      const ramp = rampLutFor(theme), remappedLift = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const height = LIFT_EDGES[representativeLiftIndices[(x >> 3) & 3]!]!;
+        const offset = 4 * Math.round(height / MAX_LIFT_VAL * (STOP_RAMP_SIZE - 1));
+        remappedLift.set(ramp.subarray(offset, offset + 4), (y * w + x) * 4);
+      }
       const styles = themeOption(theme);
       for (const regime of cloudRegimes) {
         const synoptic = { ...synopticField(`armenia-${regime.name}`, ARMENIA, regime.low, regime.total), buildId: 'gfs-test', frame: 'f12' };

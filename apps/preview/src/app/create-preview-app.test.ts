@@ -5,7 +5,6 @@ import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
 import type { ClockOptions } from '../features/timeline/timeline-types';
 import type { PointSessionOptions } from '../features/point/point-session';
-import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import type { SkyStatus } from '../features/sky/sky-composite';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
@@ -14,7 +13,7 @@ import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -58,8 +57,7 @@ vi.mock('../features/map/map-controller', () => ({
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
-vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { update(view: unknown) { mocks.rasterUpdate(view); } constructor(_map: unknown, _baseUrl: string, _opacity: number, onState: (state: OverlayState) => void, _fetch: unknown, _request: unknown, options: RasterOverlayOptions) { mocks.overlayState = onState; mocks.rasterOptions = options; } select(...args: unknown[]) { (mocks.rasterSelect as ((...a: unknown[]) => void) | null)?.(...args); } prepare() {} preferPreviewFrames() {} refresh() {} setWindActive() {} setOpacity() {} clear() { mocks.rasterClear(); } destroy() { mocks.rasterDestroy(); } } }));
-vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
+vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
 let reportSky: (status: SkyStatus) => void;
 const skyPrefer = vi.fn();
@@ -68,7 +66,7 @@ vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
   select(...args: unknown[]) { mocks.skySelect(...args); }
   prepare(...args: unknown[]) { mocks.skyPrepare(...args); }
   retry() { mocks.skyRetry(); }
-  update() {} preferFrames = skyPrefer; relievePressure() { return false; } clear() {} destroy() {}
+  update() {} preferFrames = skyPrefer; relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {}
 } }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
@@ -201,10 +199,10 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   const frames = build.manifest.frames;
   const requests: { resolve: (result: unknown) => void; reject: (error: unknown) => void; signal: AbortSignal }[] = [];
   mocks.resolveAutoBuild.mockReset().mockImplementation((_api, options: { signal: AbortSignal }) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal: options.signal })));
-  mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
+  mocks.point = null; mocks.pointOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
-  mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset();
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.windDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset();
+  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
@@ -403,7 +401,6 @@ it('finishes application cleanup when wind destruction fails', async () => {
   try {
     expect(() => test.app.dispose()).not.toThrow();
     expect(mocks.overlayDestroy).toHaveBeenCalledTimes(1);
-    expect(mocks.rasterDestroy).toHaveBeenCalledTimes(1);
     expect(mocks.schedulerDispose).toHaveBeenCalledTimes(1);
     expect(map.remove).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith('Preview cleanup failed', error);
@@ -423,7 +420,7 @@ it('suspends outstanding work for BFCache even when clearing graphics fails', as
     expect(() => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))).not.toThrow();
     expect(request.signal.aborted).toBe(true);
     expect(mocks.locationReset).toHaveBeenCalled();
-    expect(mocks.rasterClear).toHaveBeenCalled();
+    expect(mocks.liftClear).toHaveBeenCalled();
     expect(report).toHaveBeenCalledWith('Preview cleanup failed', error);
     expect(map.remove).not.toHaveBeenCalled();
   } finally { test.app.dispose(); report.mockRestore(); }
@@ -447,13 +444,13 @@ it('preserves selected response and processing headroom during speculative admis
   }
 });
 
-it('checks raster admission without collecting whole-horizon wind diagnostics', async () => {
+it('checks Field admission without collecting whole-horizon wind diagnostics', async () => {
   const test = await harness();
   Object.assign(test.build.manifest, { mapData: { sha256: 'a', bytes: 1 } });
   mocks.windStaged = { build: test.build, frame: test.frames[0]!.id, height: 'surface' };
   test.app.commands.setWind({ style: 'hybrid', visible: true, paused: false, height: 'surface' });
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
-  for (let index = 0; index < 120; index++) expect(mocks.rasterOptions!.protectedBytes!()).toBeGreaterThan(4096);
+  for (let index = 0; index < 120; index++) expect(mocks.liftOptions!.protectedBytes!()).toBeGreaterThan(4096);
   expect(mocks.windHorizonRemaining).toHaveBeenCalledTimes(120);
   expect(mocks.windMemory).not.toHaveBeenCalled();
 });
@@ -659,17 +656,17 @@ it('closes the point when the new model leaves it out, and when the pilot closes
   expect(mocks.point!.current).toBeNull();
 });
 
-it('withholds map wind until the displayed raster matches the installed wind frame', async () => {
+it('withholds map wind until the displayed Field matches the installed wind frame', async () => {
   const test = await harness();
   const displayed = test.frames[0]!, selected = test.frames[2]!, layer = 'usable-lift-agl' as const;
   const sample = vi.fn(() => ({ u: 1, v: 0, status: 'valid' }));
   mocks.windInstalled = { build: test.build, frame: selected.id, isOverview: false, height: 'surface', source: { sample } };
   pointSelect(selected.id);
-  mocks.overlayState!({ ...emptyOverlay, requested: { build: test.build, layer, frame: selected.id }, displayed: { build: test.build, layer, frame: displayed.id } });
+  mocks.liftState!({ ...emptyOverlay, requested: { build: test.build, layer, frame: selected.id }, displayed: { build: test.build, layer, frame: displayed.id } });
   mocks.pointOptions!.publish.changed();
   expect(test.app.store.view.point.value.wind).toBe('');
   expect(sample).not.toHaveBeenCalled();
-  mocks.overlayState!({ ...emptyOverlay, requested: { build: test.build, layer, frame: selected.id }, displayed: { build: test.build, layer, frame: selected.id } });
+  mocks.liftState!({ ...emptyOverlay, requested: { build: test.build, layer, frame: selected.id }, displayed: { build: test.build, layer, frame: selected.id } });
   expect(test.app.store.view.point.value.wind).toContain('Map wind');
   expect(sample).toHaveBeenCalledTimes(1);
   const other = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
@@ -1079,14 +1076,14 @@ it('follows the flying site of a history entry: closes the one shown and opens t
   await until(() => expect(mocks.point?.current).toBeNull());
 });
 
-it('keeps sky on the hour the raster shows, including a reveal inside select, and follows the selection with lift hidden', async () => {
+it('keeps sky on the hour the Field shows, including a reveal inside select, and follows the selection with lift hidden', async () => {
   const test = await harness();
   const layer = 'usable-lift-agl' as const, [f0, f1] = [test.frames[0]!, test.frames[1]!];
-  const shown = (frame: string) => mocks.overlayState!({ ...emptyOverlay, requested: { build: test.build, layer, frame }, displayed: { build: test.build, layer, frame } });
+  const shown = (frame: string) => mocks.liftState!({ ...emptyOverlay, requested: { build: test.build, layer, frame }, displayed: { build: test.build, layer, frame } });
   shown(f0.id);
   mocks.skySelect.mockClear(); mocks.skyPrepare.mockClear();
 
-  // Cold frame: the raster keeps f0 on screen, so sky stays on f0 and only warms f1.
+  // Cold frame: the Field keeps f0 on screen, so sky stays on f0 and only warms f1.
   test.app.commands.selectFrame(1, 'push');
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
   expect(mocks.skySelect).not.toHaveBeenCalledWith(test.build, f1.id);
@@ -1094,20 +1091,20 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   shown(f1.id);
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f1.id);
 
-  // Warm frame: the raster reveals synchronously inside select, before its displayed state commits.
-  mocks.rasterSelect = (_build: unknown, _layer: unknown, frame: unknown) => mocks.rasterOptions!.beforeReveal!({ build: test.build, layer, frame: frame as string });
+  // Warm frame: the Field reveals synchronously inside select, before its displayed state commits.
+  mocks.liftSelect.mockImplementation((_build, _layer, frame) => mocks.liftOptions!.beforeReveal!({ build: test.build, layer, frame }));
   test.app.commands.selectFrame(0, 'push');
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
   shown(f0.id);
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
 
   // Lift hidden: the selection leads, so sky and ready wind show it at once, and the Field is not asked for it.
-  mocks.rasterSelect = vi.fn();
+  mocks.liftSelect.mockReset();
   test.app.commands.toggleWeatherLayer('lift');
   test.app.commands.selectFrame(1, 'push');
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f1.id);
   expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
-  expect(mocks.rasterSelect).not.toHaveBeenCalled();
+  expect(mocks.liftSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
   expect(overlayStatus(test.app.store.view).frameStatus).toBe('Field hidden');
 
@@ -1116,27 +1113,26 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
     if (test.app.store.view.intent.value.liftVisible) test.app.commands.toggleWeatherLayer('lift');
     mocks.windShow.mockClear();
     show();
-    expect(mocks.rasterSelect).toHaveBeenLastCalledWith(test.build, layer, f1.id);
+    expect(mocks.liftSelect).toHaveBeenLastCalledWith(test.build, layer, f1.id);
     expect(mocks.windShow).toHaveBeenLastCalledWith(expect.objectContaining({ build: test.build, frame: f0.id }));
     expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
   }
 });
 
-it('draws lift layers of map-data builds on the lift map and never asks the raster for rain', async () => {
+it('draws lift layers of map-data builds on the lift map and keeps rain separate', async () => {
   const test = await harness(true);
   const selected = () => mocks.liftSelect.mock.calls.at(-1)?.[1];
   expect(selected()).toMatch(/^usable-lift-/);
-  mocks.rasterSelect = vi.fn();
   test.app.commands.selectLayer('precip-rate');
   // Rain is a numeric field on every published build: the sky draws it, not image tiles.
-  expect(mocks.rasterSelect).not.toHaveBeenCalledWith(test.build, 'precip-rate', expect.anything());
+  expect(mocks.liftSelect).not.toHaveBeenCalledWith(test.build, 'precip-rate', expect.anything());
   mocks.liftSelect.mockClear();
   test.app.commands.selectLayer('lift');
   expect(mocks.liftSelect).toHaveBeenCalledTimes(1);
-  mocks.liftUpdate.mockClear(); mocks.rasterUpdate.mockClear();
+  mocks.liftUpdate.mockClear();
   test.app.commands.setTheme('slate');
   test.app.commands.setOpacity(0.4);
-  for (const update of [mocks.liftUpdate, mocks.rasterUpdate]) expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
+  expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
   // Each theme keeps its own opacity: Classic opens Lift at its 50% default, and Slate keeps the choice.
   test.app.commands.setTheme('classic');
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'classic', opacity: 0.5 }));
@@ -1144,18 +1140,16 @@ it('draws lift layers of map-data builds on the lift map and never asks the rast
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
 });
 
-it('draws Lift of a build with no raster artifacts from map-data, at either reference, and never asks the raster', async () => {
+it('draws Lift of a build with no raster artifacts from map-data, at either reference,', async () => {
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
   const free = rasterFreeBuild({ mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
   expect(free.templates).toEqual({});
-  mocks.rasterSelect = vi.fn();
   test.requests[0]!.resolve({ build: free, frame: free.manifest.frames[0] });
   await until(() => expect(test.app.store.view.forecast.value.build).toBe(free));
   expect(test.app.store.view.forecast.value.layers.map(option => option.id)).toContain('lift');
   expect(mocks.liftSelect).toHaveBeenLastCalledWith(free, 'usable-lift-agl', free.manifest.frames[0]!.id);
   test.app.commands.selectReference('msl');
   expect(mocks.liftSelect).toHaveBeenLastCalledWith(free, 'usable-lift-msl', free.manifest.frames[0]!.id);
-  expect(mocks.rasterSelect).not.toHaveBeenCalled();
 });
 
 it('stops offering Lift of a build with no raster artifacts once its lift map-data proves unreadable, and only then', async () => {
@@ -1273,15 +1267,6 @@ it('leaves a Back entry as it was when a drag takes over before Auto settles', a
   expect(test.writes.filter(write => write.mode === 'replace')).toEqual([]);
 });
 
-it('falls back to the raster within one selection when the build has no readable map-data', async () => {
-  const test = await harness(true);
-  const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string, frame = test.frames[0]!.id;
-  mocks.rasterSelect = vi.fn();
-  mocks.liftUnavailable = true;
-  mocks.liftState!({ ...emptyOverlay, requested: { build: test.build, layer: layer as never, frame }, replacementFailed: true });
-  expect(mocks.rasterSelect).toHaveBeenCalledWith(test.build, layer, frame);
-  expect(test.app.store.view.overlay.value.replacementFailed).toBe(false);
-});
 
 it.each(['linked hour', 'day selection', 'selected-hour badge'])('keeps a %s when a launch opens', async source => {
   const at = new Date(Date.now() + 86_400_000); at.setUTCHours(20, 0, 0, 0);
@@ -1341,22 +1326,19 @@ it('counts a GPU shader failure as a device fallback and colours Lift on the CPU
   expect(String((fetch.mock.calls[0] as unknown[])[0])).toMatch(/\/v1\/events\/lift-fallback\?.*scope=device/);
 });
 
-it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)('shows the device notice when neither GPU nor CPU can draw, only for a build %s lift rasters', async (_name, notice) => {
+it('shows the device notice when neither GPU nor CPU can draw', async () => {
+  const notice = "Map can't draw on this device";
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
-  const build = notice ? rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ae', mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() }) : test.build;
-  if (!notice) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const build = rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ae', mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
   test.requests[0]!.resolve({ build, frame: build.manifest.frames[0] });
   await until(() => expect(test.app.store.view.forecast.value.build).toBe(build));
   const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string;
-  mocks.rasterSelect = vi.fn();
   const fetch = vi.fn(async () => new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetch);
   // As the lift map reports it: no host can draw, so no build can.
   mocks.liftDevice = mocks.liftUnavailable = true;
   mocks.liftState!({ ...emptyOverlay, requested: { build, layer: layer as never, frame: build.manifest.frames[0]!.id }, replacementFailed: true });
   await until(() => expect(test.app.store.view.notices.value.error).toBe(notice));
-  if (!notice) expect(mocks.rasterSelect).toHaveBeenCalled();
-  // Counted as the CPU failing too, apart from the GPU's `device`, with rasters or without.
   expect(fetch.mock.calls.map(call => String((call as unknown[])[0]))).toEqual([expect.stringMatching(/\/v1\/events\/lift-fallback\?.*scope=cpu/)]);
 });
 
@@ -1393,7 +1375,7 @@ it.each(['wind-only (field=0)', 'coarse-only field'])('triggers startup pack aut
     if (wind) { mocks.windPublish!.displayed(true); mocks.windPublish!.pointWind(); }
     else {
       const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
-      mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+      mocks.liftState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
     }
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
@@ -1489,7 +1471,7 @@ it('reveals terrain immediately when the first forecast paints or when startup f
     fast.requests[0]!.resolve({ build: fast.build, frame: fast.frames[0] });
     await vi.advanceTimersByTimeAsync(0);
     const sel = { build: fast.build, layer: 'usable-lift-agl' as const, frame: fast.frames[0]!.id };
-    mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+    mocks.liftState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
     expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
     const calls = (map.setLayoutProperty as ReturnType<typeof vi.fn>).mock.calls.length;
     await vi.advanceTimersByTimeAsync(5_000);

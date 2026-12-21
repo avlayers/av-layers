@@ -61,7 +61,7 @@ export class ForecastCapacityError extends Error {
 const fetchBudgets = new WeakMap<typeof fetch, PreparationBudget>();
 export function schedulerFetchBudget(fetchImpl: typeof fetch): PreparationBudget | undefined { return fetchBudgets.get(fetchImpl); }
 
-/** Schedule fetch-only consumers without the raster request and lease adapter. */
+/** Schedule fetch-only consumers. */
 export function createForecastFetch(options: SchedulerOptions = {}) {
   const { fetch, dispose } = createScheduler(options);
   return { fetch, dispose };

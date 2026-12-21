@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import {
   createWholeDomainDescriptors, manifestV5Schema, profileResponseSchema, sampleResponseV5Schema,
-  SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type ProductDefinition
+  type ProductDefinition
 } from '@av/contracts';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { decodeRoutePack } from '@av/contracts/route-pack';
@@ -18,7 +18,7 @@ interface Corpus {
   sourceRevision: string; model: string; now: number;
   product: Pick<ProductDefinition, 'grid' | 'bounds' | 'coverageId' | 'coverageDescription' | 'maxNativeZoom' | 'supportHaloCells' | 'terrainSubdivisionFactor'>;
   objects: [string, string][]; shardSha: [string, string][];
-  responses: Record<'manifest' | 'sample' | 'profile' | 'tile' | 'route', { path: string; bytes: string }>;
+  responses: Record<'manifest' | 'sample' | 'profile' | 'route', { path: string; bytes: string }>;
 }
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'));
 const json = (base64: string): unknown => JSON.parse(Buffer.from(base64, 'base64').toString());
@@ -46,23 +46,8 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
     const response = await fetchApi(app, saved.path, env);
     expect(response.status, `${kind}: ${await response.clone().text()}`).toBe(200);
     const received = new Uint8Array(await response.arrayBuffer());
-    // Version-1 route packs retain their writer bytes; today's client marks their categorical support incomplete.
-    if (kind === 'tile' || kind === 'route') expect(received, kind).toEqual(bytes(saved.bytes));
-    else if (kind === 'profile') {
-      // Synthetic v3 retained corpora were captured with thermal-velocity support=0 before /profile read stored cloud flags.
-      const expected = profileResponseSchema.parse(json(saved.bytes));
-      const adjusted = { ...expected, frames: expected.frames.map(frame => {
-        const w = frame.layers['thermal-velocity'];
-        if (w?.status !== 'valid') return frame;
-        const flag = (recomputed: boolean | null, bit: number) =>
-          recomputed !== null || (w.support & bit) !== 0 ? (w.support & bit) !== 0 : null;
-        return { ...frame, derived: { ...frame.derived,
-          cumulus: flag(frame.derived.cumulus, SUPPORT_CUMULUS),
-          overdeveloped: flag(frame.derived.overdeveloped, SUPPORT_OVERDEVELOPED),
-          cloudCapped: flag(frame.derived.cloudCapped, SUPPORT_CLOUD_CAPPED) } };
-      }) };
-      expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(adjusted);
-    } else expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(json(saved.bytes));
+    if (kind === 'route') expect(received, kind).toEqual(bytes(saved.bytes));
+    else expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(json(saved.bytes));
   }
   const manifest = manifestV5Schema.parse(json(corpus.responses.manifest.bytes));
   expect(projectClientManifest(manifest).manifest).toEqual(manifest);

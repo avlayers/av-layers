@@ -1,5 +1,4 @@
 import type { LayerId } from '@av/contracts/layers';
-import { renderedLayers } from '@av/contracts/layers';
 import type { PinnedBuild } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
@@ -45,16 +44,13 @@ export function markFieldMissing(buildId: string, layer: string): boolean {
 }
 
 let numericDevice = true;
-/** Records that this device's GPU cannot draw map-data, so layers with no raster tiles stop being offered. */
+/** Hide numeric layers after both renderers fail. */
 export function markNumericUnavailable(): void { numericDevice = false; }
 /** Forgets `markNumericUnavailable`, for tests that load several pages in one module. @internal */
 export function resetNumericDevice(): void { numericDevice = true; }
 
 const liftUnsupported = new Set<string>();
-/**
- * Records that a build's map-data is a format this client cannot read for lift, so a build without lift tiles stops
- * offering Lift. True the first time for a build.
- */
+/** True the first time this client finds an unsupported Lift format for a build. */
 export function markLiftUnsupported(buildId: string): boolean {
   if (liftUnsupported.has(buildId)) return false;
   liftUnsupported.add(buildId);
@@ -64,14 +60,9 @@ export function markLiftUnsupported(buildId: string): boolean {
 /** Whether this device can draw map-data at all; Auto ranks Lift from map-data only while it can. */
 export const numericAvailable = (): boolean => numericDevice;
 
-/**
- * Whether the map can draw lift `layer` of `build`: from its raster tiles, or from lift in map-data on a device that
- * can draw it. Raster tiles win, so a GPU that cannot draw map-data falls back to the raster where the build has one.
- */
 const liftDrawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  !!build.templates[layer] || (numericDevice && isLiftLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !liftUnsupported.has(build.manifest.buildId));
+  numericDevice && isLiftLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !liftUnsupported.has(build.manifest.buildId);
 
-/** Whether the map can draw `layer` of `build`: from raster tiles, from lift in map-data, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
   liftDrawable(build, layer) || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId) && !fieldMissing.has(`${build.manifest.buildId}|${layer}`));
 
@@ -85,8 +76,7 @@ export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): 
 const liftLayers = (build: PinnedBuild): LayerId[] => LIFT_LAYERS.filter(layer => liftDrawable(build, layer));
 
 const nonLiftLayers = (build: PinnedBuild): LayerId[] => {
-  const rendered = new Set(renderedLayers(build.manifest.layers, build.manifest.descriptors.layers));
-  return build.manifest.layers.filter(layer => (rendered.has(layer) || scalarLayer(layer)) && drawable(build, layer) && !isLiftLayer(layer) && !layerRecord(layer).hidden);
+  return build.manifest.layers.filter(layer => scalarLayer(layer) && drawable(build, layer) && !isLiftLayer(layer) && !layerRecord(layer).hidden);
 };
 
 export function layerOptions(build: PinnedBuild | null): readonly LayerOption[] {

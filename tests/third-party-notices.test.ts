@@ -27,14 +27,14 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       expect(notices, `Missing notice for runtime dependency ${dep}`).toMatch(new RegExp(`(?:^|\\s)${escape(dep)}\\s+\\d+\\.`, 'm'));
     }
 
-    // Section 3 names majors so Dependabot patch and minor bumps pass; a major bump or licence change needs a notices edit.
-    const section3 = /3\. Pinned dependency licenses([\s\S]*?)4\. Data and masks/.exec(notices)?.[1] ?? '';
-    const offFormat = [...section3.matchAll(/^ {2}(\S+)\s+(\S+)/gm)].filter(([, name = '', version = '']) => !name.includes('*') && !/^\d+\.x$/.test(version));
-    expect(offFormat.map(([row]) => row), 'Section 3 rows name a major as "N.x"; any other form skips the licence check').toEqual([]);
+    // Section 2 names majors so Dependabot patch and minor bumps pass; a major bump or licence change needs a notices edit.
+    const section2 = /2\. Pinned dependency licenses([\s\S]*?)3\. Data and masks/.exec(notices)?.[1] ?? '';
+    const offFormat = [...section2.matchAll(/^ {2}(\S+)\s+(\S+)/gm)].filter(([, name = '', version = '']) => !name.includes('*') && !/^\d+\.x$/.test(version));
+    expect(offFormat.map(([row]) => row), 'Section 2 rows name a major as "N.x"; any other form skips the licence check').toEqual([]);
     const entryRe = /^ {2}(@?[a-z0-9._/-]+)\s+(\d+)\.x\s+(\S.*)$/gim;
     let match: RegExpExecArray | null;
     let checked = 0;
-    while ((match = entryRe.exec(section3)) !== null) {
+    while ((match = entryRe.exec(section2)) !== null) {
       const [, pkgName = '', major = '', license = ''] = match;
       checked++;
       const versions = [...lockfile.matchAll(new RegExp(`^ {2}['"]?${escape(pkgName)}@(${major}\\.\\d+\\.\\d+(?:-[a-z0-9.]+)?)['":]`, 'gm'))].map(m => m[1]);

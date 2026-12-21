@@ -3,7 +3,7 @@ import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
-import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
+import { isConvergenceLayer, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
 import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
@@ -290,12 +290,10 @@ export class ForecastClient {
     const retained = pointer.retained.find(entry => entry.buildId === manifestRaw.buildId);
     if (!retained || retained.cycle !== manifestRaw.cycle || retained.expiresAt !== manifestRaw.expiresAt || retained.manifestKey !== `builds/${model}/${manifestRaw.buildId}/manifest.json`) throw new InvalidApiResponseError('manifest does not match retained entry');
     if (options.requireLive !== false) assertNotExpired(manifestRaw.expiresAt, this.now());
-    const templates: PinnedBuild['templates'] = {};
-    for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) templates[layer] = requireString(raw.templates?.[layer], `templates.${layer}`);
     if (!fromDevice) this.rollbacks.observe(pointer, this.now());
     return {
       manifest: manifestRaw,
-      templates,
+      templates: {},
       expiresAtMs: expiryTime(manifestRaw.expiresAt),
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       publication: projected.publication,
@@ -313,9 +311,7 @@ export class ForecastClient {
     if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('run manifest does not match requested model and build');
     try { getProvenanceReference(manifest); } catch { throw new InvalidApiResponseError('manifest provenance is inconsistent'); }
     assertNotExpired(manifest.expiresAt, this.now());
-    const templates: PinnedBuild['templates'] = {};
-    for (const layer of renderedLayers(manifest.layers, manifest.descriptors.layers)) templates[layer] = `${this.baseUrl}/tiles/${model}/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`;
-    return { manifest, templates, expiresAtMs: expiryTime(manifest.expiresAt), publication: projected.publication,
+    return { manifest, templates: {}, expiresAtMs: expiryTime(manifest.expiresAt), publication: projected.publication,
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       ...(fromDevice ? { fromDevice: true } : {}) };
   }

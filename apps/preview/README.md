@@ -106,9 +106,7 @@ pnpm --filter @av/preview build
   WebGL2 overlay ([map-deck.ts](src/features/map/map-deck.ts)) via
   [lift-map-overlay.ts](src/features/lift-map/lift-map-overlay.ts), with a lazy
   CPU fallback ([cpu-lift-host.ts](src/features/lift-map/cpu-lift-host.ts),
-  512 px max edge, 8 ms slices) and a legacy palette-raster fallback
-  ([raster-overlay.ts](src/features/raster/raster-overlay.ts),
-  [ADR 0004](../../docs/decisions/0004-raster-stays-on-maplibre.md)).
+  512 px max edge, 8 ms slices).
 - **Wind and sky**: numeric wind renders GPU particles (`WindParticleLayer`) and
   WMO/ICAO barbs (calm + 5–280 kt atlas, on-demand above 280 kt;
   [wind-deck.ts](src/features/wind/wind-deck.ts),

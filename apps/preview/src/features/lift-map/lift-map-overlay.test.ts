@@ -611,24 +611,21 @@ it('restarts the horizon when the frame on screen is selected again after a hold
   expect(f.pending.at(-1)!.request.signal.aborted).toBe(false);
 });
 
-it('reports why the selected frame failed', async () => {
+it('offers automatic retries only for transient failures within the memory limit', async () => {
   const f = fixture();
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve('unavailable'); await f.settle();
-  expect(f.overlay.lastFailure).toBe('frame');
+  expect(f.state().replacementFailed).toBe(true);
+  expect(f.overlay.retryable).toBe(false);
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
-  expect(f.overlay.lastFailure).toBeNull();
   expect(f.overlay.retryable).toBe(false);
   f.pending[1]!.reject(new Error('Numeric chunk missing')); await f.settle();
-  expect(f.overlay.lastFailure).toBe('frame');
   expect(f.overlay.retryable).toBe(false);
   f.overlay.select(build, 'usable-lift-msl', frames[3]!);
   f.pending.at(-1)!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
-  expect(f.overlay.lastFailure).toBe('transient');
   expect(f.overlay.retryable).toBe(true);
   f.overlay.select(build, 'usable-lift-msl', frames[2]!);
   f.pending.at(-1)!.reject(new WindCapacityError()); await f.settle();
-  expect(f.overlay.lastFailure).toBe('transient');
   expect(f.overlay.retryable).toBe(false);
   expect(f.state().limited).toBe(true);
 });
@@ -637,7 +634,6 @@ it('loads a selected hour again after a passing failure, and only then', async (
   const f = fixture();
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
-  expect(f.overlay.lastFailure).toBe('transient');
   expect(f.overlay.retryable).toBe(true);
   const loads = f.pending.length;
   f.overlay.retry();
@@ -661,7 +657,6 @@ it('does not retry while held, and clears instead of fetching when the build has
   await f.start();
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.pending.at(-1)!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
-  expect(f.overlay.lastFailure).toBe('transient');
   expect(f.overlay.retryable).toBe(true);
   f.overlay.hold();
   expect(f.overlay.retryable).toBe(false);
@@ -688,7 +683,6 @@ it('clears a failure once a reload for a new view draws', async () => {
   expect(f.state().replacementFailed).toBe(false);
   f.pending.at(-1)!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
   expect(f.state()).toMatchObject({ displayed: { frame: frames[0] }, replacementFailed: false, limited: false });
-  expect(f.overlay.lastFailure).toBeNull();
 });
 
 it('loads only the near frames at full detail and the rest at the preview level', async () => {

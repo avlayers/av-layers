@@ -36,13 +36,7 @@ interface CropOptions {
   tileSize?: number;
   marginFractionPerEdge?: number;
   gutterPixelsPerEdge?: number;
-}
-
-/** Highest canonical zoom in a MapLibre coveringTiles result. Empty coverage never proves native completeness. */
-export function requiredSourceZoom(covering: readonly { z: number }[]): number | null {
-  let zoom: number | null = null;
-  for (const tile of covering) if (Number.isSafeInteger(tile.z) && (zoom === null || tile.z > zoom)) zoom = tile.z;
-  return zoom;
+  previous?: RasterCrop | null | undefined;
 }
 
 export function canonicalTileX(x: number, zoom: number): number {
@@ -85,6 +79,14 @@ export function planRasterCrop(bounds: readonly [number, number, number, number]
   const firstX = Math.floor(left / tileSize), lastX = Math.ceil(right / tileSize) - 1;
   const firstY = Math.max(0, Math.floor(top / tileSize)), lastY = Math.min(2 ** zoom - 1, Math.ceil(bottom / tileSize) - 1);
   if (lastY < firstY || (lastX - firstX + 1) * (lastY - firstY + 1) > MAX_TILES) return null;
+  // Above Ridge's source zoom a smaller view can reuse a crop up to twice its size.
+  const { previous } = options;
+  if (previous?.zoom === zoom && previous.worldSize === worldSize && previous.bytes <= width * height * 8
+    && visibleTop >= previous.top && visibleTop + visiblePixelSize[1] <= previous.bottom) {
+    const shift = Math.round((previous.left + previous.right - 2 * visibleLeft - visiblePixelSize[0]) / (2 * worldSize)) * worldSize;
+    if (previous.width >= worldSize || (visibleLeft + shift >= previous.left && visibleLeft + shift + visiblePixelSize[0] <= previous.right)) return previous;
+  }
+
   const tiles: CropTile[] = [];
   for (let y = firstY; y <= lastY; y++) for (let x = firstX; x <= lastX; x++) {
     tiles.push({ x, y, z: zoom, canonicalX: canonicalTileX(x, zoom), drawX: x * tileSize - left, drawY: y * tileSize - top });

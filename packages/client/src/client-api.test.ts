@@ -36,7 +36,7 @@ describe('ApiClient.latest', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][0]).toBe('https://api.test/v1/models/gfs/latest?expand=manifest');
     expect(build.manifest.buildId).toBe(FIXTURE_BUILD_ID);
-    expect(build.templates['usable-lift-msl']).toContain('/usable-lift-msl/{frame}/{z}/{x}/{y}.webp');
+    expect(build.templates).toEqual({});
     expect(build.manifest.surfaces).toEqual(manifest().surfaces);
     expect(build.expiresAtMs).toBe(Date.parse(expiresAt));
     expect(build.retained).toEqual(latestPayload().pointer.retained);
@@ -523,12 +523,12 @@ it.each([429, 503])('honors Retry-After on %s including delays past requestTimeo
 });
 
 describe('ApiClient.run', () => {
-  it('pins the requested retained manifest with immutable tile paths', async () => {
+  it('pins the requested retained manifest without tile paths', async () => {
     const m = manifest(), fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(m)), api = apiWith(fetchImpl);
     const build = await api.run('gfs', m.buildId);
     expect(build.manifest.buildId).toBe(m.buildId);
     expect(build.retained).toBeUndefined();
-    expect(build.templates['usable-lift-msl']).toBe(`https://api.test/tiles/gfs/${m.buildId}/usable-lift-msl/{frame}/{z}/{x}/{y}.webp`);
+    expect(build.templates).toEqual({});
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0]![0]).toBe(`https://api.test/v1/models/gfs/runs/${m.buildId}`);
     await expect(apiWith(async () => jsonResponse({ ...m, method: null })).run('gfs', m.buildId)).rejects.toBeInstanceOf(InvalidApiResponseError);
@@ -586,7 +586,7 @@ const buildId = FIXTURE_BUILD_ID;
 const prefix = `builds/gfs/${buildId}`;
 const hash = (char: string) => char.repeat(64);
 const gridHash = hash('1');
-const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT, { legacyLiftDelivery: true });
+const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT);
 
 // One hour on two 2×2 surfaces, so a point's cells and profile records are known exactly.
 const pointManifest: ManifestV5 = fixtureManifestV5({
@@ -613,7 +613,7 @@ const pointLatest = () => fixtureLatest(pointManifest);
 function nativeLatestPayload(includeTemplate = false) {
   const payload = pointLatest(), extended = structuredClone(pointManifest);
   const product = { ...INDEXED_PRODUCT, layers: [...INDEXED_PRODUCT.layers, 'thermal-velocity' as const] };
-  extended.descriptors = createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
+  extended.descriptors = createWholeDomainDescriptors(product);
   extended.layers.push('thermal-velocity');
   extended.method.id = [...new Set(extended.layers.map(layer => extended.descriptors.layers[layer].methodId))].join('+');
   const native = extended.surfaces.find(surface => surface.kind === 'native')!;
@@ -769,7 +769,7 @@ describe('ApiClient v5 pinning', () => {
     const build = await api.latest('gfs');
     expect(build.manifest.layers).toContain('thermal-velocity');
     expect(build.templates).not.toHaveProperty('thermal-velocity');
-    expect(Object.keys(build.templates)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
+    expect(build.templates).toEqual({});
   });
 
   it.each(['shared', 'own'] as const)('samples a known field from a publication that appends a sample-only scalar (%s)', async mode => {
@@ -894,19 +894,13 @@ describe('ApiClient v5 pinning', () => {
     }
   });
 
-  it('requires every rendered layer template', async () => {
-    const payload = nativeLatestPayload(); delete payload.templates!['usable-lift-agl'];
-    const { client: api } = client(() => payload);
-    await expect(api.latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
-  });
-
   it('pins native precipitation and fine lift in frame-group-block-shards-v1', async () => {
     const payload = pointLatest();
     const { client: api, fetchImpl } = client(() => payload);
     const build = await api.latest('gfs');
     expect(fetchImpl).toHaveBeenCalledWith('https://api.test/v1/models/gfs/latest?expand=manifest', expect.anything());
     expect(build.manifest.surfaces.every(surface => surface.samples.format === 'frame-group-block-shards-v1')).toBe(true);
-    expect(build.templates['usable-lift-agl']).toContain('/usable-lift-agl/');
+    expect(build.templates).toEqual({});
     expect(build.templates).not.toHaveProperty('precip-rate');
     expect(build.expiresAtMs).toBe(Date.parse(expiresAt));
   });

@@ -59,27 +59,7 @@ flyxc
   License: MIT, Copyright (c) 2019 Victor Berchet. The MIT text above applies
   with this copyright notice.
 
-2. PMTiles reader and reference implementation
-
-pmtiles 4.5.0 (npm) is BSD-3-Clause.
-The Cloudflare R2Source/reader adaptation in apps/api is derived from
-https://github.com/protomaps/PMTiles/blob/main/serverless/cloudflare/src/index.ts
-
-Full BSD-3-Clause notice:
-
-Copyright 2021 Protomaps LLC
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-3. Pinned dependency licenses
+2. Pinned dependency licenses
 
 Each line names the major version; pnpm-lock.yaml pins the exact one. License identifiers are those
 of the installed packages at the pinned versions.
@@ -101,7 +81,6 @@ of the installed packages at the pinned versions.
   zod 4.x                                  MIT
   hono 4.x                                 MIT
   @modelcontextprotocol/server 2.x         Apache-2.0
-  pmtiles 4.x                              BSD-3-Clause
   lru-cache 11.x                           BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
   fresh 2.x                                MIT
   @photostructure/tz-lookup 11.x           CC0-1.0
@@ -142,7 +121,7 @@ Zarrita's MIT license is retained in the installed package's LICENSE file:
 https://github.com/manzt/zarrita.js/blob/main/LICENSE
 Copyright (c) 2020-2023 Trevor Manz.
 
-4. Data and masks
+3. Data and masks
 
 Natural Earth 1:50m admin-0 data is public domain. The pinned release,
 checksum and attribute mapping are recorded by packages/contracts/coverage.

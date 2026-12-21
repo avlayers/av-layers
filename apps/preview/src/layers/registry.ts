@@ -1,6 +1,6 @@
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import type { PinnedBuild } from '@av/client';
-import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, LAYER_IDS, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
@@ -19,8 +19,6 @@ interface LiftLayerRecord {
   readonly legendTitle: (unit: 'm' | 'ft') => string;
   /** The published lift palette colours ground elevation where there is no usable lift. */
   readonly publishedGroundColors: boolean;
-  /** Layer whose tile masks this one when its palette is remapped to a theme. */
-  readonly remapMask?: LayerId;
 }
 
 /** A layer drawn on the GPU from its published scalar field (`FIELD_ENCODINGS`). */
@@ -127,8 +125,7 @@ const CAPE_PARCEL: Readonly<Record<string, string>> = { 'surface-based': 'surfac
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   [LIFT.msl]: { lift: {
-    reference: 'msl', legendTitle: unit => `Dry top (${unit} MSL)`, publishedGroundColors: true,
-    remapMask: LIFT.agl
+    reference: 'msl', legendTitle: unit => `Dry top (${unit} MSL)`, publishedGroundColors: true
   }, sky: LIGHT_SKY },
   [LIFT.agl]: { lift: {
     reference: 'agl', legendTitle: unit => `Dry top (${unit} AGL)`, publishedGroundColors: false
@@ -217,15 +214,3 @@ export const scalarScale = (layer: LayerId, grid: Grid | null): number => {
 
 /** The lift layer shown for an altitude reference. */
 export const liftLayerFor = (reference: AltitudeReference): LayerId => LIFT[reference];
-
-/** The other lift layer of an AGL/MSL pair, or null for a non-lift layer. */
-export const pairedLiftLayer = (layer: LayerId): LayerId | null => {
-  const lift = LAYER_RECORDS[layer].lift;
-  return lift ? liftLayerFor(lift.reference === 'agl' ? 'msl' : 'agl') : null;
-};
-
-/** The layer whose tile masks this one's when its tiles are remapped, or null. */
-export const remapMaskFor = (layer: LayerId): LayerId | null => LAYER_RECORDS[layer].lift?.remapMask ?? null;
-
-/** The layer a tile URL belongs to, read from its `/<layer id>/` path segment. */
-export const layerInUrl = (url: string): LayerId | null => LAYER_IDS.find(id => url.includes(`/${id}/`)) ?? null;

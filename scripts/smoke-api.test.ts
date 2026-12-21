@@ -32,16 +32,29 @@ function inlineProvenance(manifest: ManifestV5, input?: RequestInfo | URL): Resp
   });
 }
 
-const webp = (body = 'RIFF1234WEBP0000000000000000', headers: Record<string, string> = {}) =>
-  new Response(body, { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60', ...headers } });
-/** A fake API serving `manifest`: health, catalog, retained runs and provenance, with `tile(path)` answering the rest. */
-const servedApi = (manifest: ManifestV5, tile: (path: string) => Response = () => webp(), marker: { deploymentId?: string } = {}) => vi.fn<typeof fetch>(async input => {
+const validWindFrame = (frame: string) => {
+  const shard = { bytes: 4, count: 1, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64) };
+  return JSON.stringify({
+    version: 5, frame, levels: 3, tileSize: 16, fineTileSize: 64,
+    windMask: 'AQ==', fineMask: 'AQ==',
+    wind: [shard], fine: [shard],
+    lift: [{ stride: 4, mask: 'AQ==', shards: [shard] }],
+    overview: [{ stride: 4, shards: [shard] }]
+  });
+};
+
+function numeric(path: string) {
+  if (path.endsWith('/overview-4/0')) return new Response(Uint8Array.of(1, 2, 3, 4));
+  if (path.includes('/data/')) return new Response(validWindFrame(path.split('/').at(-1)!));
+  throw new Error(path);
+}
+const servedApi = (manifest: ManifestV5, data: (path: string) => Response = numeric, marker: { deploymentId?: string } = {}) => vi.fn<typeof fetch>(async input => {
   const path = new URL(String(input)).pathname;
   if (path === '/healthz') return Response.json({ ok: true, ...marker });
   if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }], ...marker });
   if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
   if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-  return tile(path);
+  return data(path);
 });
 /** Pins `manifest` as the latest build every `ApiClient` returns. */
 function latestBuild(manifest: ManifestV5) {
@@ -155,7 +168,7 @@ it('bounds the complete publication check even when nested readiness retries kee
     setTimeout(() => controller.abort(new Error('Probe deadline reached')), milliseconds);
     return controller.signal;
   });
-  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
   const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Published forecast verification timed out; last try: Error: Worker readiness verification failed: status 503');
   await vi.advanceTimersByTimeAsync(60_000);
@@ -182,7 +195,7 @@ it.each([
     setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), milliseconds);
     return controller.signal;
   });
-  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
   const fetchImpl = vi.fn<typeof fetch>(async input => answer(new URL(String(input)).pathname));
   const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl }))
     .rejects.toSatisfy(error => error instanceof ServingSlow === slow && /^Error: Published forecast verification timed out; last try: (?!.*aborted due to timeout)\S/.test(String(error)));
@@ -205,7 +218,7 @@ it('names the try before the one the deadline cut short', async () => {
     if (Date.now() - started < 56_000) throw refused();
     return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
   });
-  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: fixtureManifestV5({ layers: ['usable-lift-msl'] }), fetchImpl }))
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] }), fetchImpl }))
     .rejects.toSatisfy(error => error instanceof ServingSlow && /last try: \S*Error: fetch failed$/.test(String(error)));
   await vi.advanceTimersByTimeAsync(60_000);
   await result;
@@ -215,18 +228,14 @@ it('rejects an oversized probe body', async () => {
   await expect(readResponseBytes(new Response(new Uint8Array(17)), 16)).rejects.toThrow('oversized');
 });
 
-it('uses one pinned build for the shared sample/tile probe and propagates serving failures', async () => {
-  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
-  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: Object.fromEntries(manifest.layers.map(layer => [layer, 'unused'])) as PinnedBuild['templates'] };
+it('uses one pinned build for the shared sample and map probe and propagates serving failures', async () => {
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
+  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} };
   const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
   const sampleLayer = () => ({ value: 1, surfaceId: manifest.surfaces[0]!.id, status: 'valid' as const, support: 0, interpolated: false });
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockResolvedValue({ version: 5, model: manifest.model, buildId: manifest.buildId, lat: 32.9, lon: -117.25, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
     frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(manifest.layers.map(layer => [layer, sampleLayer()])) }] });
-  let corruptTile = false;
-  const fetchImpl = servedApi(manifest, path => {
-    expect(path).toBe(`/tiles/${manifest.model}/${manifest.buildId}/${manifest.layers[0]}/${manifest.frames[0].id}/0/0/0.webp`);
-    return webp(corruptTile ? 'corrupt' : undefined);
-  }, { deploymentId });
+  const fetchImpl = servedApi(manifest, numeric, { deploymentId });
   const options = { baseUrl: 'https://api.example', model: manifest.model, expectedDeploymentId: deploymentId, fetchImpl };
   expect(await probeApi(options)).toBe(manifest);
   await expect(probeApi({ ...options, expectedBuild: { ...manifest, buildId: 'newer-build' } })).rejects.toThrow('Latest API build');
@@ -239,10 +248,9 @@ it('uses one pinned build for the shared sample/tile probe and propagates servin
   await expect(verifyPublishedForecast({ ...options, manifest, signal: cancelled })).rejects.toThrow('Publication interrupted');
   expect(fetchImpl.mock.calls.length).toBe(calls);
   expect(latest).toHaveBeenCalledWith(manifest.model, { requireLive: true });
-  expect(sample).toHaveBeenCalledWith(build, { lat: (manifest.descriptors.bounds[1] + manifest.descriptors.bounds[3]) / 2, lon: (manifest.descriptors.bounds[0] + manifest.descriptors.bounds[2]) / 2, frames: [manifest.frames[0].id], layers: manifest.layers, signal: undefined });
-  corruptTile = true;
+  expect(sample).toHaveBeenCalledWith(build, { lat: (manifest.descriptors.bounds[1] + manifest.descriptors.bounds[3]) / 2, lon: (manifest.descriptors.bounds[0] + manifest.descriptors.bounds[2]) / 2, frames: [manifest.frames[0].id], layers: ['usable-lift-msl'], signal: undefined });
   const observeManifest = vi.fn();
-  await expect(probeApi({ ...options, requireLive: false, observeManifest })).rejects.toThrow('not WebP');
+  await expect(probeApi({ ...options, requireLive: false, observeManifest })).resolves.toBe(manifest);
   expect(observeManifest).toHaveBeenCalledWith(manifest);
   expect(latest).toHaveBeenLastCalledWith(manifest.model, { requireLive: false, signal: undefined });
   sample.mockRejectedValueOnce(new Error('sample unavailable'));
@@ -255,42 +263,27 @@ describe('deployment publication readiness', () => {
   const catalog = () => PRODUCTS.map(({ modelId }) => ({ model: modelId, available: modelId !== eventModel,
     ...(modelId === eventModel ? { error: 'publication-unavailable' } : {}) }));
   function fixture(models: unknown = catalog()) {
-    const builds = new Map(PRODUCTS.map(({ modelId }) => [modelId, fixtureBuild({ model: modelId, layers: ['usable-lift-msl'] })]));
+    const builds = new Map(PRODUCTS.map(({ modelId }) => [modelId, fixtureBuild({ model: modelId, layers: ['usable-lift-msl', 'precip-rate'] })]));
     const latest = vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(async model => builds.get(model)!);
     const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async ({ manifest }, request) => ({
       version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon,
       method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
-      frames: manifest.frames.map(frame => ({ ...frame, layers: { 'usable-lift-msl': {
-        value: 1, surfaceId: manifest.surfaces[0]!.id, status: 'valid', support: 0, interpolated: false
-      } } }))
+      frames: manifest.frames.map(frame => ({ ...frame, layers: Object.fromEntries(request.layers!.map(id => [id, {
+        value: 1, surfaceId: manifest.surfaces.find(s => s.layers.includes(id))!.id, status: 'valid', support: 0, interpolated: false
+      }])) }))
     }));
     const fetchImpl = vi.fn<typeof fetch>(async input => {
       const path = new URL(String(input)).pathname;
       if (path === '/healthz') return Response.json({ ok: true, deploymentId });
       if (path === '/v1/catalog') return Response.json({ models, deploymentId });
-      const model = path.startsWith('/tiles/') ? path.split('/')[2]! : path.split('/')[3]!;
+      const model = path.split('/')[3]!;
       const { manifest } = builds.get(model)!;
       if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
       if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-      expect(path).toMatch(/^\/tiles\//);
-      return webp(undefined, { 'cf-cache-status': 'HIT', age: '0', 'x-av-response-cache': 'not-applicable' });
+      return numeric(path);
     });
     return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, availableBefore: new Map<string, string | undefined>(), fetchImpl } };
   }
-  /** Routes each front-cache tile GET (one without a `cache` option) through `change` and runs the deployment check on fake timers. */
-  async function verifyCachedTiles(change: (response: Response, init?: RequestInit) => Response | void, ms: number) {
-    vi.useFakeTimers();
-    const { options } = fixture(), original = options.fetchImpl.getMockImplementation()!;
-    options.fetchImpl.mockImplementation(async (input, init) => {
-      const response = await original(input, init);
-      return String(input).includes('/tiles/') && init?.cache === undefined ? change(response, init) ?? response : response;
-    });
-    const result = verifyApiDeployment(options);
-    result.catch(() => {});
-    await vi.advanceTimersByTimeAsync(ms);
-    return result;
-  }
-
   it.each(['publication-unavailable', 'not-retained', true] as const)('probes published models when the event-driven model status is %s', async state => {
     const models = catalog().map(entry => entry.model === eventModel
       ? (state === true ? { model: eventModel, available: true } : { model: eventModel, available: false, error: state })
@@ -299,34 +292,6 @@ describe('deployment publication readiness', () => {
     await expect(verifyApiDeployment(options)).resolves.toBeUndefined();
     expect(latest.mock.calls.map(([model]) => model)).toEqual(models.filter(entry => entry.available).map(entry => entry.model));
     expect(String(options.fetchImpl.mock.calls[0]![0])).toBe('https://api.example/healthz');
-  });
-
-  it('fills the front cache with ordinary GETs and waits for its hit', async () => {
-    let cacheRequests = 0;
-    await expect(verifyCachedTiles((response, init) => {
-      expect(init?.headers).toEqual({ accept: 'image/webp' });
-      if (++cacheRequests === 1) response.headers.set('cf-cache-status', 'MISS');
-    }, 1000)).resolves.toBeUndefined();
-    expect(cacheRequests).toBe(PRODUCTS.filter(product => product.modelId !== eventModel).length + 1);
-  });
-
-  it.each([
-    { edge: 'HIT', application: 'hit', age: '0' },
-    { edge: 'MISS', application: 'not-applicable', age: '0' },
-    { edge: 'HIT', application: 'not-applicable', age: 'invalid' },
-    { edge: 'HIT', application: 'not-applicable', age: '9007199254740992' }
-  ])('rejects an unproven front-cache hit: $edge/$application/$age', async ({ edge, application, age }) => {
-    let cacheRequests = 0;
-    await expect(verifyCachedTiles(response => {
-      cacheRequests++;
-      for (const [name, value] of [['cf-cache-status', edge], ['x-av-response-cache', application], ['age', age]] as const) response.headers.set(name, value);
-    }, 2000)).rejects.toThrow('Tile was not served by the front cache');
-    expect(cacheRequests).toBe(3);
-  });
-
-  it.each([206, 503, 200])('rejects a partial, failing or corrupt cached tile: HTTP %s', async status => {
-    await expect(verifyCachedTiles(response => new Response(status === 200 ? 'invalid'.repeat(5) : response.body, { status, headers: response.headers }), 2000))
-      .rejects.toThrow('Tile edge cache returned an invalid tile');
   });
 
   it.each([
@@ -465,7 +430,7 @@ it('samples every v5 surface through one, listed and all frame selections', asyn
 });
 
 it('uses a bounded covered land candidate when the descriptor center is outside coverage', async () => {
-  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
   latestBuild(manifest);
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => {
@@ -480,24 +445,24 @@ it('uses a bounded covered land candidate when the descriptor center is outside 
 });
 
 it('fails clearly when every bounded candidate is outside coverage', async () => {
-  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
   latestBuild(manifest);
   vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({
     version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
     frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(manifest.layers.map(layer => [layer, { value: null, surfaceId: manifest.surfaces[0]!.id, status: 'outside-domain', support: 0, interpolated: false }])) }]
   }));
-  const tileRequests: string[] = [];
-  const fetchImpl = servedApi(manifest, path => { tileRequests.push(path); return webp(); });
+  const mapRequests: string[] = [];
+  const fetchImpl = servedApi(manifest, path => { mapRequests.push(path); return numeric(path); });
   await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl })).rejects.toThrow('did not reach output coverage');
-  expect(tileRequests).toEqual([]);
+  expect(mapRequests).toEqual([]);
 });
 
-it.each([false, true])('pages native profiles and records tile metrics with front-cache hit=%s', async frontHit => {
-  const legacy = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+it('pages native profiles', async () => {
+  const legacy = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate'] });
   const product = DEFAULT_PRODUCT, nativeLayers = product.layers.filter(layer => layerSurface(layer) === 'native');
   const frames = product.frameHours.map(hour => ({ ...legacy.frames[0]!, id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(Date.parse(legacy.cycle) + hour * 3_600_000).toISOString() }));
-  const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product, { legacyLiftDelivery: true }), frames, mapFrameCount: 24,
+  const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product), frames, mapFrameCount: 24,
     surfaces: [{ id: 'native', kind: 'native', layers: nativeLayers, profiles: { levelCount: 21 } },
       { id: 'fine', kind: 'fine', layers: ['usable-lift-msl', 'usable-lift-agl'] }] } as unknown as ManifestV5;
   const build = latestBuild(manifest);
@@ -507,19 +472,7 @@ it.each([false, true])('pages native profiles and records tile metrics with fron
   const profile = vi.spyOn(ApiClient.prototype, 'profile').mockImplementation(async (_build, request) => ({ cell: {},
     frames: (request.frames as string[]).map(id => ({ id, profile: { status: 'valid', levels: [{}] } })) } as unknown as ProfileResponse));
   const samples = vi.spyOn(ApiClient.prototype, 'samples').mockResolvedValue({ version: 1, model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, points: [] });
-  const observeProbe = vi.fn();
-  await probeApi({ baseUrl: 'https://api.example', model: manifest.model, observeProbe, fetchImpl: servedApi(manifest, () => webp(undefined, {
-    'server-timing': 'worker;dur=18.25, admit;dur=2.00, r2;dur=7.50', 'x-av-r2-reads': '2',
-    'x-av-response-cache': frontHit ? 'not-applicable' : 'miss', 'cf-cache-status': frontHit ? 'HIT' : 'MISS', age: '4' })) });
-  if (frontHit) {
-    const reading = observeProbe.mock.calls.find(([route]) => route === 'tile')![1];
-    expect(reading).toMatchObject({ responseCache: 'not-applicable', edgeCache: 'HIT', ageSeconds: 4 });
-    expect(reading.r2Reads).toBeUndefined();
-    expect(reading.serverTimingMs).toBeUndefined();
-  } else {
-    expect(observeProbe).toHaveBeenCalledWith('tile', expect.objectContaining({ responseCache: 'miss', edgeCache: 'MISS', r2Reads: 2,
-      serverTimingMs: { worker: 18.25, admit: 2, r2: 7.5 } }));
-  }
+  await probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl: servedApi(manifest) });
   for (const [, request] of sample.mock.calls) {
     expect(request.frames).not.toBe('all');
     expect(request.frames!.length * request.layers!.length).toBeLessThanOrEqual(manifest.descriptors.maxSampleValues);
@@ -576,18 +529,8 @@ describe('API health read', () => {
 });
 
 describe('raster-free publication smoke checks', () => {
-  const validWindFrame = (frame: string) => {
-    const shard = { bytes: 4, count: 1, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64) };
-    return JSON.stringify({
-      version: 5, frame, levels: 3, tileSize: 16, fineTileSize: 64,
-      windMask: 'AQ==', fineMask: 'AQ==',
-      wind: [shard], fine: [shard],
-      lift: [{ stride: 4, mask: 'AQ==', shards: [shard] }],
-      overview: [{ stride: 4, shards: [shard] }]
-    });
-  };
 
-  it('probes map-data instead of /tiles/ when renderedLayers is empty', async () => {
+  it('probes map-data without tile requests', async () => {
     const manifest = rasterFreeManifest();
     latestBuild(manifest);
     vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({
@@ -607,7 +550,7 @@ describe('raster-free publication smoke checks', () => {
     expect(paths).toContain(`/v1/models/${manifest.model}/runs/${manifest.buildId}/data/${manifest.frames[0]!.id}/overview-4/0`);
   });
 
-  it('fails when neither rendered raster layers nor map-data is present', async () => {
+  it('fails when map-data is absent', async () => {
     const manifest = rasterFreeManifest();
     delete manifest.mapData;
     latestBuild(manifest);
@@ -615,7 +558,7 @@ describe('raster-free publication smoke checks', () => {
       version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
       frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(request.layers!.map(layer => [layer, { surfaceId: layerSurface(layer) === 'fine' ? manifest.surfaces[1]!.id : manifest.surfaces[0]!.id, value: 1, status: 'valid' as const, support: 0, interpolated: false }])) }]
     }));
-    await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl: servedApi(manifest) })).rejects.toThrow('Publication has no rendered layer or map-data');
+    await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl: servedApi(manifest) })).rejects.toThrow('Publication has no map-data');
   });
 });
 

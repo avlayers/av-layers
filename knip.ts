@@ -22,7 +22,7 @@ export default {
       project: ['src/**/*.ts!']
     },
     'apps/preview': { paths: paths('../../'),
-      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
+      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
     'packages/*': { paths: paths('../../'), project: ['src/**/*.ts!'] }

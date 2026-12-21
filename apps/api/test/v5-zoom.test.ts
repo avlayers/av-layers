@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LAYER_IDS, LAYERS, layerSurface, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
+import { MAX_NATIVE_ZOOM, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
 import { REPRESENTATIVE_PRODUCTS } from '~tests/model-fixtures';
 import { createApp } from '../src/index';
 import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
@@ -12,22 +12,8 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { vi.useRealTimers(); });
 
 describe('retained v5 zoom compatibility', () => {
-  it('rejects every sample-only tile and TileJSON layer before coverage or archive reads', async () => {
-    const layers = LAYER_IDS.filter(layer => LAYERS[layer].delivery === 'samples-only' && layerSurface(layer) === 'native');
-    expect(layers).toHaveLength(27);
-    expect(layers).toContain('precip-rate');
-    const fixture = createV5Fixture({ nativeLayers: layers });
-    const root = `/v1/models/gfs/runs/${fixture.buildId}`;
-    for (const layer of layers) for (const path of [`${root}/layers/${layer}/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/${layer}/h001/0/0/0.webp`]) {
-      const response = await fixture.request(path);
-      expect(response.status).toBe(404);
-      expect(await response.json()).toMatchObject({ title: 'unknown-resource' });
-    }
-    expect(fixture.get.mock.calls.some(([key]) => key.startsWith('coverage/') || key.endsWith('.pmtiles'))).toBe(false);
-  });
-
   it('serves a raster-free build (samples-only lift) with 200 on latest/manifest and 404 on tile routes', async () => {
-    const fixture = createV5Fixture({ legacyLiftDelivery: false });
+    const fixture = createV5Fixture();
     expect(fixture.manifest.artifacts).toEqual([]);
     const latest = await fixture.request('/v1/models/gfs/latest?expand=manifest');
     expect(latest.status).toBe(200);
@@ -36,31 +22,19 @@ describe('retained v5 zoom compatibility', () => {
       for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/${layer}/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/${layer}/h001/0/0/0.webp`]) {
         const response = await fixture.request(path);
         expect(response.status).toBe(404);
-        expect(await response.json()).toMatchObject({ title: 'unknown-resource' });
+        expect(await response.json()).toMatchObject({ title: 'not-found' });
       }
     }
     expect(fixture.get.mock.calls.some(([key]) => key.startsWith('coverage/') || key.endsWith('.pmtiles'))).toBe(false);
   });
 
   it('rejects a manifest with mixed lift delivery (one samples-only, one legacy) as 503 publication-invalid', async () => {
-    const fixture = createV5Fixture({ legacyLiftDelivery: false });
+    const fixture = createV5Fixture();
     delete fixture.manifest.descriptors.layers['usable-lift-agl']!.delivery;
     storeManifest(fixture);
     const response = await fixture.request('/v1/models/gfs/latest?expand=manifest');
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
-  });
-
-  it('keeps a missing rendered archive descriptor as a publication failure', async () => {
-    const fixture = createV5Fixture();
-    fixture.manifest.artifacts = fixture.manifest.artifacts.filter(artifact => artifact.layer !== 'usable-lift-msl' || artifact.frame !== 'h001');
-    storeManifest(fixture);
-    for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/usable-lift-msl/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/usable-lift-msl/h001/0/0/0.webp`]) {
-      const response = await fixture.request(path);
-      expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
-    }
-    expect(fixture.get.mock.calls.some(([key]) => key.endsWith('.pmtiles'))).toBe(false);
   });
 
   it.each(upgrades)('serves retained and new $product.modelId builds after upgrading z$olderZoom to z$zoom', async ({ product, olderZoom, zoom }) => {
@@ -88,19 +62,6 @@ describe('retained v5 zoom compatibility', () => {
       if (product.layers.includes('precip-rate')) expect(body.frames[0].layers['precip-rate']).toMatchObject({ value: 7, status: 'valid', surfaceId: 'native' });
       else expect(body.frames[0].layers).not.toHaveProperty('precip-rate');
 
-      for (const surface of manifest.surfaces) for (const layer of renderedLayers(surface.layers)) {
-        const frame = manifest.frames[0].id, maxZoom = surface.coverage.maxZoom;
-        const tilejson = await current.request(`${root}/layers/${layer}/${frame}/tilejson.json`);
-        expect(tilejson.status).toBe(200);
-        expect(await tilejson.json()).toMatchObject({ maxzoom: maxZoom });
-        const tile = await current.request(`/tiles/${product.modelId}/${manifest.buildId}/${layer}/${frame}/${maxZoom}/0/0.webp`);
-        expect(tile.status).toBe(200);
-        expect(tile.headers.get('content-type')).toBe('image/webp');
-        expect(new TextDecoder().decode(new Uint8Array(await tile.arrayBuffer()).subarray(0, 4))).toBe('RIFF');
-        const beyond = await current.request(`/tiles/${product.modelId}/${manifest.buildId}/${layer}/${frame}/${maxZoom + 1}/0/0.webp`);
-        expect(beyond.status).toBe(400);
-        await beyond.body?.cancel();
-      }
     }
   });
 
@@ -134,13 +95,6 @@ describe('retained v5 zoom compatibility', () => {
       const sample = sampleResponseV5Schema.parse(await response.json());
       expect(sample.buildId).toBe(expected.buildId);
       expect(sample.frames.map(frame => frame.layers['usable-lift-msl'].value)).toEqual([310.25, 320.25]);
-      const layer = expected.layers[0], frame = expected.frames[0].id, zoom = expected.surfaces[0].coverage.maxZoom;
-      const tilejson = await current.request(`${root}/layers/${layer}/${frame}/tilejson.json`);
-      expect(tilejson.status).toBe(200); expect(await tilejson.json()).toMatchObject({ maxzoom: zoom });
-      const tile = await current.request(`/tiles/${product.modelId}/${expected.buildId}/${layer}/${frame}/${zoom}/0/0.webp`);
-      expect(tile.status).toBe(200); await tile.body?.cancel();
-      const beyond = await current.request(`/tiles/${product.modelId}/${expected.buildId}/${layer}/${frame}/${zoom + 1}/0/0.webp`);
-      expect(beyond.status).toBe(400); await beyond.body?.cancel();
     }
   });
 
@@ -154,7 +108,7 @@ describe('retained v5 zoom compatibility', () => {
     noRanges(fixture);
   });
 
-  it.each(upgrades)('rejects a $product.modelId descriptor below its rendered zoom', async ({ product, olderZoom }) => {
+  it.each(upgrades)('rejects a $product.modelId descriptor below its published zoom', async ({ product, olderZoom }) => {
     const fixture = createV5Fixture({ product, maxZoom: olderZoom });
     fixture.manifest.surfaces[0].coverage.maxZoom++;
     storeManifest(fixture);
@@ -162,7 +116,6 @@ describe('retained v5 zoom compatibility', () => {
     expect(latest.status).toBe(200);
     await latest.body?.cancel();
     for (const path of [
-      `/tiles/${product.modelId}/${fixture.buildId}/usable-lift-msl/h001/0/0/0.webp`,
       `/v1/models/${product.modelId}/runs/${fixture.buildId}/sample?lat=${commonPoint.lat}&lon=${commonPoint.lon}&layers=usable-lift-msl`
     ]) {
       const response = await fixture.request(path);

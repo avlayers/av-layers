@@ -1,6 +1,6 @@
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
-import type { DetailReadiness } from '../features/raster/detail-readiness';
+type DetailReadiness = 'idle' | 'valid-empty' | 'complete' | 'partial' | 'failed' | 'timed-out';
 
 /** One forecast picture: a layer of a build at one frame. */
 export interface RasterSelection { build: PinnedBuild; layer: LayerId; frame: string }

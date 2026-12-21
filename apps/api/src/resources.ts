@@ -15,13 +15,12 @@ export function storageFailure(error: unknown, signal?: AbortSignal): unknown {
   return new StorageUnavailableError('Storage read failed', { cause: error });
 }
 
-/** @internal Combined ceiling across every isolate-local cache (`ByteCache` and PMTiles `DirectoryCache`). */
+/** @internal Combined ceiling across every isolate-local cache. */
 export const MAX_ISOLATE_CACHE_BYTES = 32 * 1024 * 1024;
 export const ISOLATE_CACHE_BUDGETS = {
   pointer: 512 * 1024,
   manifest: 4 * 1024 * 1024,
   coverage: 20 * 1024 * 1024,
-  pmtilesDirectory: 2 * 1024 * 1024,
   windObjects: 2 * 1024 * 1024,
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,

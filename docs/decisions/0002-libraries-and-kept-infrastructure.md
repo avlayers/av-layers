@@ -52,8 +52,8 @@ Kept, with the gap that blocks the library:
 
 - One retry vocabulary in Node and browser code. Each call site keeps its own predicate.
 - `lru-cache` adds about 6.8 KB gzip to the Worker. Zero-byte entries count as one byte.
-- p-retry backoff grows by its factor per attempt with jitter of ×1 to ×2; the Node loops used ×0.5 to ×1.5, the browser wind reads ×0.85 to ×1.15 and the raster transport a linear step.
-- Browser retries (`client-wind-transport.ts`, `client-raster.ts`) use `p-retry` too.
+- p-retry backoff grows by its factor per attempt with jitter of ×1 to ×2; the Node loops used ×0.5 to ×1.5, the browser wind reads ×0.85 to ×1.15.
+- Browser retries (`client-wind-transport.ts`) use `p-retry` too.
   Demoted wind requests re-run outside p-retry without spending a retry, because
   p-retry checks its retry budget before any predicate.
 - Two issues found while reviewing the kept code are fixed: cloud and rain edges

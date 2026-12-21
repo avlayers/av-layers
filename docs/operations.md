@@ -159,16 +159,11 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 
 ### Lift map delivery
 
-New builds publish `usable-lift-msl` and `usable-lift-agl` as `samples-only`
-with numeric `map-data` and zero `.pmtiles` archives. The API retains `/tiles/`
-and `legacyLiftDelivery` compatibility until expiring raster builds age out
-(`pnpm release:matrix`, [#478](https://github.com/avlayers/av-layers/issues/478)).
-Devices without WebGL2 shader support fall back to
-[cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts) (3
-consecutive failures show `Map can't draw on this device` on numeric-only
-builds). Worker logs record `lift-raster-fallback` reports by
-[scope](../apps/preview/src/app/lift-router.ts) (`device`, `cpu`, `frame` or
-`build`, 10% production sampling).
+Lift uses numeric `map-data` on the GPU. On a shader failure
+[`cpu-lift-host.ts`](../apps/preview/src/features/lift-map/cpu-lift-host.ts)
+takes over. If both hosts fail the app shows `Map can't draw on this device`.
+The Worker records `lift-raster-fallback` events with scope `device` for GPU
+failure and `cpu` for both (10% production sampling).
 
 ## Resume a build
 
