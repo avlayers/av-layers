@@ -50,6 +50,33 @@ const SCREEN_VIEWPORTS: Readonly<Record<string, Viewport>> = {
 };
 const CHROME_THEMES = { light: 'stone', dark: 'slate' } as const;
 
+/** Let the point series and its styles load before the camera measures the card on the next frame. */
+async function openPoint(page: Page, viewport: Viewport, expand: boolean) {
+  const resume = await page.evaluateHandle(() => {
+    const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+    const queued = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    window.requestAnimationFrame = callback => { queued.set(--id, callback); return id; };
+    window.cancelAnimationFrame = key => { if (!queued.delete(key)) cancel.call(window, key); };
+    return () => {
+      window.requestAnimationFrame = request;
+      window.cancelAnimationFrame = cancel;
+      for (const callback of queued.values()) request.call(window, callback);
+    };
+  });
+  try {
+    const { width, height, touch } = viewport;
+    if (expand) await page.keyboard.press('f');
+    else if (touch) await page.touchscreen.tap(width / 2, height / 2);
+    else await page.mouse.click(width / 2, height / 2);
+    await page.locator('#point-card[aria-busy="false"] .av-point-series').first().waitFor({ state: 'attached', timeout: 12_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(250);
+  } finally {
+    await page.evaluate(flush => flush(), resume);
+  }
+}
+
 /** One chrome state: `input` limits it to mouse or touch viewports. */
 interface ScreenState { input?: 'mouse' | 'touch'; act?(page: Page, viewport: Viewport): Promise<void> }
 const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
@@ -59,8 +86,8 @@ const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
     await page.click('#layers-open');
     await page.click('#layers-sheet .layers-tile[aria-pressed="true"]');
   } },
-  point: { act: (page, { width, height, touch }) => touch ? page.touchscreen.tap(width / 2, height / 2) : page.mouse.click(width / 2, height / 2) },
-  windgram: { act: page => page.keyboard.press('f') },
+  point: { act: (page, viewport) => openPoint(page, viewport, false) },
+  windgram: { act: (page, viewport) => openPoint(page, viewport, true) },
   toasts: {
     act: page => page.evaluate(() => {
       for (const toast of document.querySelectorAll<HTMLElement>('#toasts .toast')) {
