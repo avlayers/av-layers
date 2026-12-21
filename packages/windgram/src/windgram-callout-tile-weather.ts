@@ -16,7 +16,7 @@ export function paintWeatherCell(
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: UnitSystem,
-  prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
+  prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly hazardChars: number; readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
 ): void {
   const { back, tempEl, dewpointEl, rainBg, rainIcon, hazardEl } = el;
   const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, inInversion } = conditions;
@@ -54,7 +54,12 @@ export function paintWeatherCell(
   const capeEff = (reading.capeJkg ?? 0) * (reading.capeFactor ?? 1);
   const highCape = capeEff >= HIGH_INSTABILITY_CAPE_JKG;
   const cape = highCape ? `CAPE ${formatNumber(Math.round(reading.capeJkg!))}` : '';
-  const highShear = reading.windShear !== null && reading.windShear.perKmMps >= 6;
+  const perKm = reading.windShear?.perKmMps;
+  const shear = perKm !== undefined && perKm >= 6
+    ? unitSystem === 'imperial'
+      ? `Shear ${((perKm * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
+      : `Shear ${perKm.toFixed(1)} m/s per km`
+    : '';
   if (effectiveAlert !== 'pennant' && cloudSuckRisk) {
     setAttr(back, 'class', 'wg-tile-back is-danger');
   }
@@ -66,29 +71,30 @@ export function paintWeatherCell(
   const danger = icingRisk || cloudSuckRisk || highCape;
   setAttr(rainBg, 'class', 'wg-tile-cell-tint' + (hasRain ? danger ? ' is-danger' : ' is-rain' : ''));
   setAttr(rainIcon, 'visibility', hasRain ? 'visible' : 'hidden');
-  setAttr(hazardEl, 'x', hasRain ? '118.5' : '110');
   if (hasRain && precipMm !== null) {
     const rate = formatQuantity(precipMm, 'rainRate', undefined, unitSystem);
     const interval = precipIntervalDetail(precipMm, reading.precipWindowH, reading.outlook, unitSystem);
     const prefix = interval && (reading.precipWindowH ?? 0) > 1 ? `${rate} (${interval.compactWindow})` : rate;
     const alert = icingRisk ? cloudSuckRisk ? '❄ Ice · Suck' : '❄ Icing risk'
       : cloudSuckRisk ? '⚠ Suck'
-      : highCape ? cape + (highShear ? ' · Shr' : '')
-      : highShear ? 'Shear' : reading.warmLayerAloft ? 'Warm aloft' : '';
-    if (alert) return hazard(`${prefix} · ${alert}`, danger ? 'danger' : 'caution');
+      : highCape ? cape + (shear ? ' · Shr' : '')
+      : shear || (reading.warmLayerAloft ? 'Warm aloft' : '');
+    if (alert) {
+      const combined = `${prefix} · ${alert}`;
+      if (alert === shear && combined.length > prior.hazardChars) {
+        const short = `${prefix} · Shear`;
+        return hazard(interval && short.length > prior.hazardChars ? `${rate} (${interval.hoursText}h) · Shear` : short, 'caution');
+      }
+      return hazard(combined, danger ? 'danger' : 'caution');
+    }
     return hazard(`Precip ${rate}` + (interval ? ` · ${interval.compactWindow} (${interval.totalText})` : ''), 'rain');
   }
 
   if (icingRisk) return hazard(cloudSuckRisk ? '❄ Ice · ⚠ Suck' : '❄ Icing risk', 'danger');
   if (cloudSuckRisk) return hazard(highCape ? `⚠ Suck · ${cape}` : '⚠ Cloud suck', 'danger');
   if (nearSurface && reading.surfaceWindShift) return hazard('Wind shift', 'caution');
-  if (highCape) return hazard(cape + (highShear ? ' · Shear' : ''), highShear || capeEff >= 1800 ? 'danger' : 'caution');
-  if (highShear && reading.windShear) {
-    const rate = reading.windShear.perKmMps;
-    return hazard(unitSystem === 'imperial'
-      ? `Shear ${((rate * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
-      : `Shear ${rate.toFixed(1)} m/s per km`, 'caution');
-  }
+  if (highCape) return hazard(cape + (shear ? ' · Shear' : ''), shear || capeEff >= 1800 ? 'danger' : 'caution');
+  if (shear) return hazard(shear, 'caution');
   if (reading.overdeveloped) {
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');

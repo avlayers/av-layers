@@ -211,6 +211,18 @@ describe('Windgram physics', () => {
     expect(t.text('tile-hazard')).toBe('Shear 7.5 m/s per km');
     wave(shear, 'imperial', '2,000 ft AGL', '6,900 ft MSL');
     expect(t.text('tile-hazard')).toBe('Shear 5.1 mph/kft');
+    const wet = { ...shear, precipitationMmHr: 1.1, precipWindowH: 1 };
+    wave(wet, 'metric');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h · Shear 7.5 m/s per km');
+    wave(wet, 'imperial');
+    expect(t.text('tile-hazard')).toBe('0.04 in/h · Shear 5.1 mph/kft');
+    wave({ ...wet, precipWindowH: 3, outlook: true }, 'metric');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h outlook) · Shear');
+    const narrow = { ...waveReading, ...wet };
+    t.paint(narrow, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h · Shear');
+    t.paint({ ...narrow, precipWindowH: 3, outlook: true }, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · Shear');
   });
 
   it('preserves native-column convective depth on high-ridge fallback hours and distinguishes unpublished model omega', async () => {

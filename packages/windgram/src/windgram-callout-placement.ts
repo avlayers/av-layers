@@ -159,8 +159,8 @@ interface CursorPaint extends Pick<CalloutPlacementInput, 'bounds' | 'measure' |
   readonly right: number;
   /** The Top-of-Lift ring's y, or null to hide it. */
   readonly tolY: number | null;
-  /** Paints the callout once the cursor shows, at most `maxHeight` tall, and returns its size. */
-  readonly paintCallout: (maxHeight: number) => { readonly width: number; readonly height: number };
+  /** Paints within the visible chart bounds, in unscaled tile units. */
+  readonly paintCallout: (maxHeight: number, maxWidth: number) => { readonly width: number; readonly height: number };
 }
 
 /** Paints the cursor at (`x`, `y`) and places its callout inside `bounds`, smaller on a narrow chart; returns the side it took. */
@@ -173,8 +173,9 @@ export function paintCursor(parts: ReturnType<typeof cursorParts>, at: CursorPai
   parts.tolRing?.setAttribute('visibility', at.tolY === null ? 'hidden' : 'visible');
   parts.group?.setAttribute('visibility', 'visible');
   const padding = 4, span = Math.max(0, bounds.right - bounds.left), scale = span > 0 && span < 336 ? 0.9 : 1;
-  const painted = at.paintCallout((bounds.bottom - bounds.top - padding * 2) / scale);
-  const width = Math.min(painted.width * scale, Math.max(0, span - padding * 2));
+  const available = Math.max(0, span - padding * 2);
+  const painted = at.paintCallout((bounds.bottom - bounds.top - padding * 2) / scale, available / scale);
+  const width = Math.min(painted.width * scale, available);
   if (width / scale < painted.width) setSvgNumbers(parts.back, { width: width / scale });
   const placed = placeWindgramCallout({ ...at, cursorX: x, cursorY: y, width, height: painted.height * scale });
   parts.callout?.setAttribute('transform', `translate(${fmt(placed.x)} ${fmt(placed.y)})${scale === 1 ? '' : ` scale(${scale})`}`);
