@@ -3,6 +3,7 @@ import { WindDataCache } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { startDiscovery } from './discovery-handoff';
+import { warmAuto } from './warm-auto';
 import type { Services } from './services';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -37,4 +38,48 @@ it('waits for the Auto probe and skips prefetch under Save-Data', async () => {
   expect(startDiscovery(saving.services, 'auto').prepare).toBeUndefined();
   startDiscovery(saving.services, saving.build.manifest.model);
   expect(await saving.settled()).toEqual([]);
+});
+
+const colorado = new URLSearchParams('lat=39.75&lon=-105.25&z=7');
+const models = ['hrdps', 'rrfs', 'gfs'].map((model, i) => ({ model, available: true, nominalDxMeters: (i + 1) * 2500 }));
+
+it.each(['link', 'first', 'in-grid', 'device', 'started'])('starts one more candidate only after a grid miss (%s)', async kind => {
+  const { services, settled } = setup();
+  vi.mocked(services.api.catalog).mockResolvedValue(models);
+  const first = fixtureBuild({ model: 'hrdps' });
+  const second = fixtureBuild({ model: 'rrfs' });
+  let started = false;
+  vi.mocked(services.api.latest).mockImplementationOnce(async () => {
+    started = kind === 'started';
+    return kind === 'device' ? { ...first, fromDevice: true } : first;
+  }).mockResolvedValueOnce(second);
+  const handoff = startDiscovery(services, 'auto');
+  const area = kind === 'first' ? Promise.resolve({ lat: 39.75, lon: -105.25, zone: 'America/Denver' }) : null;
+  const params = area ? new URLSearchParams() : kind === 'in-grid' ? new URLSearchParams('lat=50&lon=-105&z=7') : colorado;
+  await warmAuto(services, handoff, params, area, () => started);
+  const expected = kind === 'first' || kind === 'link' ? ['hrdps', 'rrfs'] : ['hrdps'];
+  expect(vi.mocked(services.api.latest).mock.calls.map(([model]) => model)).toEqual(expected);
+  expect([...handoff.latest!.keys()]).toEqual(expected);
+  expect(await settled()).toEqual([]);
+});
+
+it.each(['aborted', 'started', 'globe', 'saving', 'hint'])('skips cold metadata on %s', async kind => {
+  const { services } = setup();
+  vi.mocked(services.api.catalog).mockResolvedValue(models);
+  if (kind === 'saving') vi.stubGlobal('navigator', { connection: { effectiveType: '2g' } });
+  const handoff = startDiscovery(services, 'auto', kind === 'hint' ? 'rrfs' : null);
+  if (kind === 'aborted') handoff.controller.abort();
+  await warmAuto(services, handoff, kind === 'globe' ? new URLSearchParams('lat=39&lon=-105&z=2') : colorado, null, () => kind === 'started');
+  expect(services.api.latest).toHaveBeenCalledTimes(kind === 'hint' ? 1 : 0);
+});
+
+it.each([1536, 32768])('leaves a half-world camera to viewport discovery at %i px', async width => {
+  vi.stubGlobal('innerWidth', width);
+  const { services } = setup();
+  vi.mocked(services.api.catalog).mockResolvedValue(models);
+  const handoff = startDiscovery(services, 'auto');
+  const area = width === 32768 ? Promise.resolve({ lat: 39.75, lon: -105.25, zone: 'America/Denver' }) : null;
+  const params = area ? new URLSearchParams() : new URLSearchParams('lat=39.75&lon=-105.25&z=2.5');
+  await warmAuto(services, handoff, params, area, () => false);
+  expect(services.api.latest).not.toHaveBeenCalled();
 });

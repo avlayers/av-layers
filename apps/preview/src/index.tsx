@@ -4,7 +4,7 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
-import { queryModel, queryRun } from './features/navigation/query-model';
+import { queryCamera, queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
 import './styles/index.css';
 import './styles/app.css';
@@ -66,9 +66,12 @@ try {
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params), params.get('t'));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
-  const [[createPreviewApp, App], firstVisit] = await Promise.all([
-    Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./shell/app').then(module => module.App)]),
-    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
+  const area = bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null;
+  const modules = Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./shell/app').then(module => module.App)]);
+  if (handoff.prepare && !autoHint && (area || queryCamera(params)) && !params.has('site') && !params.has('route')) {
+    void import('./app/warm-auto').then(module => module.warmAuto(services, handoff, params, area, () => !!activeApp)).catch(() => undefined);
+  }
+  const [[createPreviewApp, App], firstVisit] = await Promise.all([modules, area]);
   const app = createPreviewApp({
     services, handoff, firstVisit,
     // The early import serves the first load only, so a failed one retries on the next press.

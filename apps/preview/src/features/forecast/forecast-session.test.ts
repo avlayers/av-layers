@@ -45,7 +45,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
       } else if (!result.fromDevice) discovery.rollbacks.observe({ model: result.manifest.model, latestBuildId: result.manifest.buildId, rolledBackFrom: result.rolledBackFrom, activation: result.activation }, Date.now());
     };
     handoff.result.then(observe, () => undefined);
-    handoff.latest?.result.then(observe, () => undefined);
+    for (const result of handoff.latest?.values() ?? []) result.then(observe, () => undefined);
   }
   const session = createForecastSession({
     api: { ...discovery, run, sample } as unknown as ApiClient, handoff,
@@ -620,7 +620,7 @@ describe('discovery handoff cancellation', () => {
   it('shares a handed latest build with every Auto attempt and keeps it once it lands', async () => {
     let resolve!: (fetched: ReturnType<typeof build>) => void;
     const handed = build();
-    const latest = { model: handed.manifest.model, result: new Promise<ReturnType<typeof build>>(done => { resolve = done; }) };
+    const latest = new Map([[handed.manifest.model, new Promise<ReturnType<typeof build>>(done => { resolve = done; })]]);
     const test = harness({ model: 'auto', result: Promise.resolve([]), latest, controller: new AbortController() });
     type AutoApi = { latest(model: string, options?: { signal?: AbortSignal }): Promise<unknown> };
     const apis: AutoApi[] = [];
@@ -640,7 +640,7 @@ describe('discovery handoff cancellation', () => {
   it.each(['winner', 'loser', 'device'])('prepares a single descriptor during the initial Auto probe (%s)', async outcome => {
     const controller = new AbortController();
     const prepare = vi.fn((_build: PinnedBuild, _frame: string, _signal: AbortSignal) => new Promise<void>(() => {}));
-    const latest = { model: 'gfs', result: new Promise<PinnedBuild>(() => {}) };
+    const latest = new Map([['gfs', new Promise<PinnedBuild>(() => {})]]);
     const test = harness({ model: 'auto', result: Promise.resolve([]), latest, controller, prepare });
     const candidate = { ...test.builds[0]!, fromDevice: outcome === 'device' };
     const frame = renderedFrames(candidate.manifest)[0]!;
@@ -667,7 +667,7 @@ describe('discovery handoff cancellation', () => {
 
   it('fetches normally when the handed latest build fails', async () => {
     const result = Promise.reject(new Error('offline')); result.catch(() => undefined);
-    const test = harness({ model: 'auto', result: Promise.resolve([]), latest: { model: 'gfs', result }, controller: new AbortController() });
+    const test = harness({ model: 'auto', result: Promise.resolve([]), latest: new Map([['gfs', result]]), controller: new AbortController() });
     type AutoApi = { latest(model: string, options?: { signal?: AbortSignal }): Promise<unknown> };
     const apis: AutoApi[] = [];
     mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
@@ -860,7 +860,7 @@ describe('staged model switches', () => {
   });
 });
 
-describe('Auto discovery across a rollback', () => {
+describe('Auto discovery and rollback', () => {
   const now = Date.parse('2026-10-30T10:00:00Z');
   const stale = fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000002' }), replacement = fixtureBuild();
   const row = { model: 'gfs', available: true, cycle: replacement.manifest.cycle, latestBuildId: replacement.manifest.buildId };
@@ -872,6 +872,23 @@ describe('Auto discovery across a rollback', () => {
     mocks.resolveAutoBuild.mockReset().mockImplementation(resolveAutoBuild);
   });
   afterEach(() => { vi.useRealTimers(); mocks.deviceWithdrawals.mockReset(); });
+
+  it('checks real coverage and probes the same frame with and without early metadata', async () => {
+    const first = fixtureBuild({ model: 'hrdps' }), second = fixtureBuild({ model: 'rrfs' });
+    const rows = [first, second].map(({ manifest }, i) => ({ ...row, model: manifest.model, nominalDxMeters: (i + 1) * 2500 }));
+    for (const early of [false, true]) {
+      const latest = new Map([['hrdps', Promise.resolve(first)], ['rrfs', Promise.resolve(second)]]);
+      const test = harness({ model: 'auto', result: Promise.resolve(rows), ...(early ? { latest } : {}), controller: new AbortController() });
+      test.setCenter({ lat: 39.75, lon: -105.25 });
+      test.latest.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+      await test.session.load('auto');
+      expect(test.session.build).toBe(second);
+      expect(test.session.selectedFrame).toBe('f009');
+      expect(test.sample).toHaveBeenCalledExactlyOnceWith(second, expect.objectContaining({ frames: ['f009'] }));
+      expect(test.latest).toHaveBeenCalledTimes(early ? 0 : 2);
+      test.session.dispose();
+    }
+  });
 
   const a = replacement.manifest.buildId, b = stale.manifest.buildId;
   const b3 = { ...stale, rolledBackFrom: [a], activation: [1, 3] as [number, number] };
@@ -912,7 +929,7 @@ describe('Auto discovery across a rollback', () => {
 
   it('keeps the newest rollback across Auto handoff, fixed selection and Update', async () => {
     const a2 = { ...rollback, activation: [1, 2] as [number, number] };
-    const latest = { model: 'gfs', result: Promise.resolve(b3) };
+    const latest = new Map([['gfs', Promise.resolve(b3)]]);
     const test = harness({ model: 'auto', result: Promise.resolve([a2]), latest, controller: new AbortController() });
     await test.session.load('auto');
     expect(test.session.build).toBe(b3);
@@ -936,7 +953,7 @@ describe('Auto discovery across a rollback', () => {
 
   it.each([false, true])('rechecks a delayed device hint (latest still withdrawn: %s)', async stillWithdrawn => {
     // Let the catalog settle and Auto join the in-flight hint before it answers.
-    const latest = { model: 'gfs', result: new Promise<PinnedBuild>(resolve => setTimeout(() => resolve({ ...stale, fromDevice: true }), 0)) };
+    const latest = new Map([['gfs', new Promise<PinnedBuild>(resolve => setTimeout(() => resolve({ ...stale, fromDevice: true }), 0))]]);
     const test = harness({ model: 'auto', result: Promise.resolve([rollback]), latest, controller: new AbortController() });
     test.latest.mockResolvedValue(replacement);
     if (stillWithdrawn) test.latest.mockResolvedValueOnce(stale);

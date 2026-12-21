@@ -141,11 +141,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function cancelPoll() { poll?.abort(); poll = null; }
   /** Forgets the shared catalog request, so a late answer caches nothing; the next fetch cancels a fetched one. */
   function dropCatalog(): void { cancelPoll(); cachedCatalog = null; sharedCatalog = null; }
-  /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
-  let handedLatest = options.handoff?.latest ?? null;
-  if (handedLatest) {
-    const handed = handedLatest;
-    handed.result.then(fetched => { if (handedLatest === handed) { handedLatest = null; cacheBuild(fetched); } }, () => { if (handedLatest === handed) handedLatest = null; });
+  /** Early Auto requests stay shared while in flight, then join the ordinary live-build cache. */
+  const handedLatest = options.handoff?.latest;
+  if (handedLatest) for (const [model, result] of handedLatest) {
+    result.then(fetched => { if (handedLatest.delete(model)) cacheBuild(fetched); }, () => handedLatest.delete(model));
   }
   function buildCacheKey(model: ModelId, buildId: string): string { return `${model}\0${buildId}`; }
   function matchesCatalogEntry(candidate: PinnedBuild, entry: CatalogModelEntry | undefined): boolean {
@@ -212,9 +211,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const catalogEntry = models?.find(entry => entry.model === model);
     const cached = !fresh && cachedBuildFor(model, catalogEntry, now);
     if (cached && !withdrawn(cached)) return cached;
-    if (!fresh && handedLatest?.model === model) {
+    const pending = !fresh && handedLatest?.get(model);
+    if (pending) {
       try {
-        const handed = await untilAborted(handedLatest.result, reqOptions?.signal);
+        const handed = await untilAborted(pending, reqOptions?.signal);
         if (handed.expiresAtMs > options.now() && !withdrawn(handed)) {
           if (!reqOptions?.signal?.aborted) cacheBuild(handed, catalogEntry?.latestBuildId);
           return handed;
@@ -265,7 +265,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    dropCatalog(); handedLatest = null;
+    dropCatalog(); handedLatest?.clear();
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
@@ -524,7 +524,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (destroyed || options.mapFailed() || !shown || updating) return;
     updating = true;
     writer.notices({ newRunState: 'loading' });
-    dropCatalog(); handedLatest = null; cachedBuilds.clear();
+    dropCatalog(); handedLatest?.clear(); cachedBuilds.clear();
     const model = intent().model;
     let settled = false;
     try { settled = model === AUTO_MODEL_ID ? await loadAuto(true) : await loadLatest(model, shown); }
