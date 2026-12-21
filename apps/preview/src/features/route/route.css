@@ -16,9 +16,9 @@
 @media (max-width: 760px) {
   .route-strip { left: max(8px, env(safe-area-inset-left)); right: 8px; padding: 0 8px 4px; border-radius: 11px; }
 }
-.route-head { display: flex; align-items: center; }
+.route-head { display: flex; align-items: center; gap: 12px; height: 46px; }
 .route-summary {
-  align-items: center; min-width: 0; flex: 1 1 auto;
+  display: grid; align-content: center; align-items: center; gap: 2px; height: 100%; padding: 0 2px; min-width: 0; flex: 1 1 auto;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
 .route-verdict { display: inline-flex; flex: none; align-items: center; gap: 4px; justify-content: center; font-variant-numeric: tabular-nums; background: var(--av-surface-subtle); font-weight: 750; }
@@ -128,8 +128,7 @@
 .route-recent-name { overflow: hidden; font: 700 0.81rem/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
 .route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
-.route-close { display: grid; place-items: center; padding: 0; border: 0; color: inherit; cursor: pointer; }
-.route-close::before { content: ""; position: absolute; }
+.route-close { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--av-surface-hover); color: inherit; cursor: pointer; }
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
   /* Read by shell.css, which stands the map tools just above the sheet. */
@@ -137,7 +136,7 @@
   /* The sheet clears the wind switch and map tools. Its menu ignores the hidden dock. */
   [data-route] .route-strip {
     bottom: var(--route-strip-foot); --dock-clearance: 0px;
-    --route-height: clamp(100px, 100dvh - var(--rail-clearance, 160px) - 298px, 200px);
+    --route-height: clamp(100px, 100dvh - var(--rail-clearance, 160px) - 304px, 200px);
   }
   [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 268px, 100dvh - var(--rail-clearance, 0px) - 188px)); }
 }
@@ -146,7 +145,7 @@
   /* The panel has the top bar's corner. */
   [data-route] .topbar { display: none; }
   [data-route] .route-strip {
-    --route-height: clamp(100px, var(--route-room-y) - 226px, 190px);
+    --route-height: clamp(100px, var(--route-room-y) - 232px, 190px);
     --route-room-x: calc(100dvw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     --route-room-y: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
@@ -154,7 +153,7 @@
     right: auto; width: clamp(268px, var(--route-room-x) - 276px, 380px);
   }
   [data-route] .route-strip[data-sheet="full"] .route-profile { height: var(--route-height); }
-  [data-route] .route-strip .route-grip { height: clamp(0px, var(--route-room-y) - 310px, 16px); }
+  [data-route] .route-strip .route-grip { height: clamp(0px, var(--route-room-y) - 316px, 16px); }
   /* The panel's blur makes it the containing block. */
   .route-pop {
     position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px);
@@ -168,21 +167,25 @@
 }
 .route-body { position: relative; }
 /* Reserves the sensitivity and hour rows while the route's forecast arrives, so the strip and the controls above it stay put. */
-.route-strip[data-sheet="half"] .route-body { min-height: calc(var(--route-height, 200px) + 116px); }
+.route-strip[data-sheet="half"] .route-body { min-height: calc(var(--route-height, 200px) + 118px); }
 /* Committed start controls beside three previews. Keep the active readout above the buttons and below the plot. */
-.route-sensitivity { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding-top: 4px; max-width: 430px; text-align: center; }
+.route-sensitivity { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding-top: 6px; max-width: 430px; text-align: center; }
 .route-sens-row { display: contents; }
 .route-step-group { display: grid; grid-row: span 2; gap: 4px; }
 .route-sens-pills { display: flex; grid-area: 2 / 2; gap: 6px; }
 .route-step-btn, .route-sens-pill {
-  position: relative; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 4px; color: inherit; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover);
+  display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 4px;
+  color: inherit; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover);
   font: 700 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
 .route-sens-pill { flex: 1; flex-wrap: wrap; align-content: center; min-height: 36px; }
 .route-step-btn { width: 44px; height: 32px; }
-.route-step-btn::before, .route-sens-pill::before { inset: -2px 0; }
+.route-step-btn:first-child::before { bottom: -2px; }
+.route-step-btn:last-child::before { top: -2px; }
+.route-sens-pill::before { inset: -4px 0; }
 .route-speed-mode > button::before { inset: -9px 0; }
-.route-step-btn:disabled, .route-sens-pill:disabled { color: var(--av-text-muted); background: var(--av-surface-hover); cursor: default; }
+.route-step-btn:disabled, .route-sens-pill:disabled { cursor: default; }
+.route-sens-pill:disabled { color: var(--av-text-muted); background: var(--av-surface-hover); opacity: 1; }
 .route-sens-pill[aria-pressed="true"], .route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3px var(--av-accent); }
 .route-sens-val { display: inline-flex; align-items: center; gap: 3px; }
 .route-sens-preview { display: flex; flex-wrap: wrap; column-gap: 5px; font: 650 0.72rem/1.15 var(--av-font-sans); }
@@ -201,9 +204,9 @@
 }
 .route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer; }
 .route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-.route-hour-chips { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 5px; scroll-padding: 0 5px; }
+.route-hour-chips { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 10px 8px 4px; }
 .route-hour-chip {
-  min-width: 27px; flex: none; height: 30px; border-radius: 3px;
+  min-width: 26px; flex: none; height: 30px; border-radius: 3px;
   position: relative; padding: 0 3px; border: 0; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-keycap-ink);
   font: 700 0.75rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
@@ -223,7 +226,7 @@
 }
 
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
-.route-profile { position: relative; height: var(--route-height, 200px); margin-top: 2px; touch-action: none; user-select: none; outline: none; }
+.route-profile { position: relative; height: var(--route-height, 200px); touch-action: none; user-select: none; outline: none; }
 /* The tallest sheet stops under the top row, so the model stays in reach. */
 .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
@@ -272,18 +275,13 @@
 /* The sheet: a grip, the answer with Undo and Close, the profile, then the tools at its foot. */
 .route-strip .route-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
 /* The grip takes a finger from the gap above the sheet. */
-.route-strip .route-grip::before { content: ""; position: absolute; inset: -8px 0 0; }
+.route-strip .route-grip::before { content: ""; position: absolute; inset: -14px 0 0; }
 .route-strip .route-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
-.route-strip .route-head { gap: 12px; height: 40px; }
-.route-strip .route-summary { display: grid; align-content: center; gap: 2px; height: 40px; padding: 0 2px; }
 .route-strip .route-stat, .route-strip .route-when { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .route-strip .route-when { height: 14px; gap: 6px; font-size: 0.6875rem; }
 .route-strip .route-distance { font-size: 0.9375rem; line-height: 20px; }
 .route-strip .route-verdict { height: 20px; min-width: 24px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem; }
 .route-strip .route-times { flex: 0 1 auto; }
-.route-strip .route-close { position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
-.route-strip .route-close::before { inset: -7px -6px; }
-.route-strip .route-close:disabled { opacity: var(--av-disabled); cursor: default; }
 /* Like the shift action, it keeps Undo and Close at the head's right end. */
 .route-strip .route-close.route-retry { margin-right: auto; color: var(--av-text-warn); }
 .route-strip .route-shift { border-radius: var(--av-radius-pill); }
@@ -308,5 +306,6 @@
 .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
 .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
 .route-hour-chip::before { inset: -7px -1px; }
+.route-hour-chip:last-child::before { right: -10px; }
 .route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
 }
