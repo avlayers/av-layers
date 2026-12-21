@@ -259,14 +259,15 @@ describe('read-only worker', () => {
     const legacyStormV1 = createWholeDomainDescriptors(gfs, { legacyStormLevel: 'v1' });
     const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [legacyStormV1, 200], [published(starV17Fixture.gfs), 200], [published(starV16Fixture.gfs), 200], [published(starV15Fixture.gfs), 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
-    for (const [i, [descriptors, status]] of cases.entries()) {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);
-      const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
-      const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId)), method = { ...publication.manifest.method, id: [...ids].join('+') };
-      publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
-      const { manifest, samplePoint, objects, shards } = publication;
-      const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
-      expect(response.status, await response.clone().text()).toBe(status);
+    const publication = await realPublication(gfs, '20261030T000000Z-12345678-1234-4234-8234-000000000010', now);
+    for (const [descriptors, status] of cases) {
+      const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId));
+      const method = { ...publication.manifest.method, id: [...ids].join('+') };
+      cache.internal.clear();
+      restore(publication, { ...publication.manifest, method, descriptors });
+      const bucket = new SparseMemoryBucket(publication.objects, publication.shards);
+      const response = await callSparse(bucket, descriptors === both ? realSample(publication) : `/v1/models/gfs/runs/${publication.manifest.buildId}`);
+      expect(response.status, method.id).toBe(status);
       await response.arrayBuffer();
     }
   }, 60_000);
@@ -626,8 +627,9 @@ describe('read-only worker', () => {
     await pinned.arrayBuffer();
     const matches = cache.matches;
     bucket.install(target);
+    fakeTimeouts();
     vi.setSystemTime(now + 32_000);
-    const removed = await call(tile());
+    const removed = await advance(call(tile()));
     expect(removed.status).toBe(404);
     expect(removed.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(matches);
