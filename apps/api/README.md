@@ -1,7 +1,8 @@
 # `@av/api`
 
 Cloudflare Worker serving forecast catalogs, manifests, numeric map data, point
-samples, profiles, route packs, and legacy WebP tiles from R2.
+samples, profiles, transects, route packs, ridge terrain and legacy WebP tiles
+from R2.
 
 ```sh
 pnpm dev                          # local API (http://127.0.0.1:8787) + preview on synthetic fixture
@@ -38,24 +39,31 @@ curl -fsS --get \
   --data-urlencode 'lat=40.4895' \
   --data-urlencode 'lon=44.6174' \
   --data-urlencode 'frame=all' \
-  --data-urlencode 'layers=precip-rate,cloud-cover-total,cloud-cover-low,cape-jkg' |
+  --data-urlencode 'layers=precip-rate,cloud-cover-total,cape-jkg' |
   jq .
 ```
 
 ## Endpoints
 
-Full schemas, limits, and query parameters live in the
+See the [generated route list](../../docs/reference.md#api-reference) and
 [OpenAPI spec](../../docs/reference/openapi.json).
 
-- **`/sample` & `/samples`**: evaluate coordinates (`points=lat,lon;...` in
-  order; defaults to the first frame). Page long series with
-  `ApiClient.fieldSeries`.
+- **`/sample`** takes `lat` and `lon`. **`/samples`** takes `points=lat,lon;...`
+  in order. Both default to the first frame. Keep points × frames × layers
+  within `manifest.descriptors.maxSampleValues`. For one point,
+  [`ApiClient.fieldSeries`](../../packages/client/README.md) pages long series.
 - **`/profile`**: returns scalars, vertical levels, and `derived` soaring
   diagnostics for the nearest covered native cell (`cell`).
+- **`/transect`** samples one frame's atmospheric columns along `points`.
 - **`/route-pack` & `/route-packs`**: return route-grid blocks for one local day
   ([route-pack.ts](../../packages/contracts/src/route-pack.ts)).
-- **`/data-layout`, `/data/:frame`, `/data/:frame/:kind/:tile`**: serve binary
-  numeric map-data descriptors and chunks ([data guide](../../docs/data.md#numeric-wind-map-data)).
+- **`/data-layout`** and **`/data/:frame`** return JSON descriptors.
+  **`/data/:frame/:kind/:tile`** and **`/data/:frame/pack`** return binary
+  [map data](../../docs/data.md#numeric-wind-map-data).
+- **`/series`** describes the optional [series copy](../../docs/operations.md#series-copy).
+  **`/series/pack`** reads chunks across a window of frames.
+- **`/v1/terrain/ridge/:build`** serves a terrain build's `/manifest` and
+  `/:z/:x/:y` tiles independently of the forecast run.
 - **`/provenance`**: returns the run frame index; `?frame=f001` selects one
   verified upstream receipt.
 
@@ -70,6 +78,8 @@ verifies backward compatibility before deploy.
 Errors return `application/problem+json` with `title` set to a stable code:
 
 - `400` `invalid-parameter` / `invalid-query`: names the bad parameter in `detail`.
+- `404` `not-retained` (request the latest run).
+- `409` `product-unavailable` or `profile-unavailable` (absent from this build).
 - `429` `rate-limit-exceeded` (`Retry-After: 10`), `sample-limit` (reduce selection).
 - `503` `publication-unavailable`, `resource-limit`, `rate-limit-unavailable`
   (`Retry-After: 1`); `publication-invalid`, `publication-incomplete`,

@@ -20,6 +20,8 @@ export interface RouteHost {
   snap(at: { lat: number; lon: number }, zoom: number): At | null;
   /** The known launch nearest `at` within `radiusM` metres (including catalog altitude when available). */
   launch?(at: { lat: number; lon: number }, radiusM: number): At | null;
+  /** Public catalogue label at the exact coordinates of a decoded turnpoint. */
+  launchName(at: Turnpoint): string | undefined;
   /** Resolves the IANA time zone for `(lat, lon)`, or null while the lookup chunk is still loading. */
   zoneAt?(lat: number, lon: number): { readonly timeZone: string; readonly fallback: boolean } | null;
   /** Resolves once `zoneAt` is ready to answer. */

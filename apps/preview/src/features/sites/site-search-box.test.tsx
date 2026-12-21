@@ -2,7 +2,7 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, type ComponentProps } from 'preact';
-import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, siteMarksVersion, type LaunchFit } from './launch-fit';
 import type { SiteHit } from './site-search';
 import { SiteSearch } from './site-search-box';
 
@@ -65,4 +65,30 @@ it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
     expect(ring.getAttribute('title')).toBe(c.words ? `${c.words} · 13:00` : null);
     expect(sr?.textContent ?? null).toBe(c.words ? `, ${c.words},` : null);
   });
+});
+
+it.each([
+  ['metric', 'km/h', 'S 14 G19', 'SW 18 G–'],
+  ['imperial', 'mph', 'S 9 G12', 'SW 11 G–']
+] as const)('compares a launch and a saved pin under one hour in %s and clears old readings', async (units, unit, ridge, valley) => {
+  const launch = { name: 'Montmin', lat: 45.81, lon: 6.24, distanceM: 2000, bearing: 0 };
+  const pin = { ...launch, name: 'Doussard', lat: 45.78, own: true as const };
+  const outside = { ...launch, name: 'Outside', lat: 40 };
+  const wind = vi.fn((site: { lat: number }) => site === launch ? { mps: 4, fromDeg: 180, gustMps: 5.1 }
+    : site === pin ? { mps: 5, fromDeg: 225, gustMps: null } : null);
+  let current = true;
+  mount({ units, onFind: () => [{ title: 'Favourites', favourites: true, hits: [launch, pin, outside] }, { title: 'Recent', hits: [{ ...launch, name: 'Recent' }] }],
+    onMarks: () => current ? { hour: '13:00', gustWindowH: 1, wind, mark: () => FIT_ON, hazard: site => site === launch ? 'hazard' : site === pin ? 'clear' : 'unknown' } : null });
+  expect(wind).not.toHaveBeenCalled();
+  host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+  const readings = () => Array.from(host.querySelectorAll('.site-result-away b'), item => item.textContent);
+  await waitFor(() => expect(readings()).toEqual([ridge, valley, '–']));
+  expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe(`Favourites, 13:00, SFC ${unit} · G 1h max`);
+  expect(host.querySelector('#site-result-0 [data-hazard="hazard"]')).toBeTruthy();
+  expect(host.querySelector('#site-result-0 [data-mark]')).toBeNull();
+  expect(host.querySelector('#site-result-2 [data-hazard="unknown"]')).toBeTruthy();
+  current = false;
+  siteMarksVersion.value++;
+  await waitFor(() => expect(readings()).toEqual([]));
+  expect(host.textContent).not.toContain('13:00');
 });

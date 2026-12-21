@@ -1,4 +1,5 @@
-import type { ApiClient, GeoPoint, PinnedBuild } from '@av/client';
+import { gustWindowHours, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -8,6 +9,7 @@ import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
+import type { SearchWind } from './site-search';
 import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards';
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 
@@ -90,7 +92,7 @@ export class SitesChannel implements MapChannel {
   private savedKeys = new Map<string, SavedPlace>();
   /** Fits drawn for `fitFor`'s hour, by feature id. */
   private fits = new Map<number, LaunchFit>();
-  private fitFor: { key: object; frame: string; validMs: number } | null = null;
+  private fitFor: LaunchWind | null = null;
   /** Launches in `fits` classified without the wind aloft or the launch gust. */
   private readonly partial = new Set<number>();
 
@@ -102,7 +104,11 @@ export class SitesChannel implements MapChannel {
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null,
     private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader>; selected?: () => GeoPoint | null }) {
-    this.hazards = weather ? new SiteHazards(weather.api, () => this.refit(), Date.now, weather.gust) : null;
+    this.hazards = weather ? new SiteHazards(weather.api, () => {
+      this.refit();
+      // A sampled gust can arrive without changing the mark on a saved pin.
+      if (this.savedKeys.size) siteMarksVersion.value++;
+    }, Date.now, weather.gust) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
     this.windVisible = view.windVisible;
@@ -111,7 +117,7 @@ export class SitesChannel implements MapChannel {
     this.load();
   }
 
-  /** The saved place or loaded launch a click at `point` and `zoom` lands on, or null. Saved places snap at every zoom, still within 24 px and 2 km. */
+  /** The saved place or loaded launch a click at `point` and `zoom` lands on, or null. Saved places snap at every zoom within `snapPx` and 2 km. */
   snap(point: GeoPoint, zoom: number): Site | null {
     if (this.peeking) return null;
     const radius = snapRadius(point.lat, zoom, this.snapPx);
@@ -429,7 +435,7 @@ export class SitesChannel implements MapChannel {
   readonly refit = (): void => {
     const shown = this.weather?.current(), available = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const wind = !this.weather || shown && available?.frame === shown.frame && available.buildId === shown.build.manifest.buildId ? available : null;
-    const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
+    const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame || wind.overview !== this.fitFor.overview, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
     this.refitHazards(!!wind);
     if (fresh) this.partial.clear();
@@ -447,8 +453,8 @@ export class SitesChannel implements MapChannel {
     if (changed) siteMarksVersion.value++;
     if (fresh) {
       for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-      const marked = this.fitFor || fits.size;
-      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
+      const marked = this.fitFor || fits.size || wind && this.savedKeys.size;
+      this.fits = fits; this.fitFor = wind;
       if (marked) siteMarksVersion.value++;
       for (const [id, fit] of fits) this.write(id, fit);
     }
@@ -471,12 +477,22 @@ export class SitesChannel implements MapChannel {
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
    * (`FIT_ON`, `FIT_CROSS`), faded off (`FIT_OFF`) or plain. Launch search shows the same, so the list never disagrees with the map.
    */
-  marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit; hazard(site: GeoPoint): LaunchHazard | null } {
-    const { fits, ids } = this;
+  marksFor() {
+    const { fits, ids, fitFor, hazardFrame, hazards } = this;
+    const frame = hazardFrame?.build.manifest.frames.find(item => item.id === hazardFrame.frame);
     return {
-      validMs: this.hazardFrame ? Date.parse(this.hazardFrame.build.manifest.frames.find(frame => frame.id === this.hazardFrame?.frame)?.validTime ?? '') : this.fitFor?.validMs ?? NaN,
-      hazard: site => this.hazardFrame ? this.hazardStates.get(ids.get(spotKey(site)) ?? -1) ?? 'unknown' : null,
-      mark(site) {
+      validMs: hazardFrame ? Date.parse(frame?.validTime ?? '') : fitFor?.validMs ?? NaN,
+      gustWindowH: hazardFrame && frame ? gustWindowHours(hazardFrame.build, frame) : null,
+      wind: (site: GeoPoint): SearchWind | null => {
+        if (fitFor !== this.fitFor || hazardFrame?.frame !== this.hazardFrame?.frame || hazardFrame?.build !== this.hazardFrame?.build) return null;
+        // Overview vectors are area averages and the map gust is an upper bound for fit.
+        const ground = fitFor && !fitFor.overview ? fitFor.sample(site.lat, site.lon, 'surface') : null;
+        const gust = hazards?.sampled(site) ? hazards.gust(site) : null;
+        const gustMps = gust != null && gust >= 0 ? Math.max(ground?.mps ?? 0, gust / KPH_PER_MPS) : null;
+        return ground || gustMps !== null ? { mps: ground?.mps ?? null, fromDeg: ground?.fromDeg ?? null, gustMps } : null;
+      },
+      hazard: (site: GeoPoint): LaunchHazard | null => hazardFrame ? this.hazardStates.get(ids.get(spotKey(site)) ?? -1) ?? 'unknown' : null,
+      mark(site: GeoPoint) {
         return fits.get(ids.get(spotKey(site)) ?? -1) ?? FIT_PLAIN;
       }
     };

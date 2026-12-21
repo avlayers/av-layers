@@ -1,7 +1,7 @@
 # `@av/client`
 
-Browser client for pinned forecast builds, numeric map data, wind fields, and
-point time series.
+Forecast client for the [web app](../../apps/preview/README.md) and
+[MCP Worker](../../apps/mcp/README.md).
 
 ```ts
 import { ApiClient } from '@av/client';
@@ -9,8 +9,12 @@ import { ApiClient } from '@av/client';
 const api = new ApiClient({ baseUrl: 'http://localhost:8787' });
 const build = await api.latest('gfs');
 const point = api.pointSeries(build, { lat: 40, lon: -100 });
-const series = await point.load('day');
-point.dispose();
+try {
+  const series = await point.load('day');
+  console.log(series.frames.length);
+} finally {
+  point.dispose();
+}
 ```
 
 [`@av/contracts`](../contracts/README.md) owns wire schemas and model
@@ -19,7 +23,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 ## Entry points
 
 - [`@av/client`](src/index.ts): `ApiClient`, frame matching, `LiftMapSource`,
-  `assessHour`, `PointSeriesController`, and the legacy raster transport
+  `FieldMapSource`, `assessHour`, `PointSeriesController`, and the legacy raster transport
   ([#478](https://github.com/avlayers/av-layers/issues/478)).
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for
   Surface, AGL, MSL, and Top-of-lift vectors. Call `dispose()` when its view
@@ -27,6 +31,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - Narrow subpaths:
   [`timezone`](src/client-timezone.ts) (site time zones),
   [`series`](src/client-wind-series.ts) (wind series warming),
+  [`rollback`](src/client-rollback.ts) (withdrawn and restored runs),
   [`retry`](src/client-retry.ts) (`Retry-After` delay),
   [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans), and
   [`transect`](src/client-transect.ts) (atmospheric transect reader).
@@ -48,26 +53,24 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   pressure; `retain()` keeps a grid charged until released. Top of lift
   (`'lift'`) reads surface wind where there is no lift, flagged `surface: true`
   on `sample()`; an overview holds the surface height with it.
-- **Auto model selection**:
-  - Ranks models by match tier (center coverage with `locateSampleCell` returning
-    `valid` or `no-usable-lift`, then viewport overlap via
-    `boundsOverlapFraction`, then GFS) and native grid spacing.
-  - Clamps out-of-range timestamps via `selectHostFrame`.
-  - Globe views (`isGlobeView`: zoom <= 2 or longitude span >= 180°) and
-    requests without a finite location select GFS directly when available.
-  - Coverage seams follow the displayed layer's cell-center edge, or coverage
-    parallels when longitude wraps.
+- **Auto model selection** ([client-auto.ts](src/client-auto.ts)):
+  `resolveAutoBuild` ranks runs by coverage, freshness and grid spacing,
+  favouring GFS for globe views. It probes the selected Field or Lift at the
+  center. Hazard and skipped convergence cells still establish coverage.
+  A viewport can fall back to an overlapping grid or clamp an out-of-range
+  time. A point alone requires a run spanning the requested time.
 - **Point series & paging** ([client-point.ts](src/client-point.ts),
   [point-series-controller.ts](src/point-series-controller.ts)): point routes
   default to the first frame and page within
   [serving budgets](../../docs/serving-budgets.md). Samples and profiles fetch
   independently and merge by frame ID; day views use the map frame prefix.
-  `PointSeriesController` caches recent loaders per build and drops them on
-  `dispose()`.
+  `PointSeriesController` keeps up to three closed loaders for the current
+  build. Changing builds or calling `dispose()` releases them.
 - **Request priority & metrics**: `RequestOptions.priority: 'background'` sends
-  speculative JSON at low priority outside the foreground reserve and cancels
-  bodies exceeding the parsing budget before download. `ApiClient.onMetric`
-  reports retries and JSON timing. The
+  speculative JSON at low priority outside the foreground reserve. With a
+  preparation budget, a declared body too large to parse is cancelled before
+  reading. `ApiClientOptions.onMetric` reports attempts, outcome and elapsed
+  time. The
   [browser bundle check](../../tests/browser-client-bundle.integration.test.ts)
   bounds `ApiClient` size with runtime validation.
 

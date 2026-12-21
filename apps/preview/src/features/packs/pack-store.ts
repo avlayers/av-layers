@@ -11,7 +11,7 @@ type PackMissingClass = 'lift' | 'fine' | 'overview' | 'field' | 'wind' | 'route
 /** Unresolved keys by class on a stored build; omitted when complete. */
 export type PackBuildMissing = Readonly<Partial<Record<PackMissingClass, readonly string[]>>>;
 
-/** One model's run inside a pack. `held` is set when every map chunk is stored; until then the worker serves it only to a model with no whole run (`heldBuilds`). */
+/** A held run can have gaps (`missing`) when the pack has no complete fallback. */
 export interface PackBuild {
   readonly model: string;
   readonly buildId: string;
@@ -21,13 +21,12 @@ export interface PackBuild {
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
   readonly heldAt?: number;
-  /** Unresolved chunk or route-block keys by class when required data was absent; omitted when complete. */
+  /** Required chunks, route blocks or points still to fetch. */
   readonly missing?: PackBuildMissing;
   /** Set when the catalog listed this model unavailable and the device kept its last held run. */
   readonly retained?: boolean;
 }
 
-/** Whether a stored build still lacks required forecast chunks or route blocks. */
 export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>
   Boolean(build.missing && Object.values(build.missing).some(keys => keys !== undefined && keys.length > 0));
 
@@ -45,9 +44,9 @@ export interface Pack {
   readonly name: string;
   readonly launch?: { readonly slug: string; readonly version: string; readonly site: Site };
   readonly bounds: GeographicBounds;
-  /** Areas that also hold native wind: saved launches. */
+  /** Native wind boxes around saved launches or route turnpoints. */
   readonly detail: readonly GeographicBounds[];
-  /** Launches whose point forecasts the pack holds: the saved and lately opened ones inside it. */
+  /** Point forecasts for saved, recent and manually added places and selected turnpoints. */
   readonly points?: readonly PackPoint[];
   /** Pins added by hand survive changes to recent launches. */
   readonly added?: readonly PackPoint[];
@@ -278,9 +277,8 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
 }
 
 /**
- * The run of each model the device serves, by build id: the newest one every pack of the model holds, so a refresh
- * that stopped half way leaves the packs it did not reach drawing. Packs with no run in common (one framed since
- * the others last refreshed) get the run most of them hold until the next refresh evens them out.
+ * Pick one live, unblocked run per model. Prefer a complete run, then the run held by the most packs,
+ * then the latest cycle and correction. An interrupted refresh can leave packs on different runs.
  */
 export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number, blocked?: ReadonlyMap<string, number>): Map<string, string> {
   /** Per model and build: `[cycle, packCount, firstHeldAt, complete]`. */
@@ -317,7 +315,7 @@ export async function readPacks(db: PackStore) {
 
 /**
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
- * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
+ * Without a live held run, the first unexpired download in progress supplies the model's latest pointer.
  */
 export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Blocked) {
   packs = available(packs, blocked);

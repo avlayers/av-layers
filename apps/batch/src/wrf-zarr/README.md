@@ -13,8 +13,9 @@ pnpm test apps/batch/src/wrf-zarr
 
 - [wrf-zarr-v3.schema.json](../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json):
   owns field names, units, and codecs.
-- [ready.ts](ready.ts): validates cycle, grid, windows, and object inventory;
-  every read verifies its receipt SHA-256 and build plans pin that receipt.
+- [ready.ts](ready.ts): validates the cycle, parent model, optional forcing
+  cycle, grid, windows and object inventory. Plans pin the receipt. Serial
+  and parallel builds preserve the parent run when supplied.
 - [metadata.ts](metadata.ts): validates array layout and coordinates.
 - [shard.ts](shard.ts) & [codec.ts](codec.ts): reads Zarr shards via
   [Zarrita](https://github.com/manzt/zarrita.js) with bounded native Zstd,

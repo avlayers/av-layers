@@ -51,16 +51,15 @@ if (lift.status === 'valid') {
   below-ground height bound. Call `reset()` to clear the donor cache before a
   new reconstruction.
 - **`deriveNativeColumnDiagnostics(input, count)`** ([native.ts](src/native.ts)):
-  computes dry depth and positive $w_*$ (including below the map sink threshold),
+  computes dry depth and $w_*$ (including zero and weak convection),
   surface and mixed-layer LCL, and height-integrated boundary-layer winds from
   model ground (with the 10 m vector anchored at ground). Missing moisture or
   wind inside an integration layer yields `null`; `daylight: false` skips
   convection while retaining LCL and model-PBL integrals.
 - **`deriveSoaringViews`** & helpers: compute 1.0/1.143 m/s ceilings, cloud
   regimes, scalar wind, vector shear, and buoyancy/shear ratio from native
-  inputs (`nativeColumnCloudDiagnostics`, `nativeColumnWindAtHeight`,
-  `nativeColumnHumidityAtHeight`, `deriveCloudRegime`). Missing inputs yield
-  `null`; overdevelopment requires relative humidity at the thermal top.
+  inputs. [views.ts](src/views.ts) uses thermal-top relative humidity to
+  distinguish overdevelopment from cumulus.
 
 Equations and thresholds live in
 [science](../../docs/science.md#lift-depth-and-usable-top).

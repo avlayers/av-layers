@@ -11,6 +11,7 @@ import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';
 import { createHistoryController } from '../navigation/history-controller';
+import { SiteCatalog } from '../sites/site-catalog';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { encodeRoute } from './route-model';
@@ -84,6 +85,45 @@ function mockMap(container: HTMLElement) {
     unproject: ([x, y]: [number, number]) => ({ lat: y / 10, lng: x / 10, wrap: () => ({ lat: y / 10, lng: x / 10 }) })
   };
 }
+
+it('links only the selected finish to Maps and follows a moved pin', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  Object.defineProperties(root, { clientWidth: { value: 390 }, clientHeight: { value: 844 } });
+  const map = { ...mockMap(root), getCenter: () => ({ lng: 8 }), on: vi.fn() };
+  const ctx = routeContext(store, map);
+  const openPoint = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint, closePoint: vi.fn(), opened: vi.fn()
+  });
+  const touch = (type: string, x: number) => root.dispatchEvent(new win.PointerEvent(type, {
+    pointerType: 'touch', bubbles: true, clientX: x, clientY: 450
+  }) as unknown as Event);
+  const link = () => root.querySelector<HTMLAnchorElement>('.route-bubble a[aria-label="Google Maps"]');
+  try {
+    session.restore(encodeRoute([{ lat: 45, lon: 8 }, { lat: 45, lon: 12 }]), false);
+    touch('pointerdown', 80); touch('pointerup', 80);
+    expect(root.querySelector('.route-bubble')).toBeTruthy();
+    expect(link()).toBeNull();
+    touch('pointerdown', 120); touch('pointerup', 120);
+    expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C12.00000');
+    expect(link()?.target).toBe('_blank');
+    expect(link()?.rel).toBe('noopener noreferrer');
+    const move = map.on.mock.calls.find(([event]) => event === 'move')![1];
+    const project = vi.spyOn(map, 'project');
+    for (const [x, y] of [[120, -1], [-1, 450], [400, 450], [120, 850]] as const) {
+      project.mockReturnValueOnce({ x, y });
+      move();
+      expect(link()?.parentElement?.style.visibility).toBe('hidden');
+    }
+    move();
+    expect(link()?.parentElement?.style.visibility).toBe('');
+    touch('pointerdown', 120); touch('pointermove', 130); touch('pointerup', 130);
+    expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C13.00000');
+    expect(openPoint).not.toHaveBeenCalled();
+  } finally {
+    session.restore(null, false);
+  }
+});
 
 it('inspects the incoming leg at a repeated goal and restores editing only to the suspended route', () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
@@ -280,6 +320,37 @@ describe('route planner model switch and date shift', () => {
   });
 });
 
+it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
+  const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
+  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
+  url.searchParams.set('route', route);
+  const link = url.href, writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('location', url);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const startup = createStartup(url.search, null, false);
+  const ctx = routeContext(createPreviewStore(startup.initial), mockMap(root));
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    session.restore(route, false, startup.query);
+    const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
+    menu.open = true;
+    menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+    await waitFor(() => expect(menu.querySelector('.route-qr')).not.toBeNull());
+    [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Copy link'))!.click();
+    const copied = new URL(writeText.mock.calls[0]![0]);
+    expect(decodeURIComponent(menu.querySelector('img')!.src)).toContain(routeExport.qrSvg(copied.href));
+    expect(createStartup(copied.search, null, false).query).toEqual({ ...startup.query, fitRoute: true });
+    expect(startup.query.fitRoute).toBe(false);
+    expect(location.href).toBe(link);
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('route planner export elevation provenance', () => {
   it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
     const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
@@ -340,6 +411,23 @@ describe('route planner export elevation provenance', () => {
       expect(hint).not.toHaveBeenCalledWith('No ground heights');
       const xctsk = JSON.parse(downloadSpy.mock.calls[0]![0].text);
       expect(xctsk.turnpoints.map((tp: { waypoint: { altSmoothed?: number } }) => tp.waypoint.altSmoothed)).toEqual([1570, 900]);
+
+      // An incoming route carries coordinates alone. Recover only public catalogue labels, even with full DEM.
+      const catalog = new SiteCatalog(async () => ({
+        pge: { name: [cliffLaunch.name], lat: [4584270], lon: [623000], alt: [cliffLaunch.altitude] }
+      }));
+      await catalog.loadWorld();
+      ctx.live.sites = catalog;
+      const own = { lat: 45.86, lon: 6.24, name: 'Private field', own: true as const };
+      catalog.setSaved([own]);
+      groundSpy.mockImplementation(async points => new Float32Array(points.length).fill(761));
+      downloadSpy.mockClear();
+      session.restore(encodeRoute([cliffLaunch, { ...cliffLaunch, lat: cliffLaunch.lat + 0.00001 }, own, cliffLaunch]), false);
+      button('.xctsk').click();
+      await waitFor(() => expect(downloadSpy).toHaveBeenCalledOnce());
+      const loop = JSON.parse(downloadSpy.mock.calls[0]![0].text);
+      expect(loop.turnpoints).toMatchObject(['Cliff Launch', 'TP02', 'TP03', 'Cliff Launch']
+        .map(name => ({ radius: 400, waypoint: { name, altSmoothed: 761 } })));
 
       session.restore(null, false);
     } finally {

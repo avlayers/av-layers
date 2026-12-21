@@ -94,10 +94,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
   };
 }
 
-/**
- * Display settings in their one precedence: URL value, then stored preference, then default.
- * Startup and history restore both read it; history restore keeps the Layers and Settings choices the view has.
- */
+/** Resolve startup display settings. History restore keeps the current Layers and Settings choices. */
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);

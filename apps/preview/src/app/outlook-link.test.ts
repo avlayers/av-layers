@@ -35,7 +35,7 @@ import { createPointWiring } from './point-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 
-/** GFS with its outlook: 40 map frames (Fri 30 Oct 00Z + 72 h) and 32 tail frames to +168 h. */
+/** Earlier GFS run with its outlook: 40 map frames (Fri 30 Oct 00Z + 72 h) and 32 tail frames to +168 h. */
 const gfs = outlookPointBuild();
 /** ICON-EU in Zurich: the same 72 h as map frames only, so its last covered afternoon is Sunday 1 Nov. */
 const iconEu: PinnedBuild = { ...gfs, manifest: { ...gfs.manifest, model: 'icon-eu', buildId: `${gfs.manifest.buildId.slice(0, -1)}e`, frames: gfs.manifest.frames.slice(0, 40), mapFrameCount: undefined } };

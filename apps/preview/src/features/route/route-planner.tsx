@@ -340,7 +340,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         ]);
         heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
       }
-      const out = (await module).waypoints(p, heights, heights.every(Number.isFinite) ? undefined : { launch: host.launch });
+      const out = (await module).waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
       if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
       return out;
     }
@@ -736,6 +736,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, launch: deps.launch, hint: deps.hint,
+      launchName: at => ctx.live.sites?.launchAt(at)?.name,
       zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
       zoneReady: ctx.live.camera?.zoneReady,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),

@@ -84,6 +84,7 @@
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
   .point-place-input { flex: 1 1 80px; min-width: 0; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
   .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75em; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-elev[data-ground] { display: flex; flex-wrap: wrap; column-gap: 0.25em; }
   /* Above the body, so the pads of the lift top and Windgram below never take these buttons' own boxes. */
   .point-head-tools { position: relative; z-index: 1; display: flex; flex: none; gap: 14px; }
   .point-more { position: relative; }

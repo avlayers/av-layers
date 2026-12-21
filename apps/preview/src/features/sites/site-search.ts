@@ -1,5 +1,5 @@
 import { formatAltitude, formatNumber, type GeoPoint, type UnitSystem } from '@av/client';
-import { compassPoint } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
 import { spotKey } from './saved-places';
 import type { Site } from './site-catalog';
 import { distanceM } from '../map/mercator';
@@ -15,11 +15,26 @@ export interface SiteHit extends Site {
   readonly place?: true;
 }
 
-/** The map's launch marks for the search box: the hour they are for ("Sun 14:00") and each launch's green mark or plain. */
-export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit; hazard?(site: GeoPoint): LaunchHazard | null }
+export interface SearchWind { readonly mps: number | null; readonly fromDeg: number | null; readonly gustMps: number | null }
+
+/** Map marks and surface wind at one displayed hour ("Sun 14:00"). */
+export interface SearchMarks {
+  readonly hour: string;
+  mark(site: GeoPoint): LaunchFit;
+  hazard?(site: GeoPoint): LaunchHazard | null;
+  wind?(site: GeoPoint): SearchWind | null;
+  readonly gustWindowH?: number | null;
+}
+
+export function formatSurfaceWind(wind: SearchWind | null, units: UnitSystem): string {
+  if (!wind) return '–';
+  const speed = wind.mps === null ? null : displayedWindSpeed(wind.mps, units);
+  const gust = wind.gustMps === null ? null : displayedGustSpeed(wind.gustMps, units);
+  return `${speed && wind.fromDeg !== null ? compassPoint(wind.fromDeg) + ' ' : ''}${speed ?? '–'} G${gust ?? '–'}`;
+}
 
 /** A titled run of results in the search box. */
-export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }
+export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[]; readonly favourites?: boolean }
 
 const RAD = Math.PI / 180;
 /** Rows one search shows; with a town's launches listed too, the name matches take `TOWN_ROWS` of two more. */
@@ -46,7 +61,7 @@ export function siteHit(site: Site, near: GeoPoint): SiteHit {
 const validPoint = (lat: number, lon: number): GeoPoint | null =>
   Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 
-/** Parses decimal, cardinal N/S/E/W, DMS, `geo:`, or map URLs (Google, Apple, OSM, Windy, Windmark), or null. */
+/** Parses decimal, cardinal N/S/E/W, DMS, `geo:`, or map URLs (Google, Apple, OSM, Windy, AV Layers), or null. */
 export function parsePoint(query: string): GeoPoint | null {
   const s = query.trim();
   if (!s) return null;
@@ -210,7 +225,7 @@ export function directorySites(sites: readonly Site[], places: readonly Site[], 
  * Results for a typed `query`, measured from `near`, in the order shown, each launch once:
  * - launches whose name (or English name) holds every word at the start of a name word, those `inView` first and
  *   whole-word matches before longer words;
- * - for a town's whole name or four letters of it, the launches around that town, measured from it;
+ * - towns matching a full name or a prefix of at least four letters, then nearby launches by distance from each town;
  * - launches whose region or country, with the name, holds every word, nearest first;
  * - launches holding a word mid-name, nearest first;
  * - when nothing matched, names one letter off a long typed word.

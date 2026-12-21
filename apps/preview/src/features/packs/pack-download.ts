@@ -581,12 +581,6 @@ const announce = (): void => { if (typeof BroadcastChannel === 'function') { con
 /** The pack was deleted, or its area changed, while it downloaded. */
 class PackChangedError extends Error { override name = 'PackChangedError'; }
 
-/**
- * Brings the pack `id` up to date: downloads the current run of each of its models that it does
- * not hold, beside the runs it holds; marks each held once complete; then stores the launches'
- * forecasts and the basemap files. A first download, a resumed one and a refresh are the same call.
- * Chunks already stored are kept, so an interrupted call costs only the requests in flight.
- */
 async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
@@ -720,7 +714,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
         });
         announce();
       }
-      // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
+      // Keep the last held run when the catalog lists a model as unavailable.
       const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
       const markRetained = (build: PackBuild): PackBuild => {
         if (takes(build)) {
@@ -769,10 +763,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
 }
 
 /**
- * Brings the pack `id` up to date: downloads the current run of each of its models that it does
- * not hold, beside the runs it holds; marks each held once complete; then stores the launches'
- * forecasts and the basemap files. A first download, a resumed one and a refresh are the same call.
- * Chunks already stored are kept, so an interrupted call costs only the requests in flight.
+ * Downloads or refreshes an area, reusing stored chunks. Basemap files load alongside forecasts.
+ * A replacement missing required chunks, route blocks or point forecasts keeps a complete fallback in service.
  */
 export function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
   return syncPackWith(deps, id, signal, onProgress, routePackUrls);

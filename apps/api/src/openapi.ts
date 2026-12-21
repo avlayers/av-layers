@@ -40,5 +40,5 @@ export function openApiDocument() {
     };
   };
   const paths = Object.fromEntries(Object.values(ROUTES).map(route => [route.path.replace(/:(\w+)/g, '{$1}'), { get: operation(route) }]));
-  return { openapi: '3.1.0', info: { title: 'Aviation Forecast Layers API', version: '1.0.0' }, paths, components: { schemas } };
+  return { openapi: '3.1.0', info: { title: 'AV Layers API', version: '1.0.0' }, paths, components: { schemas } };
 }

@@ -38,8 +38,11 @@ Browser clients consume these contracts through
   positive-weight native donor weights.
 - [sparse-coverage.ts](src/sparse-coverage.ts) & [coverage.ts](src/coverage.ts):
   block masks, packed offsets, and halo validation.
-- [wind-data.ts](src/wind-data.ts) & [route-pack.ts](src/route-pack.ts): binary
-  map-data and route-pack contracts.
+- [sample-reduction.ts](src/sample-reduction.ts): interpolation, nearest-cell
+  selection and sample flags.
+- [wind-data.ts](src/wind-data.ts), [wind-series.ts](src/wind-series.ts) and
+  [route-pack.ts](src/route-pack.ts): binary map data, multi-hour downloads
+  and route packs.
 
 ## Configuration
 

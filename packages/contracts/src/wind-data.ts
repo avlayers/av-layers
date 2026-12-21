@@ -70,7 +70,7 @@ export const STAR_HAZARD_SHIFT = 2;
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_DRY_LIGHTNING` (1) dry lightning
  * (model lightning with CAPE nearby, rain below `rainMmPerHour`, RRFS), `PRECIP_STORM` (2) a thunderstorm (rain with CAPE
  * nearby, `STORM_BOLT_PARAMETERS`), `PRECIP_LIGHTNING` (3) a thunderstorm with model lightning nearby (RRFS).
- * Map-data only: sample packs never carry it.
+ * Point samples publish the level separately as `storm-level`.
  */
 export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_DRY_LIGHTNING = 1, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
 /**
@@ -106,8 +106,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'bl-w': { scale: 1000, offset: 32768, aggregate: 'max' },
   // 0.05 stars, exact steps of the stored rating.
   'star-rating': { scale: 20, offset: 0, aggregate: 'stars' },
-  // 0.01 m/s, 0 … 655.35 m/s: the published gust, before any interval maximum's excess comes off; a negative gust is unavailable here
-  // (launch marks then wait for /samples). Launch marks read it; nothing draws it.
+  // Launch marks and Ridge read the raw gust before any interval-maximum adjustment. Negative gusts are unavailable.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
   'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' },
@@ -121,13 +120,13 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
 export const OVERVIEW_TERRAIN_FIELD = 'overview-terrain-m' as const;
 export const OVERVIEW_TERRAIN_ENCODING: FieldEncoding = { scale: 1, offset: LIFT_VALUE_OFFSET, aggregate: 'mean' };
 
-/** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
+/** Byte offsets inside one interleaved 10-byte fine cell (little-endian, byte 9 reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
 /** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
 export const FINE_CELL_OUTPUT = 16;
 export const WIND_FINE_TILE_SIZE = 64;
 
-/** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
+/** True when a descriptor's fine and lift chunks are stored as byte planes. */
 export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
 
 /**

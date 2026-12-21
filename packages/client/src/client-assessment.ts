@@ -23,7 +23,6 @@ export type MissingCheck = 'gust' | 'rain' | 'cape' | 'storm' | 'reason' | 'wind
 type Reading<T> = { readonly state: 'unread' } | { readonly state: 'missing' } | ({ readonly state: 'value' } & T);
 /** The cell's storm level: none on a build without the layer, unknown where the build could not decide. */
 type StormLevel = { readonly kind: 'absent' } | { readonly kind: 'unknown' } | { readonly kind: 'level'; readonly level: 0 | 1 | 2 | 3 };
-/** Where the star cell was read: the nearest native cell (`/samples`), a fine pack's resampled cell, or a route pack's native donor. */
 
 export interface HourAssessment {
   readonly status: 'valid' | 'hazard' | 'unavailable';

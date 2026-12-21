@@ -1,29 +1,69 @@
 # AV Layers
 
-Forecast maps, point samples, and atmospheric profiles for the
-[configured models](docs/reference.md#configured-models), with their coverage. A
-batch pipeline builds immutable forecast files in R2; a Cloudflare Worker serves
-them to the web app ([Windmark](https://www.windmark.app)) and API clients.
-
-Whole-domain terrain columns derive MSL and AGL lift
-([science](docs/science.md#terrain-columns)). Live deployments and runs are
-listed in [operations](docs/operations.md#deployments).
+Free soaring forecasts for paraglider and hang glider pilots. Open the
+[map](https://www.windmark.app/) or [find a launch](https://www.windmark.app/launches)
+on phone or desktop. No account required.
 
 ## For pilots
 
-Open [www.windmark.app](https://www.windmark.app) (the hosted AV Layers app) on
-phone or desktop; add it to the home screen to keep offline areas. Report
-forecast misses with the
-[forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
-and defects with the
-[bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
-(also linked from **About** in the app's Settings).
+| [Explore the map](https://www.windmark.app/?lat=-44.7&lon=169.2&z=9.5) | [Check a launch](https://www.windmark.app/?lat=-44.7155&lon=169.2180&z=9.5&site=-44.62020,169.21800) |
+|---|---|
+| ![Dry top and surface wind around Wānaka with the Clock below](docs/img/map.webp) | ![Mt Maude launch card showing wind, gust, lift and a Windgram button](docs/img/launch.webp) |
 
-The app sets no cookies. Cloudflare Web Analytics counts page views, referrers,
-countries, browsers and load times without cookies or fingerprinting. The browser
-stores your last view and recent launches. **Clear location data** in About
-erases them. Point forecasts send coordinates to the forecast API. Links to
-uncatalogued launches include coordinates and open without visit analytics.
+Wānaka and Mt Maude, New Zealand, 22 Dec 2026 at 14:00 local. Map ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+OpenMapTiles and OpenFreeMap. Terrain from [Mapterhorn](https://mapterhorn.com/attribution).
+Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetMap. [Credits](THIRD_PARTY_NOTICES.txt).
+
+- **Pick a day.** Search for a launch, town or coordinates. Tap a day on
+  the Clock, then drag the hours under the needle. Tap **Now** to return.
+- **Check the hour.** Tap a launch or any point for wind, gusts, climb and
+  hazards. Open **Windgram** for the day or **⋯ → Models** to compare forecasts.
+  The model button shows the run and its age.
+- **Read the map.** Tap the selected Field for its key. **Layers** holds
+  airspace and more Fields. Change wind height on the right. **Settings**
+  holds units and **Help**. Open Help for the glossary.
+- **Take a route along.** Open the route planner, add turnpoints and set
+  speed and start time. Use **Download or share** for the link or task file.
+  A shared map link can include the selected point. Saved units take
+  precedence on the receiving device.
+
+### Before losing signal
+
+On iPhone, add the app to the Home Screen and open it there first.
+Open **Settings → Offline areas**, frame the area and tap **Download**.
+Wait for the check mark. Open the list to see the age of each download
+and retry interrupted transfers. **Retained** means the app kept an older
+run when a model was unavailable.
+
+A star saves the place. Downloads for recent saved launches and routes
+with **Offline** on can still be waiting. Automatic downloads default to
+detected Wi-Fi. If the list shows **Manual**, start the transfer there.
+
+Set the hour and expand the area in the list. For each Windgram, look for
+**Ready** beside the model. Use **Add point** for a missing location inside
+the area. The Ridge map and Wave cross-sections need a connection.
+
+### Reports and privacy
+
+**Settings → About** opens a [forecast report](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
+with the place, time and model, or a [bug report](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
+without map coordinates. Check the link before posting publicly.
+You can also email [contact@windmark.app](mailto:contact@windmark.app).
+
+Point forecasts send coordinates to the forecast API. The app uses
+Cloudflare Web Analytics and sets no cookies. Links to uncatalogued launch
+pages include coordinates and open without visit analytics.
+
+**Clear location data** in About removes the saved location fix, last map
+view and recent launches from this browser. Saved places and offline areas stay.
+
+## For developers
+
+A batch pipeline writes immutable forecasts to R2. Cloudflare Pages hosts
+the [web app](apps/preview/README.md). Separate Workers serve the
+[forecast API](apps/api/README.md) and [MCP tools](apps/mcp/README.md). See [models and coverage](docs/reference.md#configured-models)
+and [live deployments](docs/operations.md#deployments).
 
 ## Quick start
 
@@ -38,13 +78,8 @@ setup and building a real forecast.
 
 ## Development checks
 
-Run `pnpm verify` before a pull request;
-[tests and builds](docs/development.md#tests-and-builds) lists what it runs and
-the browser smokes.
-
-## Project layout
-
-[Architecture](docs/architecture.md#workspace-map) owns the workspace map.
+Run `pnpm verify` before a pull request. See [tests and builds](docs/development.md#tests-and-builds)
+for the full list and browser checks.
 
 ## Documentation
 

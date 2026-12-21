@@ -7,9 +7,10 @@ recovery steps, see [runbook](runbook.md).
 
 ## Deployments
 
-Live applications: [Windmark](https://www.windmark.app/) (Pages origin:
-[windy-av-preview.pages.dev](https://windy-av-preview.pages.dev/)) and
-[API documentation](https://windy-av-api-production.jdorrance.workers.dev/docs).
+[AV Layers](https://www.windmark.app/) runs on
+[Cloudflare Pages](https://windy-av-preview.pages.dev/).
+Workers serve the [forecast API](https://windy-av-api-production.jdorrance.workers.dev/docs)
+and [MCP tools](../apps/mcp/README.md).
 The [Actions history](https://github.com/avlayers/av-layers/actions) records
 verification, deployments, forecasts, and terrain imports.
 
@@ -50,7 +51,7 @@ pnpm exec wrangler pages project create windy-av-preview-staging --production-br
 ## Forecast archive
 
 [`apps/archive`](../apps/archive/README.md) writes immutable ledgers, rosters,
-point/profile extracts, and regional WRF grid archives to `windy-av-archive` and
+point extracts and regional WRF grids to `windy-av-archive` and
 `windy-av-archive-staging` (`r2.dev` disabled; schemas in
 [data](data.md#historical-archive-format-windy-av-archive)). Configure
 `R2_ARCHIVE_ACCESS_KEY_ID` and `R2_ARCHIVE_SECRET_ACCESS_KEY` (Read Only on live
@@ -66,6 +67,8 @@ activation or an unconfirmed outcome. Manual dispatch accepts either environment
 Each cycle drains activation segments and confirmation receipts, persists
 coordinate and attribution rosters, then archives recoverable builds within
 a 35-minute soft budget. Rolled-off builds go first, then earliest expiry.
+For native profiles, dispatch manually with `-f extract-profiles=true`.
+Check the uploaded `summary.json` for deferred or permanently lost builds.
 
 Scheduled runs compact through yesterday when the archive step starts during
 UTC hour `06` or `18`. Each model retries an unfinished check for late rows
@@ -93,12 +96,12 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
   cycles skip unless `-f allow-same-cycle=true`; pass
   `-f retain-full-artifacts=true` to keep full artifacts.
 - **Revision**: the plan job waits up to 20 min while a Deploy run on `main`
-  is in flight, then plan, shards and publish check out the commit the
-  environment's `/healthz` `deploymentId` names, when it is on `main` and its
-  `forecast.yml` and `forecast-model.yml` match the dispatched commit; otherwise
-  they run the dispatched commit with a warning once its own push Deploy run
-  has passed, and fail before that. `-f ref=SHA` pins a commit on
-  `main` without waiting and fails if its forecast YAML differs. The plan job's
+  is in flight. Plan, shards and publish use the commit named by the
+  environment's `/healthz` `deploymentId`. A missing SHA or one outside `main`
+  fails planning. If `forecast.yml` or `forecast-model.yml` differs, the plan
+  falls back to the dispatched commit only after its own push Deploy passes.
+  `-f ref=SHA` pins a commit on `main` without waiting and fails if its
+  forecast YAML differs. The plan job's
   summary shows the revision and its source (`healthz`, `input`, `head`). Model
   selection runs at the dispatched commit, so a newly added model fails to plan
   until its deploy serves. A forecast fix runs once its deploy is green, or
@@ -116,8 +119,9 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
     bootstrap artifact.
   - **Shards** (`forecast-shard`, parallel): builds frame groups within the
     4 GiB working-set / 8 GiB RSS budget
-    ([capacity.ts](../apps/batch/src/capacity.ts)). GFS schedules 40 map shards
-    first, then 8 outlook shards.
+    ([capacity.ts](../apps/batch/src/capacity.ts)).
+    The [GFS plan](../apps/batch/src/whole-domain/capacity.test.ts)
+    lists 72 hourly map shards ahead of 8 outlook shards, up to 40 in parallel.
   - **Publish** (`forecast` / `build-publish`): merges 24-frame scalar groups
     ([serving-groups.ts](../apps/batch/src/serving-groups.ts)), validates
     receipts and freshness ([publication.ts](../apps/batch/src/publication.ts)),
@@ -161,9 +165,10 @@ and `legacyLiftDelivery` compatibility until expiring raster builds age out
 (`pnpm release:matrix`, [#478](https://github.com/avlayers/av-layers/issues/478)).
 Devices without WebGL2 shader support fall back to
 [cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts) (3
-consecutive failures show `Map can't draw on this device`). Worker logs emit
-`lift-raster-fallback` once per page (`scope: device` or `cpu`, 10% production
-sampling).
+consecutive failures show `Map can't draw on this device` on numeric-only
+builds). Worker logs record `lift-raster-fallback` reports by
+[scope](../apps/preview/src/app/lift-router.ts) (`device`, `cpu`, `frame` or
+`build`, 10% production sampling).
 
 ## Resume a build
 
@@ -177,7 +182,8 @@ descriptor), verifies remote receipts, and commits the pointer within the
 original deadline (or completes serving/maintenance checks if already
 committed).
 
-If publication stopped on a
+Resume runs on `main`. If the [producer recipe](../apps/batch/README.md#parallel-builds)
+changed, dispatch a fresh build. For a matching recipe, if publication stopped on a
 [`readerDigest`](../packages/contracts/src/reader-digest.ts) mismatch (which
 covers product config, planned grids, and descriptors, excluding manifest and
 artifact schemas), deploy the API from `main` first, then resume. Staging
@@ -198,26 +204,24 @@ fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 
 Deploy sequence ([operations.ts](../scripts/operations.ts)):
 
-1. Runs CI, builds preview and API, verifies production has one active Worker
-   version answering `/v1/catalog`, and runs Chromium checks of the candidate
-   shell against the previous API.
-2. Deploys the Worker, waits for catalog/deployment ID propagation (~2 min), and
-   probes every available model's latest build, retained list, point,
-   provenance, map-data, and front-cache hits (models without a servable build
-   or format mismatches warn; SHA-256 or `buildId` mismatches fail). On probe
-   failure, retries once after 30 s, then runs `wrangler rollback` (skipped on a
-   new environment).
+1. Runs CI and builds the candidate shell. For an existing production API,
+   checks the shell against the previous API in Chromium and requires one
+   active Worker version answering `/v1/catalog`.
+2. Deploys the Worker and waits for `/healthz` and the catalog to agree on
+   deployment ID. [Probes](../scripts/smoke-api.ts) check each available
+   model's latest build, retained list, point, provenance, map data and any
+   legacy tile cache. A missing catalog entry, loss of an available unexpired
+   model, digest error or build ID mismatch fails the check. Previously
+   unavailable builds and unsupported map formats warn. After a failed check,
+   retries once after 30 s, then rolls back if a previous version is known.
 3. Runs Chromium checks of the live shell against the new API (map + launch
    forecast).
 4. Promotes Pages and verifies deployment ID, revision, security headers, and
    immutable assets. On Pages promotion failure, restores and verifies Pages
    before rolling back the Worker; if Pages recovery is ambiguous or fails,
    leaves the compatible Worker in place.
-5. Deploys the [MCP Worker](../apps/mcp/README.md#deploy) and checks its
-   health, tool list and one forecast call (each of two checks stops within 4
-   minutes); a failed deploy
-   or check rolls it back (a first deploy has nothing to roll back to) and
-   warns, and the release stays green.
+5. Deploys and probes the [MCP Worker](../apps/mcp/README.md#deploy).
+   MCP failures warn and leave the release green.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next production
@@ -227,15 +231,16 @@ does the same with `fix(airspace): deploy serving stale airspace`, and a failed
 MCP deploy with `fix(api-ops): MCP deploy failing`, which closes only on a run
 that deployed and checked the MCP Worker.
 
-Manual early withdrawal of a build also requires purging its tile path from
-[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
+For early withdrawal, purge the build's [front-cached paths](serving-budgets.md#api-caches-and-concurrency)
+from [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
 
 ## Roll back or clean up
 
 - **Rollback**: points a model back to an unexpired retained build with >= 10
   minutes of map hours remaining (`rollback-<env>-<model>` lock; R2 ETag CAS).
-  `/v1/catalog` and `latest` report displaced IDs in `rolledBackFrom` so open
-  tabs offer **Update** after the 15 s pointer cache. The optional `activation`
+  `/v1/catalog` and `latest` report displaced IDs in `rolledBackFrom`. Open
+  tabs learn of rollbacks on the next refresh after the 15 s pointer cache
+  expires. The optional `activation`
   pair orders rollbacks by model pointer epoch, then sequence. A later rollback
   can restore a displaced run. Check `maintenance.json`
   (`rollbackOutcome`, `servingOutcome`).
@@ -295,16 +300,17 @@ Monday (and on build changes) into a draft release `airspace-<date>-<run>`
 (auto-published starting 2027-01-13; `OPENAIP_API_KEY` checks per-country
 counts; rerun with `accept-shrink` after reviewing a shrink-guard stop).
 
-Publishing a release triggers [deploy.yml](../.github/workflows/deploy.yml),
-which verifies SHA-256 and tile counts against `manifest-v<format>.json`
-([airspace-release.ts](../scripts/airspace-release.ts)), serves the two newest
-releases matching `TILE_FORMAT` at `/airspace/<tag>/`, and builds with
-`VITE_AIRSPACE=<newest>`. A release without its manifest, or one that fails
-download or verification, is skipped with a warning and the next older release
-serves instead; deploy fails only when no release in `TILE_FORMAT` passes.
-Airspace is stale when the served release is not the newest in `TILE_FORMAT`
-or is older than 21 days; a deploy serving it opens an issue. Publish a release
-built in the new `TILE_FORMAT` before deploying a format bump. See
+Publishing a production release triggers [deploy.yml](../.github/workflows/deploy.yml).
+[airspace-release.ts](../scripts/airspace-release.ts) checks SHA-256 and tile
+counts against `manifest-v<format>.json`. The primary release must match
+`TILE_FORMAT` (v2) and contain both TMZ and RMZ equipment codes. Deploy sets
+`VITE_AIRSPACE` to the newest passing tag and serves it at `/airspace/<tag>/`.
+A second verified release for open tabs may use v1.
+
+Deploy warns on a skipped release and fails if no primary qualifies.
+Serving an older tag than the newest in `TILE_FORMAT` or one over 21 days old
+opens an issue in production. Publish a release built in the new
+`TILE_FORMAT` before deploying a format bump. See
 [airspace README](../apps/preview/src/features/airspace/README.md).
 
 ## Check a failure

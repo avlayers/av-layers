@@ -66,38 +66,41 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
 
 ## Add a scalar calculation
 
-1. Add the layer, descriptor, and palette to `LAYER_REGISTRY` in
+1. Add the ID to `LAYER_IDS` and its surface and descriptor to `LAYER_REGISTRY` in
    [layers.ts](../packages/contracts/src/layers.ts).
 2. Declare required inputs and parameters in
    [methods.ts](../packages/contracts/src/methods.ts) (and
    [inputs.ts](../packages/forecast/src/inputs.ts) if new inputs are needed).
-3. Implement math in the domain package, map statuses in
-   [science.ts](../packages/forecast/src/science.ts), and wire it in
-   [frame.ts](../packages/forecast/src/frame.ts).
-4. Enable the layer in `models.json`, check
+3. Implement the calculation in its domain package. Wire native channels
+   through [native-fields.ts](../packages/forecast/src/native-fields.ts) and
+   source bindings through [direct-scalars.ts](../packages/forecast/src/direct-scalars.ts).
+   [frame.ts](../packages/forecast/src/frame.ts) owns dense lift and rain.
+4. For a numeric map field, define its encoding and aggregation in
+   [wind-data.ts](../packages/contracts/src/wind-data.ts). Register its display
+   in the [preview](../apps/preview/src/layers/registry.ts).
+5. Enable the layer in `models.json`, check
    [capacity](../apps/batch/src/capacity.ts) and
    [serving budgets](serving-budgets.md), then run `pnpm docs:generate` and
    `pnpm verify`.
 
-Direct weather scalars publish a `definition` from
-[field-definitions.ts](../packages/contracts/src/field-definitions.ts) and pass
-`acceptDirectScalar`.
+Precipitation, CAPE and cloud cover publish a per-model `definition` from
+[field-definitions.ts](../packages/contracts/src/field-definitions.ts).
+[scalar-policy.ts](../packages/contracts/src/scalar-policy.ts) validates
+direct surface fields.
 
 ## Change an on-disk format or descriptor
 
-Retained builds expire after `RETENTION_DAYS = 2`
-([format.ts](../packages/contracts/src/format.ts)); offline packs can retain a
-build longer (`pnpm release:matrix`). Incompatible schema, binary layout, or
-descriptor changes follow a two-step cutover:
+Offline packs can outlive [build retention](../packages/contracts/src/format.ts).
+For an incompatible schema, binary layout or descriptor change:
 
 1. **Dual-read + new-write**: bump the version/format literal, support reading
    `N` and `N - 1`, and emit `N` from the batch builder.
-2. **Retire `N - 1`**: once `pnpm release:matrix` confirms no retained build or
-   offline pack window needs `N - 1`, delete the `N - 1` schema branch, reader
-   fallback, and fixtures in one change.
+2. **Retire `N - 1`**: follow the [retirement checks](operations.md#retire-compatibility-code)
+   and remove the old schema branch, reader fallback and fixtures together.
 
 Keep at most two versions (`N` and `N - 1`) during a cutover and one canonical
-version (`N`) in steady state.
+version (`N`) in steady state. Check older readers before the next cutover.
+[Map data](data.md#numeric-wind-map-data) still accepts three frame versions.
 
 ## Add a grid or neighboring-cell calculation
 

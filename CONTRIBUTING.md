@@ -17,10 +17,14 @@ Follow [development setup](docs/development.md#setup).
 
 ## Issues
 
-Engineering issues follow the [issue convention](docs/issues.md).
+Use the [issue forms](https://github.com/avlayers/av-layers/issues/new/choose)
+for bugs, forecast reports or engineering work. Follow the [issue convention](docs/issues.md)
+for triage and claims. Report vulnerabilities [privately](SECURITY.md).
 
 ## Before you open a pull request
 
+- Record intent, review depth, lenses and findings in the
+  [PR template](.github/pull_request_template.md). Follow the [review stages](docs/review.md#stages).
 - Run `pnpm verify` ([what it runs](docs/development.md#tests-and-builds)).
 - Keep one concern per pull request and write a title that says what changed.
 - Say whether the change alters forecast values and, if so, which method version

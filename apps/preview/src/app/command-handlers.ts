@@ -418,11 +418,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Near this view leaves out launches listed above, so its slots show new ones.
       const listed = [...saved, ...recent];
       const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSavedSpot(other, site)));
-      return [{ title: 'Favourites', hits: saved }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
+      return [{ title: 'Favourites', hits: saved, favourites: true }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
     },
     searchMarks() {
       const marks = live.sitesLayer?.marksFor();
-      return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark, hazard: marks.hazard } : null;
+      return marks && Number.isFinite(marks.validMs) ? { ...marks, hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true) } : null;
     },
     locateForSearch(answer) {
       const controller = navigator.geolocation ? live.locationController : null;

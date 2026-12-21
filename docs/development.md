@@ -5,14 +5,15 @@ troubleshooting. Run all commands from the repository root.
 
 ## Setup
 
-Use the pnpm version pinned in [package.json](../package.json):
+Use the Node and pnpm versions in [package.json](../package.json).
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
-pnpm downloads the pinned Node runtime locally. With a warm store, use
-`pnpm install --offline`.
+pnpm downloads the pinned Node runtime for scripts. With a warm store, use
+`pnpm install --offline`. Browser checks use Chromium or Chrome. Install
+Chromium with `pnpm exec playwright install chromium` if needed.
 
 ## Start the sample-data map
 
@@ -25,8 +26,8 @@ Generates a synthetic forecast under `output/offline-fixture`, seeds local R2 in
 Swagger UI at `/docs`) and MapLibre preview. On frame 1 at `(40, -100)`,
 `precip-rate` is `2.75 mm/h`.
 
-Flags: `--generate-only` writes fixture files and exits; `--seed-only` seeds
-`.wrangler/fixture-state` and exits.
+`--generate-only` stops after writing the fixture. `--seed-only` also seeds
+Wrangler. Pass `--reseed` to replace a previously seeded build.
 
 ## Build a real forecast
 
@@ -102,18 +103,22 @@ pnpm verify
   http://127.0.0.1:5173` targets a running server).
 - `pnpm smoke:lift-map`: browser check verifying GPU/CPU lift-map colouring.
 - `pnpm smoke:packs`: builds preview against the fixture and verifies offline
-  packs, offline rendering, warm-reload parity, and `/sw-off.json` kill switch.
+  packs, offline rendering, worker updates and the `/sw-off.json` kill switch.
+  It reports warm reload times.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
   offline shows as unavailable, then loads once the browser is back online.
   CI adds `--wind` to reuse the browser and fixture across both checks.
-- `pnpm pack:size --bbox west,south,east,north`: measures production pack size
-  per model.
+- `pnpm pack:size --bbox west,south,east,north`: samples production map data
+  and estimates full-run bytes per model. See [pack sizes](preview-performance.md#offline-packs).
 - `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
   generates a Windgram example SVG.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
   `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
-  unit and integration tests in one worker pool alongside the static checks and builds.
+  unit and integration tests in one Vitest invocation alongside the static checks and builds.
+- [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
+  the scrub benchmark, airspace release checks and Python tests for masks,
+  terrain and Ridge in addition to `pnpm verify:ci`.
 
 Write tests so markup, styling, and copy can change without test edits:
 
@@ -127,11 +132,13 @@ Write tests so markup, styling, and copy can change without test edits:
 
 For structural changes, compare against a checkout of `main`:
 
-- `pnpm api-golden --baseline ../main`: checks every API route.
+- `pnpm api-golden --baseline ../main` compares status, body and cache headers
+  for the [fixture requests](../scripts/api-golden.ts).
 - `pnpm visual-check --baseline ../main --out output/visual`: compares map
   screenshots across all themes.
-- `pnpm preview:screens`: compares preview chrome states against `origin/main`
-  pixel for pixel.
+- `pnpm preview:screens` compares controls and sheets at desktop and phone
+  sizes against the merge base of `HEAD` and `origin/main`. Both visual checks have a known
+  [readiness timeout](https://github.com/avlayers/av-layers/issues/1385).
 
 After editing API schemas, product configs, or CLI flags, regenerate reference
 docs:

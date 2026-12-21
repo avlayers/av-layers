@@ -23,7 +23,7 @@ patched `minimatch` override.
   HTML shells, manifest, icons, and each reachable hashed asset once.
 - Shell and hashed assets serve precache-first (falling back to network on a
   miss) so each worker serves `index.html` matched to its hashed chunks.
-- Every visitor registers the worker after the first forecast
+- The app checks registration after the first forecast
   ([worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)),
   and a pack download registers it at once. A browser tab without a pack skips
   a first install unless the browser reports a Wi-Fi link without Save-Data or
@@ -41,8 +41,8 @@ patched `minimatch` override.
   can keep the old worker alive. Another visible window releases the hold
   immediately. The opening deadline releases it if no reply arrives. A late
   takeover leaves the visible map in place until the next show.
-- Without a pack, offline opens show the shell with an empty map: `catalog` and
-  `latest` fall back only to pack storage.
+- With a worker installed and no pack, offline opens show an empty map.
+  Only pack storage supplies offline `catalog` and `latest` responses.
 
 ### Routing, timeouts, and held runs
 
@@ -56,8 +56,9 @@ patched `minimatch` override.
   network error triggers a 30 s cooldown for that host. A 429 uses `Retry-After`
   or defaults to 30 s. A 5xx falls back for that request. Missing run data
   goes to the network.
-- **Run selection**: each model serves the newest run held by all packs of that
-  model (or the run most packs hold), keeping that run beside each pack's newest.
+- **Run selection.** [The pack store](../../apps/preview/src/features/packs/pack-store.ts)
+  excludes expired and blocked runs. It prefers a complete run, then the one
+  held by the most packs, then the latest cycle and correction.
 - **404 & launch pages**: `/404.html` makes Cloudflare Pages return 404 for
   missing files so precache installs fail cleanly during deploys. Launch
   directory and detail navigations try network first and fall back to precached
@@ -80,8 +81,8 @@ patched `minimatch` override.
 - `vite` dev runs without the worker or download button; `pnpm smoke:packs`
   exercises registration, offline drawing, and `/sw-off.json` in Chromium.
 - Code guards APIs missing before iOS 17 (`navigator.storage.estimate`, wake
-  lock, compression streams). Safari clears non-home-screen site storage after
-  7 days of inactivity.
+  lock, compression streams). The Home Screen app has its own storage.
+  [Download there](../../README.md#before-losing-signal) on iOS.
 
 ## Revisit when
 

@@ -37,8 +37,11 @@ pnpm terrain inspect --catalog-ref output/terrain-catalog-ref.json \
 catalog. Its cache hash binds source data, fine grid, coverage, and preparation
 method (rekeying published arrays when only tile metadata changes).
 [prepare.ts](../whole-domain/prepare.ts) stages cached values in sparse coverage
-offset order inside the frozen plan; shards verify digests before weather
-acquisition. Local forecast builds prepare missing caches on first use.
+offset order. [reference.ts](reference.ts) caches the
+[star rating](../../../../docs/science.md#base-quality-and-relief) ridge and floor
+heights on the native grid. Outlook shards can load this reference alone.
+Shards verify digests before weather acquisition. Local builds prepare missing
+caches on first use.
 
 Prepare a model locally and upload its arrays to R2 (run from a branch before
 merging a coverage change):

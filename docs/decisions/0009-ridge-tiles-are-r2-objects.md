@@ -1,4 +1,4 @@
-# 0009. Ridge response tiles are one R2 object per z10 tile
+# 0009. Store each Ridge response tile as one R2 object
 
 **Status:** accepted, 2026-12-18
 
@@ -25,8 +25,8 @@ binary archive would need a second reader.
 - [ridge.ts](../../apps/api/src/ridge.ts) serves the manifest and tiles as plain
   R2 GETs, cached as immutable for a day; the build id in the path is the
   cache key.
-- The preview will pin one build per deployment; Ridge stays hidden until a
-  build is pinned.
+- The [preview](../../apps/preview/src/features/ridge/ridge-release.ts) pins
+  the z10 build and adds a z11 detail build on the production API.
 
 ## Close-up response
 
@@ -36,7 +36,7 @@ through rollback. The z10 release supplies the safety inputs for both scales.
 
 ## Consequences
 
-- A global build is about 181k PUTs (about $0.80 once) and $0.35/month of
+- A global z10 build is about 181k PUTs (about $0.80 once) and $0.35/month of
   storage. A Mapterhorn republish mid-run fails the shards; rerun from a new
   inventory. A failed shard reruns alone: tiles overwrite until the manifest,
   which is write-once.

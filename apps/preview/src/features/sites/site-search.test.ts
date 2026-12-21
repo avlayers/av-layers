@@ -154,7 +154,7 @@ describe('searchSites', () => {
     expect(parsePoint('https://www.windy.com/?45.814,6.247,12')).toEqual({ lat: 45.814, lon: 6.247 });
     expect(parsePoint('https://www.windy.com/45.814/6.247?45.814,6.247,12')).toEqual({ lat: 45.814, lon: 6.247 });
     expect(parsePoint('https://www.windy.com/45.814/6.247')).toEqual({ lat: 45.814, lon: 6.247 });
-    // Windmark (site= takes precedence over camera lat/lon; bare lat/lon and lat/lng)
+    // AV Layers gives site= precedence over the camera coordinates.
     expect(parsePoint('?lat=40.3&lon=44.7')).toEqual({ lat: 40.3, lon: 44.7 });
     expect(parsePoint('https://windmark.app/?lat=40.3&lng=44.7&z=11')).toEqual({ lat: 40.3, lon: 44.7 });
     expect(parsePoint('https://windmark.app/?lat=45.8&lon=6.2&z=11&site=45.85700,6.22200')).toEqual({ lat: 45.857, lon: 6.222 });

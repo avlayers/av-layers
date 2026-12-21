@@ -230,22 +230,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const climbAt = 'climbAt' in sample ? sample.climbAt : null;
     // A day with climb data but none above zero reads `–`, as the card and route do.
     const climb = element('span', sample.climbMps === null && climbAt ? '–' : formatClimbRate(sample.climbMps, units), 'model-compare-climb');
-    const hazard = isPeakHazard(sample);
     // Below the map's lowest drawn climb the table marks no strongest day either; only complete, non-hazard assessments win.
     if (sample.climbMps !== null && isCleanPeak(sample) && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
-    const hazardAssessment = 'dayHazard' in sample && sample.dayHazard ? sample.dayHazard.assessment : sample.assessment;
-    if (hazard && hazardAssessment) {
-      const items = hazardItems(hazardAssessment);
-      const words = items.map(item => item.word).join(' · ') || 'Hazard';
-      const badge = element('span', undefined, 'model-compare-hazard');
-      badge.dataset.hazard = '';
-      badge.setAttribute('role', 'img');
-      badge.setAttribute('aria-label', words);
-      badge.title = words;
-      const doc = host?.ownerDocument ?? document;
-      badge.append(...items.map(item => glyphElement(doc, item.glyph, { width: 12, height: 12, 'stroke-width': 2.2 })));
-      climb.append(' ', badge);
-    }
     const at = showTime && climbAt ? clock.format(new Date(climbAt)) : null;
     const lines = [
       sample.noLift ? 'no usable lift' : sample.liftTopMslM === null ? null : `${sample.cloudBase ? 'base' : 'top'} ${formatAltitude(sample.liftTopMslM, units)}`,
@@ -253,6 +239,27 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         .filter(Boolean).join(' · ')
     ].filter(Boolean) as string[];
     td.append(climb, ...lines.map(line => element('span', line, 'model-compare-sub')));
+    const dayHazard = 'dayHazard' in sample ? sample.dayHazard : null;
+    const addBadge = (hazardAssessment: NonNullable<ModelDayPeak['assessment']>, time?: string) => {
+      const items = hazardItems(hazardAssessment);
+      const words = (items.map(item => item.word).join(' · ') || 'Hazard') + (time ? ` · ${time}` : '');
+      const badge = element('span', undefined, 'model-compare-hazard');
+      badge.dataset.hazard = '';
+      badge.setAttribute('role', 'img');
+      badge.setAttribute('aria-label', words);
+      badge.title = words;
+      const doc = host?.ownerDocument ?? document;
+      badge.append(...items.map(item => glyphElement(doc, item.glyph, { width: 12, height: 12, 'stroke-width': 2.2 })));
+      if (time) {
+        badge.classList.add('model-compare-sub');
+        badge.append(' ', time);
+        td.append(badge);
+      } else climb.append(' ', badge);
+    };
+    const separate = dayHazard && (!climbAt || Date.parse(dayHazard.at) !== Date.parse(climbAt));
+    if (dayHazard && !separate) addBadge(dayHazard.assessment);
+    else if ((!dayHazard || climbAt) && sample.assessment && isPeakHazard({ assessment: sample.assessment })) addBadge(sample.assessment);
+    if (dayHazard && separate) addBadge(dayHazard.assessment, clock.format(new Date(dayHazard.at)));
     return td;
   };
 
@@ -386,7 +393,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const heightsWord = heights.size === 1 ? [...heights][0] : 'top/base';
     note.textContent = mode === 'hour'
       ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
-      : `Peak net · Daylight · BL mean wind · ${heightsWord} MSL`;
+      : `Daylight · Unflagged hours first · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, ...(summaryEl ? [summaryEl] : []), table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));

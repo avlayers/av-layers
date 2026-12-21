@@ -239,11 +239,12 @@
   position: absolute; z-index: 2; left: 0; top: 0; display: flex; gap: 2px; padding: 2px;
   border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-card);
 }
-.route-bubble button {
+.route-bubble :is(button, a) {
   display: grid; place-items: center; width: 44px; height: 40px; padding: 0;
   border: 0; border-radius: 8px; background: none; color: var(--av-text); cursor: pointer;
 }
-@media (hover: hover) { .route-bubble button:hover { background: var(--av-surface-hover); } }
+@media (hover: hover) { .route-bubble :is(button, a):hover { background: var(--av-surface-hover); } }
+.route-bubble a { display: flex; justify-content: center; width: auto; gap: 3px; padding: 0 6px; font: 700 0.8125rem/1 var(--av-font-sans); text-decoration: none; }
 .route-bubble [data-act="delete"] { color: var(--av-hazard); }
 /* Add mode's aim sits over the map above the stepped-down sheet; the map pans under it. */
 .route-aim {

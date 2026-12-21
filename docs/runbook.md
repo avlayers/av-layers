@@ -5,8 +5,9 @@ What to do when something breaks in production. Details live in
 
 ## The app is broken after a deploy
 
-Every push to `main` deploys the API and the app, and the deploy refuses an
-older commit. To go back:
+Check the [deploy summary](operations.md#deploy-the-api-and-clients) for the
+live Worker and Pages versions. If the failed release is still serving, roll
+back the affected components.
 
 1. Revert the bad commit on `main` (`git revert`, push, or a revert PR). That
    redeploys both.
@@ -28,15 +29,15 @@ older commit. To go back:
    again. Rolling back only one of the app and the API can leave them
    out of step, so prefer a revert.
 
-The service worker serves the cached app first, so a revert or rollback reaches
-a returning browser only after every tab of the app closes, or on a reload once
-the new version has downloaded. `sw-off.json` (below) reaches everyone sooner
-but deletes offline packs.
+The service worker serves the cached map shell first. Once the replacement
+downloads, reload with other app windows hidden or close all tabs and reopen.
+[Installed apps and pack holders](decisions/0006-service-worker.md#shell-precaching-and-registration)
+also adopt waiting updates at startup or while hidden.
 
 ## A deploy can't go green
 
-1. A flaky check: `gh run rerun RUN_ID --failed` on the deploy run reruns
-   `verify`, then the deploy.
+1. For a flaky check, `gh run rerun RUN_ID --failed` reruns failed jobs
+   and their dependants. For a failed deploy alone, it reuses successful CI.
 2. A check red for a reason the urgent fix doesn't touch: merge the fix with
    that check skipped (`it.skip` and an issue), so the deploy keeps its own
    probes and automatic rollback. Restore the check after.
@@ -46,30 +47,31 @@ but deletes offline packs.
 ## Offline packs or the service worker misbehave
 
 As a last resort, set `apps/preview/public/sw-off.json` to `{"off": true}` and
-push to `main`. Every device stops the worker, **deletes its offline packs**
-(a pilot in the field loses their saved forecasts) and stops storing new ones
-([decision 0006](decisions/0006-service-worker.md)). Set it back to
-`{"off": false}` once fixed.
+deploy it. On navigation, a worker that reads the switch **deletes its
+offline packs**, clears its caches and unregisters. Devices offline during
+the incident keep their packs until they reach the switch. The app checks
+before downloading ([decision 0006](decisions/0006-service-worker.md)).
+Redeploy with `{"off": false}` once fixed.
 
 ## A model is stale or missing
 
 1. Check the run: `gh run list --workflow forecast.yml --limit 10`, then
    `gh run view RUN_ID --log-failed` ([check a failure](operations.md#check-a-failure)).
-2. Rerun the cycle by hand, with the cycle in exactly this form
-   ([publish a forecast](operations.md#publish-a-forecast)):
-
-   ```sh
-   gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
-     -f cycle=2026-12-13T06:00:00Z
-   ```
-
-3. If the run's `failure.json` says `unconfirmed` (it can't tell whether the
+2. If the run's `failure.json` says `unconfirmed` (it can't tell whether the
    pointer moved), resume it with the same environment and model
    ([resume a build](operations.md#resume-a-build)):
 
    ```sh
    gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
      -f resume-run-id=RUN_ID
+   ```
+
+3. For a fresh dispatch, supply the affected UTC cycle or omit `cycle` to
+   [discover the latest](operations.md#publish-a-forecast).
+
+   ```sh
+   gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
+     -f cycle=2026-12-13T06:00:00Z
    ```
 
 4. A WRF model (`av-wrf`, `wrf-va-1km`, `wrf-nz-alps-1p5km`) arrives from
@@ -89,10 +91,9 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
      -f cycle=2026-12-18T00:00:00Z
    ```
 
-5. If av-clock is down, dispatch each model this way until it is back. A build
-   expires two days after it was made, and a model's map hours can run out
-   sooner (about a day for a 24-hour model), so a stopped clock shows within a
-   day.
+5. If av-clock is down, dispatch the non-WRF models until it returns. Watch
+   [health checks](operations.md#check-a-failure) for cycle age and remaining
+   map hours. A build expires two days after it was made.
 
 ## A forecast refuses the deployed API
 

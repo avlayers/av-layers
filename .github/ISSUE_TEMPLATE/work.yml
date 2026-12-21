@@ -9,14 +9,14 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: Symptom, reproduction or observation, pinned main SHA, file:line anchors, and intent lines (docs/review.md#stages).
+      description: Symptom, reproduction or observation, pinned main SHA, file:line anchors, and intent lines from the [review stages](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages).
     validations:
       required: true
   - type: textarea
     id: scope
     attributes:
       label: Scope
-      description: Concrete change required (one concern per PR; required before adding ready:llm).
+      description: Concrete change required (one concern per PR for ready:llm).
   - type: textarea
     id: guardrails
     attributes:

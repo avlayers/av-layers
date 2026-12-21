@@ -245,7 +245,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       if (!intent().windVisible || !installed) return null;
       const { source } = installed;
       return {
-        key: source, buildId: installed.build.manifest.buildId, frame: installed.frame, validMs: Date.parse(installed.build.manifest.frames.find(frame => frame.id === installed.frame)?.validTime ?? ''),
+        key: source, overview: installed.isOverview, buildId: installed.build.manifest.buildId, frame: installed.frame, validMs: Date.parse(installed.build.manifest.frames.find(frame => frame.id === installed.frame)?.validTime ?? ''),
         sample(lat, lon, height) {
           // Launch surface & 750 m lee-rotor fit are strictly pinned to AGL regardless of `intent.reference`.
           if (!source.hasHeight(height, 'agl')) return null;
