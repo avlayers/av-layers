@@ -1,6 +1,6 @@
 /* The host declares where the `features` layer sits (preview: src/styles/index.css). */
 @layer features {
-  .windgram .wg-tile-back { fill: #0f172a; fill-opacity: 0.88; stroke: #475569; stroke-opacity: 0.72; stroke-width: 0.85; }
+  .windgram .wg-tile-back { fill: #0f172a; stroke: #475569; stroke-opacity: 0.72; stroke-width: 0.85; }
   .windgram .wg-tile-back.is-caution { stroke: var(--wg-wind-caution); stroke-opacity: 0.85; }
   .windgram .wg-tile-back.is-danger { stroke: var(--wg-wind-danger); stroke-opacity: 0.9; }
   .windgram .wg-tile-back.is-pennant { stroke: var(--wg-wind-pennant); stroke-opacity: 0.92; }
@@ -25,11 +25,6 @@
   .windgram .wg-tile-arrow { fill: #0b1324; stroke: none; }
   .windgram .wg-tile-calm-dot { fill: none; stroke: #0b1324; stroke-width: 1.3; }
   .windgram .wg-tile-val { fill: #f1f5f9; font-size: 10.2px; font-weight: 750; }
-  .windgram .wg-tile-val.is-ok { fill: var(--wg-wind-ok); }
-  .windgram .wg-tile-val.is-moderate { fill: var(--wg-wind-mod); }
-  .windgram .wg-tile-val.is-caution { fill: var(--wg-wind-caution); }
-  .windgram .wg-tile-val.is-danger { fill: var(--wg-wind-danger); }
-  .windgram .wg-tile-val.is-pennant { fill: var(--wg-wind-pennant); }
   .windgram .wg-tile-val.is-wave { fill: #67e8f9; }
   .windgram .wg-tile-val.is-sink { fill: #fda4af; }
   .windgram .wg-tile-val.is-muted { fill: #94a3b8; font-weight: 650; }

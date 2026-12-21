@@ -87,7 +87,7 @@ export function paintWeatherCell(
     const rate = reading.windShear.perKmMps;
     return hazard(unitSystem === 'imperial'
       ? `Shear ${((rate * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
-      : `Shear ${rate.toFixed(1)}/km`, 'caution');
+      : `Shear ${rate.toFixed(1)} m/s per km`, 'caution');
   }
   if (reading.overdeveloped) {
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;

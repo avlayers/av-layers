@@ -2,7 +2,7 @@
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatGust, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, surfaceGustMps, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -173,7 +173,7 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     : null;
   return [
     `Model surface wind ${wind(reading.surfaceWindSpeedMps, reading.surfaceWindDirectionDeg)}`,
-    reading.gustKt === null ? null : `${view.gustLabel} ${barbSpeed(reading.gustKt, system)}`,
+    reading.gustKt === null ? null : `${view.gustLabel} ${formatGust(surfaceGustMps(knotsToMps(reading.gustKt), reading.surfaceWindSpeedMps), system)}`,
     `w* ${formatQuantity(view.sourceHours[reading.hourIndex]?.thermalVelocityMps ?? null, 'lift', 1, system)}`,
     shiftDetail,
     precipDetail,

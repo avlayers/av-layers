@@ -1,11 +1,15 @@
 /* The host declares where the `features` layer sits (preview: src/styles/index.css). */
 @layer features {
-  .windgram {
+  /* The inspector keeps a dark backing over every plot. */
+  .windgram, .windgram .wg-inspector {
     --wg-wind-ok: #78ff78;
     --wg-wind-mod: #ffffff;
     --wg-wind-caution: #fde047;
     --wg-wind-danger: #fca5a5;
     --wg-wind-pennant: #e879f9;
+  }
+
+  .windgram {
     display: block;
     width: 100%;
     height: auto;

@@ -169,16 +169,17 @@ describe('Windgram review findings', () => {
     expect(aloft260Reading.heightAglM).toBe(260);
     expect(aloft260Reading.surfaceWindShift).not.toBeNull();
     t.paint({ ...aloft260Reading, speedKt: 10, directionDeg: 90, overdeveloped: false }, '260 m AGL', '1,260 m MSL');
-    expect(t.text('tile-wind-dir')).toBe('E · Gnd G46');
+    expect(t.text('tile-wind-dir')).toBe('E · Gnd G47');
     expect(t.cls('cursor-back')).not.toContain('is-caution');
     expect(t.text('tile-hazard')).not.toContain('Gust front');
     expect(t.text('tile-hazard')).not.toBe('Wind shift');
-    // Near site surface (80 m AGL): shows 'Wind shift' and surface gust 'E · G46'
+    // Near site surface (80 m AGL): shows 'Wind shift' and surface gust 'E · G47'
     t.paint({ ...aloft260Reading, heightM: 1080, heightAglM: 80, speedKt: 10, directionDeg: 90, overdeveloped: false }, '80 m AGL', '1,080 m MSL');
-    expect(t.text('tile-wind-dir')).toBe('E · G46');
+    expect(t.text('tile-wind-dir')).toBe('E · G47');
     expect(t.text('tile-hazard')).toBe('Wind shift');
     const shiftSurfaceText = formatWindgramReading(scene, aloft260Reading, 'surface').join(' · ');
     expect(shiftSurfaceText).toContain('1h surface wind shift');
+    expect(shiftSurfaceText).toContain(`${scene.gustLabel} 47 km/h`);
 
     // 4) Unresolved OD top (5,500 m above 3,600 m highest resolved T) keeps topTempC null and shows 'OD spreadout', while resolved -24 °C top shows 'OD · Cold top'
     expect(aloft260Reading.cloudLayers?.[0]?.topTempC).toBeNull();

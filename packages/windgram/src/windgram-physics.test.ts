@@ -206,8 +206,10 @@ describe('Windgram physics', () => {
     const dry = { waveVelocityMps: 0, cloud: null, capeJkg: 0, overdeveloped: false };
     wave({ ...dry, lapseCPer1000Ft: 1.2, relativeHumidityPercent: 42, windShear: null }, 'imperial', '1,200 ft AGL', '6,100 ft MSL');
     expect(t.texts('tile-climb-sub', 'tile-hazard')).toEqual(['Inversion lid', 'Inversion']);
-    wave({ ...dry, lapseCPer1000Ft: -1.5, relativeHumidityPercent: 45, windShear: { lowerM: 1800, upperM: 2400, vectorChangeMps: 4.5, perKmMps: 7.5 } },
-      'imperial', '2,000 ft AGL', '6,900 ft MSL');
+    const shear = { ...dry, lapseCPer1000Ft: -1.5, relativeHumidityPercent: 45, windShear: { lowerM: 1800, upperM: 2400, vectorChangeMps: 4.5, perKmMps: 7.5 } };
+    wave(shear, 'metric', '610 m AGL', '2,100 m MSL');
+    expect(t.text('tile-hazard')).toBe('Shear 7.5 m/s per km');
+    wave(shear, 'imperial', '2,000 ft AGL', '6,900 ft MSL');
     expect(t.text('tile-hazard')).toBe('Shear 5.1 mph/kft');
   });
 

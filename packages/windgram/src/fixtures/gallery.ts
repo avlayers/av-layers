@@ -7,7 +7,7 @@ import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
 import { WINDGRAM_THEMES } from '../windgram-theme.ts';
 import { buildWindgramView, type WindgramView } from '../windgram-view.ts';
 import { elementFactory } from '../panel-dom.ts';
-import { formatQuantity } from '../windgram-format.ts';
+import { formatGust, formatQuantity, surfaceGustMps } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
 import { loadRealDay, REAL_DAYS } from './real.ts';
 import { SCENARIOS } from './scenarios.ts';
@@ -41,7 +41,7 @@ function selectedFacts(view: WindgramView, timeZone: string, units: UnitSystem):
     `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
     cuBase === null ? 'no cumulus' : `Cu base ${msl(cuBase)}`,
     `CAPE ${Math.round((hour.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
-    `10 m wind ${formatQuantity(hour.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(hour.surface.windGustMps, 'wind', 0, units)}`,
+    `10 m wind ${formatQuantity(hour.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatGust(surfaceGustMps(hour.surface.windGustMps, hour.surface.windSpeedMps), units)}`,
   ].join(' · ');
 }
 
