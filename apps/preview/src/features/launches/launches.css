@@ -834,18 +834,14 @@
     cursor: pointer;
   }
 
-  .launch-dock-track .point-day {
-    height: var(--av-hit);
-    margin-top: 0;
-  }
-
-  .launch-dock-track .point-day-cells {
-    height: 22px;
-  }
-
-  .launch-dock-track .point-day-hours {
-    top: 29px;
-  }
+  /* The day strip: 16 hour cells under a bracket per window, hour labels below. */
+  .point-day { position: relative; flex: none; height: var(--av-hit); touch-action: none; cursor: pointer; }
+  .point-day-cells { position: absolute; inset: 4px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 22px; }
+  .point-day-cell { border-radius: 3px; background: var(--swatch-bg, var(--av-surface-hover)); }
+  .point-day-cell[data-selected] { box-shadow: 0 0 0 2px var(--av-playhead); }
+  .point-day-window { position: absolute; top: 0; left: var(--at); width: var(--span); height: 3px; border-color: var(--swatch-bg); border-width: 2px 2px 0; border-style: solid; border-radius: 3px 3px 0 0; }
+  .point-day-hours { position: absolute; inset: 29px 0 auto; height: 10px; color: var(--av-text-muted); font-size: 0.56rem; font-weight: 600; line-height: 10px; }
+  .point-day-hours > span { position: absolute; left: var(--at); transform: translateX(-50%); }
 
   .launch-day-btn:focus-visible,
   .launch-peak-btn:focus-visible {

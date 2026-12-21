@@ -110,7 +110,7 @@
   }
 }
 
-/* The shell while the ribbon is open, loaded with it: a short or narrow phone's dock steps aside; an upright phone's float row waits; a short phone folds the stub, grip, glance foot and week. */
+/* The shell while the ribbon is open, loaded with it: a short or narrow phone's dock steps aside; an upright phone's float row waits; a short phone folds the stub, glance foot and week. */
 @layer shell {
   @media (max-height: 560px), (max-width: 400px) {
     .sh-stack:has(:where(.pw-ribbon)) .sh-dock { display: none; }
@@ -120,8 +120,8 @@
   }
   @media (max-width: 760px) and (max-height: 560px) {
     .sh-bottom:has(:where(.pw-ribbon)) :where(.sh-wind:not([data-open])) .sh-wind-more { height: 0; }
-    .sh-bottom:has(:where(.pw-ribbon)) .sh-grip { height: 10px; }
     .sh-bottom:has(:where(.pw-ribbon)) .point-summary { min-height: 0; padding-bottom: 2px; }
-    .sh-bottom:has(:where(.pw-ribbon)) .ck-week { display: none; }
+    /* Dismissing the ribbon on pointerdown must leave the chart grip under the finger. */
+    .sh-bottom[data-place="glance"]:has(:where(.pw-ribbon)) .ck-week { display: none; }
   }
 }

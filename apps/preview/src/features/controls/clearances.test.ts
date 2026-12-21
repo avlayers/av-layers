@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Window } from 'happy-dom';
 import { publishClearances } from './clearances';
 
-it('publishes dock, rail and topbar clearances and removes them on abort', () => {
+it('publishes clearances and removes them on abort', () => {
   const win = new Window();
   const doc = win.document as unknown as Document;
   const prevRO = globalThis.ResizeObserver;
@@ -23,7 +23,8 @@ it('publishes dock, rail and topbar clearances and removes them on abort', () =>
     dock.getBoundingClientRect = () => ({ top: 434, bottom: 562, left: 8, right: 312, width: 304, height: 128 } as DOMRect);
     rail.getBoundingClientRect = () => ({ top: 12, bottom: 330, left: 260, right: 308, width: 48, height: 318 } as DOMRect);
     topbar.getBoundingClientRect = () => ({ top: 12, bottom: 46, left: 12, right: 252, width: 240, height: 34 } as DOMRect);
-    app.append(dock, rail, topbar);
+    const toasts = doc.createElement('div'); toasts.id = 'toasts';
+    app.append(dock, rail, topbar, toasts);
     doc.body.appendChild(app);
 
     const controller = new AbortController();
@@ -32,7 +33,12 @@ it('publishes dock, rail and topbar clearances and removes them on abort', () =>
     expect(app.style.getPropertyValue('--rail-clearance')).toBe('330px');
     expect(app.style.getPropertyValue('--topbar-clearance')).toBe('46px');
 
+    Object.defineProperty(toasts, 'offsetHeight', { value: 48, configurable: true });
+    observer.fire();
+    expect(app.style.getPropertyValue('--toast-height')).toBe('48px');
+
     controller.abort();
+    expect(app.style.getPropertyValue('--toast-height')).toBe('');
     expect(app.style.getPropertyValue('--rail-clearance')).toBe('');
   } finally {
     globalThis.ResizeObserver = prevRO;

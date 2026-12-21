@@ -1,12 +1,10 @@
 /**
- * Publishes `--dock-clearance` on `app`, the pixels from the bottom stack's top edge (`#map-controls`: Field dock, Place
- * sheet, Clock) to the bottom of the app (safe area included), `--rail-clearance`, the pixels from the top of the app
- * to the right column's bottom edge, and `--topbar-clearance`, the same to the top bar's bottom edge. The sheets, the route strip, the toasts and the map's credits keep clear of
- * them in CSS; `point-camera.ts` measures the stack itself. Stops when `signal` aborts.
+ * Publish the bottom stack's depth, the rail and top bar's bottom edges, and the notice stack's height in CSS pixels.
+ * Sheets, tools and credits use the clearances until abort. The point camera measures the dock directly.
  */
 export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
   const dock = app.querySelector<HTMLElement>('#map-controls'), rail = app.querySelector<HTMLElement>('#right-rail');
-  const topbar = app.querySelector<HTMLElement>('#topbar');
+  const topbar = app.querySelector<HTMLElement>('#topbar'), toasts = app.querySelector<HTMLElement>('#toasts');
   if (!dock || typeof ResizeObserver !== 'function') return;
   const published = new Map<string, number>();
   // Writing a property restyles the whole app, so only a changed value is written.
@@ -23,9 +21,10 @@ export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
     // A hidden top bar (route focus, downloads) keeps its last value too: the credits stay under where it was.
     const top = topbar?.getBoundingClientRect();
     if (top?.height) write('--topbar-clearance', Math.max(0, Math.ceil(top.bottom - frame.top)));
+    if (toasts) write('--toast-height', toasts.offsetHeight);
   };
   const observer = new ResizeObserver(publish);
-  for (const el of [dock, app, rail, topbar]) if (el) observer.observe(el);
+  for (const el of [dock, app, rail, topbar, toasts]) if (el) observer.observe(el);
   publish();
   signal.addEventListener('abort', () => {
     observer.disconnect();

@@ -78,15 +78,6 @@
   .point-airspace-box { display: inline-grid; justify-items: center; font-size: 0.63rem; line-height: 11px; }
   .point-airspace-box > :first-child { border-bottom: 1.2px solid currentcolor; }
   .point-airspace-more { color: var(--av-text-muted); font-size: 0.75rem; }
-  /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
-  .point-day { position: relative; flex: none; height: 28px; margin-top: 3px; touch-action: none; cursor: pointer; }
-  .point-day-cells { position: absolute; inset: 4px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 12px; }
-  .point-day-cell { border-radius: 3px; background: var(--swatch-bg, var(--av-surface-hover)); }
-  .point-day-cell[data-selected] { box-shadow: 0 0 0 2px var(--av-playhead); }
-  .point-day-window { position: absolute; top: 0; left: var(--at); width: var(--span); height: 3px; border-color: var(--swatch-bg); border-width: 2px 2px 0; border-style: solid; border-radius: 3px 3px 0 0; }
-  .point-day-hours { position: absolute; inset: 18px 0 auto; height: 10px; color: var(--av-text-muted); font-size: 0.56rem; font-weight: 600; line-height: 10px; }
-  .point-day-hours > span { position: absolute; left: var(--at); transform: translateX(-50%); }
-
   /* Model comparison: one row per model, one column per day shown. */
   .model-compare-body { font-size: 0.72rem; color: var(--av-text-muted); }
   .model-compare-modes { display: inline-flex; gap: 2px; margin: 0 5px 4px; padding: 2px; border: 1px solid var(--av-border); border-radius: 6px; }
