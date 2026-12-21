@@ -5,6 +5,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { keptRequest } from '../features/forecast/forecast-model';
 import { committedFrame } from '../features/timeline/timeline-model';
+import { pointLaunchHref } from '../features/point/point-card';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
@@ -195,10 +196,10 @@ it('preserves Auto and unpinned live runs across route history entries without r
   expect(ctx.state.routeRun).toBe(true);
 });
 
-it('omits units= from default shared URLs even after the sender toggles or saves units', () => {
+it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through map URL writes and the point card', units => {
   const test = setup();
   const storage = new Map<string, string>([['av.units', 'imperial']]);
-  const startup = createStartup('', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
+  const startup = createStartup(units ? `?units=${units}` : '', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
   const store = createPreviewStore(startup.initial);
   store.writer.forecast({ build: test.build, selectedFrame: test.build.manifest.frames[0]!.id, mapReady: true });
   store.writer.intent({ units: 'imperial' });
@@ -215,7 +216,10 @@ it('omits units= from default shared URLs even after the sender toggles or saves
   Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
 
   ops.writeUrl('replace');
-  expect(new URLSearchParams(test.location.search).has('units')).toBe(false);
+  expect(new URLSearchParams(test.location.search).get('units')).toBe(units);
+  store.writer.point({ site });
+  const href = pointLaunchHref(store.view.point.value, store.view.forecast.value, store.view.intent.value)!;
+  expect(new URL(href, 'https://preview.test').searchParams.get('units')).toBe(units);
 });
 
 function framesFor(model: ModelId, times: readonly string[]) {

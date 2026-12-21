@@ -114,6 +114,7 @@ export function pointLaunchHref(
     run,
     reference: intent.reference,
     validTime,
+    units: intent.linkedUnits ?? null,
     theme: intent.theme,
     wgTheme: intent.windgramTheme
   });

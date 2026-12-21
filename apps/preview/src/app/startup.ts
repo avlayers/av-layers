@@ -195,6 +195,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const initial: PreviewInitialState = {
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
+      linkedUnits: query.units,
       windPaused: reducedMotion, fixedWindHeight: initialFixedHeight,
       ...(initialFixedMslHeight !== undefined ? { fixedMslWindHeight: initialFixedMslHeight } : {}),
       pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime ?? (area && firstVisitTime(area.lat, area.lon, area.zone, now)), requestedRun: query.run
