@@ -3012,10 +3012,10 @@ describe('LaunchPage audit cleanups (#943)', () => {
     const links = [...host.querySelectorAll<HTMLAnchorElement>('.launch-nearby-chip')];
     expect(links.map(a => new URL(a.href).searchParams.get('run'))).toEqual([build.manifest.buildId, build.manifest.buildId, build.manifest.buildId, null]);
     expect(links[0]?.textContent).toContain('NW 7 G9 mph');
-    expect(links[0]?.querySelector('[aria-label="Wind off"] + .point-stars')?.textContent).toBe('2½★');
+    expect(links[0]?.querySelector('[aria-label="Wind off"]')).not.toBeNull();
+    expect(host.querySelector('.launch-nearby-chip .point-stars')).toBeNull();
     expect(links[1]?.querySelector('[aria-label="Wind off"]')).toBeNull();
     expect(links[2]?.querySelector('[aria-label="Wind off"]')).toBeNull();
-    expect(links[2]?.querySelector('.point-stars')).toBeNull();
     expect(links[2]?.querySelector('[aria-label="Incomplete checks"]')).not.toBeNull();
     button.click();
     await flushEffects();

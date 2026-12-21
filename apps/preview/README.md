@@ -77,8 +77,8 @@ pnpm --filter @av/preview build
   A named launch links to its forecast page. There, tap the rose for wind,
   signed ceiling, gust and peak net for that hour and the next two steps.
   **Nearby launches → Compare wind** reads the nearest three launches
-  for the same hour and pins their links to the sampled run. Stars require
-  known wind sectors on the nearby rows.
+  for the same hour and pins their links to the sampled run. The surface rows
+  retain warnings. Open a launch for its rating and wind above the crest.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
   Tap, hover or focus it for net climb, even with the Ridge field off.
   The Windgram pre-renders at idle behind the card. On touch, a center reticle reads

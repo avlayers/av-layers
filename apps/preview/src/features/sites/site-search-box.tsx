@@ -72,7 +72,7 @@ function Pair({ sites, units, forecast, compare, onOpen, close }: Required<Pick<
         <Glyph id="close" width={14} height={14} />
       </button>
       {sites.map((site, i) => {
-        const sample = samples[i], values = sample && build ? pointCardValues(sample, build) : null;
+        const sample = samples[i], values = sample && build ? pointCardValues(sample, build, { aloft: null }) : null;
         const state = roseFit(values, site).off ? 'hazard' : sample && build ? hazard(sample, build) : 'unknown';
         const wind = values && { mps: values.windMps, fromDeg: values.windFromDeg, gustMps: values.gustMps };
         return (

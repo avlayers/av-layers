@@ -217,12 +217,12 @@ function summaryWind(values: PointCardValues | null, units: UnitSystem) {
   };
 }
 
-function checkedVerdict(values: PointCardValues | null, site: Site, rated = true) {
+function checkedVerdict(values: PointCardValues | null, site: Site, surface = false) {
   const { off, lee } = roseFit(values, site), stars = values?.stars;
   return <>
     {off && <span class="point-hazard" data-hazard="" role="img" aria-label={lee ? 'Lee' : 'Wind off'}>{lee ? 'LEE' : '!'}</span>}
-    <Verdict stars={stars && !rated ? { ...stars, stars: null } : stars} />
-    {(!rated || !stars || checkedHour(stars) === 'unknown' || stars.boundaryIncomplete) && <span role="img" aria-label="Incomplete checks">?</span>}
+    <Verdict stars={stars && surface ? { ...stars, stars: null } : stars} />
+    {(surface && (!site.wind || site.windEstimated) || !stars || checkedHour(stars) === 'unknown' || stars.boundaryIncomplete) && <span role="img" aria-label="Incomplete checks">?</span>}
   </>;
 }
 
@@ -231,9 +231,9 @@ function NearbyWind({ api, build, id, site, units }: {
 }) {
   const frame = useSurfaceSample(api, build, id, site);
   if (!frame) return frame === null ? '–' : '…';
-  const values = pointCardValues(frame, build);
+  const values = pointCardValues(frame, build, { aloft: null });
   const wind = summaryWind(values, units);
-  return <span>{wind.readout} {wind.window} {checkedVerdict(values, site, !!site.wind && !site.windEstimated)}</span>;
+  return <span>{wind.readout} {wind.window} {checkedVerdict(values, site, true)}</span>;
 }
 
 function windLimits(values: PointCardValues | null, units: UnitSystem) {
