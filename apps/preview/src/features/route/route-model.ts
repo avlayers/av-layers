@@ -165,10 +165,10 @@ export function etaAt(
   atM: number,
   speedSpans?: readonly SpeedSpan[],
   startMs?: number,
-  stallAtM?: number | null
+  blockedAtM?: number | null
 ): number | null {
   if (speedSpans?.length && startMs !== undefined) {
-    if (atM < 0 || (stallAtM != null && atM >= stallAtM)) return null;
+    if (atM < 0 || (blockedAtM != null && atM >= blockedAtM)) return null;
     let ms = startMs;
     for (const span of speedSpans) {
       if (span.speedMps === null) return null;

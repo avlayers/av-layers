@@ -107,21 +107,21 @@ export async function readFlight(
 /** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'crossedChecksIncomplete'> & {
+type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'blockedAtM' | 'hazardSpans' | 'crossedChecksIncomplete'> & {
   readonly parent?: readonly (NonNullable<RouteProfile['parent']>[number] | undefined)[];
 };
 
-/** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
-export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
+/** One verdict and chip for a departure, including crossed hazards, parent warnings and wind blocking progress. */
+export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
   const along = samples.map(s => s.atM), ground = clearedGround(line, along);
   const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent, speedMode, crossedChecksIncomplete);
-  const stalled = stallAtM != null || legSpeedMps.includes(null);
-  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, crossedChecksIncomplete) };
+  const blocked = blockedAtM != null || legSpeedMps.includes(null);
+  return { shown, chip: ownHour(hourCondition(values, ground, along, blocked), shown, blocked, crossedChecksIncomplete) };
 }
 
 /** Worst condition over a quarter of the known distance. Missing samples withhold a favourable rating. */
 export function hourCondition(
-  values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], along?: readonly number[], stalled = false
+  values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], along?: readonly number[], blocked = false
 ): { condition: Condition; hazard: boolean } {
   const met = values.map((value, i) => condition(value, ground[i] === undefined ? NaN : ground[i]!));
   let known = 0;
@@ -137,21 +137,19 @@ export function hourCondition(
   const incomplete = values.some(v => v?.hazardChecksIncomplete);
   const found = (met.includes('none') && (rated === 'good' || rated === 'weak')) || (incomplete && rated === 'good') ? 'none' : rated;
   const withNight = met.some((kind, i) => kind === 'nolift' && values[i]?.night) ? worseOf(found, 'nolift') : found;
-  return { condition: stalled ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') };
+  return { condition: blocked ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') };
 }
 
 /**
- * The chip of the start a profile flies, from the hour row's `computed` one and the head's `shown` verdict, so it says
- * what the head says: the hazard, no lift, low ceiling or stall (as low) the head names, unknown with the head's, weak
- * under a weak head, else the computed chip at worst weak. The head reads every sample at the departure flown, so its
- * hazard mark is the only one.
+ * The selected departure uses the profile verdict and its hazard mark. A wind warning with no forward
+ * progress gets the low-ceiling colour. Incomplete checks keep an otherwise good departure unknown.
  */
-export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean, incompleteChecks = false): { condition: Condition; hazard: boolean } {
+export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, blocked: boolean, incompleteChecks = false): { condition: Condition; hazard: boolean } {
   const hazard = shown.kind === 'hazard' || shown.kind === 'parent-hazard';
   const named: Condition | null = hazard ? 'hazard'
     : shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
     : shown.kind === 'partial' || shown.kind === 'unchecked' ? 'none'
-    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
+    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && blocked ? 'low' : null;
   const fallback = computed.condition === 'none' ? 'none' : better(computed.condition, 'weak');
   return { condition: named ?? (incompleteChecks && fallback === 'good' ? 'none' : fallback), hazard };
 }

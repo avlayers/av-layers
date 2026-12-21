@@ -245,7 +245,7 @@ describe('route-hazards (#863)', () => {
       frames: routeFrames,
       legSpeedMps: integrated.legSpeedMps,
       speedSpans: integrated.speedSpans,
-      stallAtM: integrated.stallAtM
+      blockedAtM: integrated.blockedAtM
     });
     const causalSpans = collectHazardSpans(causalTrav, causalTrav.samples.map(s => windAt(s.frame)));
     expect(causalSpans).toHaveLength(1);
@@ -358,8 +358,8 @@ describe('route-hazards (#863)', () => {
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
     const speedMps = 20 / 3.6;
     const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
-    // stallAtM: 0 forces the zero-duration reachedEndM === 0 branch at takeoff (13:00).
-    const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, stallAtM: 0 });
+    // blockedAtM: 0 forces the zero-duration reachedEndM === 0 branch at takeoff (13:00).
+    const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, blockedAtM: 0 });
     const wetPrior = traversal.samples.map(s => s.frame === 'f013' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
     expect(collectHazardSpans(traversal, wetPrior)).toEqual([{ startM: 0, endM: 0, hazard: 'rain', startFrame: 'f013' }]);
 
