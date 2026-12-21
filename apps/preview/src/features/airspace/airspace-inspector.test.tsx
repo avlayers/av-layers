@@ -91,6 +91,23 @@ describe('AirspaceInspector component', () => {
   const status = () => host.querySelector('[role="status"]')!.textContent;
   const azimuth = () => host.querySelector('[role="slider"]')!.getAttribute('aria-valuenow');
 
+  it('steps across visible shelves in slice order and wraps without reloading', async () => {
+    const loadSlice = mockSlice();
+    mount({ loadSlice });
+    await waitFor(() => expect(shelves()).toHaveLength(3));
+    const step = async (direction: string, index: number) => {
+      host.querySelector<HTMLButtonElement>(`[aria-label="${direction} zone"]`)!.click();
+      await flush();
+      expect(status()).toBe(formatShelfStrip(SHELVES[index]!, 'metric'));
+      expect(pressed(shelves())[index]).toBe(true);
+    };
+    await step('Next', 2);
+    await step('Previous', 1);
+    await step('Next', 2);
+    await step('Next', 0);
+    expect(loadSlice).toHaveBeenCalledTimes(1);
+  });
+
   it('isolates a shelf on tap, keeps focus across re-renders, switches scale without reading again, rotates, and closes on dismiss', async () => {
     const ac = new AbortController(), stack = createDismissStack(document, ac.signal);
     const onClose = vi.fn(), loadSlice = mockSlice();
@@ -231,7 +248,7 @@ describe('AirspaceInspector component', () => {
     expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(false);
     expect(tickLabels()[0]).toBe('1 km');
     // A surface floor and a floor under the chart floor end on the plot floor; the ground covers them.
-    for (const rect of shelves()) expect(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height'))).toBeLessThanOrEqual(184);
+    for (const rect of shelves()) expect(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height'))).toBeLessThanOrEqual(178);
     expect(host.querySelector('.airspace-terrain')!.getAttribute('fill')).not.toContain('transparent');
   });
 
