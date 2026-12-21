@@ -3,7 +3,7 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import { lonNear } from '../map/mercator';
 import type { StorageLike } from '../navigation/stored-view';
 
-export const TAB_ONLY_PLACES = 'Places · this tab only';
+export const UNSAVED_PLACES = 'Places · unsaved';
 export const SAVED_PLACES_KEY = 'av.places.v1';
 const LEGACY_KEY = 'preview-favorite-sites';
 /** Half a 5-decimal grid step plus float slack: matches a raw click against its rounded saved coordinates. */
@@ -100,7 +100,7 @@ function safeSet(storage: StorageLike | null, key: string, value: string): boole
 
 /** Reads `av.places.v1`, migrating `preview-favorite-sites` once if present. */
 export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
-  const initial = (() => {
+  let durable = (() => {
     const current = safeGet(storage, SAVED_PLACES_KEY);
     if (current !== null) return parseList(current);
     const legacy = safeGet(storage, LEGACY_KEY);
@@ -113,17 +113,23 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     return migrated;
   })();
 
-  const list = signal<readonly SavedPlace[]>(initial);
+  const list = signal<readonly SavedPlace[]>(durable);
   /** Sectors estimated after an unstar, keyed by spot, until the next save of that spot. */
   const heldWind = new Map<string, number>();
 
-  const pending = new Set<string>();
+  // A pilot's edit owns its spot. Automatic updates apply only while the stored place still matches.
+  const pending = new Map<string, SavedPlace | null>();
 
-  /** A failed edit owns only its spot. New places keep their order, and pending removals stay removed. */
-  function merged(stored: SavedPlace[]): SavedPlace[] {
-    if (!pending.size) return stored;
+  function current(): SavedPlace[] {
+    const raw = safeGet(storage, SAVED_PLACES_KEY);
+    if (raw !== null) durable = parseList(raw);
+    if (!pending.size) return durable;
+    const stored = new Map(durable.map(place => [spotKey(place), place]));
+    for (const [key, prior] of pending) {
+      if (prior && JSON.stringify(stored.get(key)) !== JSON.stringify(prior)) pending.delete(key);
+    }
     const local = new Map(list.peek().filter(place => pending.has(spotKey(place))).map(place => [spotKey(place), place]));
-    const rest = stored.flatMap(place => {
+    const rest = durable.flatMap(place => {
       const key = spotKey(place);
       if (!pending.has(key)) return [place];
       const edit = local.get(key);
@@ -133,18 +139,18 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     return [...local.values(), ...rest];
   }
 
-  const mutate = (point: GeoPoint, change: (current: SavedPlace[]) => SavedPlace[] | null): void => {
-    const raw = safeGet(storage, SAVED_PLACES_KEY);
-    const stored = parseList(raw);
-    const next = change(raw !== null ? merged(stored) : [...list.peek()]);
+  const mutate = (point: GeoPoint, source: 'pilot' | 'automatic', change: (current: SavedPlace[]) => SavedPlace[] | null): void => {
+    const next = change(current());
     if (!next) return;
-    if (safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(next))) pending.clear();
-    else {
-      const prior = stored.find(place => sameSavedSpot(place, point));
+    if (safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(next))) {
+      durable = next;
+      pending.clear();
+    } else {
+      const prior = durable.find(place => sameSavedSpot(place, point));
       const edit = next.find(place => sameSavedSpot(place, point));
       const key = spotKey(prior ?? edit ?? point);
       if (JSON.stringify(prior) === JSON.stringify(edit)) pending.delete(key);
-      else pending.add(key);
+      else if (source === 'pilot' || !pending.has(key)) pending.set(key, source === 'pilot' ? null : prior ?? null);
     }
     list.value = next;
   };
@@ -163,7 +169,7 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       const remembered = heldWind.get(key);
       const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
       let saved = false;
-      mutate(normalized, current => {
+      mutate(normalized, 'pilot', current => {
         const has = current.find(other => sameSavedSpot(other, normalized));
         saved = wantSaved;
         if (!wantSaved) return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
@@ -177,11 +183,11 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     },
     rename(point, name) {
       const clean = name.trim().slice(0, MAX_NAME);
-      mutate(point, current => current.map(place => sameSavedSpot(place, point) ? { ...place, name: clean || defaultName(place) } : place));
+      mutate(point, 'pilot', current => current.map(place => sameSavedSpot(place, point) ? { ...place, name: clean || defaultName(place) } : place));
     },
     setWind(point, wind) {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
-      mutate(point, current => {
+      mutate(point, 'automatic', current => {
         const update = (place: SavedPlace) => sameSavedSpot(place, point) ? { ...place, wind } : place;
         if (current.some(place => sameSavedSpot(place, point))) return current.map(update);
         // Another tab unstarred the place. Hold its sectors until the storage event arrives.
@@ -193,15 +199,12 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     adoptLaunch(point, name) {
       const clean = name.trim().slice(0, MAX_NAME);
       if (!clean) return;
-      mutate(point, current => current.map(place => sameSavedSpot(place, point) && place.own ? { name: clean, lat: place.lat, lon: place.lon } : place));
+      mutate(point, 'automatic', current => current.map(place => sameSavedSpot(place, point) && place.own ? { name: clean, lat: place.lat, lon: place.lon } : place));
     },
     holdWind(point, wind) {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
       heldWind.set(spotKey(point), wind);
     },
-    reload() {
-      const raw = safeGet(storage, SAVED_PLACES_KEY);
-      if (raw !== null) list.value = merged(parseList(raw));
-    }
+    reload() { list.value = current(); }
   };
 }

@@ -914,7 +914,7 @@ it('reopens both tab-only stars over a readable list and clears the warning afte
     mocks.pointOptions!.publish.close();
   }
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual([prior]);
-  expect(test.app.store.view.notices.value.places).toBe('Places · this tab only');
+  expect(test.app.store.view.notices.value.places).toBe('Places · unsaved');
   for (const point of spots) {
     mocks.pointOptions!.publish.open(point);
     expect(test.app.store.view.point.value.saved).toBe(true);

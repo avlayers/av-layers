@@ -17,6 +17,8 @@
     .launch-summary-hour { flex-grow: 1; }
   }
 
+  .launch-sticky-bar > .launch-keep { display: flex; width: fit-content; margin: 0 auto 4px; }
+
   /* The bar's buttons scroll where they do not fit, while its menu is shut; the padding holds their pads. */
   @media (max-width: 520px) {
     .launch-sticky-right:not(:has([open])) { margin: -5px; padding: 5px; overflow-x: auto; scrollbar-width: none; }

@@ -334,7 +334,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       const savedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]');
       expect(savedBtn).not.toBeNull();
       expect(savedBtn!.getAttribute('aria-pressed')).toBe('true');
-      expect(app.textContent).toContain('Places · this tab only');
+      expect(app.querySelector('.launch-sticky-bar [role=status].launch-keep')?.textContent).toContain('Places · unsaved');
     });
 
     app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]')!.click();
@@ -342,7 +342,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       const unsavedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
       expect(unsavedBtn).not.toBeNull();
       expect(unsavedBtn!.getAttribute('aria-pressed')).toBe('false');
-      expect(app.textContent).not.toContain('Places · this tab only');
+      expect(app.textContent).not.toContain('Places · unsaved');
     });
   });
 

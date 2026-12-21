@@ -114,6 +114,37 @@ describe('saved-places', () => {
     expect(local.list.value).toHaveLength(1);
   });
 
+  it.each(['legacy', 'blocked'])('warns when an unstar fails over the last readable list (%s)', mode => {
+    const first = { name: 'Winch', lat: 45, lon: 6 };
+    const storage = memoryStorage({ [mode === 'legacy' ? 'preview-favorite-sites' : SAVED_PLACES_KEY]: JSON.stringify([first]) });
+    storage.setItem = () => { throw new Error('quota'); };
+    const local = createSavedPlaces(storage);
+    const read = storage.getItem;
+    if (mode === 'blocked') storage.getItem = () => { throw new Error('blocked'); };
+    local.toggle(first);
+    expect(local.sessionOnly).toBe(true);
+    storage.getItem = read;
+    local.reload();
+    expect(local.at(first)).toBeNull();
+    expect(createSavedPlaces(storage).at(first)).toEqual(first);
+  });
+
+  it.each(['rename', 'remove'])('a failed sector estimate yields to another tab’s %s', action => {
+    const first = { name: 'Winch', lat: 45, lon: 6, own: true as const };
+    const storage = memoryStorage({ [SAVED_PLACES_KEY]: JSON.stringify([first]) });
+    const local = createSavedPlaces(storage), other = createSavedPlaces(storage);
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    local.setWind(first, 3);
+    expect(local.at(first)?.wind).toBe(3);
+    storage.setItem = write;
+    if (action === 'remove') other.toggle(first);
+    else other.rename(first, 'Tow');
+    local.reload();
+    local.toggle({ name: 'Valley', lat: 46, lon: 7 });
+    expect(createSavedPlaces(storage).at(first)?.name).toBe(action === 'remove' ? undefined : 'Tow');
+  });
+
   it('does not remove a place another tab saved while this star still showed unsaved', () => {
     const storage = memoryStorage();
     const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);
