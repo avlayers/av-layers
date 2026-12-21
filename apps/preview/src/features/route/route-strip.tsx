@@ -168,12 +168,12 @@ export function RouteStrip(props: StripProps) {
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   const { unforecast, unknownEnd } = arrivalCoverage(fresh, props.failed === 'forecast', length ?? 0);
-  const stalled = !!fresh && !fresh.pending && (fresh.stallAtM != null || fresh.legSpeedMps.includes(null));
-  const rough = !unknownEnd && !stalled && roughArrival(unforecast, length ?? 0);
+  const blocked = !!fresh && !fresh.pending && (fresh.blockedAtM != null || fresh.legSpeedMps.includes(null));
+  const rough = !unknownEnd && !blocked && roughArrival(unforecast, length ?? 0);
   const coarse = (props.stepHours ?? 1) > 1;
   const speedMode: SpeedMode = fresh?.speedMode ?? props.speedMode ?? 'air';
   const durationMs = fresh ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans) : NaN;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || stalled ? '—'
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || blocked ? '—'
     : formatArrival(fresh.startMs, durationMs, speedMode, props.timeZone, rough, coarse)] : ['', ''];
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
@@ -581,7 +581,7 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
   };
   const activeBadge = active ? verdictBadge(active.verdict, units) : null;
   const length = profile.cumulative.at(-1) ?? 0;
-  const activeUnknown = !!active && (active.stalled || active.unforecastM > length / 2);
+  const activeUnknown = !!active && (active.blocked || active.unforecastM > length / 2);
   const activeRough = !!active && !activeUnknown && roughArrival(active.unforecastM, length);
   return (
     <div class="route-sensitivity" role="group" aria-label="Start sensitivity" aria-busy={stale ? 'true' : undefined}>

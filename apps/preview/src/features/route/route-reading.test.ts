@@ -149,8 +149,8 @@ describe('route reading', () => {
     // leg against 0.027), so it is named, not the slower 20 nor the leg's mean (18.5 km/h).
     const across = legWinds(points, halfway, [north, value({ windFromDeg: 0, windMps: 18 / 3.6 })]);
     expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(18 / 3.6) });
-    // A valley flow, 22 km/h against on one half and with on the other at 20 km/h, stalls on the first half: named
-    // −22, not by the mean along part (about 0). 4 with, then 18 against, names −18, not −7.
+    // At 20 km/h a 22 km/h headwind blocks progress before the tailwind on the second half.
+    // Report −22 km/h. With 4 km/h behind then 18 km/h against, report −18 km/h.
     const flow = (...kmh: number[]) => legWinds(points, four, kmh.map(kmh => value({ windFromDeg: kmh > 0 ? 90 : 270, windMps: Math.abs(kmh) / 3.6 })));
     expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], flow(22, 22, -22, -22), length, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 0, mps: expect.closeTo(-22 / 3.6) });
     expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], flow(-4, -4, 18, 18), length, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 0, mps: expect.closeTo(-18 / 3.6) });
@@ -161,7 +161,7 @@ describe('route reading', () => {
     expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], legs, length, 22 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(20 / 3.6) });
   });
 
-  it('flies each leg by the wind triangle, and makes no progress at 1 m/s or under', () => {
+  it('uses the wind triangle and marks ground speeds of 1 m/s or less as blocked', () => {
     // Head and tail winds as before.
     expect(groundSpeedMps(10, 3)).toBe(13);
     expect(groundSpeedMps(10, null)).toBe(10);
@@ -189,7 +189,7 @@ describe('route reading', () => {
   it('names the slowest leg, as a headwind or a crosswind', () => {
     const two = [sample(0), sample(10_000)], calm = { along: 0, cross: 0, towardDeg: 0, speedMps: 0 }, speed = 25 / 3.6;
     const leg = (along: number, cross: number) => ({ along, cross, towardDeg: 0, speedMps: Math.hypot(along, cross) });
-    // A crosswind as strong as the airspeed stalls the leg: named with the wind speed, not as a headwind.
+    // A crosswind matching the airspeed blocks the leg. Report the wind speed.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(0, speed)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: speed });
     // 18 km/h across at 25 km/h costs 7.7 km/h, under the 12.5 km/h a leg must lose to be named.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(0, 18 / 3.6)], 10_000, speed).kind).toBe('ceiling');
@@ -197,14 +197,14 @@ describe('route reading', () => {
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(0, 23 / 3.6)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: 23 / 3.6 });
     // The slowest leg is named, not the one with the strongest headwind.
     expect(verdict(two, [value(), value()], [500, 500], [leg(-3.6, 0), leg(0, 6.6)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: 6.6 });
-    // A headwind stall still reads as a headwind, ahead of a slower crosswind leg after it.
+    // A headwind blocking the first leg takes precedence over a later crosswind.
     expect(verdict(two, [value(), value()], [500, 500], [leg(-7, 0), leg(0, speed)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 0, mps: -7 });
     // A headwind costing more than crabbing does reads as a headwind.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-4, 3)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 1, mps: -4 });
     // A crosswind with some headwind still names the wind speed, not the cross part.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-1, 6.5)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: Math.hypot(1, 6.5) });
-    // At 30 km/h, 90% of the leg against 15 km/h and 10% across 28 km/h: the headwind costs the time, so it is named,
-    // not the slower crosswind stretch. A short stall still wins.
+    // At 30 km/h the 15 km/h headwind over 90% of the leg costs more time than the brief 28 km/h crosswind.
+    // A crosswind that prevents holding course takes priority even on a short stretch.
     const mixed = (...parts: [number, number, number][]) => ({ ...leg(0, 0), parts: parts.map(([a, c, m]) => [a / 3.6, c / 3.6, m] as const) });
     expect(verdict(two, [value(), value()], [500, 500], [calm, mixed([-15, 0, 9000], [0, 28, 1000])], 10_000, 30 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -15 / 3.6 });
     expect(verdict(two, [value(), value()], [500, 500], [calm, mixed([-15, 0, 9900], [0, 30, 100])], 10_000, 30 / 3.6)).toEqual({ kind: 'crosswind', leg: 1, mps: 30 / 3.6 });
@@ -230,7 +230,7 @@ describe('route reading', () => {
     const twoSpeed = await integrateRoute(points, plan, { samples: still, values: still.map(twoSpeedAt) }, async moved => moved.map(twoSpeedAt));
     expect(twoSpeed.legSpeedMps[0]).toBeCloseTo(5, 6);
     expect(twoSpeed.samples.at(-1)!.etaMs).toBeCloseTo(flightMs(cumulative, cumulative[2]!, 10, twoSpeed.legSpeedMps), 3);
-    // Leg 1 turns north into a 10 m/s west crosswind (tailwind on eastbound leg 0): whole-leg stall at TP1.
+    // The 10 m/s westerly helps on the eastbound leg and blocks the northbound leg at TP1.
     const turned = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0.1, lon: 0.1 }], turnedCum = cumulativeM(turned);
     const turnedStill = planSamples(turned, plan);
     const crossAt = (i: number) => value({ windFromDeg: 270, windMps: 10, climbMps: 10 + i });
@@ -240,12 +240,12 @@ describe('route reading', () => {
     );
     expect(cut.legSpeedMps[0]).toBeCloseTo(20, 6);
     expect(cut.legSpeedMps[1]).toBeNull();
-    expect(cut.stallAtM).toBeNull();
+    expect(cut.blockedAtM).toBeNull();
     expect(routeVerdict(cut.samples, cut.values, cut.samples.map(() => 500), cut.legs, turnedCum[2]!, 10, null)).toEqual({ kind: 'crosswind', leg: 1, mps: 10 });
     expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM <= turnedCum[1]! ? 'good' : 'none'));
     expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
     expect(cut.unreached.map(item => item?.climbMps ?? null)).toEqual(cut.samples.map((item, i) => item.etaMs === Infinity ? 10 + i : null));
-    // A stall on leg 0 stops at launch: unreached columns reuse the still-air read with no extra fetches.
+    // When wind blocks the first leg at launch, unreached columns reuse the still-air read.
     const blockedAt = (_s: RouteSample, i: number) => value({ windFromDeg: 90, windMps: 12, climbMps: 10 + i });
     let blockedCalls = 0;
     const held = await integrateRoute(points, plan, { samples: still, values: still.map(blockedAt) }, async moved => { blockedCalls++; return moved.map(() => value()); });
@@ -378,7 +378,7 @@ describe('route reading', () => {
     // Leg 2 against 22 km/h at 20 km/h cruise: the still-air read's wind names it, though the leg has no reads.
     const legs = [{ along: 2, cross: 0, towardDeg: 90, speedMps: 2 }, { along: -6.1, cross: 0, towardDeg: 270, speedMps: 6.1 }];
     expect(verdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6.1 });
-    // At 5 km/h cruise a 1 m/s headwind stalls, under the usual headwind threshold.
+    // At 5 km/h a 0.5 m/s headwind leaves less than 1 m/s of ground speed.
     expect(verdict(many, many.map(() => value()), many.map(() => 0), [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }, { along: -0.5, cross: 0, towardDeg: 270, speedMps: 0.5 }], 40_000, 5 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -0.5 });
   });
 
@@ -429,20 +429,20 @@ describe('route reading', () => {
     expect(coverage(value(), [point, point])).toEqual({ kind: 'partial', coveredM: 2000 });
   });
 
-  it('keeps proven headwind stall primary over unreached downstream storms while reached hazards still win', () => {
+  it('ranks reached hazards above a blocking headwind and ignores storms beyond it', () => {
     const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000, i < 20 ? 0 : 1));
-    // Leg 0 stalls against headwind, so Leg 1 values are nulled.
+    // The headwind blocks leg 0, leaving leg 1 without samples.
     const values = many.map((_, i) => i <= 20 ? value() : null);
     const legs = [{ along: -6.1, cross: 0, towardDeg: 270, speedMps: 6.1 }, { along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
     expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null)).toEqual({ kind: 'headwind', leg: 0, mps: -6.1 });
     expect(hazardRuns(many, values, 40_000)).toEqual([]);
-    // A reached hazard on Leg 0 still takes highest priority over the stall.
+    // A reached hazard on leg 0 takes priority over the headwind.
     const reachedHazard = values.map((v, i) => i === 10 ? value({ hazard: 'storm' }) : v);
     expect(routeVerdict(many, reachedHazard, many.map(() => 0), legs, 40_000, 20 / 3.6, null)).toEqual({ kind: 'hazard', factor: 'storm' });
     expect(hazardRuns(many, reachedHazard, 40_000)).toEqual([[9500, 10_500]]);
   });
 
-  it('never evaluates unreached legs before stallMs and keeps stall primary on 3-leg slow-Leg-0 + stalled-Leg-1 route', async () => {
+  it('samples unreached legs from the time the headwind blocks progress and keeps the headwind verdict', async () => {
     const HOUR = 3_600_000;
     const DEG = 111_194.92664455873;
     // 3 eastbound legs: Leg 0 = 40 km (still-air 2 h), Leg 1 = 10 km (still-air 0.5 h), Leg 2 = 30 km (still-air 1.5 h).
@@ -453,8 +453,8 @@ describe('route reading', () => {
     const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500, 500] };
 
     // Leg 0: 3.535 m/s east headwind -> ground speed ~2.02 m/s -> 5.5 h (reaches TP1 at 15:30).
-    // Leg 1: 6 m/s east headwind -> stalls at TP1 (stallMs = 15:30).
-    // Leg 2: morning rain at h12..h14 (Pass-1 still-air 12:30-14:00), afternoon storm at h16..h18 (post-stall).
+    // A 6 m/s headwind blocks leg 1 at TP1 at 15:30.
+    // Leg 2 has morning rain at h12..h14 (still-air timing) and an afternoon storm at h16..h18.
     const forecastAt = (s: RouteSample, reachedHazardOnLeg0 = false): RouteSampleValues | null => {
       if (!s.frame) return null;
       const h = Number(s.frame.slice(1));
@@ -478,25 +478,25 @@ describe('route reading', () => {
       return { final, shown, runs };
     };
 
-    const stalled = await run(false);
-    const tp1 = stalled.final.samples.find(s => Math.abs(s.atM - cumulative[1]!) < 1)!;
+    const blocked = await run(false);
+    const tp1 = blocked.final.samples.find(s => Math.abs(s.atM - cumulative[1]!) < 1)!;
     expect(tp1.etaMs).toBeGreaterThan(15 * HOUR);
-    expect(stalled.final.legSpeedMps[1] === null || (stalled.final.stallAtM !== null && stalled.final.stallAtM >= cumulative[1]! && stalled.final.stallAtM < cumulative[2]!)).toBe(true);
-    // Leg 2 unreached samples must never leak the pre-stall h12..h14 morning rain; they evaluate at >= stallMs (h16+ storm).
-    const leg2Indices = stalled.final.samples.map((s, i) => s.atM > cumulative[2]! ? i : -1).filter(i => i >= 0);
+    expect(blocked.final.legSpeedMps[1] === null || (blocked.final.blockedAtM !== null && blocked.final.blockedAtM >= cumulative[1]! && blocked.final.blockedAtM < cumulative[2]!)).toBe(true);
+    // Leg 2 uses the afternoon forecast from TP1 onwards.
+    const leg2Indices = blocked.final.samples.map((s, i) => s.atM > cumulative[2]! ? i : -1).filter(i => i >= 0);
     expect(leg2Indices.length).toBeGreaterThan(0);
     for (const i of leg2Indices) {
-      expect(stalled.final.samples[i]!.etaMs).toBe(Infinity);
-      expect(stalled.final.values[i]).toBeNull();
-      expect(stalled.final.unreached[i]?.hazard).not.toBe('rain');
-      expect(stalled.final.unreached[i]?.climbMps).toBeGreaterThanOrEqual(16);
+      expect(blocked.final.samples[i]!.etaMs).toBe(Infinity);
+      expect(blocked.final.values[i]).toBeNull();
+      expect(blocked.final.unreached[i]?.hazard).not.toBe('rain');
+      expect(blocked.final.unreached[i]?.climbMps).toBeGreaterThanOrEqual(16);
     }
-    expect(leg2Indices.some(i => stalled.final.unreached[i]?.hazard === 'storm')).toBe(true);
-    // Proven headwind stall on Leg 1 owns verdict() and map hazardRuns() stays empty without an actual ETA.
-    expect(stalled.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
-    expect(stalled.runs).toEqual([]);
+    expect(leg2Indices.some(i => blocked.final.unreached[i]?.hazard === 'storm')).toBe(true);
+    // The headwind blocks leg 1. Unreached storms produce no map hazard runs.
+    expect(blocked.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
+    expect(blocked.runs).toEqual([]);
 
-    // Reached hazard on Leg 0 still takes highest priority over the Leg 1 stall.
+    // A reached hazard on leg 0 still takes precedence.
     const reached = await run(true);
     expect(reached.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
     expect(reached.runs.length).toBeGreaterThan(0);
@@ -715,7 +715,7 @@ describe('route reading', () => {
     expect(intervening.runs.some(([start, end]) => start <= f011Sample.atM && end >= f011Sample.atM)).toBe(true);
   });
 
-  it('terminal retime detects later headwind stall', async () => {
+  it('detects a headwind blocking progress after retiming', async () => {
     // 119.979 km out-and-return (10:30 AMT = 06:30Z start, 20 km/h = 5.556 m/s airspeed) with northward wind
     // strengthening 0.1 m/s (<= f009) -> 1 m/s (f010..f012) -> 4 m/s (f013) -> 5 m/s (f014+).
     const HOUR = 3_600_000;
@@ -751,63 +751,63 @@ describe('route reading', () => {
       return value({ windFromDeg: 180, windMps });
     };
 
-    // 1. Strengthening 0.1 / 1 / 4 / 5 m/s profile: causal march enters f014 (5 m/s headwind) mid-leg on leg 1,
-    // stalling cleanly at stallAtM while keeping upstream ETAs and dome values intact.
-    const stalled = await runCausal(20, strengthening);
-    expect(stalled.final.legSpeedMps[0]).not.toBeNull();
-    expect(stalled.final.legSpeedMps[1]).not.toBeNull();
-    expect(stalled.final.stallAtM).not.toBeNull();
-    expect(stalled.final.stallAtM!).toBeGreaterThan(cumulative[1]!);
-    expect(stalled.final.stallAtM!).toBeLessThanOrEqual(length);
-    const stallIdx = stalled.final.samples.findIndex(s => !Number.isFinite(s.etaMs));
-    expect(stallIdx).toBeGreaterThan(0);
-    // Upstream samples before stallIdx keep proven finite ETAs and dome values.
-    expect(stalled.final.samples.slice(0, stallIdx).every(s => Number.isFinite(s.etaMs) && s.frame !== null)).toBe(true);
-    expect(stalled.final.values.slice(0, stallIdx).every(v => v !== null)).toBe(true);
-    // Samples from stallIdx onward are cut off (etaMs Infinity, frame null, values null) with post-stall unreached preserved.
-    expect(stalled.final.samples.slice(stallIdx).every(s => s.etaMs === Infinity && s.frame === null)).toBe(true);
-    expect(stalled.final.values.slice(stallIdx).every(v => v === null)).toBe(true);
-    expect(stalled.final.unreached.slice(stallIdx).every(v => v !== null)).toBe(true);
-    expect(stalled.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+    // 1. The 5 m/s headwind in f014 blocks the route partway through leg 1.
+    // Earlier ETAs and dome values stay intact.
+    const blocked = await runCausal(20, strengthening);
+    expect(blocked.final.legSpeedMps[0]).not.toBeNull();
+    expect(blocked.final.legSpeedMps[1]).not.toBeNull();
+    expect(blocked.final.blockedAtM).not.toBeNull();
+    expect(blocked.final.blockedAtM!).toBeGreaterThan(cumulative[1]!);
+    expect(blocked.final.blockedAtM!).toBeLessThanOrEqual(length);
+    const firstUnreached = blocked.final.samples.findIndex(s => !Number.isFinite(s.etaMs));
+    expect(firstUnreached).toBeGreaterThan(0);
+    // Upstream samples keep their arrival times and dome values.
+    expect(blocked.final.samples.slice(0, firstUnreached).every(s => Number.isFinite(s.etaMs) && s.frame !== null)).toBe(true);
+    expect(blocked.final.values.slice(0, firstUnreached).every(v => v !== null)).toBe(true);
+    // Beyond the cutoff only the unreached forecast remains.
+    expect(blocked.final.samples.slice(firstUnreached).every(s => s.etaMs === Infinity && s.frame === null)).toBe(true);
+    expect(blocked.final.values.slice(firstUnreached).every(v => v === null)).toBe(true);
+    expect(blocked.final.unreached.slice(firstUnreached).every(v => v !== null)).toBe(true);
+    expect(blocked.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
 
-    // 2. Reachable upstream hazard takes precedence in verdict() over the downstream mid-leg stall.
+    // 2. A reached hazard takes precedence over the headwind.
     const withUpstreamHazard = await runCausal(20, (frame, s) => {
       const base = strengthening(frame, s);
       return base && s.atM > 20_000 && s.atM < 30_000 ? { ...base, hazard: 'storm' } : base;
     });
-    expect(withUpstreamHazard.final.stallAtM).not.toBeNull();
+    expect(withUpstreamHazard.final.blockedAtM).not.toBeNull();
     expect(withUpstreamHazard.shown).toEqual({ kind: 'hazard', factor: 'storm' });
 
-    // 3. Steady calm control: no stall, full arrival preserved.
+    // 3. Calm wind allows arrival.
     const calm = await runCausal(20, frame => frame ? value({ windFromDeg: 180, windMps: 0.1 }) : null);
-    expect(calm.final.stallAtM).toBeNull();
+    expect(calm.final.blockedAtM).toBeNull();
     expect(calm.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
     expect(calm.shown).toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
 
-    // 4. Earlier f009+ stall at TP1: whole-leg stall on leg 1 (legSpeedMps[1] === null, stallAtM === null).
-    const wholeLegStall = await runCausal(20, frame => {
+    // 4. A headwind from f009 blocks the entire leg from TP1.
+    const wholeLegBlocked = await runCausal(20, frame => {
       if (!frame) return null;
       const h = Number(frame.slice(1));
       return value({ windFromDeg: 180, windMps: h <= 8 ? 0.1 : 5 });
     });
-    expect(wholeLegStall.final.legSpeedMps[0]).not.toBeNull();
-    expect(wholeLegStall.final.legSpeedMps[1]).toBeNull();
-    expect(wholeLegStall.final.stallAtM).toBeNull();
-    expect(wholeLegStall.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+    expect(wholeLegBlocked.final.legSpeedMps[0]).not.toBeNull();
+    expect(wholeLegBlocked.final.legSpeedMps[1]).toBeNull();
+    expect(wholeLegBlocked.final.blockedAtM).toBeNull();
+    expect(wholeLegBlocked.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
 
-    // 5. Brief sub-cutoff gust (4.5 m/s headwind -> 1.056 m/s > 1 m/s NO_PROGRESS_MPS) clears without stalling.
+    // 5. A 4.5 m/s headwind leaves 1.056 m/s over the ground, just above NO_PROGRESS_MPS.
     const subCutoff = await runCausal(20, frame => {
       if (!frame) return null;
       const h = Number(frame.slice(1));
       const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : h === 14 ? 4.5 : 1;
       return value({ windFromDeg: 180, windMps });
     });
-    expect(subCutoff.final.stallAtM).toBeNull();
+    expect(subCutoff.final.blockedAtM).toBeNull();
     expect(subCutoff.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
 
-    // 6. Missing final frame (null wind / run ends before f014): does not fabricate a stall.
+    // 6. Missing wind at the end keeps the fallback arrival times.
     const truncated = await runCausal(20, strengthening, frames.filter(f => Number(f.id.slice(1)) <= 13));
-    expect(truncated.final.stallAtM).toBeNull();
+    expect(truncated.final.blockedAtM).toBeNull();
     expect(truncated.final.legSpeedMps[1]).not.toBeNull();
     expect(truncated.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
     const nullWind = await runCausal(20, frame => {
@@ -816,16 +816,16 @@ describe('route reading', () => {
       if (h >= 14) return value({ windFromDeg: null, windMps: null });
       return strengthening(frame, sample(0));
     });
-    expect(nullWind.final.stallAtM).toBeNull();
+    expect(nullWind.final.blockedAtM).toBeNull();
     expect(nullWind.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
 
-    // 7. Airspeed edit: 20 -> 25 km/h restores arrival cleanly; 20 -> 15 km/h stalls earlier with no stale ETA carryover.
+    // 7. Raising airspeed to 25 km/h restores arrival. At 15 km/h the wind blocks progress earlier.
     const faster = await runCausal(25, strengthening);
-    expect(faster.final.stallAtM).toBeNull();
+    expect(faster.final.blockedAtM).toBeNull();
     expect(faster.final.legSpeedMps.every(s => s !== null)).toBe(true);
     expect(faster.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
     const slower = await runCausal(15, strengthening);
-    expect(slower.final.legSpeedMps[1] === null || (slower.final.stallAtM ?? Infinity) < stalled.final.stallAtM!).toBe(true);
+    expect(slower.final.legSpeedMps[1] === null || (slower.final.blockedAtM ?? Infinity) < blocked.final.blockedAtM!).toBe(true);
     expect(slower.final.samples.at(-1)!.etaMs).toBe(Infinity);
   });
 
@@ -1043,7 +1043,7 @@ describe('route reading', () => {
     );
     expect(final.samples[splitMidIdx]!.frame).toBe('h2');
     expect(final.values[splitMidIdx]!.climbMps).toBe(3);
-    expect(final.stallAtM).toBeNull();
+    expect(final.blockedAtM).toBeNull();
 
     // 3. Missing-wind interior span flies at still air while known spans keep their own speeds,
     //    preserving exact leg-end ETA equality between speedSpans and legSpeedMps.
@@ -1062,7 +1062,7 @@ describe('route reading', () => {
     expect(unforecastM(gapped.samples, gapped.values, length)).toBeGreaterThan(0);
   });
 
-  it('counts still-air distance within a sample span, stopping at the first stall', async () => {
+  it('counts still-air distance within a sample span until wind blocks progress', async () => {
     const length = 30_100, points = [{ lat: 0, lon: 0 }, { lat: length / METRES_PER_DEGREE, lon: 0 }];
     const frames = [0, 1, 2].map(h => ({ id: 'h' + h, validMs: h * 3_600_000 }));
     const run = (kmh: number, wind: (s: RouteSample) => RouteSampleValues | null, hours = frames) => {
@@ -1078,7 +1078,7 @@ describe('route reading', () => {
     expect(roughArrival(gap.unforecastM, length)).toBe(true);
     expect((await run(20, () => calm, frames.slice(0, 2))).unforecastM).toBeCloseTo(100);
     const blocked = await run(5, s => s.frame === 'h1' ? null : s.frame === 'h2' ? value({ windMps: 10, windFromDeg: 0 }) : calm);
-    expect(blocked.stallAtM).toBeCloseTo(7500);
+    expect(blocked.blockedAtM).toBeCloseTo(7500);
     expect(blocked.unforecastM).toBeCloseTo(5000);
   });
 
@@ -1113,7 +1113,7 @@ describe('route reading', () => {
       );
       expect(asyncFetches).toBe(0);
       expect(unforecastM(done.samples, done.values, length)).toBe(0);
-      expect(done.stallAtM).toBeNull();
+      expect(done.blockedAtM).toBeNull();
       // Elapsed travel time from samples, speedSpans, and legSpeedMps all agree.
       const endMs = done.samples.at(-1)!.etaMs;
       expect(flightMs(cumulative, length, speedMps, done.legSpeedMps, done.speedSpans)).toBeCloseTo(endMs, 3);
@@ -1165,8 +1165,8 @@ describe('route reading', () => {
     expect(packFetches).toBe(1);
     expect(multiDay.samples.at(-1)!.etaMs / HOUR).toBeCloseTo(4.8, 4);
 
-    // 6. Real Unix epoch startMs: multiple segments reaching an exact half-hour boundary cleanly advance into
-    //    the entering frame (calm) without tripping a false stall on the expired frame's headwind.
+    // 6. The half-hour boundary at a real Unix timestamp switches to calm wind.
+    // Only the expired frame has a headwind strong enough to block progress.
     const epochStart = Date.parse('2026-06-15T12:00:00.000Z');
     const epochPoints = [{ lat: 0, lon: 0 }, { lat: 20_000 / DEG, lon: 0 }];
     const epochLen = cumulativeM(epochPoints)[1]!;
@@ -1177,16 +1177,16 @@ describe('route reading', () => {
     const epochStill = planSamples(epochPoints, epochPlan);
     const epochVal = (s: RouteSample): RouteSampleValues | null => {
       if (!s.frame) return null;
-      // Expired h0 has a stalling headwind past midpoint; entering h1 is calm everywhere.
-      const stallOnExpired = s.frame === 'h0' && s.atM > epochLen / 2;
-      return value({ windMps: stallOnExpired ? epochSpeed : 0, windFromDeg: stallOnExpired ? 0 : null });
+      // The headwind in h0 matches the airspeed beyond the midpoint.
+      const expiredHeadwind = s.frame === 'h0' && s.atM > epochLen / 2;
+      return value({ windMps: expiredHeadwind ? epochSpeed : 0, windFromDeg: expiredHeadwind ? 0 : null });
     };
     const epochDone = await integrateRoute(
       epochPoints, epochPlan, { samples: epochStill, values: epochStill.map(epochVal) },
       async moved => moved.map(epochVal),
       sample => ({ hit: true, value: epochVal(sample) })
     );
-    expect(epochDone.stallAtM).toBeNull();
+    expect(epochDone.blockedAtM).toBeNull();
     expect(epochDone.legSpeedMps[0]).toBeCloseTo(epochSpeed, 6);
     expect(epochDone.samples.at(-1)!.etaMs - epochStart).toBeCloseTo(HOUR, 3);
     expect(epochDone.speedSpans).toHaveLength(1);
@@ -1314,10 +1314,10 @@ describe('route reading', () => {
     expect(routeVerdict(two, clearVals, [500, 500], calm, 10_000, 20 / 3.6, crux(flatLine, two, clearVals), undefined, [parentClear, parentUnknown]))
       .toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
     // Unreached parent warnings (etaMs: Infinity) do not override the reached route or paint hazardRuns.
-    const stalled = [sample(0), { ...sample(10_000), etaMs: Infinity }];
-    expect(routeVerdict(stalled, clearVals, [500, 500], calm, 10_000, 20 / 3.6, crux(flatLine, stalled, clearVals), undefined, [parentClear, parentWarn]))
+    const blocked = [sample(0), { ...sample(10_000), etaMs: Infinity }];
+    expect(routeVerdict(blocked, clearVals, [500, 500], calm, 10_000, 20 / 3.6, crux(flatLine, blocked, clearVals), undefined, [parentClear, parentWarn]))
       .toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
-    expect(hazardRuns(stalled, clearVals, 10_000, undefined, [parentClear, parentWarn])).toEqual([]);
+    expect(hazardRuns(blocked, clearVals, 10_000, undefined, [parentClear, parentWarn])).toEqual([]);
     expect(hazardRuns(two, clearVals, 10_000, undefined, [parentClear, parentWarn])).toEqual([[5000, 10_000]]);
 
     // Partial/unchecked hazard inputs (e.g. packed inputs omitting gust/CAPE) never produce an unqualified ceiling verdict.

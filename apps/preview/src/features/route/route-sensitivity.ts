@@ -21,7 +21,7 @@ export type SensitivityScenario =
     readonly focusFrame: string | null;
     readonly limitingLeg: number | null;
     readonly unforecastM: number;
-    readonly stalled: boolean;
+    readonly blocked: boolean;
     readonly stepHours?: number;
     readonly speedMode: SpeedMode;
   };
@@ -68,11 +68,11 @@ export function evaluateSensitivity(
     const parent = byFrame.size ? flight.samples.map(s => (s.frame ? byFrame.get(s.frame) : undefined)) : undefined;
     const { shown } = flightScore(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
     const least = crux(profile, flight.samples, values);
-    const stalled = flight.stallAtM != null || flight.legSpeedMps.includes(null);
-    const arrivalMs = stalled ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
+    const blocked = flight.blockedAtM != null || flight.legSpeedMps.includes(null);
+    const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
-    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps, parent);
-    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.stallAtM);
+    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
+    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM);
     const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
     const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
@@ -80,7 +80,7 @@ export function evaluateSensitivity(
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
 
     return {
-      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusFrame, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
+      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusFrame, limitingLeg, unforecastM: flight.unforecastM, blocked, speedMode,
       ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
     };
   });
@@ -93,13 +93,13 @@ function focusAtM(
   hazardSpans: readonly { readonly startM: number; readonly hazard: string }[],
   shown: Verdict,
   least: ReturnType<typeof crux>,
-  stallAtM: number | null,
+  blockedAtM: number | null,
   legSpeedMps: readonly (number | null)[],
   parent?: readonly (ParentReading | undefined)[]
 ): number | null {
   if (shown.kind === 'headwind' || shown.kind === 'crosswind') {
     const a = profile.cumulative[shown.leg] ?? 0, b = profile.cumulative[shown.leg + 1] ?? a;
-    return stallAtM != null && stallAtM >= a && stallAtM <= b ? stallAtM : (a + b) / 2;
+    return blockedAtM != null && blockedAtM >= a && blockedAtM <= b ? blockedAtM : (a + b) / 2;
   }
   if (shown.kind === 'hazard') {
     const matchSpan = hazardSpans.find(h => h.hazard === shown.factor)?.startM;
@@ -119,9 +119,9 @@ function focusAtM(
     });
     if (any) return any.atM;
   }
-  if (stallAtM != null) return stallAtM;
-  const stalledLeg = legSpeedMps.indexOf(null);
-  if (stalledLeg >= 0) return profile.cumulative[stalledLeg] ?? 0;
+  if (blockedAtM != null) return blockedAtM;
+  const blockedLeg = legSpeedMps.indexOf(null);
+  if (blockedLeg >= 0) return profile.cumulative[blockedLeg] ?? 0;
   if (shown.kind === 'nolift') {
     const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && (values[i]?.noLift || values[i]?.night));
     if (hit) return hit.atM;

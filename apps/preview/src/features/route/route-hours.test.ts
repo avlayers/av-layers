@@ -133,17 +133,17 @@ describe('route start hours', () => {
     expect(ownHour(low, { kind: 'headwind', leg: 0, mps: -6 }, false)).toEqual({ condition: 'weak', hazard: false });
   });
 
-  it('gives a start that stalls on a leg at least the low ceiling\'s warning, keeping a worse condition and the hazard mark', () => {
+  it('rates a blocked leg at least as severely as low ceiling and keeps hazard marks', () => {
     const value = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
-    const stalled = (first: typeof value | null = null) => hourCondition([first, value, null], [0, 0, null], undefined, true);
-    expect(stalled()).toEqual({ condition: 'low', hazard: false });
-    expect(stalled(value)).toEqual({ condition: 'low', hazard: false });
+    const blocked = (first: typeof value | null = null) => hourCondition([first, value, null], [0, 0, null], undefined, true);
+    expect(blocked()).toEqual({ condition: 'low', hazard: false });
+    expect(blocked(value)).toEqual({ condition: 'low', hazard: false });
     expect(hourCondition([{ ...value, hazard: 'storm' }, null], [0, null], undefined, true)).toEqual({ condition: 'hazard', hazard: true });
     expect(hourCondition([{ ...value, noLift: true }, null], [0, null], undefined, true)).toEqual({ condition: 'nolift', hazard: false });
     expect(hourCondition([value, null, null], [0, 0, null]).condition).toBe('none');
   });
 
-  it.each([false, true])('matches the selected causal scan past a wind change, stalled %s', async stalled => {
+  it.each([false, true])('matches the selected causal scan past a wind change, blocked %s', async blocked => {
     const forecast = new RouteForecast({ routePack: vi.fn() }), signal = new AbortController().signal;
     const frames = departureBuild.manifest.frames.map(frame => ({ id: frame.id, validMs: Date.parse(frame.validTime) }));
     const cumulative = cumulativeM(northbound), speedMps = 20 / 3.6;
@@ -151,14 +151,14 @@ describe('route start hours', () => {
     const plan = planFlight(departureBuild, northbound, frames, frames[0]!.validMs, speedMps);
     vi.spyOn(forecast, 'read').mockImplementation(async (_, samples) => samples.map(sample => {
       const value = delayedStorm(sample);
-      return stalled && value && sample.frame === 'f1' ? { ...value, windMps: 8 } : value;
+      return blocked && value && sample.frame === 'f1' ? { ...value, windMps: 8 } : value;
     }));
     const background = await readFlight(forecast, departureBuild, northbound, plan, signal, new Set());
     const selected = await readFlight(forecast, departureBuild, northbound, plan, signal, new Set(), vi.fn());
     const score = flightScore(line, background, speedMps);
     expect(score).toEqual(flightScore(line, selected, speedMps));
-    if (stalled) {
-      expect(background.stallAtM).toBeCloseTo(5000);
+    if (blocked) {
+      expect(background.blockedAtM).toBeCloseTo(5000);
       expect(score.chip).toEqual({ condition: 'low', hazard: false });
     } else {
       expect(background.hazardSpans.some(span => span.hazard === 'storm')).toBe(true);
@@ -166,7 +166,7 @@ describe('route start hours', () => {
     }
   });
 
-  it('keeps stalled departure chip parity without flipping yellow to red or leaking pre-stall hazards on 3-leg route', async () => {
+  it('keeps the departure warning at low before and after selecting a route blocked by wind', async () => {
     const DEG = 111_194.92664455873;
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }, { lat: 0, lon: 50_000 / DEG }, { lat: 0, lon: 80_000 / DEG }];
     const cumulative = cumulativeM(points), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
@@ -192,7 +192,7 @@ describe('route start hours', () => {
     const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
     const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
     const unselectedChip = flightScore(flatLine, final, speedMps).chip;
-    const selectedChip = ownHour(unselectedChip, shown, final.legSpeedMps.includes(null) || final.stallAtM != null);
+    const selectedChip = ownHour(unselectedChip, shown, final.legSpeedMps.includes(null) || final.blockedAtM != null);
 
     expect(shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
     expect(unselectedChip).toEqual({ condition: 'low', hazard: false });
@@ -587,7 +587,7 @@ describe('route start hours', () => {
     expect(ownHour(withDense[1]!, f008Shown, false)).toEqual({ condition: 'hazard', hazard: true });
   });
 
-  it('bounds native-cell hazard traversal on long routes and ignores post-stall unreached hazards (#558, #696)', () => {
+  it('bounds native-cell checks on long routes and skips hazards beyond the blocked leg (#558, #696)', () => {
     const DEG = 111_194.92664455873;
     const gfsBuild = fixtureBuild({
       model: 'gfs',
@@ -605,16 +605,16 @@ describe('route start hours', () => {
       expect(bounded.truncated).toBe(false);
     }
 
-    // 2-leg route where leg 1 stalls: traversal cuts at cumulative[1] so post-stall cells never enter samples.
+    // The wind blocks the second leg at cumulative[1].
     const twoLeg = [{ lat: 40, lon: 0 }, { lat: 40, lon: 30_000 / (DEG * Math.cos(40 * Math.PI / 180)) }, { lat: 40, lon: 60_000 / (DEG * Math.cos(40 * Math.PI / 180)) }];
     const cumulative = cumulativeM(twoLeg);
-    const stalled = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, legSpeedMps: [10, null] });
-    expect(stalled.reachedEndM).toBeCloseTo(cumulative[1]!, 6);
-    expect(stalled.spans.every(span => span.endM <= cumulative[1]! + 1e-6)).toBe(true);
-    // Mid-leg stallAtM also cuts traversal cleanly before post-stall hazards.
-    const midStall = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, stallAtM: 15_000 });
-    expect(midStall.reachedEndM).toBe(15_000);
-    expect(midStall.spans.every(span => span.endM <= 15_000 + 1e-6)).toBe(true);
+    const blocked = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, legSpeedMps: [10, null] });
+    expect(blocked.reachedEndM).toBeCloseTo(cumulative[1]!, 6);
+    expect(blocked.spans.every(span => span.endM <= cumulative[1]! + 1e-6)).toBe(true);
+    // The same cutoff applies partway through a leg.
+    const midLegCutoff = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, blockedAtM: 15_000 });
+    expect(midLegCutoff.reachedEndM).toBe(15_000);
+    expect(midLegCutoff.spans.every(span => span.endM <= 15_000 + 1e-6)).toBe(true);
   });
 
   it('builds k=1 WRF fixtures matching models.json and detects every crossed native cell, diagonal, reversed, block-seam, and cross-hour hazard (#696)', async () => {
@@ -850,11 +850,11 @@ describe('route start hours', () => {
     const cleanFlight = await readFlight(cleanForecast, build, route, departurePlan, signal, new Set());
     expect(flightScore(flatLine, { ...cleanFlight, hazardSpans: cappedSpans }, speedMps).chip).toEqual({ condition: 'none', hazard: false });
 
-    // 9. Mid-leg causal stallAtM: traversal uses causal speedSpans so reached cells right up to
-    // stallAtM are preserved while post-stall hazards stay excluded, and null speedSpans cap reachedEndM cleanly.
+    // 9. A mid-leg cutoff preserves every reached cell up to blockedAtM.
+    // A null speed span also limits reachedEndM.
     const pass3Plan = { startMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
     const pass3Still = planSamples(route, pass3Plan);
-    // Light headwind (-2.5 m/s -> 3.05 m/s ground speed) through f009, strengthening to stalling -5 m/s at f010.
+    // The headwind increases from 2.5 m/s in f009 to 5 m/s in f010, blocking progress.
     const cleanVal = (windMps: number, hazard: 'gusts' | null = null) => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2,
       cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: 2400, lclM: null,
@@ -867,26 +867,26 @@ describe('route start hours', () => {
       route, pass3Plan, { samples: pass3Still, values: p3StillVals },
       async moved => moved.map(s => windForFrame(s.frame))
     );
-    expect(p3Done.stallAtM).not.toBeNull();
-    expect(p3Done.stallAtM!).toBeGreaterThan(20_000);
-    expect(p3Done.stallAtM!).toBeLessThan(length);
-    // Using causal speedSpans (as route-planner.tsx does) reaches all the way to stallAtM without premature abort.
+    expect(p3Done.blockedAtM).not.toBeNull();
+    expect(p3Done.blockedAtM!).toBeGreaterThan(20_000);
+    expect(p3Done.blockedAtM!).toBeLessThan(length);
+    // Using causal speedSpans (as route-planner.tsx does) reaches all the way to blockedAtM without premature abort.
     const p3Trav = traverseRouteHazardCells(build, route, {
       startMs, speedMps, frames: routeFrames,
       legSpeedMps: p3Done.legSpeedMps,
       speedSpans: p3Done.speedSpans,
-      stallAtM: p3Done.stallAtM
+      blockedAtM: p3Done.blockedAtM
     });
-    expect(p3Trav.reachedEndM).toBeCloseTo(p3Done.stallAtM!, 6);
-    expect(p3Trav.spans.at(-1)?.endM).toBeCloseTo(p3Done.stallAtM!, 3);
-    // A hazard in the cell just before stallAtM (inside the half-spacing window) is caught; one past stallAtM is excluded.
-    const preStallM = p3Done.stallAtM! - 1500;
-    const preStallCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (preStallM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
-    const postStallM = Math.min(length - 500, p3Done.stallAtM! + 6000);
-    const postStallCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (postStallM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
+    expect(p3Trav.reachedEndM).toBeCloseTo(p3Done.blockedAtM!, 6);
+    expect(p3Trav.spans.at(-1)?.endM).toBeCloseTo(p3Done.blockedAtM!, 3);
+    // Only the cell just before blockedAtM lies within the reached stretch.
+    const reachedM = p3Done.blockedAtM! - 1500;
+    const reachedCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (reachedM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
+    const unreachedM = Math.min(length - 500, p3Done.blockedAtM! + 6000);
+    const unreachedCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (unreachedM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
     const p3TravCells = new Set(routePackReads(build, p3Trav.samples).reads.map(r => r?.nativeCell));
-    expect(p3TravCells.has(preStallCell)).toBe(true);
-    expect(p3TravCells.has(postStallCell)).toBe(false);
+    expect(p3TravCells.has(reachedCell)).toBe(true);
+    expect(p3TravCells.has(unreachedCell)).toBe(false);
     // Direct null span in speedSpans also caps reachedEndM cleanly at span.startM.
     const nullSpanTrav = traverseRouteHazardCells(build, route, {
       startMs, speedMps, frames: routeFrames,
@@ -975,7 +975,7 @@ describe('route start hours', () => {
     expect(ownHour({ condition: 'advisory', hazard: false }, { kind: 'hazard', factor: 'gusts' }, false)).toEqual({ condition: 'hazard', hazard: true });
   });
 
-  it('never yields a good chip on non-stalled headwind/crosswind when hazard checks are incomplete (#862)', () => {
+  it('withholds a good chip when wind allows progress but hazard checks are incomplete (#862)', () => {
     const incomplete = {
       covered: true, noLift: false, night: false, liftMslM: 2200, liftAglM: 1700, climbMps: 2.2, cloudBaseM: null,
       overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.8, windFromDeg: 90, windMps: 4,

@@ -346,7 +346,7 @@ function samplePointForCell(
 
 /**
  * Traverses every native donor cell (`native.grid` Voronoi cell) and valid-frame interval crossed by the reached
- * portion of `points` (cut at `stallAtM` and any null leg in `legSpeedMps`), deduplicated by `(nativeCell, frame)`
+ * portion of `points` (cut at `blockedAtM` and any null leg in `legSpeedMps`), deduplicated by `(nativeCell, frame)`
  * up to `maxCells` unique entries.
  */
 export function traverseRouteHazardCells(
@@ -358,7 +358,7 @@ export function traverseRouteHazardCells(
     readonly frames: readonly RouteFrame[];
     readonly legSpeedMps?: readonly (number | null)[];
     readonly speedSpans?: readonly SpeedSpan[];
-    readonly stallAtM?: number | null;
+    readonly blockedAtM?: number | null;
     readonly maxCells?: number;
   },
   shared?: { readonly samples: RouteSample[]; readonly seen: Map<string, number> }
@@ -378,7 +378,7 @@ export function traverseRouteHazardCells(
   const nullLeg = options.legSpeedMps?.indexOf(null) ?? -1;
   const nullLegAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
   const nullSpanAtM = options.speedSpans?.find(span => span.speedMps === null)?.startM ?? Infinity;
-  const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.stallAtM ?? Infinity));
+  const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.blockedAtM ?? Infinity));
   const grid = nativeGridOf(build), geometry = grid ? gridGeometry(grid) : null;
   if (!grid || !geometry) {
     return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM };

@@ -18,7 +18,7 @@ import { ownHour, hourCondition } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import * as airspace from '../airspace/airspace-query';
-import { RouteProfileChart, chartGround, clockText, coarseClockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import { RouteProfileChart, chartGround, clockText, coarseClockText, blockedAlong, blockedInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
 import type { SensitivityScenario } from './route-sensitivity';
 
 it('reprojects airspace when one terrain gap fills and another remains', async () => {
@@ -310,7 +310,7 @@ it('shows an explicit route-start timezone badge and warns on UTC fallback', () 
   expect(fallback).toContain('(UTC fallback)');
 });
 
-it('terminal retime detects later headwind stall across summary head, map line, profile strip, and ownHour', async () => {
+it('shows a blocking headwind after retiming in the summary, map, profile and hour chip', async () => {
   const HOUR = 3_600_000;
   const points = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
   const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
@@ -347,7 +347,7 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   };
 
   const { profile, verdict, cleared } = await buildProfile(20);
-  expect(profile.stallAtM).not.toBeNull();
+  expect(profile.blockedAtM).not.toBeNull();
   expect(verdict).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
 
   // 1. Summary head suppresses 18:13 arrival (-> —) and renders the headwind badge.
@@ -362,17 +362,17 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   expect(html).toContain('Headwind 18 km/h on leg 2');
   expect(html).toContain('−18');
 
-  // 2. Profile strip: stallAlong starts at stallAtM (inclusive), upstream turnpoint keeps its clock, goal turnpoint
-  // clock is —, boundary-layer barbs stop strictly before stallAtM, and cursor describe() at stallAtM says Not reached.
-  expect(stallAlong(profile)).toBe(profile.stallAtM);
-  expect(stallInclusive(profile)).toBe(true);
+  // 2. The profile marks the cutoff itself as unreached. The upstream turnpoint keeps its clock.
+  // Wind barbs stop before the cutoff and the goal clock reads —.
+  expect(blockedAlong(profile)).toBe(profile.blockedAtM);
+  expect(blockedInclusive(profile)).toBe(true);
   const tpClocks = points.map((_, i) => clockText(turnpointEtaMs(profile, i), 'Asia/Yerevan', startMs));
   expect(tpClocks[0]).toBe('10:30');
   expect(tpClocks[1]).not.toBe('—');
   expect(tpClocks[2]).toBe('—');
   const sectionInput = {
     width: 720, height: 260, lengthM: length, system: 'metric' as const, southern: false,
-    unreachedAtM: stallAlong(profile), unreachedInclusive: stallInclusive(profile),
+    unreachedAtM: blockedAlong(profile), unreachedInclusive: blockedInclusive(profile),
     columns: profile.samples.map((s, i) => ({
       ...(profile.values[i] ?? profile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
       ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
@@ -383,36 +383,36 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   const svg = routeSectionSvg(sectionInput);
   expect(svg).not.toContain('18:13');
   expect(svg).toContain(tpClocks[1]!);
-  const stallX = routeSectionLayout(sectionInput).x(profile.stallAtM!);
+  const blockedX = routeSectionLayout(sectionInput).x(profile.blockedAtM!);
   const barbXs = [...svg.matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].map(([, at]) => Number(at));
   expect(barbXs.length).toBeGreaterThan(0);
-  expect(barbXs.every(x => x < stallX)).toBe(true);
+  expect(barbXs.every(x => x < blockedX)).toBe(true);
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   try {
     const host = document.createElement('div');
     const cursor = mountRouteSection(host, sectionInput);
-    expect(cursor.describe(cursor.near({ atM: profile.stallAtM!, heightM: 1200, snap: null })!)).toMatch(/^Not reached, /);
+    expect(cursor.describe(cursor.near({ atM: profile.blockedAtM!, heightM: 1200, snap: null })!)).toMatch(/^Not reached, /);
     expect(cursor.describe(cursor.near({ atM: 0, heightM: 1200, snap: null })!)).toMatch(/^10:30, /);
   } finally {
     globalThis.document = prevDoc;
     void win.happyDOM.close();
   }
 
-  // 2b. A stall at goal leaves the goal lift and ground temperature blank.
+  // 2b. If wind blocks progress at the goal, its lift and ground temperature stay blank.
   const goalOnlyProfile: RouteProfile = {
     ...profile,
-    stallAtM: length,
+    blockedAtM: length,
     samples: profile.samples.map((s, i) => i === profile.samples.length - 1 ? { ...s, etaMs: Infinity, frame: null } : { ...s, etaMs: startMs + i * 300_000, frame: 'f013' }),
     values: profile.samples.map((_, i) => i === profile.samples.length - 1 ? null : { ...baseSample, wStarMps: 2.5, surfaceTempC: 22 }),
     unreached: profile.samples.map((_, i) => i === profile.samples.length - 1 ? { ...baseSample, wStarMps: 3.4, surfaceTempC: 28, windFromDeg: 180, windMps: 5 } : null)
   };
-  expect(stallAlong(goalOnlyProfile)).toBe(length);
-  expect(stallInclusive(goalOnlyProfile)).toBe(true);
+  expect(blockedAlong(goalOnlyProfile)).toBe(length);
+  expect(blockedInclusive(goalOnlyProfile)).toBe(true);
   expect(clockText(turnpointEtaMs(goalOnlyProfile, 2), 'Asia/Yerevan', startMs)).toBe('—');
   const goalSvg = routeSectionSvg({
     width: 720, height: 260, lengthM: length, system: 'metric', southern: false,
-    unreachedAtM: stallAlong(goalOnlyProfile), unreachedInclusive: stallInclusive(goalOnlyProfile),
+    unreachedAtM: blockedAlong(goalOnlyProfile), unreachedInclusive: blockedInclusive(goalOnlyProfile),
     columns: goalOnlyProfile.samples.map((s, i) => ({
       ...(goalOnlyProfile.values[i] ?? goalOnlyProfile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
       ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
@@ -424,19 +424,19 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   expect(goalLifts.at(-1)).toBe('—');
   expect(goalSvg).not.toContain('>28°<');
 
-  // 3. Map line: climb runs and wind barbs stop before stallAtM.
+  // 3. Map line: climb runs and wind barbs stop before blockedAtM.
   const met = profile.values.map((v, i) => condition(v, cleared[i]!));
   const climbRuns = conditionRuns(profile.samples, met.map((k, i) => k === 'none' && !profile.values[i]?.covered ? 'none' : k), length);
   expect(climbRuns.at(-1)?.[2]).toBe('none');
-  expect(profile.samples.every((s, i) => s.atM < profile.stallAtM! || profile.values[i] === null)).toBe(true);
+  expect(profile.samples.every((s, i) => s.atM < profile.blockedAtM! || profile.values[i] === null)).toBe(true);
 
-  // 4. ownHour rates the profile's own start hour as 'low' when stalled mid-leg.
-  expect(ownHour({ condition: 'good', hazard: false }, verdict, profile.legSpeedMps.includes(null) || profile.stallAtM != null))
+  // 4. ownHour rates the profile's own start hour as 'low' when blocked mid-leg.
+  expect(ownHour({ condition: 'good', hazard: false }, verdict, profile.legSpeedMps.includes(null) || profile.blockedAtM != null))
     .toEqual({ condition: 'low', hazard: false });
 
   // 5. Airspeed edit 20 -> 25 km/h restores arrival cleanly in summary head and profile strip.
   const faster = await buildProfile(25);
-  expect(faster.profile.stallAtM).toBeNull();
+  expect(faster.profile.blockedAtM).toBeNull();
   const fasterHtml = renderToString(<RouteStrip
     points={points} profile={faster.profile} verdict={faster.verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
@@ -807,7 +807,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
   const delay30: Extract<SensitivityScenario, { available: true }> = {
     id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
     startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000 + 17 * 60_000,
-    focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+    focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, blocked: false, speedMode: 'air'
   };
   const scenarios: SensitivityScenario[] = [
     delay30,
@@ -815,7 +815,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     {
       id: 'slower', available: true, verdict: { kind: 'low', clearanceM: 120 },
       startMs, arrivalMs: startMs + 150 * 60_000,
-      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: length * 0.6, stalled: false, stepHours: 3, speedMode: 'air'
+      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: length * 0.6, blocked: false, stepHours: 3, speedMode: 'air'
     }
   ];
   const actions = { stepStart: vi.fn(), scrub: vi.fn(), speedMode: vi.fn() } as unknown as RouteActions;
@@ -939,13 +939,13 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     {
       id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
       startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000,
-      focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+      focusAtM: 25_000, focusFrame: 'h2', limitingLeg: 0, unforecastM: 0, blocked: false, speedMode: 'air'
     },
     { id: 'delay60', available: false },
     {
       id: 'slower', available: true, verdict: { kind: 'ceiling', m: 2100, cloudBase: false },
       startMs, arrivalMs: startMs + 165 * 60_000,
-      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+      focusAtM: 18_000, focusFrame: 'h1', limitingLeg: 0, unforecastM: 0, blocked: false, speedMode: 'air'
     }
   ];
   const actions = { stepStart: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;

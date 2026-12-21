@@ -29,12 +29,12 @@ export interface RouteProfile extends GroundLine {
   readonly legs: readonly LegWind[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
-  /** Beyond a stall the chart samples at nominal speed from the stall time. Arrival remains unknown. */
+  /** After wind blocks progress, the chart samples at nominal speed. Arrival remains unknown. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Causal ground-speed intervals from `integrateRoute`, when available. */
   readonly speedSpans?: readonly SpeedSpan[];
-  /** Distance along the route (m) where progress stops mid-leg. A stall at a leg start uses `legSpeedMps`. */
-  readonly stallAtM?: number | null;
+  /** Distance along the route (m) where wind blocks progress mid-leg. A blocked leg start uses a null `legSpeedMps` entry. */
+  readonly blockedAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
   readonly crossedChecksIncomplete?: boolean;
@@ -188,8 +188,8 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       }),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: profile.pending ? null : sunsetAlong(profile),
-      unreachedAtM: stallAlong(profile),
-      unreachedInclusive: stallInclusive(profile),
+      unreachedAtM: blockedAlong(profile),
+      unreachedInclusive: blockedInclusive(profile),
       crux: least?.drawn ? least : null,
       theme,
       ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
@@ -279,14 +279,14 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
  * Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it); a
  * flight that stops progressing is searched up to its last known time.
  */
-function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, stallAtM }: RouteProfile): number | null {
+function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, blockedAtM }: RouteProfile): number | null {
   const lit = (atM: number) => {
-    const ms = etaAt(samples, atM, speedSpans, startMs, stallAtM), at = pointAlong(points, cumulative, atM);
+    const ms = etaAt(samples, atM, speedSpans, startMs, blockedAtM), at = pointAlong(points, cumulative, atM);
     return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
   };
   const reachedSpanEnd = speedSpans?.findLast(span => span.speedMps !== null)?.endM;
   const rawEnd = reachedSpanEnd !== undefined
-    ? (stallAtM != null ? Math.min(reachedSpanEnd, Math.max(0, stallAtM - 1)) : reachedSpanEnd)
+    ? (blockedAtM != null ? Math.min(reachedSpanEnd, Math.max(0, blockedAtM - 1)) : reachedSpanEnd)
     : (samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0);
   const length = Math.max(0, rawEnd);
   if (!samples.length || length <= 0 || !lit(0) || lit(length)) return null;
@@ -295,27 +295,27 @@ function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, stallAt
   return hi;
 }
 
-/** Where the pilot first stops making progress (a stalled leg's start, or a mid-leg retimed stall), or null. */
-export function stallAlong({ legSpeedMps, cumulative, stallAtM }: RouteProfile): number | null {
+/** First distance (m) where wind blocks progress, at a leg start or mid-leg, or null. */
+export function blockedAlong({ legSpeedMps, cumulative, blockedAtM }: RouteProfile): number | null {
   const leg = legSpeedMps.indexOf(null);
   const legAt = leg < 0 ? null : cumulative[leg] ?? null;
-  if (legAt === null) return stallAtM ?? null;
-  return stallAtM != null ? Math.min(legAt, stallAtM) : legAt;
+  if (legAt === null) return blockedAtM ?? null;
+  return blockedAtM != null ? Math.min(legAt, blockedAtM) : legAt;
 }
 
-/** Whether the first stalled position itself lacks an arrival time. */
-export function stallInclusive(profile: RouteProfile): boolean {
-  const at = stallAlong(profile);
-  if (at === null || profile.stallAtM == null || at !== profile.stallAtM) return false;
+/** Whether the point where progress stops also lacks an arrival time. */
+export function blockedInclusive(profile: RouteProfile): boolean {
+  const at = blockedAlong(profile);
+  if (at === null || profile.blockedAtM == null || at !== profile.blockedAtM) return false;
   return profile.samples.length === 0 ? at > 0 : etaAt(profile.samples, at) === null;
 }
 
-/** Turnpoint `i` ETA (ms), or `Infinity` when cut off by a stalled leg or mid-leg `stallAtM`. */
+/** Turnpoint `i` ETA (ms), or `Infinity` when wind prevents arrival. */
 export function turnpointEtaMs(profile: RouteProfile, i: number): number {
   const atM = profile.cumulative[i]!;
-  if (profile.stallAtM != null && i > 0) {
-    if (atM > profile.stallAtM) return Infinity;
-    if (atM === profile.stallAtM && stallInclusive(profile)) return Infinity;
+  if (profile.blockedAtM != null && i > 0) {
+    if (atM > profile.blockedAtM) return Infinity;
+    if (atM === profile.blockedAtM && blockedInclusive(profile)) return Infinity;
   }
   return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps);
 }

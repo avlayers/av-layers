@@ -60,7 +60,7 @@ describe('route section cursor', () => {
     expect(blind.describe(blind.near({ atM: 20_000, heightM: 1100, snap: null })!)).toMatch(/^[\d,]+ m above/);
   });
 
-  it('says a column past a stall is not reached', () => {
+  it('reports a column beyond the wind cutoff as not reached', () => {
     const data = { ...input([column(0), column(20_000, { time: undefined }), column(40_000, { time: undefined })]), unreachedAtM: 10_000 };
     const cursor = createRouteCursor(null, data, routeSectionLayout(data));
     expect(cursor.describe(cursor.near({ atM: 40_000, heightM: 1100, snap: null })!)).toMatch(/^Not reached, /);

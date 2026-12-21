@@ -280,7 +280,7 @@ interface CausalRouteResult {
   readonly legs: LegWind[];
   readonly legSpeedMps: (number | null)[];
   readonly speedSpans: SpeedSpan[];
-  readonly stallAtM: number | null;
+  readonly blockedAtM: number | null;
   readonly samples: RouteSample[];
   readonly values: (RouteSampleValues | null)[];
   readonly unreached: (RouteSampleValues | null)[];
@@ -324,7 +324,7 @@ function createCausalState(
     values: stillSamples.map((): RouteSampleValues | null => null),
     speedSpans, pushSpan,
     x: 0, elapsedMs: 0, nextSample: 1, unforecastM: 0,
-    stalled: false, stallX: Infinity, stallMs: Infinity, stallLeg: -1,
+    blocked: false, blockedX: Infinity, blockedMs: Infinity, blockedLeg: -1,
     maxSteps: (segments.length + intervals.length + 2) * 4, steps: 0
   };
 }
@@ -337,15 +337,15 @@ function stepCausal(
   seg: SpatialSegment,
   wind: ReturnType<typeof windOnCourse>,
   endMs: number
-): { readonly stalled: true } | { readonly stalled: false; readonly v: number; readonly x1: number; readonly nextElapsedMs: number } {
+): { readonly blocked: true } | { readonly blocked: false; readonly v: number; readonly x1: number; readonly nextElapsedMs: number } {
   const t = plan.startMs + state.elapsedMs, stat = state.legStats[seg.leg]!;
   const v = state.groundMode ? plan.speedMps : wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
   if (v === null) {
     addWind(stat, wind!, state.x, seg.endM, Math.max(1, seg.endM - state.x));
-    state.stalled = true; state.stallX = state.x; state.stallMs = t; state.stallLeg = seg.leg;
+    state.blocked = true; state.blockedX = state.x; state.blockedMs = t; state.blockedLeg = seg.leg;
     state.pushSpan(state.x, state.cumulative[seg.leg + 1]!, null);
     for (let k = seg.leg + 1; k < state.courses.length; k++) state.pushSpan(state.cumulative[k]!, state.cumulative[k + 1]!, null);
-    return { stalled: true };
+    return { blocked: true };
   }
   const distToSegEnd = seg.endM - state.x, dtRemainMs = endMs - t;
   const distToFrameEnd = Number.isFinite(dtRemainMs) ? (dtRemainMs / 1000) * v : Infinity;
@@ -358,24 +358,24 @@ function stepCausal(
   state.pushSpan(state.x, x1, v);
   stat.distM += dx; stat.dtSec += dtSec;
   if (wind) addWind(stat, wind, state.x, x1, dx); else state.unforecastM += dx;
-  return { stalled: false, v, x1, nextElapsedMs };
+  return { blocked: false, v, x1, nextElapsedMs };
 }
 
 function finishCausal(state: CausalState, speedMps: number, unreached: (RouteSampleValues | null)[]): CausalRouteResult {
   const legs = state.legStats.map(legWind);
-  const wholeLegStall = state.stalled && state.stallX <= state.cumulative[state.stallLeg]! + CAUSAL_EPS;
+  const wholeLegBlocked = state.blocked && state.blockedX <= state.cumulative[state.blockedLeg]! + CAUSAL_EPS;
   const legSpeedMps: (number | null)[] = state.legStats.map((stat, leg) => {
-    if (state.stalled && leg > state.stallLeg) return null;
-    if (state.stalled && leg === state.stallLeg) return wholeLegStall ? null : stat.dtSec > 0 ? stat.distM / stat.dtSec : null;
+    if (state.blocked && leg > state.blockedLeg) return null;
+    if (state.blocked && leg === state.blockedLeg) return wholeLegBlocked ? null : stat.dtSec > 0 ? stat.distM / stat.dtSec : null;
     return stat.dtSec > 0 ? stat.distM / stat.dtSec : speedMps;
   });
   return {
-    legs, legSpeedMps, speedSpans: state.speedSpans, stallAtM: state.stalled && !wholeLegStall ? state.stallX : null,
+    legs, legSpeedMps, speedSpans: state.speedSpans, blockedAtM: state.blocked && !wholeLegBlocked ? state.blockedX : null,
     samples: state.samples, values: state.values, unreached, unforecastM: state.unforecastM
   };
 }
 
-const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], stallAtM: null, samples: [], values: [], unreached: [] };
+const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, samples: [], values: [], unreached: [] };
 
 type CausalQuery = readonly [index: number, frame: string | null, etaMs: number];
 
@@ -392,7 +392,7 @@ function* marchCausal(
     while (state.x < seg.endM - CAUSAL_EPS && state.steps++ < state.maxSteps) {
       const t = plan.startMs + state.elapsedMs, { frame, endMs } = activeInterval(state.intervals, t);
       const step = stepCausal(state, plan, seg, windOnCourse(yield [seg.sampleIndex, frame, t], state.courses[seg.leg]!), endMs);
-      if (step.stalled) return;
+      if (step.blocked) return;
       while (state.nextSample < stillSamples.length && stillSamples[state.nextSample]!.atM <= step.x1 + CAUSAL_EPS) {
         const atM = stillSamples[state.nextSample]!.atM;
         const etaMs = plan.startMs + state.elapsedMs + Math.max(0, atM - state.x) / step.v * 1000;
@@ -410,8 +410,8 @@ function* marchCausal(
  * Integrates a route causally forward from `(atM = 0, etaMs = startMs)` to `length`, marching monotonically across
  * sample span boundaries, leg turnpoints, and forecast frame support boundaries (`validMs ± frameHalfStepMs`).
  * Each `(span, frame)` sub-interval advances `dx = min(spanEnd - x, (frameEndMs - t) * v)` using that interval's wind
- * (or `plan.speedMps` directly in `'ground'` mode without wind subtraction), stopping at the first
- * `groundSpeedMps === null` stall (`stallAtM` mid-leg, or `legSpeedMps[leg] = null` at a leg start).
+ * (or `plan.speedMps` directly in `'ground'` mode). Timing stops when `groundSpeedMps` returns null.
+ * Record `blockedAtM` mid-leg or a null `legSpeedMps[leg]` at the leg start.
  * Shifted frames read synchronously via `readSync` when their packs are already in memory, issuing `again` only for
  * unloaded solar-day packs (bounded). `legs`, `legSpeedMps`, and `speedSpans` derive directly from the settled traverse.
  */
@@ -452,11 +452,11 @@ export async function integrateRoute(
   while (!next.done) next = gen.next(await valueAt(...next.value));
 
   const unreached: (RouteSampleValues | null)[] = state.samples.map(() => null);
-  if (state.stalled) {
+  if (state.blocked) {
     const missingIdx: number[] = [], missingSamples: RouteSample[] = [];
     for (let i = 0; i < state.samples.length; i++) {
       if (Number.isFinite(state.samples[i]!.etaMs)) continue;
-      const rawEtaMs = state.stallMs + Math.max(0, still.samples[i]!.atM - state.stallX) / plan.speedMps * 1000;
+      const rawEtaMs = state.blockedMs + Math.max(0, still.samples[i]!.atM - state.blockedX) / plan.speedMps * 1000;
       const stillEta = still.samples[i]!.etaMs, etaMs = Math.abs(rawEtaMs - stillEta) < 1 ? stillEta : rawEtaMs;
       const frame = nearestFrame(plan.frames, etaMs);
       if (!frame) continue;
@@ -511,15 +511,12 @@ export type Verdict =
   /** Active hazard warning on the forcing parent model along a reached stretch of the route. */
   | { readonly kind: 'parent-hazard'; readonly model: string; readonly factor: StarFactor | 'unknown' }
   /**
-   * A slow leg, mostly against the wind: `mps` is the along-track wind (negative) on its costliest stretch (the one
-   * that loses the most time against still air, a stall first), the head's `−N`. The two wind figures differ on
-   * purpose: a headwind names the part of the wind that costs the time. Both come from that stretch, not the leg's
-   * mean, so a stall on one stretch is never named with a diluted wind.
+   * Negative along-track wind (m/s) where the pilot loses the most time against still air.
+   * A stretch where wind blocks progress takes precedence.
    */
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
   /**
-   * A slow leg, mostly across the wind: `mps` is the total wind speed on its costliest stretch (not the cross part),
-   * the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read the whole wind.
+   * Total wind speed (m/s) on the costliest stretch when crabbing accounts for most of the delay.
    */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   /** Zero-rain convective instability (`storm-risk` or `unstable` advisory), distinct from a direct storm hazard. */
@@ -630,9 +627,7 @@ export function verdict(
       if (ground < worstMps) { worst = i; worstMps = ground; }
     });
     if (worst >= 0 && speedMps - worstMps > Math.max(SLOW_MIN_MPS, SLOW_SHARE * speedMps)) {
-      // Read on the leg's stretch that loses the most time against still air (a stall first), so one stretch is not
-      // named with a diluted mean, nor a short slow one on a leg mostly flown against another wind: as the part that
-      // costs more, the wind against it or the airspeed spent crabbing across it (at most the airspeed: NaN past it).
+      // A blocked stretch loses infinite time. Attribute the delay to headwind or the airspeed spent crabbing.
       const lost = ([along, cross, m]: readonly number[]) => m! / (groundSpeedMps(speedMps, along!, cross) ?? 0) - m! / speedMps;
       const [along, cross] = partsOf(legs[worst]!).reduce((a, b) => lost(b) > lost(a) ? b : a);
       return -along >= speedMps - (Math.sqrt(speedMps * speedMps - cross * cross) || 0) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: Math.hypot(along, cross) };
@@ -702,8 +697,7 @@ export function conditionRuns<T extends string = Condition>(samples: readonly Ro
 }
 
 /**
- * Distance the arrival is timed over without a forecast (past the run's last frame, or a column with no wind), m:
- * those stretches fly on the wind of the rest of their leg, or still air. Stretches past a stall are not timed at all.
+ * Reached distance (m) beyond the forecast or without wind data. Excludes stretches after wind blocks progress.
  */
 export function unforecastM(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number): number {
   return sampleSpans(samples.map(sample => sample.atM), lengthM).reduce((sum, [start, end], i) =>

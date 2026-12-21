@@ -239,7 +239,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     let at = scenario;
     if (at === undefined) {
       if (atM > 0 && arrivalCoverage(p, failed.peek() === 'forecast').unknownEnd) return false;
-      const eta = atM === 0 ? p.startMs : etaAt(p.samples, atM, p.speedSpans, p.startMs, p.stallAtM);
+      const eta = atM === 0 ? p.startMs : etaAt(p.samples, atM, p.speedSpans, p.startMs, p.blockedAtM);
       at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
     }
     if (!at) return false;
