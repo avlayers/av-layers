@@ -5,6 +5,7 @@ import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
+import { firstVisitCamera } from '../features/navigation/query-model';
 import { previewQuery } from '../features/navigation/url-state';
 import { bareOpen, clearStoredView, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
 import {
@@ -128,9 +129,6 @@ interface StartupSnapshot {
 
 export { localeUnits };
 
-/** A first visit's zoom: its area's launches, whose dots draw from z6. */
-const FIRST_VISIT_ZOOM = 7;
-
 /** What startup reads from the browser beyond the URL and storage; tests pass their own. */
 interface StartupEnv {
   /** Where a bare open without a stored view starts (`first-visit.ts`). */
@@ -181,7 +179,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const query = previewQuery(search, offline);
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
   const area = bare && !stored && !offline ? first : null;
-  const camera = query.camera ?? stored ?? (area && { center: [area.lon, area.lat] as [number, number], zoom: FIRST_VISIT_ZOOM });
+  const camera = query.camera ?? stored ?? (area && firstVisitCamera(area));
   const storedWind = preferences.wind(query.reference), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';

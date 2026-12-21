@@ -72,3 +72,14 @@ it.each(['aborted', 'started', 'globe', 'saving', 'hint'])('skips cold metadata 
   await warmAuto(services, handoff, kind === 'globe' ? new URLSearchParams('lat=39&lon=-105&z=2') : colorado, null, () => kind === 'started');
   expect(services.api.latest).toHaveBeenCalledTimes(kind === 'hint' ? 1 : 0);
 });
+
+it.each([1536, 32768])('leaves a half-world camera to viewport discovery at %i px', async width => {
+  vi.stubGlobal('innerWidth', width);
+  const { services } = setup();
+  vi.mocked(services.api.catalog).mockResolvedValue(models);
+  const handoff = startDiscovery(services, 'auto');
+  const area = width === 32768 ? Promise.resolve({ lat: 39.75, lon: -105.25, zone: 'America/Denver' }) : null;
+  const params = area ? new URLSearchParams() : new URLSearchParams('lat=39.75&lon=-105.25&z=2.5');
+  await warmAuto(services, handoff, params, area, () => false);
+  expect(services.api.latest).not.toHaveBeenCalled();
+});

@@ -23,6 +23,11 @@ export function queryCamera(params: URLSearchParams): { center: [number, number]
   return lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null ? { center: [lon, lat], zoom } : null;
 }
 
+/** A first visit shows the area's launches, whose dots draw from z6. */
+export function firstVisitCamera({ lat, lon }: { lat: number; lon: number }) {
+  return { center: [lon, lat] as [number, number], zoom: 7 };
+}
+
 /** The immutable run named by a briefing link. */
 export function queryRun(params: URLSearchParams): string | null {
   const run = params.get('run');

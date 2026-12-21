@@ -1,6 +1,6 @@
 import { isGlobeView, normalizePoint, rankCatalogModels } from '@av/client';
 import { locateSampleCell } from '@av/contracts/geometry';
-import { queryCamera } from '../features/navigation/query-model';
+import { firstVisitCamera, queryCamera } from '../features/navigation/query-model';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { constrainedNetwork } from '../platform/connection';
 import type { FirstVisitArea } from './first-visit';
@@ -9,13 +9,15 @@ import type { Services } from './services';
 
 /** Start center metadata before the map loads. The session ranks the full viewport and checks coverage. */
 export async function warmAuto(services: Services, handoff: DiscoveryHandoff, params: URLSearchParams, area: Promise<FirstVisitArea | null> | null, started: () => boolean): Promise<void> {
-  const camera = queryCamera(params);
-  if (!area && (!camera || isGlobeView(camera))) return;
   const [models, first] = await Promise.all([handoff.result, area]);
   const signal = handoff.controller.signal;
   if (started() || signal.aborted || handoff.latest || !handoff.prepare) return;
-  const center = first ?? (camera && normalizePoint(camera.center[1], camera.center[0]));
-  if (!center || !Array.isArray(models)) return;
+  const camera = first ? firstVisitCamera(first) : queryCamera(params);
+  if (!camera || !Array.isArray(models)) return;
+  // MapLibre's 512 px world can span half the globe above zoom 2 on a wide screen.
+  const span = globalThis.innerWidth * 360 / (512 * 2 ** camera.zoom);
+  if (isGlobeView({ zoom: camera.zoom, west: 0, east: span })) return;
+  const center = normalizePoint(camera.center[1], camera.center[0]);
   const time = params.get('t') ?? (first && firstVisitTime(first.lat, first.lon, first.zone, Date.now()));
   const validTimeMs = Date.parse(time ?? '');
   const candidates = rankCatalogModels({ models, ...center, ...(Number.isFinite(validTimeMs) ? { validTimeMs } : {}) });
