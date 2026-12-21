@@ -913,8 +913,8 @@ export function LaunchPage({
   const dirUrl = launchDirectoryUrl({ ...comparison, country: site?.country, mapUnavailable: !!mapBlock });
   // Browser Back can arrive before the address bar catches up with a scrub.
   useLayoutEffect(() => {
-    onDirectoryChange?.(dirUrl, pagePath);
-  }, [dirUrl, onDirectoryChange, pagePath]);
+    if (build || expired) onDirectoryChange?.(dirUrl, pagePath);
+  }, [build, expired, dirUrl, onDirectoryChange, pagePath]);
 
   if (siteState === 'loading') {
     return (

@@ -277,6 +277,22 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(shards()).toBe(total);
   });
 
+  it('keeps directory maps available on Back while the launch run is pending', async () => {
+    const build = makeBuild(), run = build.manifest.buildId, time = build.manifest.frames[0]!.validTime;
+    mocks.run.mockReturnValueOnce(new Promise(() => {}));
+    const app = await bootAt(`https://windmark.test/launches?country=FR&q=Forclaz&model=gfs&run=${run}&t=${time}`, blockStorage);
+    const row = () => app.querySelector<HTMLAnchorElement>('.launch-card-link');
+    await waitFor(() => expect(row()).toBeTruthy());
+    row()!.click();
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledOnce());
+    win!.history.back();
+    await waitFor(() => expect(row()).toBeTruthy());
+    expect(new URLSearchParams(win!.location.search).has('map')).toBe(false);
+    for (const link of ['.launch-map-btn', '.launch-card-map']) {
+      expect(new URL(app.querySelector<HTMLAnchorElement>(link)!.href).searchParams.get('t')).toBe(time);
+    }
+  });
+
   it.each(['Back', 'Launches'])('keeps the comparison, filters and row on %s before the URL debounce', async action => {
     const build = makeBuild(), run = build.manifest.buildId;
     const [first, second] = build.manifest.frames;

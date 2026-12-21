@@ -419,6 +419,18 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
     await page.waitForTimeout(500);
     const place = await coveredTopControls(page, viewport.width < 300 ? TOP_CONTROLS.slice(0, 2) : TOP_CONTROLS);
     assert(place.length === 0, `${tag} place open: ${place.join(', ')}`);
+    if (viewport.width >= 300) {
+      // Reserve the space a real warning button occupies even on a quiet fixture hour.
+      await page.locator('.point-verdict').evaluate(el => { el.style.minHeight = '44px'; });
+      await settleFrames(page);
+      const covered = await coveredTopControls(page, TOP_CONTROLS);
+      assert(!covered.length, `${tag} with a warning: ${covered.join(', ')}`);
+      const wind = await page.locator('.sh-wind-switch').evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      assert(wind, `${tag} wind switch covered`);
+    }
     if (viewport.width < 300) for (const height of [280, 320]) {
       await page.setViewportSize({ width: 180, height });
       await settleFrames(page);

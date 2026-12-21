@@ -65,6 +65,8 @@
   }
   /* An upright phone's glide panel takes the foot: peek stands in the route button's place, under the model. On a short screen on its side the panel has that corner, and they wait. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    /* When the warning row squeezes out the last 44 px, move the switch beside Settings. */
+    .sh-bottom[data-place] .sh-wind { right: clamp(0px, (44px - var(--wind-room)) * 1000, 52px); }
     .app[data-glide] .peek-button { position: fixed; top: calc(var(--topbar-clearance, 56px) + 8px); left: max(var(--av-edge), env(safe-area-inset-left)); }
   }
   @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .peek-button { display: none; } }
