@@ -263,7 +263,7 @@ describe('read-only worker', () => {
       cache.internal.clear();
       restore(publication, { ...publication.manifest, method, descriptors });
       const bucket = new SparseMemoryBucket(publication.objects, publication.shards);
-      const response = await callSparse(bucket, descriptors === both ? realSample(publication) : `/v1/models/gfs/runs/${publication.manifest.buildId}`);
+      const response = await callSparse(bucket, realSample(publication));
       expect(response.status, method.id).toBe(status);
       await response.arrayBuffer();
     }

@@ -43,6 +43,8 @@ it('finds ready chunks by URL and forgets removed ones', () => {
 it('counts only the first live backing of each tile, prioritising the selected frame then cache order', () => {
   const cache = new WindDataCache(), expiry = later();
   const earlier = root.replace('f001', 'f002'), laterFrame = root.replace('f001', 'f003');
+  // The first backing in cache order has the wrong capacity for this plan.
+  cache.take(laterFrame + '/fine/1', bytes / 2, expiry);
   cache.take(earlier, WIND_FRAME_LIMIT, expiry);
   cache.take(laterFrame + '/fine/1', bytes, expiry);
   cache.take(root + '/fine/1', bytes, expiry);
@@ -59,16 +61,20 @@ it('counts only the first live backing of each tile, prioritising the selected f
   expect(scan(resources, 2).remaining).toBe(WIND_FRAME_LIMIT + 7 * bytes);
   expect(scan(resources, 3).remaining).toBe(2 * WIND_FRAME_LIMIT + 10 * bytes);
   expect(scan([fine(2)], 1).remaining).toBe(bytes);
+  expect(scan([{ ...fine(1), kind: 'wind' }], 1).remaining).toBe(bytes);
 });
 
 it('reclaims only idle tiles outside the horizon and reserves space for the response', () => {
   const limit = WIND_FRAME_LIMIT + 2 * bytes;
-  const budget = createPreparationBudget(limit + bytes), cache = new WindDataCache(limit, undefined, budget);
+  const budget = createPreparationBudget(limit + 2 * bytes), cache = new WindDataCache(limit, undefined, budget);
+  budget.reserve('raster', bytes);
   for (const tile of [1, 2]) expect(cache.seedReady(root + '/fine/' + tile, new Uint8Array(bytes), later())).toBe(true);
   const scan = cache.horizonScan(root);
   expect(scan([fine(1), fine(3)], 1, bytes)).toEqual({ remaining: WIND_FRAME_LIMIT + bytes, fits: true, resource: null });
   expect(scan([fine(1), fine(3)], 1, bytes + 1).resource).toBe('preparation');
   expect(scan([fine(1), fine(2), fine(3)], 1).resource).toBe('numeric');
+  cache.take(root + '/fine/2', bytes, later());
+  expect(cache.horizonScan(root)([fine(1), fine(3)], 1).resource).toBe('numeric');
 });
 
 it('clearFailuresFor only lifts cooldowns for the matching build and frame', () => {

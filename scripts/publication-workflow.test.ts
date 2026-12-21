@@ -367,6 +367,7 @@ it.each(['gfs', 'hrdps'])('passes the global catalog pin for %s', async model =>
   const cacheTerrain = vi.fn().mockResolvedValue({ compressedBytes: 42, sha256: 'd'.repeat(64) }), close = vi.fn();
   warm.mockResolvedValue({ cacheTerrain, close });
   await planFresh();
+  expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
   if (model === 'hrdps') {
     expect(warm).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cacheDir: 'output/source', cycle: fake.plan.mock.calls[0]![1].cycle }));
     expect(cacheTerrain).toHaveBeenCalledOnce();
@@ -375,11 +376,12 @@ it.each(['gfs', 'hrdps'])('passes the global catalog pin for %s', async model =>
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
 it('prepares reusable terrain before cycle selection', async () => {
-  const product = getProduct('gfs')!;
+  const product = getProduct('hrdps')!;
+  vi.stubEnv('MODEL', product.modelId);
   const log = quiet('log');
   await prepareForecastTerrain();
   expect(fake.fineCoverage).toHaveBeenCalledWith(product, expect.objectContaining({ k: product.terrainSubdivisionFactor }));
-  expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: '.cache/terrain-source/gfs', grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
+  expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: '.cache/terrain-source/hrdps', grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
   expect(fake.terrainReference).toHaveBeenCalledWith(expect.objectContaining({ storage: {}, fineGridHash: 'g'.repeat(64), terrain: { key: 'terrain/prepared/fixture/manifest.json' } }));
   expect(log).toHaveBeenCalledWith(expect.stringContaining('terrain-ready'));
   none(fake.discover, fake.pointer, fake.plan, fake.publish);

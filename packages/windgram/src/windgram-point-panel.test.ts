@@ -186,6 +186,10 @@ describe('Point windgram panel', () => {
     expect(imperial.textContent).toContain('Wind (mph)');
     const labels = (key: HTMLElement) => [...key.querySelectorAll('span')].map(span => span.textContent);
     const marked = labels(metric), plain = labels(imperial);
+    const missing = [...metric.querySelectorAll('span')].find(span => span.textContent === 'No data');
+    const hatch = missing?.querySelector('pattern')?.id;
+    expect(hatch).toBeTruthy();
+    expect(missing?.querySelector('svg > rect')?.getAttribute('fill')).toBe(`url(#${hatch})`);
     expect(marked).toEqual(expect.arrayContaining(['Calm', '< 23', '23–32', '32–51', '51–88', '88+']));
     for (const mark of ['Ground', 'Airspace', 'No-go airspace', 'Night', 'Storm']) {
       expect(marked).toContain(mark);
