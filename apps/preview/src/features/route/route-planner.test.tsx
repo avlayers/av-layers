@@ -86,6 +86,45 @@ function mockMap(container: HTMLElement) {
   };
 }
 
+it('links only the selected finish to Maps and follows a moved pin', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  Object.defineProperties(root, { clientWidth: { value: 390 }, clientHeight: { value: 844 } });
+  const map = { ...mockMap(root), getCenter: () => ({ lng: 8 }), on: vi.fn() };
+  const ctx = routeContext(store, map);
+  const openPoint = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint, closePoint: vi.fn(), opened: vi.fn()
+  });
+  const touch = (type: string, x: number) => root.dispatchEvent(new win.PointerEvent(type, {
+    pointerType: 'touch', bubbles: true, clientX: x, clientY: 450
+  }) as unknown as Event);
+  const link = () => root.querySelector<HTMLAnchorElement>('.route-bubble a[aria-label="Google Maps"]');
+  try {
+    session.restore(encodeRoute([{ lat: 45, lon: 8 }, { lat: 45, lon: 12 }]), false);
+    touch('pointerdown', 80); touch('pointerup', 80);
+    expect(root.querySelector('.route-bubble')).toBeTruthy();
+    expect(link()).toBeNull();
+    touch('pointerdown', 120); touch('pointerup', 120);
+    expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C12.00000');
+    expect(link()?.target).toBe('_blank');
+    expect(link()?.rel).toBe('noopener noreferrer');
+    const move = map.on.mock.calls.find(([event]) => event === 'move')![1];
+    const project = vi.spyOn(map, 'project');
+    for (const [x, y] of [[120, -1], [-1, 450], [400, 450], [120, 850]] as const) {
+      project.mockReturnValueOnce({ x, y });
+      move();
+      expect(link()?.parentElement?.style.visibility).toBe('hidden');
+    }
+    move();
+    expect(link()?.parentElement?.style.visibility).toBe('');
+    touch('pointerdown', 120); touch('pointermove', 130); touch('pointerup', 130);
+    expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C13.00000');
+    expect(openPoint).not.toHaveBeenCalled();
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('inspects the incoming leg at a repeated goal and restores editing only to the suspended route', () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
   const ctx = {
