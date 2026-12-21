@@ -1,10 +1,11 @@
+import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { SITE_TILES } from '../features/sites/site-tiles';
 import { createPacks } from '../features/packs/packs';
 import { openPackStore, hasPoint, markPoint, clearPackStore } from '../features/packs/pack-store';
-import { offlineAfter } from './pack-wiring';
+import { offlineAfter, type PackSessionDeps } from './pack-wiring';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
 it('moves the route kept offline only with the pilot\'s edits of it', () => {
@@ -70,9 +71,9 @@ describe('createPackWiring startup gating', () => {
     const retitle = vi.fn();
     const resume = vi.fn();
     const hint = vi.fn();
-    let reportProgress: Parameters<Parameters<typeof createPackWiring>[0]['load'] extends () => Promise<infer M> ? M extends { createPackSession(d: infer D): unknown } ? (d: D) => void : never : never>[0]['progress'] | null = null;
+    let reportProgress: PackSessionDeps['progress'] | null = null;
     const load = vi.fn(async () => ({
-      createPackSession: (sessionDeps: { progress: NonNullable<typeof reportProgress> }) => {
+      createPackSession: (sessionDeps: PackSessionDeps) => {
         reportProgress = sessionDeps.progress;
         return { toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume };
       }
@@ -173,27 +174,16 @@ describe('createPackWiring startup gating', () => {
     expect(during.sync).not.toHaveBeenCalled();
   });
 
-  it('routes saved() to retitle() instead of sync() when metered or offline', async () => {
-    const metered = await setup({ hasPacks: true, connection: { type: 'cellular' } });
-    try {
-      metered.wiring.saved();
-      await vi.waitFor(() => expect(metered.retitle).toHaveBeenCalledTimes(1));
-      expect(metered.sync).not.toHaveBeenCalled();
-    } finally { metered.controller.abort(); }
-
-    const offline = await setup({ hasPacks: true, online: false });
-    try {
-      offline.wiring.saved();
-      await vi.waitFor(() => expect(offline.retitle).toHaveBeenCalledTimes(1));
-      expect(offline.sync).not.toHaveBeenCalled();
-    } finally { offline.controller.abort(); }
-
-    const onlineUnmetered = await setup({ hasPacks: true, connection: { type: 'wifi' } });
-    try {
-      onlineUnmetered.wiring.saved();
-      await vi.waitFor(() => expect(onlineUnmetered.sync).toHaveBeenCalledTimes(1));
-      expect(onlineUnmetered.retitle).not.toHaveBeenCalled();
-    } finally { onlineUnmetered.controller.abort(); }
+  it('syncs saved launches on Wi-Fi and only retitles them offline or on cellular', async () => {
+    for (const options of [{ online: false }, { connection: { type: 'cellular' } }, { connection: { type: 'wifi' } }]) {
+      const env = await setup({ ...options, hasPacks: true });
+      try {
+        env.wiring.saved();
+        const wifi = options.connection?.type === 'wifi';
+        await waitFor(() => expect(wifi ? env.sync : env.retitle).toHaveBeenCalledOnce());
+        expect(wifi ? env.retitle : env.sync).not.toHaveBeenCalled();
+      } finally { env.controller.abort(); }
+    }
   });
 
   it.each([{ online: false }, { connection: { type: 'cellular' } }])('retains eight held launches on a ninth star and sweeps an explicit unstar locally %o', async options => {
@@ -214,12 +204,12 @@ describe('createPackWiring startup gating', () => {
       await markPoint(db, build.buildId, oldest);
       saved.unshift({ lat: 39, lon: 7, name: 'New' });
       env.wiring.saved();
-      await vi.waitFor(() => expect(packs.state.value.packs).toHaveLength(9));
+      await waitFor(() => expect(packs.state.value.packs).toHaveLength(9));
       expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
       expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
       saved.pop();
       env.wiring.saved();
-      await vi.waitFor(() => expect(packs.state.value.packs).toHaveLength(8));
+      await waitFor(() => expect(packs.state.value.packs).toHaveLength(8));
       expect(await hasPoint(db, build.buildId, oldest)).toBe(false);
       expect(fetch).not.toHaveBeenCalled();
       expect(env.sync).not.toHaveBeenCalled();
@@ -231,46 +221,31 @@ describe('createPackWiring startup gating', () => {
     try {
       env.wiring.saved();
       env.wiring.route(false);
-      await vi.waitFor(() => expect(env.retitle).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(env.retitle).toHaveBeenCalledTimes(2));
       expect(env.sync).not.toHaveBeenCalled();
       env.stored.set('av.packs.network', 'any');
       env.wiring.saved();
-      await vi.waitFor(() => expect(env.sync).toHaveBeenCalledWith(false));
+      await waitFor(() => expect(env.sync).toHaveBeenCalledWith(false));
     } finally { env.controller.abort(); }
   });
 
-  it('routes route() to retitle() when offline or when disabling routeOffline on a metered link', async () => {
-    // Disabling routeOffline on a metered link sweeps locally via retitle() without starting a sync.
-    const meteredOff = await setup({ hasPacks: true, offlineRoute: null, connection: { type: 'cellular' } });
-    try {
-      meteredOff.wiring.route(false);
-      await vi.waitFor(() => expect(meteredOff.retitle).toHaveBeenCalledTimes(1));
-      expect(meteredOff.sync).not.toHaveBeenCalled();
-    } finally { meteredOff.controller.abort(); }
-
-    // Disabling routeOffline while offline on an unmetered link sweeps locally via retitle() without failing surviving packs.
-    const offlineOff = await setup({ hasPacks: true, offlineRoute: null, online: false });
-    try {
-      offlineOff.wiring.route(false);
-      await vi.waitFor(() => expect(offlineOff.retitle).toHaveBeenCalledTimes(1));
-      expect(offlineOff.sync).not.toHaveBeenCalled();
-    } finally { offlineOff.controller.abort(); }
-
-    // Enabling routeOffline while offline lists the pack locally via retitle() without failing network syncs.
-    const offlineOn = await setup({ hasPacks: true, offlineRoute: 'route-encoded', online: false });
-    try {
-      offlineOn.wiring.route(true);
-      await vi.waitFor(() => expect(offlineOn.retitle).toHaveBeenCalledTimes(1));
-      expect(offlineOn.sync).not.toHaveBeenCalled();
-    } finally { offlineOn.controller.abort(); }
-
-    // Explicitly enabling routeOffline while online on a metered link still syncs.
-    const meteredOn = await setup({ hasPacks: true, offlineRoute: 'route-encoded', connection: { type: 'cellular' } });
-    try {
-      meteredOn.wiring.route(true);
-      await vi.waitFor(() => expect(meteredOn.sync).toHaveBeenCalledWith(true));
-      expect(meteredOn.retitle).not.toHaveBeenCalled();
-    } finally { meteredOn.controller.abort(); }
+  it('allows cellular sync only for an explicit switch to offline', async () => {
+    for (const online of [false, true]) for (const enabled of [false, true]) {
+      const env = await setup({
+        hasPacks: true, offlineRoute: enabled ? 'route-encoded' : null, online,
+        connection: { type: online ? 'cellular' : 'wifi' }
+      });
+      try {
+        env.wiring.route(enabled);
+        if (online && enabled) {
+          await waitFor(() => expect(env.sync).toHaveBeenCalledWith(true));
+          expect(env.retitle).not.toHaveBeenCalled();
+        } else {
+          await waitFor(() => expect(env.retitle).toHaveBeenCalledOnce());
+          expect(env.sync).not.toHaveBeenCalled();
+        }
+      } finally { env.controller.abort(); }
+    }
   });
 
   it('calls session.resume() on visibilitychange after REFRESH_MS when autoSync does not run (offline, metered, constrained)', async () => {
@@ -329,108 +304,54 @@ describe('createPackWiring startup gating', () => {
     const iosSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
     const launch = { lat: 46.5, lon: 7.9, name: 'Interlaken' };
 
-    it('warns once on first star pack creation in an iOS Safari tab and does not repeat', async () => {
-      const env = await setup({ hasPacks: false, saved: [launch], userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+    const tab = { userAgent: iosSafari, maxTouchPoints: 5 };
+
+    it.each(['star', 'route'])('warns once on first successful %s download, even after a failed attempt', async source => {
+      const route = source === 'route';
+      const env = await setup({ ...tab, saved: route ? [] : [launch], offlineRoute: route ? 'route' : null });
       try {
-        env.wiring.saved();
-        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
-        // Before a pack is actually stored, no warning fires.
+        const start = () => route ? env.wiring.route(true) : env.wiring.saved();
+        start();
+        await waitFor(() => expect(env.load).toHaveBeenCalledOnce());
         env.emitPacks([]);
         expect(env.hint).not.toHaveBeenCalled();
 
-        // When the pack is created (0 -> 1), the warn toast fires once.
-        env.emitPacks(['site:46.5,7.9']);
-        expect(env.hint).toHaveBeenCalledTimes(1);
+        start();
+        env.emitPacks([route ? 'route' : 'site:46.5,7.9']);
         expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
 
-        // A second star, enabling route offline, or manual download does not nag again.
         env.wiring.saved();
         env.stored.set('av.route.offline', 'encoded-route');
-        env.wiring.route(true);
+        env.wiring.route(!route);
         await env.wiring.toggle();
         env.emitPacks(['site:46.5,7.9', 'route', 'manual-1']);
-        expect(env.hint).toHaveBeenCalledTimes(1);
+        expect(env.hint).toHaveBeenCalledOnce();
       } finally { env.controller.abort(); }
     });
 
-    it('warns once on first route offline pack creation in an iOS Safari tab and does not repeat', async () => {
-      const env = await setup({ hasPacks: false, offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
-      try {
-        env.wiring.route(true);
-        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
-        env.emitPacks(['route']);
-        expect(env.hint).toHaveBeenCalledTimes(1);
-        expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
+    it('stays quiet with held packs, a standalone PWA or a non-iOS browser', async () => {
+      for (const options of [{ ...tab, hasPacks: true }, { ...tab, browserDisplayMode: false }, { ...tab, standalone: true }, {}]) {
+        const env = await setup({ ...options, saved: [launch], offlineRoute: 'encoded-route' });
+        try {
+          env.wiring.saved();
+          env.wiring.route(true);
+          await waitFor(() => expect(env.load).toHaveBeenCalledOnce());
+          env.emitPacks([]);
+          env.emitPacks(['site:46.5,7.9', 'route']);
+          expect(env.hint).not.toHaveBeenCalled();
+        } finally { env.controller.abort(); }
+      }
+    });
 
+    it('does not warn on unstar or disable', async () => {
+      const env = await setup(tab);
+      try {
+        await env.wiring.toggle();
+        env.wiring.saved();
         env.wiring.route(false);
-        env.emitPacks(['route']);
-        expect(env.hint).toHaveBeenCalledTimes(1);
-      } finally { env.controller.abort(); }
-    });
-
-    it('does not fire or latch the warning when a pack creation attempt fails or no-ops', async () => {
-      const env = await setup({ hasPacks: false, offlineRoute: 'too-long-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
-      try {
-        // First attempt creates no pack (e.g. too-long route or failed sync).
-        env.wiring.route(true);
-        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
         env.emitPacks([]);
         expect(env.hint).not.toHaveBeenCalled();
-
-        // A later successful pack creation still fires the one-time warning.
-        env.wiring.route(true);
-        env.emitPacks(['route']);
-        expect(env.hint).toHaveBeenCalledTimes(1);
-        expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
       } finally { env.controller.abort(); }
-    });
-
-    it('does not nag when packs are already held, in standalone PWA mode, on non-iOS browsers, or on unstar/disable', async () => {
-      const alreadyHeld = await setup({ hasPacks: true, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
-      try {
-        alreadyHeld.wiring.saved();
-        alreadyHeld.wiring.route(true);
-        await vi.waitFor(() => expect(alreadyHeld.load).toHaveBeenCalledTimes(1));
-        alreadyHeld.emitPacks([]);
-        alreadyHeld.emitPacks(['site:46.5,7.9', 'route']);
-        expect(alreadyHeld.hint).not.toHaveBeenCalled();
-      } finally { alreadyHeld.controller.abort(); }
-
-      const standaloneMedia = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: false });
-      try {
-        standaloneMedia.wiring.saved();
-        standaloneMedia.wiring.route(true);
-        await vi.waitFor(() => expect(standaloneMedia.load).toHaveBeenCalledTimes(1));
-        standaloneMedia.emitPacks(['site:46.5,7.9']);
-        expect(standaloneMedia.hint).not.toHaveBeenCalled();
-      } finally { standaloneMedia.controller.abort(); }
-
-      const standaloneLegacy = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true, standalone: true });
-      try {
-        standaloneLegacy.wiring.saved();
-        await vi.waitFor(() => expect(standaloneLegacy.load).toHaveBeenCalledTimes(1));
-        standaloneLegacy.emitPacks(['site:46.5,7.9']);
-        expect(standaloneLegacy.hint).not.toHaveBeenCalled();
-      } finally { standaloneLegacy.controller.abort(); }
-
-      const nonIos = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', browserDisplayMode: true });
-      try {
-        nonIos.wiring.saved();
-        nonIos.wiring.route(true);
-        await vi.waitFor(() => expect(nonIos.load).toHaveBeenCalledTimes(1));
-        nonIos.emitPacks(['site:46.5,7.9']);
-        expect(nonIos.hint).not.toHaveBeenCalled();
-      } finally { nonIos.controller.abort(); }
-
-      // Load session first so saved() / route() reach their creation guards instead of returning early.
-      const unstarAndDisable = await setup({ hasPacks: false, saved: [], offlineRoute: null, userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
-      try {
-        await unstarAndDisable.wiring.toggle();
-        unstarAndDisable.wiring.saved();
-        unstarAndDisable.wiring.route(false);
-        unstarAndDisable.emitPacks([]);
-        expect(unstarAndDisable.hint).not.toHaveBeenCalled();
-      } finally { unstarAndDisable.controller.abort(); }
     });
   });
 });

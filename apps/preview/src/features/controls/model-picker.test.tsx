@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import type { PinnedBuild } from '@av/client';
@@ -46,14 +47,14 @@ it('binds the offline badge to the displayed build fromDevice flag and ignores b
   // Background checkNewRun() /v1/catalog succeeds live without adopting a new build: badge stays bound to deviceBuild.
   vi.stubGlobal('fetch', async () => new Response('{}'));
   await discoveryFetch('https://api.test/v1/catalog');
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(true);
     expect(host.querySelector('.model-offline')).not.toBeNull();
   });
 
   // Adopting a live build clears the offline badge reactively.
   store.writer.forecast({ build: liveBuild, expired: false });
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(false);
     expect(host.querySelector('.model-offline')).toBeNull();
   });
@@ -61,14 +62,14 @@ it('binds the offline badge to the displayed build fromDevice flag and ignores b
   // Background checkNewRun() /v1/catalog falls back to SW held.ts (DEVICE_HEADER) while liveBuild is displayed: badge stays clear.
   vi.stubGlobal('fetch', async () => new Response('{}', { headers: { [DEVICE_HEADER]: '1' } }));
   await discoveryFetch('https://api.test/v1/catalog');
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(false);
     expect(host.querySelector('.model-offline')).toBeNull();
   });
 
   // Adopting a device-held build shows the offline badge reactively.
   store.writer.forecast({ build: deviceBuild, expired: false });
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(true);
     expect(host.querySelector('.model-offline')).not.toBeNull();
   });
@@ -101,7 +102,7 @@ it('shows late age styling on an explicitly selected 43 h offline WRF-NZ build a
   store.writer.intent({ model: 'wrf-nz-alps-1p5km', requestedRun: null });
   store.writer.forecast({ build: wrfNz43h, expired: false });
   store.writer.notices({ runAge: '12Z run · 43 h old' });
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(true);
     expect(runText().hasAttribute('data-late')).toBe(true);
     expect(runText().getAttribute('title')).toBe('Latest run · Late · Build 12Z');
@@ -113,7 +114,7 @@ it('shows late age styling on an explicitly selected 43 h offline WRF-NZ build a
 
   // A run pinned explicitly by id preserves data-late and distinguishes pinned vs latest without clearing requestedRun.
   store.writer.intent({ requestedRun: wrfNz43h.manifest.buildId });
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(runText().hasAttribute('data-late')).toBe(true);
     expect(runText().getAttribute('title')).toBe('Pinned run · Late · Build 12Z');
     expect(runMeta()?.hasAttribute('data-late')).toBe(true);
@@ -153,7 +154,7 @@ it('distinguishes pinned vs latest and forcing cycle vs build cycle in tooltip a
   store.writer.intent({ model: 'wrf-va-1km', requestedRun: wrfForcedFresh.manifest.buildId });
   store.writer.forecast({ build: wrfForcedFresh, expired: false });
   store.writer.notices({ runAge: '00Z run · 7 h old' });
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(runText().hasAttribute('data-late')).toBe(false);
     expect(runText().getAttribute('title')).toBe('Pinned run · Forcing 00Z · Build 06Z');
     expect(runMeta().hasAttribute('data-late')).toBe(false);
@@ -194,7 +195,7 @@ it('indicates device-held models in the picker and dims unheld models offline wi
 
   // Even before the packs chunk populates heldModels, an active fromDevice build marks itself and Auto as held.
   heldModels.value = new Set();
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(button('gfs').hasAttribute('data-held')).toBe(true);
     expect(button('auto').hasAttribute('data-held')).toBe(true);
     expect(button('wrf-nz-alps-1p5km').hasAttribute('data-held')).toBe(false);

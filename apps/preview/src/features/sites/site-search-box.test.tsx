@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, type ComponentProps } from 'preact';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit } from './launch-fit';
@@ -16,7 +17,7 @@ it('opens the hit a pilot clicks, a place without a launch mark', async () => {
   const town: SiteHit = { name: 'Annecy', lat: 45.9, lon: 6.117, region: 'Haute-Savoie', country: 'FR', distanceM: 2500, bearing: 320, place: true };
   mount({ onFind: () => [{ title: 'Places', hits: [town] }], onMarks: () => ({ hour: '13:00', mark: () => FIT_ON }), onOpen });
   host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
-  await vi.waitFor(() => expect(host.querySelector('#site-result-0')).not.toBeNull());
+  await waitFor(() => expect(host.querySelector('#site-result-0')).not.toBeNull());
   const option = host.querySelector<HTMLButtonElement>('#site-result-0')!;
   expect(option.querySelector('[data-mark]')).toBeNull();
   option.click();
@@ -26,11 +27,11 @@ it('opens the hit a pilot clicks, a place without a launch mark', async () => {
 it('shows the empty state when nothing matches', async () => {
   mount({});
   host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
-  await vi.waitFor(() => expect(host.querySelector('input[type="search"]')).not.toBeNull());
+  await waitFor(() => expect(host.querySelector('input[type="search"]')).not.toBeNull());
   const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
   input.value = 'nowhere-xyz';
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  await vi.waitFor(() => expect(host.querySelector<HTMLElement>('[role="status"]')!.hidden).toBe(false));
+  await waitFor(() => expect(host.querySelector<HTMLElement>('[role="status"]')!.hidden).toBe(false));
 });
 
 it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
@@ -53,7 +54,7 @@ it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
   const fitByLat = new Map(cases.map((c, index) => [hits[index]!.lat, c.fit]));
   mount({ onFind: () => [{ title: 'Nearby', hits }], onMarks: () => ({ hour: '13:00', mark: site => fitByLat.get(site.lat) ?? FIT_PLAIN }) });
   host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(host.querySelectorAll('#site-search-results .site-result-mark')).toHaveLength(cases.length);
   });
   cases.forEach((c, index) => {

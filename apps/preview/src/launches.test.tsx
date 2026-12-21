@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -210,7 +211,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(themeSelect).not.toBeNull();
     themeSelect!.value = 'slate';
     themeSelect!.dispatchEvent(new win!.Event('change', { bubbles: true }) as unknown as Event);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.getAttribute('data-chrome')).toBe('dark');
     });
 
@@ -218,7 +219,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(chartSelect).not.toBeNull();
     chartSelect!.value = 'navy';
     chartSelect!.dispatchEvent(new win!.Event('change', { bubbles: true }) as unknown as Event);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.getAttribute('data-wg-theme')).toBe('navy');
     });
 
@@ -229,7 +230,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(miBtn).toBeDefined();
     const target = kmBtn!.getAttribute('aria-pressed') === 'true' ? miBtn! : kmBtn!;
     target.click();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(target.getAttribute('aria-pressed')).toBe('true');
     });
   }
@@ -257,22 +258,22 @@ describe('standalone /launches boot under blocked or missing storage', () => {
         Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: win!.localStorage });
       } else blockStorage();
     });
-    await vi.waitFor(() => expect(importing).toHaveBeenCalled());
+    await waitFor(() => expect(importing).toHaveBeenCalled());
     expect(shards()).toBe(early);
     if (mode === 'changed' || mode === 'query') {
       win!.history.pushState(null, '', mode === 'changed' ? '/launches/missing' : '?model=gfs&theme=slate');
       win!.dispatchEvent(new win!.PopStateEvent('popstate'));
-      if (mode === 'changed') await vi.waitFor(() => expect(shards()).toBe(2));
-      else await vi.waitFor(() => expect(app.getAttribute('data-chrome')).toBe('dark'));
+      if (mode === 'changed') await waitFor(() => expect(shards()).toBe(2));
+      else await waitFor(() => expect(app.getAttribute('data-chrome')).toBe('dark'));
     }
     release();
     if (failed) {
-      await vi.waitFor(() => expect(app.querySelector('h1')?.textContent).toBe('Launch failed to load'));
+      await waitFor(() => expect(app.querySelector('h1')?.textContent).toBe('Launch failed to load'));
       expect(shards()).toBe(1);
       failed = false;
       app.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
     }
-    await vi.waitFor(() => expect(app.querySelector('h1')?.textContent).toBe(mode === 'changed' ? 'Launch not found' : 'Col de la Forclaz'));
+    await waitFor(() => expect(app.querySelector('h1')?.textContent).toBe(mode === 'changed' ? 'Launch not found' : 'Col de la Forclaz'));
     expect(shards()).toBe(total);
   });
 
@@ -282,9 +283,9 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     mocks.run.mockResolvedValue(build);
     const app = await bootAt(`https://windmark.test/launches?country=FR&q=Forclaz&model=gfs&run=${run}&t=${first!.validTime}&units=metric&span=1d`, blockStorage);
     const link = (selector: string) => app.querySelector<HTMLAnchorElement>(selector)!;
-    await vi.waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
+    await waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
     link('.launch-card-link').click();
-    await vi.waitFor(() => expect(mocks.deckMount).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.deckMount).toHaveBeenCalled());
     expect(mocks.run).toHaveBeenCalledOnce();
     mocks.deckMount.mock.lastCall![3].onFrame(second!.id);
     app.querySelector<HTMLButtonElement>('[aria-label="Altitude reference"] button:last-child')!.click();
@@ -292,7 +293,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     const back = vi.spyOn(win!.history, 'back');
     link('.launch-back').click();
     expect(back).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
+    await waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
     expect(app.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('Forclaz');
     expect(new URLSearchParams(win!.location.search).get('t')).toBe(second!.validTime);
     for (const selector of ['.launch-map-btn', '.launch-card-map', '.launch-card-link']) {
@@ -307,7 +308,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     const app = await bootAt('https://windmark.test/launches', blockStorage);
 
     expect(app.classList.contains('launches-shell')).toBe(true);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.textContent).toContain('Col de la Forclaz');
     });
 
@@ -318,10 +319,10 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs', blockStorage);
 
     expect(app.classList.contains('launches-shell')).toBe(true);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.textContent).toContain('Col de la Forclaz');
       expect(app.querySelector('button[aria-label="Save place"]')).not.toBeNull();
-    }, { timeout: 4000 });
+    }, 4000);
 
     await exerciseThemeAndUnits(app);
 
@@ -330,7 +331,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(starBtn!.getAttribute('aria-pressed')).toBe('false');
 
     starBtn!.click();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const savedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]');
       expect(savedBtn).not.toBeNull();
       expect(savedBtn!.getAttribute('aria-pressed')).toBe('true');
@@ -338,7 +339,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
 
     app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]')!.click();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const unsavedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
       expect(unsavedBtn).not.toBeNull();
       expect(unsavedBtn!.getAttribute('aria-pressed')).toBe('false');
@@ -348,14 +349,14 @@ describe('standalone /launches boot under blocked or missing storage', () => {
 
   it('updates the linked units at launch without resetting the selected reference and span', async () => {
     const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&units=metric', blockStorage);
-    await vi.waitFor(() => expect(app.textContent).toContain('Col de la Forclaz'));
+    await waitFor(() => expect(app.textContent).toContain('Col de la Forclaz'));
     const pick = (group: string, label: string) => [...app.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)].find(btn => btn.textContent === label)!;
     pick('Altitude reference', 'MSL').click();
     pick('Forecast span', '1d').click();
     await flush();
     pick('Units', 'mi').click();
     const map = () => app.querySelector<HTMLAnchorElement>('a.launch-map-btn')!.href;
-    await vi.waitFor(() => expect(map()).toContain('units=imperial'));
+    await waitFor(() => expect(map()).toContain('units=imperial'));
     expect(map()).toContain('ref=msl');
     expect(pick('Forecast span', '1d').getAttribute('aria-pressed')).toBe('true');
   });
@@ -381,7 +382,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     const overrideUnits = defaultUnits === 'imperial' ? 'metric' : 'imperial';
     const overrideUnitLabel = overrideUnits === 'imperial' ? 'mi' : 'km';
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.textContent).toContain('Col de la Forclaz');
     });
     expect(app.getAttribute('data-chrome')).toBeNull();
@@ -393,7 +394,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     win!.history.pushState(null, '', `/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&theme=slate&wg=navy&units=${overrideUnits}`);
     win!.dispatchEvent(new win!.PopStateEvent('popstate'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.getAttribute('data-chrome')).toBe('dark');
       expect(app.getAttribute('data-wg-theme')).toBe('navy');
     });
@@ -404,7 +405,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     win!.history.replaceState(null, '', '/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs');
     win!.dispatchEvent(new win!.PopStateEvent('popstate'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(app.getAttribute('data-chrome')).toBeNull();
       expect(app.getAttribute('data-wg-theme')).toBe('window');
     });

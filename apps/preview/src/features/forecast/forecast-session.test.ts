@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import type { Decision } from '@av/client/rollback';
@@ -138,7 +139,7 @@ describe('forecast session', () => {
     await test.session.load('gfs');
     test.latest.mockClear();
     test.session.expire();
-    await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+    await waitFor(() => expect(test.session.build).toBe(test.builds[0]));
     expect(test.latest).toHaveBeenCalledWith('gfs', expect.anything());
     expect(test.session.expired).toBe(false);
 
@@ -168,7 +169,7 @@ describe('forecast session', () => {
     await test.session.load('gfs');
     expect(test.calls).toContain("cleared:Can't reach the forecast server");
     test.session.retry();
-    await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+    await waitFor(() => expect(test.session.build).toBe(test.builds[0]));
     test.latest.mockClear();
     test.session.retry();
     expect(test.latest).not.toHaveBeenCalled();
@@ -202,7 +203,7 @@ describe('forecast session', () => {
     test.latest.mockResolvedValue(test.builds[0]!);
     test.calls.length = 0;
     test.session.retry();
-    await vi.waitFor(() => expect(test.calls).toContain('cleared:No forecast available'));
+    await waitFor(() => expect(test.calls).toContain('cleared:No forecast available'));
     test.calls.length = 0;
     test.session.retry();
     await Promise.resolve();
@@ -281,7 +282,7 @@ describe('forecast session', () => {
     void test.session.load('icon-eu', undefined, true);
     test.session.suspend();
     test.session.resume();
-    await vi.waitFor(() => expect(test.session.pendingModel).toBeNull());
+    await waitFor(() => expect(test.session.pendingModel).toBeNull());
     expect(test.run).toHaveBeenCalledTimes(1);
     expect(test.latest).toHaveBeenCalledTimes(2);
     expect(test.session.build).toBe(committed);
@@ -700,7 +701,7 @@ it('opens the latest run in place of a linked run that has gone, directly or thr
   test.setRun(id);
   test.run.mockRejectedValueOnce(new ExpiredBuildError('2026-12-01T00:00:00Z'));
   await test.session.load('gfs');
-  await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+  await waitFor(() => expect(test.session.build).toBe(test.builds[0]));
   expect(test.current().requestedRun).toBeNull();
   expect(test.latest).toHaveBeenCalledTimes(1);
   expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
@@ -708,7 +709,7 @@ it('opens the latest run in place of a linked run that has gone, directly or thr
   const handed = harness({ model: 'gfs', run: 'gone', result: Promise.reject(new ExpiredBuildError('2026-12-01T00:00:00Z')), controller: new AbortController() });
   handed.setRun('gone');
   await handed.session.load('gfs');
-  await vi.waitFor(() => expect(handed.session.build).toBe(handed.builds[0]));
+  await waitFor(() => expect(handed.session.build).toBe(handed.builds[0]));
   expect(handed.current().requestedRun).toBeNull();
   expect(handed.calls).toContain('notices:{"hint":"Linked GFS run expired — showing latest"}');
   test.session.dispose();

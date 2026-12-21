@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -30,7 +31,7 @@ it('cancels active and queued work, releases the lock and waits for an explicit 
   const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch, awake: async () => release });
   try {
     const run = packs.sync(undefined, true);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     const queued = packs.sync(undefined, true);
     packs.cancel(true);
     expect(release).not.toHaveBeenCalled();
@@ -59,7 +60,7 @@ it.each([false, true])('stops just the removed pack on metered retitle (route %s
       return (await db.get('packs', id))!;
     });
     const run = packs.sync(saved, true, removed);
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
     const signal = sync.mock.calls[0]![2];
     const rename = packs.retitle({ ...saved, launches: [{ ...launch, name: 'New' }, other] });
     expect(signal.aborted).toBe(false);
@@ -91,7 +92,7 @@ it('pauses only requested areas across reload when cancelled during registration
   const packs = createPacks({ ...env, worker });
   const saved = { launches: [launch], recent: [], route: null };
   const run = packs.sync(saved, true, launchPack(launch));
-  await vi.waitFor(() => expect(worker).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(worker).toHaveBeenCalledWith(true));
   const queued = packs.add({ ...area, id: 'queued' });
   packs.cancel();
   release();
@@ -207,7 +208,7 @@ it('deletes a pack at once but sweeps only when no download holds the lock', asy
   expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['b']);
   expect(deleted).toEqual([]);
   release();
-  await vi.waitFor(() => expect(deleted).toContain('av-build-orphan'));
+  await waitFor(() => expect(deleted).toContain('av-build-orphan'));
   // With the lock free the sweep runs before the delete returns.
   deleted.length = 0;
   await packs.remove('b');
@@ -434,7 +435,7 @@ it('surfaces storage.persist() and storage.persisted() state and guards Safari <
     storage: { estimate, persist, persisted },
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
-  await vi.waitFor(() => expect(packs.state.value.persisted).toBe(false));
+  await waitFor(() => expect(packs.state.value.persisted).toBe(false));
   expect(packs.state.value).toMatchObject({ usage: 5_000_000, quota: 100_000_000, persisted: false });
 
   persisted.mockResolvedValue(true);
@@ -450,7 +451,7 @@ it('surfaces storage.persist() and storage.persisted() state and guards Safari <
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
   await denied.add({ id: 'denied', name: 'Denied', bounds: [6.8, 45.8, 7.6, 46.5] });
-  await vi.waitFor(() => expect(denied.state.value.persisted).toBe(false));
+  await waitFor(() => expect(denied.state.value.persisted).toBe(false));
   expect(denied.state.value).toMatchObject({ usage: null, quota: null, persisted: false });
   denied.dispose();
 });
@@ -479,7 +480,7 @@ it('does not block add() or sync() while storage.persist() stays pending, and up
 
   // Once the prompt settles, persisted state updates without needing another sync.
   resolvers[0]!(true);
-  await vi.waitFor(() => expect(packs.state.value.persisted).toBe(true));
+  await waitFor(() => expect(packs.state.value.persisted).toBe(true));
   resolvers[1]!(true);
   packs.dispose();
 });
@@ -725,7 +726,7 @@ it('defers retitle sweep until LOCK is free when another tab holds the download 
 
     held = false;
     for (const next of waiting.splice(0)) next();
-    await vi.waitFor(() => expect([...cacheNames]).toEqual([]));
+    await waitFor(() => expect([...cacheNames]).toEqual([]));
     expect(await db.getAllKeys('points')).toEqual([]);
 
     // Verify pointKey import is exercised for non-removal broadcast check too: renaming posts PACK_CHANNEL.

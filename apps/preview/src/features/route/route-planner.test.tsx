@@ -1,8 +1,9 @@
+import { waitFor } from '~tests/wait-for.js';
 import { routeSampleValues, type RouteSampleValues } from '@av/client';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { starReasonCode } from '@av/soaring';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -21,6 +22,33 @@ import * as routeParents from './route-parents';
 import { createRouteSession } from './route-planner';
 
 const HOUR = 3_600_000;
+let win: Window;
+let root: HTMLDivElement;
+let host: HTMLDivElement;
+beforeEach(() => {
+  win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('matchMedia', win.matchMedia.bind(win));
+  vi.stubGlobal('Node', win.Node);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  root = document.createElement('div');
+  host = document.createElement('div');
+  host.id = 'route-host';
+  root.appendChild(host);
+  document.body.appendChild(root);
+});
+afterEach(() => win.happyDOM.close());
+
+function routeContext(store: ReturnType<typeof createPreviewStore>, map: object) {
+  return {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+    live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+  } as unknown as PreviewContext;
+}
 
 function makeBuild(model: 'gfs' | 'icon-eu', fromIso: string, hours: number, buildId: string) {
   const start = Date.parse(fromIso);
@@ -58,17 +86,6 @@ function mockMap(container: HTMLElement) {
 }
 
 it('inspects the incoming leg at a repeated goal and restores editing only to the suspended route', () => {
-  const win = new Window();
-  vi.stubGlobal('document', win.document);
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('navigator', win.navigator);
-  vi.stubGlobal('matchMedia', win.matchMedia.bind(win));
-  vi.stubGlobal('Node', win.Node);
-  vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
-  vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
-  const root = document.createElement('div');
-  root.innerHTML = '<div id="route-host"></div>';
-  document.body.appendChild(root);
   const store = createPreviewStore(createStartup('', null, false).initial);
   const ctx = {
     store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
@@ -135,19 +152,12 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     expect(undo().disabled).toBe(true);
   } finally {
     session.restore(null, false);
-    void win.happyDOM.close();
   }
 });
 
 it('appends to a suspended in-view route on fromPoint instead of wiping it, and closes with replace instead of push', async () => {
-  const win = new Window();
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('document', win.document);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  const root = document.createElement('div');
-  root.innerHTML = '<div id="route-host"></div><button id="route-button"></button>';
-  document.body.append(root);
   const store = createPreviewStore(createStartup('', null, false).initial);
   const ctx = {
     store, aborted: () => false, intent: () => store.view.intent.value,
@@ -174,7 +184,7 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
 
     // Undo removes the appended turnpoint, proving the suspended route was restored with its turnpoints intact.
     const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
-    await vi.waitFor(() => expect(undo().disabled).toBe(false));
+    await waitFor(() => expect(undo().disabled).toBe(false));
     undo().click();
     expect(session.encoded()).toBe(initial);
 
@@ -185,148 +195,96 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
   } finally {
     session.restore(null, false);
-    void win.happyDOM.close();
   }
 });
 
 describe('route planner model switch and date shift', () => {
   it('keeps out-of-horizon departure unshifted across model switch, restores on switch-back, and binds strip and URL on explicit shift', async () => {
     const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-    const win = new Window();
-    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
-    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
-    globalThis.document = win.document as unknown as Document;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-    globalThis.cancelAnimationFrame = id => clearTimeout(id);
-    try {
-      const root = document.createElement('div');
-      const host = document.createElement('div');
-      host.id = 'route-host';
-      root.appendChild(host);
-      document.body.appendChild(root);
+    const longBuild = makeBuild('gfs', '2026-03-30T00:00:00Z', 6 * 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
+    const shortBuild = makeBuild('icon-eu', '2026-03-30T00:00:00Z', 48, '20260330T000000Z-00000000-0000-4000-8000-000000000002');
+    const startup = createStartup('', null, false);
+    const store = createPreviewStore(startup.initial);
+    const apr3Iso = '2026-04-03T09:00:00.000Z'; // Apr 3 11:00 CEST (Europe/Paris)
+    store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
+    store.writer.intent({ requestedTime: apr3Iso });
 
-      const longBuild = makeBuild('gfs', '2026-03-30T00:00:00Z', 6 * 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
-      const shortBuild = makeBuild('icon-eu', '2026-03-30T00:00:00Z', 48, '20260330T000000Z-00000000-0000-4000-8000-000000000002');
-      const startup = createStartup('', null, false);
-      const store = createPreviewStore(startup.initial);
-      const apr3Iso = '2026-04-03T09:00:00.000Z'; // Apr 3 11:00 CEST (Europe/Paris)
-      store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
-      store.writer.intent({ requestedTime: apr3Iso });
+    const map = mockMap(root);
+    const writeUrl = vi.fn();
+    const selectFrame = vi.fn((id: string) => {
+      const currentBuild = store.view.forecast.peek().build!;
+      const frame = currentBuild.manifest.frames.find(f => f.id === id);
+      store.writer.forecast({ selectedFrame: id });
+      if (frame) store.writer.intent({ requestedTime: frame.validTime });
+    });
 
-      const map = mockMap(root);
-      const writeUrl = vi.fn();
-      const selectFrame = vi.fn((id: string) => {
-        const currentBuild = store.view.forecast.peek().build!;
-        const frame = currentBuild.manifest.frames.find(f => f.id === id);
-        store.writer.forecast({ selectedFrame: id });
-        if (frame) store.writer.intent({ requestedTime: frame.validTime });
-      });
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
 
-      const ctx = {
-        store,
-        aborted: () => false,
-        intent: () => store.view.intent.peek(),
-        state: { routeRun: false },
-        services: {
-          api: { routePack: () => new Promise(() => {}) },
-          windCache: {},
-          forecastScheduler: { fetch: () => new Promise(() => {}) }
-        },
-        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
-      } as unknown as PreviewContext;
+    const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+    const encoded = encodeRoute(points);
+    session.restore(encoded, false, { routeAt: apr3Iso, validTime: apr3Iso });
 
-      const session = createRouteSession(ctx, { writeUrl }, {
-        root, hint: vi.fn(), snap: () => null, launch: () => null,
-        selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
-      });
+    expect(session.encoded()).toBe(encoded);
+    expect(session.briefing().routeAt).toBe(apr3Iso);
+    expect(host.querySelector('.route-shift')).toBeNull();
 
-      const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
-      const encoded = encodeRoute(points);
-      session.restore(encoded, false, { routeAt: apr3Iso, validTime: apr3Iso });
+    // Switch to shorter-horizon model (Mar 30-31): departure stays unshifted, geometry intact, explicit dated action offered.
+    store.writer.forecast({ build: shortBuild, selectedFrame: 'h33', timeZone: 'Europe/Paris' });
+    await flush();
+    expect(session.encoded()).toBe(encoded);
+    expect(session.briefing().routeAt).toBe(apr3Iso);
+    expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 31 11:00');
+    expect(host.querySelector('.route-ooh-action')?.textContent).toContain('Switch to Mar 31 11:00');
+    expect(host.querySelector('.route-times')).toBeNull();
 
-      expect(session.encoded()).toBe(encoded);
-      expect(session.briefing().routeAt).toBe(apr3Iso);
-      expect(host.querySelector('.route-shift')).toBeNull();
+    // Switch back to longer-horizon model: original Apr 3 departure is restored and out-of-horizon state clears.
+    store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
+    await flush();
+    expect(session.encoded()).toBe(encoded);
+    expect(session.briefing().routeAt).toBe(apr3Iso);
+    expect(host.querySelector('.route-shift')).toBeNull();
 
-      // Switch to shorter-horizon model (Mar 30-31): departure stays unshifted, geometry intact, explicit dated action offered.
-      store.writer.forecast({ build: shortBuild, selectedFrame: 'h33', timeZone: 'Europe/Paris' });
-      await flush();
-      expect(session.encoded()).toBe(encoded);
-      expect(session.briefing().routeAt).toBe(apr3Iso);
-      expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 31 11:00');
-      expect(host.querySelector('.route-ooh-action')?.textContent).toContain('Switch to Mar 31 11:00');
-      expect(host.querySelector('.route-times')).toBeNull();
+    // Switch to shorter-horizon model again and explicitly accept the dated shift.
+    store.writer.forecast({ build: shortBuild, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+    await flush();
+    writeUrl.mockClear();
+    selectFrame.mockClear();
+    host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+    await flush();
 
-      // Switch back to longer-horizon model: original Apr 3 departure is restored and out-of-horizon state clears.
-      store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
-      await flush();
-      expect(session.encoded()).toBe(encoded);
-      expect(session.briefing().routeAt).toBe(apr3Iso);
-      expect(host.querySelector('.route-shift')).toBeNull();
+    const mar31Iso = '2026-03-31T09:00:00.000Z';
+    expect(selectFrame).toHaveBeenCalledWith('h33');
+    expect(writeUrl).toHaveBeenCalledWith('replace');
+    expect(session.briefing().routeAt).toBe(mar31Iso);
+    expect(host.querySelector('.route-shift')).toBeNull();
+    expect(session.encoded()).toBe(encoded);
 
-      // Switch to shorter-horizon model again and explicitly accept the dated shift.
-      store.writer.forecast({ build: shortBuild, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
-      await flush();
-      writeUrl.mockClear();
-      selectFrame.mockClear();
-      host.querySelector<HTMLButtonElement>('.route-shift')!.click();
-      await flush();
+    // DST transition with custom minute offset: Mar 27 11:30 CET (10:30Z) -> Mar 30 11:30 CEST (09:30Z).
+    // Accepting keeps the :30 offset even when selectFrame updates the map to the whole-hour frame h9 (09:00Z).
+    session.restore(encoded, false, { routeAt: '2026-03-27T10:30:00.000Z' });
+    await flush();
+    expect(session.briefing().routeAt).toBe('2026-03-27T10:30:00.000Z');
+    expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 30 11:30');
+    selectFrame.mockClear();
+    host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+    await flush();
+    expect(selectFrame).toHaveBeenCalledWith('h9');
+    expect(session.briefing().routeAt).toBe('2026-03-30T09:30:00.000Z');
+    expect(host.querySelector('.route-shift')).toBeNull();
 
-      const mar31Iso = '2026-03-31T09:00:00.000Z';
-      expect(selectFrame).toHaveBeenCalledWith('h33');
-      expect(writeUrl).toHaveBeenCalledWith('replace');
-      expect(session.briefing().routeAt).toBe(mar31Iso);
-      expect(host.querySelector('.route-shift')).toBeNull();
-      expect(session.encoded()).toBe(encoded);
-
-      // DST transition with custom minute offset: Mar 27 11:30 CET (10:30Z) -> Mar 30 11:30 CEST (09:30Z).
-      // Accepting keeps the :30 offset even when selectFrame updates the map to the whole-hour frame h9 (09:00Z).
-      session.restore(encoded, false, { routeAt: '2026-03-27T10:30:00.000Z' });
-      await flush();
-      expect(session.briefing().routeAt).toBe('2026-03-27T10:30:00.000Z');
-      expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 30 11:30');
-      selectFrame.mockClear();
-      host.querySelector<HTMLButtonElement>('.route-shift')!.click();
-      await flush();
-      expect(selectFrame).toHaveBeenCalledWith('h9');
-      expect(session.briefing().routeAt).toBe('2026-03-30T09:30:00.000Z');
-      expect(host.querySelector('.route-shift')).toBeNull();
-
-      session.restore(null, false);
-      await flush();
-    } finally {
-      globalThis.document = prevDoc;
-      globalThis.window = prevWin;
-      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
-      void win.happyDOM.close();
-    }
+    session.restore(null, false);
   });
 });
 
 describe('route planner export elevation provenance', () => {
   it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
-    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 20));
-    const win = new Window();
-    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
-    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
-    globalThis.document = win.document as unknown as Document;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-    globalThis.cancelAnimationFrame = id => clearTimeout(id);
     const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
     const downloadSpy = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
     try {
-      const root = document.createElement('div');
-      const host = document.createElement('div');
-      host.id = 'route-host';
-      root.appendChild(host);
-      document.body.appendChild(root);
-
       const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
       const startup = createStartup('', null, false);
       const store = createPreviewStore(startup.initial);
@@ -346,19 +304,7 @@ describe('route planner export elevation provenance', () => {
         return null;
       });
 
-      const ctx = {
-        store,
-        aborted: () => false,
-        intent: () => store.view.intent.peek(),
-        state: { routeRun: false },
-        services: {
-          api: { routePack: () => new Promise(() => {}) },
-          windCache: {},
-          forecastScheduler: { fetch: () => new Promise(() => {}) }
-        },
-        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
-      } as unknown as PreviewContext;
-
+      const ctx = routeContext(store, map);
       const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
         root, hint, snap: () => null, launch,
         selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
@@ -367,21 +313,18 @@ describe('route planner export elevation provenance', () => {
       // Valley waypoint ~300 m south of cliffLaunch, plus goalLaunch; DEM missing.
       const valleyRoute = encodeRoute([{ lat: 45.84, lon: 6.23 }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]);
       session.restore(valleyRoute, false);
-      await flush();
-
       const button = (label: string) => [...host.querySelectorAll('button')].find(el => el.textContent === label) as HTMLButtonElement;
+      await waitFor(() => expect(button('.xctsk')).toBeDefined());
 
       // Task export (.xctsk) must block (#526) instead of substituting the 300 m cliff launch's 1570 m altitude.
       button('.xctsk').click();
-      await flush();
+      await waitFor(() => expect(hint).toHaveBeenCalledWith('No ground heights'));
       expect(downloadSpy).not.toHaveBeenCalled();
-      expect(hint).toHaveBeenCalledWith('No ground heights');
       expect(button('.xctsk').disabled).toBe(true);
 
       // GPX export proceeds without fabricating <ele>1570</ele> for the valley waypoint.
       button('.gpx').click();
-      await flush();
-      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(downloadSpy).toHaveBeenCalledOnce());
       const gpxText = downloadSpy.mock.calls[0]![0].text;
       expect(gpxText).toContain('<wpt lat="45.840000" lon="6.230000"><name>TP01</name></wpt>');
       expect(gpxText).not.toContain('<ele>1570</ele>');
@@ -391,42 +334,23 @@ describe('route planner export elevation provenance', () => {
       downloadSpy.mockClear();
       hint.mockClear();
       session.restore(encodeRoute([{ lat: cliffLaunch.lat, lon: cliffLaunch.lon }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]), false);
-      await flush();
-      expect(button('.xctsk').disabled).toBe(false);
+      await waitFor(() => expect(button('.xctsk').disabled).toBe(false));
       button('.xctsk').click();
-      await flush();
+      await waitFor(() => expect(downloadSpy).toHaveBeenCalledOnce());
       expect(hint).not.toHaveBeenCalledWith('No ground heights');
-      expect(downloadSpy).toHaveBeenCalledTimes(1);
       const xctsk = JSON.parse(downloadSpy.mock.calls[0]![0].text);
       expect(xctsk.turnpoints.map((tp: { waypoint: { altSmoothed?: number } }) => tp.waypoint.altSmoothed)).toEqual([1570, 900]);
 
       session.restore(null, false);
-      await flush();
     } finally {
       groundSpy.mockRestore();
       downloadSpy.mockRestore();
-      globalThis.document = prevDoc;
-      globalThis.window = prevWin;
-      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
-      void win.happyDOM.close();
     }
   });
 });
 
 describe('route planner map line subcloud climb colouring (#695)', () => {
   it('colours route map segments from accessible subcloud climb, preserves missing-DEM climb colour, and keeps hazard overlays', async () => {
-    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 25));
-    const win = new Window();
-    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
-    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
-    globalThis.document = win.document as unknown as Document;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-    globalThis.cancelAnimationFrame = id => clearTimeout(id);
-
     const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 2000, climbMps: 2.0, cloudBaseM: null,
       overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.25, windFromDeg: null, windMps: null,
@@ -458,12 +382,6 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
     }));
 
     try {
-      const root = document.createElement('div');
-      const host = document.createElement('div');
-      host.id = 'route-host';
-      root.appendChild(host);
-      document.body.appendChild(root);
-
       const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000004');
       const startup = createStartup('', null, false);
       const store = createPreviewStore(startup.initial);
@@ -475,19 +393,7 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
         ...mockMap(root),
         getSource: (id: string) => id === 'av-route-reading' ? readingSource : undefined
       };
-      const ctx = {
-        store,
-        aborted: () => false,
-        intent: () => store.view.intent.peek(),
-        state: { routeRun: false },
-        services: {
-          api: { routePack: () => new Promise(() => {}) },
-          windCache: {},
-          forecastScheduler: { fetch: () => new Promise(() => {}) }
-        },
-        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
-      } as unknown as PreviewContext;
-
+      const ctx = routeContext(store, map);
       const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
         root, hint: vi.fn(), snap: () => null, launch: () => null,
         selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
@@ -499,54 +405,34 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
       currentSamples = [cloudOnGround];
       currentGround = 400;
       session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.05 }]), false);
-      await flush();
-      expect(lineFeatures()).toEqual([{ colour: CONDITION_COLOUR.nolift, dash: true }]);
+      await waitFor(() => expect(lineFeatures()).toEqual([{ colour: CONDITION_COLOUR.nolift, dash: true }]));
 
       // Case 2: Shallow subcloud cap (climbMps = 0.40 under 2.94 m/s dry peak) -> solid Zero-sink (#3b82c4).
       currentSamples = [shallowCap];
       session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.06 }]), false);
-      await flush();
-      expect(lineFeatures()).toEqual([{ colour: CLIMB_BANDS[0].color, dash: false }]);
+      await waitFor(() => expect(lineFeatures()).toEqual([{ colour: CLIMB_BANDS[0].color, dash: false }]));
 
       // Case 3: hazard-data-missing emits no climb segment; uncovered hazard emits only red overlay dashes.
       currentSamples = [missingHazard, uncoveredHazard];
       session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.07 }]), false);
-      await flush();
-      expect(lineFeatures()).toEqual([{ dash: true, over: true }]);
+      await waitFor(() => expect(lineFeatures()).toEqual([{ dash: true, over: true }]));
 
       // Case 4: Unknown DEM (NaN) on a valid covered stretch retains climbBandForNet(value.climbMps).
       currentSamples = [goodClimb];
       currentGround = Number.NaN;
       session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.08 }]), false);
-      await flush();
-      expect(lineFeatures()).toEqual([{ colour: climbBandForNet(2.0)!.color, dash: false }]);
+      await waitFor(() => expect(lineFeatures()).toEqual([{ colour: climbBandForNet(2.0)!.color, dash: false }]));
 
       session.restore(null, false);
-      await flush();
     } finally {
       readSpy.mockRestore();
       groundSpy.mockRestore();
-      globalThis.document = prevDoc;
-      globalThis.window = prevWin;
-      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
-      void win.happyDOM.close();
     }
   });
 });
 
 it('maps the latest scenario tap at its storm hour without moving departure', async () => {
   const selectFrame = vi.fn();
-  const win = new Window();
-  vi.stubGlobal('document', win.document);
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('navigator', win.navigator);
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
-  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  const root = document.createElement('div');
-  root.innerHTML = '<div id="route-host"></div>';
-  document.body.appendChild(root);
   const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
   const ctx = {
@@ -571,17 +457,16 @@ it('maps the latest scenario tap at its storm hour without moving departure', as
   try {
     session.restore(encodeRoute(northbound), false, { routeSpeed: 25, routeAt: departureBuild.manifest.frames[0]!.validTime });
     const button = (delay: number) => root.querySelector<HTMLButtonElement>(`[data-scenario=delay${delay}]`)!;
-    await vi.waitFor(() => expect(button(60)?.getAttribute('aria-label')).toContain('Storm'));
+    await waitFor(() => expect(button(60)?.getAttribute('aria-label')).toContain('Storm'));
     selectFrame.mockClear();
     button(30).click();
     button(60).click();
-    await vi.waitFor(() => expect(selectFrame).toHaveBeenCalledExactlyOnceWith('f1'));
+    await waitFor(() => expect(selectFrame).toHaveBeenCalledExactlyOnceWith('f1'));
     expect(root.querySelector('.route-hour-chip')?.getAttribute('aria-pressed')).toBe('true');
   } finally {
     session.restore(null, false);
     read.mockRestore(); cached.mockRestore(); ground.mockRestore();
     vi.unstubAllGlobals();
-    void win.happyDOM.close();
   }
 });
 
@@ -591,15 +476,6 @@ it.each([
   ['recovers background packs when shown without reloading the selected flight', 'pack'],
   ['recomputes the row after terrain recovers on another departure', 'terrain']
 ])('%s', async (_, scenario) => {
-  const win = new Window();
-  vi.stubGlobal('document', win.document);
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('navigator', win.navigator);
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
-  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  const root = document.createElement('div');
-  root.innerHTML = '<div id="route-host"></div>';
-  document.body.appendChild(root);
   const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
   const ctx = {
@@ -637,15 +513,15 @@ it.each([
     session.restore(encodeRoute(northbound), false);
     if (missing) {
       const other = () => root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3]!;
-      await vi.waitFor(() => expect(other().dataset.condition).toBe('none'));
+      await waitFor(() => expect(other().dataset.condition).toBe('none'));
       missing = false;
       if (scenario === 'terrain') first().click();
       else document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
-      await vi.waitFor(() => expect(other().dataset.condition).toBe('good'));
+      await waitFor(() => expect(other().dataset.condition).toBe('good'));
       expect(terrain).toHaveBeenCalledTimes(scenario === 'terrain' ? 2 : 1);
       return;
     }
-    await vi.waitFor(() => expect(waiting).toBe(true));
+    await waitFor(() => expect(waiting).toBe(true));
     expect(first().getAttribute('aria-busy')).toBe('true');
     expect(first().hasAttribute('data-condition')).toBe(false);
     if (scenario === 'expiry') {
@@ -661,34 +537,34 @@ it.each([
         document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
         resume();
         expect(read.mock.calls.at(-1)![2].aborted).toBe(true);
-        await vi.waitFor(() => expect(root.querySelector('.route-times,.route-verdict,.route-hour-chip,.route-sensitivity,.route-progress')).toBeNull());
+        await waitFor(() => expect(root.querySelector('.route-times,.route-verdict,.route-hour-chip,.route-sensitivity,.route-progress')).toBeNull());
         expect(selectFrame).not.toHaveBeenCalled();
         expect(writeUrl).not.toHaveBeenCalled();
         expect(session.briefing()).toEqual(briefing);
         expect(session.encoded()).toBe(encodeRoute(northbound));
         [...root.querySelectorAll('button')].find(button => button.textContent === '.xctsk')!.click();
-        await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
+        await waitFor(() => expect(download).toHaveBeenCalledOnce());
         expect(JSON.parse(download.mock.calls[0]![0].text).turnpoints).toMatchObject(northbound.map(() => ({ waypoint: { altSmoothed: 500 } })));
         expect(ground).not.toHaveBeenCalled();
         session.fromPoint({ lat: 41, lon: 44.7 });
         expect(session.encoded()).not.toBe(encodeRoute(northbound));
-        await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.disabled).toBe(false));
+        await waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.disabled).toBe(false));
         root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
         expect(session.encoded()).toBe(encodeRoute(northbound));
         expect(read).toHaveBeenCalledTimes(calls);
         const build = { ...departureBuild, manifest: { ...departureBuild.manifest, buildId: 'fresh' } };
         store.writer.forecast({ build, selectedFrame: 'f3', expired: false });
-        await vi.waitFor(() => expect(root.querySelector('.route-times')).not.toBeNull());
+        await waitFor(() => expect(root.querySelector('.route-times')).not.toBeNull());
         expect(read.mock.calls.at(-1)![0]).toBe(build);
         expect(session.briefing()).toEqual(briefing);
       } finally { download.mockRestore(); ground.mockRestore(); }
       return;
     }
     resume();
-    await vi.waitFor(() => expect(first().dataset.condition).toBe('hazard'));
+    await waitFor(() => expect(first().dataset.condition).toBe('hazard'));
     expect(first().getAttribute('aria-pressed')).toBe('false');
     first().click();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(first().getAttribute('aria-pressed')).toBe('true');
       expect(first().dataset.condition).toBe('hazard');
     });
@@ -697,22 +573,11 @@ it.each([
     session.restore(null, false);
     read.mockRestore();
     terrain.mockRestore();
-    void win.happyDOM.close();
   }
 });
 
 describe('route planner parent warnings and known hazards across pack failures (#862)', () => {
   it('suppresses workable-lift badge/chip when parent gust warning arrives while keeping child climb inspectable, and preserves child storm headline on pack failure', async () => {
-    const win = new Window();
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('navigator', win.navigator);
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
-    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
@@ -784,12 +649,12 @@ describe('route planner parent warnings and known hazards across pack failures (
     try {
       // 1. Calm nested WRF child + exact-hour RRFS parent gust warning -> hazard badge & chip, child climb kept on map.
       session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.5, lon: 44.7 }]), false);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const badge = root.querySelector<HTMLElement>('.route-verdict');
         expect(badge?.dataset.tone).toBe('hazard');
         expect(badge?.getAttribute('title')).toBe('RRFS Gusts');
       });
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const selectedChip = root.querySelector<HTMLButtonElement>('.route-hour-chip[aria-pressed="true"]');
         expect(selectedChip?.dataset.condition).toBe('hazard');
         expect(selectedChip?.getAttribute('aria-label')).not.toContain('workable lift');
@@ -805,7 +670,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       const f2Index = chips().findIndex(c => c.getAttribute('aria-pressed') === 'true');
       expect(f2Index).toBeGreaterThanOrEqual(0);
       chips()[f2Index + 1]!.click();
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(chips()[f2Index + 1]!.getAttribute('aria-pressed')).toBe('true');
         expect(chips()[f2Index + 1]!.dataset.condition).toBe('good');
         expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
@@ -814,7 +679,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       // 2. Known child storm + unrelated failed pack -> Storm headline survives alongside retry button.
       scenario = 'storm-pack-fail';
       session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.55, lon: 44.7 }]), false);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const badge = root.querySelector<HTMLElement>('.route-verdict');
         expect(badge?.dataset.tone).toBe('hazard');
         expect(badge?.getAttribute('title')).toBe('Storm');
@@ -825,21 +690,13 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       parentSpy.mockRestore();
-      void win.happyDOM.close();
     }
   });
 
   it('highlights + Add tool on first-run seed line (sheet: peek) until first edit, and steps departure by ±15m', async () => {
-    const win = new Window();
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('navigator', win.navigator);
     vi.stubGlobal('localStorage', win.localStorage);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000010');
     const store = createPreviewStore(createStartup('', null, false).initial);
@@ -874,7 +731,7 @@ describe('route planner parent warnings and known hazards across pack failures (
 
       // Expand sheet to half and wait for profile to settle, then step start time +15m.
       root.querySelector<HTMLButtonElement>('.route-summary')!.click();
-      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')).not.toBeNull());
+      await waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')).not.toBeNull());
       const beforeAt = Date.parse(session.briefing().routeAt!);
       root.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
       expect(Date.parse(session.briefing().routeAt!)).toBe(beforeAt + 15 * 60_000);
@@ -882,7 +739,7 @@ describe('route planner parent warnings and known hazards across pack failures (
 
       // First edit clears the + highlight and persists av.route.edited so a subsequent fresh route doesn't re-highlight.
       session.fromPoint({ lat: 0.1, lon: 0.1 });
-      await vi.waitFor(() => expect(addBtn().hasAttribute('data-highlight')).toBe(false));
+      await waitFor(() => expect(addBtn().hasAttribute('data-highlight')).toBe(false));
       session.toggle();
       win.localStorage.removeItem('av.route.saved');
       session.toggle();
@@ -891,21 +748,10 @@ describe('route planner parent warnings and known hazards across pack failures (
       session.restore(null, false);
       readSpy.mockRestore();
       groundSpy.mockRestore();
-      void win.happyDOM.close();
     }
   });
 
   it('caps background hour chips crossing a parent-warned frame once parent arrives after chips settle, leaving earlier chips good (#931)', async () => {
-    const win = new Window();
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('navigator', win.navigator);
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
-    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
@@ -975,7 +821,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
 
       // 1. Background chips finish first while parent is still pending: every in-horizon chip is good.
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(chips().map(c => c.dataset.condition)).toEqual(['good', 'good', 'good', 'good', 'good', 'none']);
         expect(resolveParent).not.toBeNull();
       });
@@ -984,7 +830,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       resolveParent!([]);
 
       // 3. Selected f2 chip, background f3 chip (crosses f3), and +30m pill turn hazard; earlier f0 chip stays good.
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(chips()[2]!.getAttribute('aria-pressed')).toBe('true');
         expect(chips()[2]!.dataset.condition).toBe('hazard');
         expect(chips()[3]!.dataset.condition).toBe('hazard');
@@ -1001,12 +847,10 @@ describe('route planner parent warnings and known hazards across pack failures (
       groundSpy.mockRestore();
       parentSpy.mockRestore();
       vi.unstubAllGlobals();
-      void win.happyDOM.close();
     }
   });
 
   it('pushes exactly one history entry on first toggle() with no saved route (UX-01)', () => {
-    const win = new Window();
     const stack: { search: string; state: unknown }[] = [
       { search: '?model=gfs', state: { avView: { kind: 'map' } } }
     ];
@@ -1018,14 +862,9 @@ describe('route planner parent warnings and known hazards across pack failures (
       set search(value: string) { stack[index]!.search = value; }
     };
     vi.stubGlobal('window', { location, history: { get state() { return stack[index]!.state; } } });
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('navigator', win.navigator);
     vi.stubGlobal('localStorage', win.localStorage);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000933');
     const startup = createStartup(location.search, null, false);
@@ -1086,12 +925,10 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       vi.unstubAllGlobals();
-      void win.happyDOM.close();
     }
   });
 
   it('carries speed mode through first restore, restoreBriefing and URL updates without clobbering stored Ground (#939)', () => {
-    const win = new Window();
     win.localStorage.setItem('av.route.speedMode', 'ground');
     const stack: { search: string; state: unknown }[] = [
       { search: '?model=gfs', state: { avView: { kind: 'map' } } }
@@ -1103,14 +940,9 @@ describe('route planner parent warnings and known hazards across pack failures (
       set search(value: string) { stack[index]!.search = value; }
     };
     vi.stubGlobal('window', { location, history: { get state() { return stack[index]!.state; } } });
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('navigator', win.navigator);
     vi.stubGlobal('localStorage', win.localStorage);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000939');
     const startup = createStartup(location.search, null, false);
@@ -1195,23 +1027,15 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       vi.unstubAllGlobals();
-      void win.happyDOM.close();
     }
   });
 
   it('skips sensitivity evaluation in Wave mode when waveAvailable, but keeps it when falling back to XC (RT-10)', async () => {
-    const win = new Window();
     win.localStorage.setItem('av.route.sheet', 'half');
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('navigator', win.navigator);
     vi.stubGlobal('localStorage', win.localStorage);
     vi.stubGlobal('Node', win.Node);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    const root = document.createElement('div');
-    root.innerHTML = '<div id="route-host"></div>';
-    document.body.appendChild(root);
 
     const baseBuild = makeBuild('icon-eu', '2026-03-30T08:00:00Z', 8, '20260330T080000Z-00000000-0000-4000-8000-000000000945');
     const waveBuild: typeof baseBuild = {
@@ -1261,7 +1085,7 @@ describe('route planner parent warnings and known hazards across pack failures (
     const encoded = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.2, lon: 8.2 }]);
     try {
       session.restore(encoded, false, {});
-      await vi.waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+      await waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
 
       // Switch to Wave mode on a native-profile build: sensitivity must stop evaluating on hour/profile updates.
       const waveBtn = [...root.querySelectorAll<HTMLButtonElement>('.route-mode button')].find(b => b.textContent === 'Wave')!;
@@ -1272,12 +1096,12 @@ describe('route planner parent warnings and known hazards across pack failures (
       const beforeReads = readSpy.mock.calls.length;
       const chip = root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3];
       chip?.click();
-      await vi.waitFor(() => expect(readSpy.mock.calls.length).toBeGreaterThan(beforeReads));
+      await waitFor(() => expect(readSpy.mock.calls.length).toBeGreaterThan(beforeReads));
       expect(readIfLoadedSpy).not.toHaveBeenCalled();
 
       // Switch to a build without native profiles: mode is still 'wave', but waveAvailable is false so strip falls back to XC and evaluates sensitivity.
       store.writer.forecast({ build: plainBuild, selectedFrame: 'h2' });
-      await vi.waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+      await waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
       expect(root.querySelector('.route-sensitivity')).not.toBeNull();
     } finally {
       session.restore(null, false);
@@ -1285,21 +1109,14 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       vi.unstubAllGlobals();
-      void win.happyDOM.close();
     }
   });
 
   it('skips fitBounds on hand-off when all turnpoints sit inside the free area and pads for the right rail otherwise (#1090)', () => {
-    const win = new Window();
-    vi.stubGlobal('document', win.document);
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('navigator', win.navigator);
     vi.stubGlobal('Node', win.Node);
     vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
     vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
-    const root = document.createElement('div');
     root.innerHTML = '<div id="topbar"></div><aside id="right-rail"></aside><div id="route-host"></div>';
-    document.body.appendChild(root);
     root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844, x: 0, y: 0, toJSON: () => ({}) });
     root.querySelector('#topbar')!.getBoundingClientRect = () => ({ left: 0, top: 0, right: 390, bottom: 56, width: 390, height: 56, x: 0, y: 0, toJSON: () => ({}) });
     root.querySelector('#right-rail')!.getBoundingClientRect = () => ({ left: 326, top: 60, right: 378, bottom: 260, width: 52, height: 200, x: 326, y: 60, toJSON: () => ({}) });
@@ -1338,7 +1155,6 @@ describe('route planner parent warnings and known hazards across pack failures (
     } finally {
       session.restore(null, false);
       vi.unstubAllGlobals();
-      void win.happyDOM.close();
     }
   });
 });

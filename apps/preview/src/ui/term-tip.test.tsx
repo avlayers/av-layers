@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDismissStack } from '../app/dismiss-stack';
@@ -26,7 +27,7 @@ describe('TermTip', () => {
       details.open = true;
       details.dispatchEvent(new Event('toggle'));
       expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
-      await vi.waitFor(() => expect(details.querySelector('.term-tip-body span')?.textContent).toBe('Unavailable offline'));
+      await waitFor(() => expect(details.querySelector('.term-tip-body span')?.textContent).toBe('Unavailable offline'));
       expect(details.querySelector('strong')?.textContent).toBe('Sheared lift');
     } finally {
       vi.doUnmock('../content/term-glossary');
@@ -51,7 +52,7 @@ describe('TermTip', () => {
 
     const body = details.querySelector<HTMLElement>('.term-tip-body')!;
     expect(body.getAttribute('role')).toBe('region');
-    await vi.waitFor(() => expect(body.querySelector('span')?.textContent).toBe(TERMS['dry-top'].plain));
+    await waitFor(() => expect(body.querySelector('span')?.textContent).toBe(TERMS['dry-top'].plain));
     expect(body.textContent).toContain(TERMS['dry-top'].label);
 
     // Pressing Escape / closeTop via dismiss-stack closes the popover.

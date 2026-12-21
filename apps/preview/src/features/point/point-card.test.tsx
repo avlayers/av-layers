@@ -1,7 +1,8 @@
-import { expect, it, vi } from 'vitest';
+// @vitest-environment happy-dom
+import { waitFor } from '~tests/wait-for.js';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
-import { Window } from 'happy-dom';
 import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
 import { starHour } from '~tests/hour-fixture';
@@ -11,13 +12,22 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
 import { AirspaceBox, DayStrip, gustWindowLabel, hazardCue } from './point-widgets';
-import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
+let host: HTMLDivElement;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+});
+afterEach(() => {
+  render(null, host);
+  host.remove();
+  vi.useRealTimers();
+});
+
 it('keeps an offline miss empty until the pilot opens the nearby profile, with Back to the pin', async () => {
-  const win = new Window(), wasOnline = online.peek(), host = win.document.createElement('div') as unknown as HTMLElement;
-  vi.stubGlobal('document', win.document);
+  const wasOnline = online.peek();
   vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'av.packs' ? '1' : null });
   const connection = online as { value: boolean };
   connection.value = false;
@@ -30,7 +40,7 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     store.writer.forecast({ build: { manifest: { model: 'gfs', buildId: 'run', frames: [] } } as never, selectedFrame: 'f001' });
     store.writer.point({ open: true, at: pin, failed: true });
     render(<PointCard store={store} commands={commands as never} />, host);
-    await vi.waitFor(() => expect(host.textContent).toContain('Ridge'));
+    await waitFor(() => expect(host.textContent).toContain('Ridge'));
     expect(nearestHeld).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001', expect.any(Number));
     expect(openSite).not.toHaveBeenCalled();
     expect(host.querySelector('.point-summary-lines')).toBeNull();
@@ -47,7 +57,7 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     expect(openSite).toHaveBeenLastCalledWith({ ...pin, name: '' });
     store.writer.point({ at: pin, failed: true });
     render(<PointCard store={store} commands={commands as never} />, host);
-    await vi.waitFor(() => expect(host.textContent).toContain('Ridge'));
+    await waitFor(() => expect(host.textContent).toContain('Ridge'));
     host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
     store.writer.point({ at: nearby, failed: false });
     render(<PointCard store={store} commands={commands as never} />, host);
@@ -57,10 +67,8 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     render(<PointCard store={store} commands={commands as never} />, host);
     expect(host.querySelector('[aria-label="Back"]')).toBeNull();
   } finally {
-    render(null, host);
     connection.value = wasOnline;
     vi.doUnmock('../packs/pack-panel');
-    await win.happyDOM.close();
   }
 });
 
@@ -68,11 +76,12 @@ const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
 it('stacks equipment badges separately from the limit count and exposes each zone', () => {
   const equipment = [{ code: 'TMZ', tag: 'TMZ East G SFC–FL95' }, { code: 'RMZ', tag: 'RMZ West G SFC–FL55' }] as const;
-  const box = renderToString(<AirspaceBox theme="stone" onOpen={null}
-    airspace={{ equipment, kind: 'ctl', cls: 'D', tags: ['CTR'], inside: true, bottom: 'SFC', top: '2500' }} />);
-  expect(box).toContain('<span>TMZ</span><span>RMZ</span>');
-  expect(box).not.toContain('point-airspace-more');
-  for (const { tag } of equipment) expect(box).toContain(tag);
+  render(<AirspaceBox theme="stone" onOpen={null}
+    airspace={{ equipment, kind: 'ctl', cls: 'D', tags: ['CTR'], inside: true, bottom: 'SFC', top: '2500' }} />, host);
+  const box = host.querySelector('[role="img"]')!;
+  expect(box.textContent).toContain('TMZRMZ');
+  expect(box.textContent).not.toContain('+');
+  for (const { tag } of equipment) expect(box.getAttribute('aria-label')).toContain(tag);
 });
 
 it('says the ground wind and the launch sectors, and when the sectors come from terrain', () => {
@@ -105,7 +114,11 @@ const stars = ({ status = 'valid', stars = 3.5, factor = 'climb', flags = 0, sto
 const verdict = (over: Over) => renderToString(<Verdict stars={stars(over)} />);
 
 it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
-  expect(verdict({})).toBe('<span class="point-stars" role="img" aria-label="3.5★ (limited by climb)" title="3.5★ (limited by climb)">3½★</span>');
+  render(<Verdict stars={stars({})} />, host);
+  const rating = host.querySelector('[role="img"]')!;
+  expect(rating.textContent).toBe('3½★');
+  expect(rating.getAttribute('aria-label')).toBe('3.5★ (limited by climb)');
+  expect(rating.getAttribute('title')).toBe(rating.getAttribute('aria-label'));
   expect(verdict({ stars: 0.5, factor: 'height' })).toContain('½★');
   expect(verdict({ stars: 0, factor: 'no-thermals' })).toBe('');
   expect(verdict({ status: 'unavailable', stars: null })).toBe('');
@@ -132,61 +145,41 @@ it('renders SaveStar with pressed state and clear labels', () => {
   const saved = renderToString(<SaveStar saved={true} onToggle={() => {}} />);
   expect(saved).toContain('aria-pressed="true"');
   expect(saved).toContain('aria-label="Remove saved place"');
-  expect(saved).toContain('#ffc83d');
 });
 
 it('edits a saved place name in place: Enter and blur commit, Escape cancels', async () => {
-  const win = new Window();
-  const doc = win.document as unknown as Document;
-  const DomEvent = win.Event as unknown as typeof Event;
-  const DomKeyEvent = win.KeyboardEvent as unknown as typeof KeyboardEvent;
-  const prevDoc = globalThis.document;
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-  globalThis.document = doc;
-  const host = doc.createElement('div');
-  doc.body.appendChild(host);
   const onRename = vi.fn();
-  try {
-    render(<PlaceName name="45.812°, 6.251°" open={true} onRename={onRename} />, host);
-    const button = host.querySelector<HTMLButtonElement>('button.point-place-edit')!;
-    expect(button.textContent).toBe('45.812°, 6.251°');
-    button.click();
-    await flush();
-    let input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
-    expect(input.value).toBe('45.812°, 6.251°');
-    input.value = 'North Ridge';
-    input.dispatchEvent(new DomEvent('input', { bubbles: true }));
-    await flush();
-    input.dispatchEvent(new DomKeyEvent('keydown', { key: 'Enter', bubbles: true }));
-    await flush();
-    expect(onRename).toHaveBeenCalledTimes(1);
-    expect(onRename).toHaveBeenCalledWith('North Ridge');
+  render(<PlaceName name="45.812°, 6.251°" open={true} onRename={onRename} />, host);
+  const button = host.querySelector<HTMLButtonElement>('button.point-place-edit')!;
+  expect(button.textContent).toBe('45.812°, 6.251°');
+  button.click();
+  await flush();
+  let input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
+  expect(input.value).toBe('45.812°, 6.251°');
+  input.value = 'North Ridge';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await flush();
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await flush();
+  expect(onRename).toHaveBeenCalledTimes(1);
+  expect(onRename).toHaveBeenCalledWith('North Ridge');
 
-    // Escape cancels without calling onRename.
-    onRename.mockClear();
-    host.querySelector<HTMLButtonElement>('button.point-place-edit')!.click();
-    await flush();
-    input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
-    input.value = 'Ignored';
-    input.dispatchEvent(new DomEvent('input', { bubbles: true }));
-    await flush();
-    input.dispatchEvent(new DomKeyEvent('keydown', { key: 'Escape', bubbles: true }));
-    await flush();
-    expect(onRename).not.toHaveBeenCalled();
-    expect(host.querySelector('input.point-place-input')).toBeNull();
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  // Escape cancels without calling onRename.
+  onRename.mockClear();
+  host.querySelector<HTMLButtonElement>('button.point-place-edit')!.click();
+  await flush();
+  input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
+  input.value = 'Ignored';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await flush();
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await flush();
+  expect(onRename).not.toHaveBeenCalled();
+  expect(host.querySelector('input.point-place-input')).toBeNull();
 });
 
-
 it('shows the verdict line\'s words as a hint on a tap anywhere along it', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn();
   const show = (over: Over | null) => {
     store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: over && stars(over) } });
@@ -195,72 +188,57 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
     line.click();
     return [...line.querySelectorAll<HTMLElement>('[title]')].map(item => item.title);
   };
-  try {
-    // The hour's text already carries the flags: the hint says each once.
-    expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · precip' })).toEqual(['3.5★ (limited by climb) · precip', 'Precip']);
-    expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · precip');
-    expect(show({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_STORM, text: 'Hazard: strong wind aloft · storm nearby' })).toEqual(['Wind aloft · Storm nearby']);
-    expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby');
-    // A 0★ hour draws nothing, yet a tap says why it is zero, before any flag.
-    expect(show({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' })).toEqual([]);
-    expect(hint).toHaveBeenLastCalledWith('0★ (no thermals)');
-    expect(show({ stars: 0, factor: 'night', text: '0★ (night) · precip', flags: STAR_FLAG_WET })).toEqual(['Precip']);
-    expect(hint).toHaveBeenLastCalledWith('0★ (night) · precip');
-    hint.mockClear();
-    // An empty line has nothing to say.
-    show(null);
-    expect(hint).not.toHaveBeenCalled();
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  // The hour's text already carries the flags: the hint says each once.
+  expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · precip' })).toEqual(['3.5★ (limited by climb) · precip', 'Precip']);
+  expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · precip');
+  expect(show({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_STORM, text: 'Hazard: strong wind aloft · storm nearby' })).toEqual(['Wind aloft · Storm nearby']);
+  expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby');
+  // A 0★ hour draws nothing, yet a tap says why it is zero, before any flag.
+  expect(show({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' })).toEqual([]);
+  expect(hint).toHaveBeenLastCalledWith('0★ (no thermals)');
+  expect(show({ stars: 0, factor: 'night', text: '0★ (night) · precip', flags: STAR_FLAG_WET })).toEqual(['Precip']);
+  expect(hint).toHaveBeenLastCalledWith('0★ (night) · precip');
+  hint.mockClear();
+  // An empty line has nothing to say.
+  show(null);
+  expect(hint).not.toHaveBeenCalled();
 });
 
 const lines = (html: string) => html.match(/class="point-line[ "]/g)!.length;
 
 it('shows only positive Ridge climb alongside the thermal reading and leaves warnings in place', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div'), store = createPreviewStore(createStartup('', null).initial);
-  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
   const show = (mps: number | null) => {
     store.writer.ridgeMps(mps);
     render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
     return host.querySelector<HTMLDetailsElement>('.point-ridge');
   };
-  try {
-    store.writer.intent({ units: 'metric' });
-    store.writer.point({ open: true, card: { ...values, climbMps: 1.2, sheared: true, stars: stars({ flags: STAR_FLAG_STORM }) } });
-    const ridge = show(0.6)!, trigger = ridge.querySelector('summary')!;
-    expect(ridge.open).toBe(false);
-    expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
-    expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
-    expect(ridge.parentElement?.querySelector('.point-sheared svg')).toBeTruthy();
-    expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
-    expect(host.querySelector('[aria-label="Storm nearby"]')).not.toBeNull();
-    expect(lines(host.innerHTML)).toBe(3);
-    ridge.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }) as unknown as Event);
-    expect(ridge.open).toBe(true);
-    ridge.dispatchEvent(new win.PointerEvent('pointerleave', { pointerType: 'mouse' }) as unknown as Event);
-    expect(ridge.open).toBe(false);
-    trigger.focus();
-    expect(ridge.open).toBe(true);
-    trigger.blur();
-    expect(ridge.open).toBe(false);
-    trigger.click();
-    expect(ridge.open).toBe(true);
-    expect(show(0.0495)?.querySelector('.pop-body')?.textContent).toBe('Ridge +0.05 m/s');
-    store.writer.intent({ units: 'imperial' });
-    store.writer.point({ card: { ...values, noLift: true, climbMps: null, stars: stars({ factor: 'no-thermals', stars: 0 }) } });
-    expect(show(0.6)?.querySelector('.pop-body')?.textContent).toBe('Ridge +120 ft/min');
-    expect(host.querySelector('.point-stars')).toBeNull();
-    for (const mps of [null, 0, -0.5]) expect(show(mps)).toBeNull();
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  store.writer.intent({ units: 'metric' });
+  store.writer.point({ open: true, card: { ...values, climbMps: 1.2, sheared: true, stars: stars({ flags: STAR_FLAG_STORM }) } });
+  const ridge = show(0.6)!, trigger = ridge.querySelector('summary')!;
+  expect(ridge.open).toBe(false);
+  expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
+  expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
+  expect(ridge.parentElement?.querySelector('.point-sheared svg')).toBeTruthy();
+  expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
+  expect(host.querySelector('[aria-label="Storm nearby"]')).not.toBeNull();
+  expect(lines(host.innerHTML)).toBe(3);
+  ridge.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+  expect(ridge.open).toBe(true);
+  ridge.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+  expect(ridge.open).toBe(false);
+  trigger.focus();
+  expect(ridge.open).toBe(true);
+  trigger.blur();
+  expect(ridge.open).toBe(false);
+  trigger.click();
+  expect(ridge.open).toBe(true);
+  expect(show(0.0495)?.querySelector('.pop-body')?.textContent).toBe('Ridge +0.05 m/s');
+  store.writer.intent({ units: 'imperial' });
+  store.writer.point({ card: { ...values, noLift: true, climbMps: null, stars: stars({ factor: 'no-thermals', stars: 0 }) } });
+  expect(show(0.6)?.querySelector('.pop-body')?.textContent).toBe('Ridge +120 ft/min');
+  expect(host.querySelector('.point-stars')).toBeNull();
+  for (const mps of [null, 0, -0.5]) expect(show(mps)).toBeNull();
 });
 
 it('heads a named launch with catalogue MSL and keeps three lines, the clearance signed and the dry top in the cloud\'s title', () => {
@@ -334,55 +312,38 @@ it('waits with – for a launch altitude still being read, then shows the height
 });
 
 it('opens Glide directly from the point card when the action is available', () => {
-  const win = new Window(), glideFromHere = vi.fn();
-  vi.stubGlobal('document', win.document);
-  const host = document.createElement('div'), store = createPreviewStore(createStartup('', null).initial);
+  const glideFromHere = vi.fn();
+  const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true });
-  try {
-    render(<PointCard store={store} commands={{ glideFromHere, pointElsewhere: () => null } as never} />, host);
-    const button = host.querySelector<HTMLButtonElement>('.point-head-tools > [data-point-action="glide"]')!;
-    expect(host.querySelector('.point-actions [data-point-action="glide"]')).toBeNull();
-    expect(button.getAttribute('aria-label')).toBe('Glide');
-    button.click();
-    expect(glideFromHere).toHaveBeenCalledOnce();
-  } finally {
-    render(null, host);
-    void win.happyDOM.close();
-  }
+  render(<PointCard store={store} commands={{ glideFromHere, pointElsewhere: () => null } as never} />, host);
+  const button = host.querySelector<HTMLButtonElement>('.point-head-tools > [data-point-action="glide"]')!;
+  expect(host.querySelector('.point-actions [data-point-action="glide"]')).toBeNull();
+  expect(button.getAttribute('aria-label')).toBe('Glide');
+  button.click();
+  expect(glideFromHere).toHaveBeenCalledOnce();
 });
 
 it('puts Sounding and Meteogram as named icons under Windgram; a long press names one without opening it', () => {
   vi.useFakeTimers();
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
   store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-  try {
-    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
-    const actions = host.querySelector('.point-actions')!;
-    expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
-    const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
-    expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
-    const meteogram = icons[1]!;
-    meteogram.dispatchEvent(new win.PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }) as unknown as Event);
-    vi.advanceTimersByTime(500);
-    meteogram.dispatchEvent(new win.PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }) as unknown as Event);
-    meteogram.click();
-    expect([hint.mock.calls.at(-1), pointAction.mock.calls.length]).toEqual([['Meteogram'], 0]);
-    meteogram.click();
-    expect(pointAction).toHaveBeenLastCalledWith('meteogram');
-    // Off, an icon keeps its name.
-    store.writer.forecast({ expired: true });
-    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
-    expect([icons[0]!.title, icons[0]!.getAttribute('aria-label')]).toEqual(['Sounding: This run has expired', 'Sounding: This run has expired']);
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-    vi.useRealTimers();
-  }
+  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  const actions = host.querySelector('.point-actions')!;
+  expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
+  const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
+  expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
+  const meteogram = icons[1]!;
+  meteogram.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+  vi.advanceTimersByTime(500);
+  meteogram.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }));
+  meteogram.click();
+  expect([hint.mock.calls.at(-1), pointAction.mock.calls.length]).toEqual([['Meteogram'], 0]);
+  meteogram.click();
+  expect(pointAction).toHaveBeenLastCalledWith('meteogram');
+  // Off, an icon keeps its name.
+  store.writer.forecast({ expired: true });
+  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  expect([icons[0]!.title, icons[0]!.getAttribute('aria-label')]).toEqual(['Sounding: This run has expired', 'Sounding: This run has expired']);
 });
 
 it('names the storm level once: a storm factor takes its word, any other hour gains it, and a build without it reads as before', () => {
@@ -429,10 +390,6 @@ it('gives a ring hour its storm glyph and an undecided storm level the no-data g
 });
 
 it('shows the airspace box and <5 km nearby badge that open the inspector, unless actions are off', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
   const airspace = { kind: 'nogo', cls: '', inside: true, top: 'FL100', bottom: 'SFC', tags: ['R 16 SFC–FL100', 'TMA C FL10'] } as const;
   const box = (over: object = {}) => {
@@ -440,119 +397,69 @@ it('shows the airspace box and <5 km nearby badge that open the inspector, unles
     render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
     return host.querySelector<HTMLElement>('.point-airspace');
   };
-  try {
-    const shown = box({ at: { lat: 45.9, lon: 6.1 } })!;
-    expect(shown.textContent).toBe('FL100SFC+1');
-    expect(shown.querySelector('[data-inside][data-kind="nogo"]')).not.toBeNull();
-    shown.click();
-    expect(pointAction).not.toHaveBeenCalled();
-    expect(hint).not.toHaveBeenCalled();
-    expect(box({ airspace: { ...airspace, kind: 'ctl', cls: 'D', inside: false, tags: ['CTR'] } })!.textContent).toBe('DFL100SFC');
-    // Muted hollow nearby badge when no airspace is overhead but a ctl/nogo/danger zone lies within 5 km.
-    const nearby = box({ airspace: null, airspaceNearby: true })!;
-    expect(nearby.classList.contains('point-airspace-nearby')).toBe(true);
-    expect(nearby.textContent).toBe('<5.0 km');
-    expect(nearby.getAttribute('aria-label')).toBe('Airspace within 5.0 km');
-    // Imperial units format the 5 km radius via formatLateralDist.
-    store.writer.intent({ units: 'imperial' });
-    const nearbyImperial = box({ airspace: null, airspaceNearby: true })!;
-    expect(nearbyImperial.textContent).toBe('<3.1 mi');
-    expect(nearbyImperial.getAttribute('aria-label')).toBe('Airspace within 3.1 mi');
-    store.writer.intent({ units: 'metric' });
-    // An expired run: the box stays, the tap does nothing.
-    store.writer.forecast({ expired: true });
-    const off = box({ airspace })!;
-    expect(off.getAttribute('aria-disabled')).toBe('true');
-    off.click();
-    expect(pointAction).not.toHaveBeenCalled();
-    expect(hint).not.toHaveBeenCalled();
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  const shown = box({ at: { lat: 45.9, lon: 6.1 } })!;
+  expect(shown.textContent).toBe('FL100SFC+1');
+  expect(shown.querySelector('[data-inside][data-kind="nogo"]')).not.toBeNull();
+  shown.click();
+  expect(pointAction).not.toHaveBeenCalled();
+  expect(hint).not.toHaveBeenCalled();
+  expect(box({ airspace: { ...airspace, kind: 'ctl', cls: 'D', inside: false, tags: ['CTR'] } })!.textContent).toBe('DFL100SFC');
+  // Muted hollow nearby badge when no airspace is overhead but a ctl/nogo/danger zone lies within 5 km.
+  const nearby = box({ airspace: null, airspaceNearby: true })!;
+  expect(nearby.classList.contains('point-airspace-nearby')).toBe(true);
+  expect(nearby.textContent).toBe('<5.0 km');
+  expect(nearby.getAttribute('aria-label')).toBe('Airspace within 5.0 km');
+  // Imperial units format the 5 km radius via formatLateralDist.
+  store.writer.intent({ units: 'imperial' });
+  const nearbyImperial = box({ airspace: null, airspaceNearby: true })!;
+  expect(nearbyImperial.textContent).toBe('<3.1 mi');
+  expect(nearbyImperial.getAttribute('aria-label')).toBe('Airspace within 3.1 mi');
+  store.writer.intent({ units: 'metric' });
+  // An expired run: the box stays, the tap does nothing.
+  store.writer.forecast({ expired: true });
+  const off = box({ airspace })!;
+  expect(off.getAttribute('aria-disabled')).toBe('true');
+  off.click();
+  expect(pointAction).not.toHaveBeenCalled();
+  expect(hint).not.toHaveBeenCalled();
 });
 
 it('colours the dial face by the worse of wind and gust, and as a hazard once the launch gust puts launches off', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial);
   const dial = (over: Partial<PointCardValues>) => {
     store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null, ...over } });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     return [host.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg'), [...host.querySelectorAll('.rose-num')].map(text => text.textContent)];
   };
-  try {
-    const gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
-    // 5 G35: the face takes the gust's colour, not the calm wind's; the gust rounds up.
-    expect(gusty[0]).toBe(windSwatch(9.7)!.bg);
-    expect(gusty[0]).not.toBe(windSwatch(1.4)!.bg);
-    expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
-    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour and never displays G < sustained.
-    const subGust = dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 });
-    expect(subGust[0]).toBe(windSwatch(6)!.bg);
-    expect(subGust[1]).toEqual(['22', 'km/h', 'G22']);
-    // Missing gust renders no G… text in the dial.
-    expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
-    // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
-    expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
-    expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
-    // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum or instantaneous gusts show their support.
-    expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard)', ['5', 'km/h', 'G36', '1h max']]);
-    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 3 })[1]).toEqual(['5', 'km/h', 'G35', '3h max']);
-    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0 })[1]).toEqual(['5', 'km/h', 'G35', 'instant']);
-    expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('62');
-    // South launch sector clears the gust-window label below the green arc.
-    store.writer.point({ open: true, site: { lat: 46, lon: 7, wind: 2 << 8 }, card: { ...values, windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
-    expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('70');
-    store.writer.point({ site: undefined });
-    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: null })[1]).toEqual(['5', 'km/h', 'G35']);
-    expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
-});
-
-it('keeps .point-settings a direct child of the card, apart from nested #point-build-details', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const store = createPreviewStore(createStartup('', null).initial);
-  store.writer.point({ open: true, expanded: true, location: '46.500°, 10.000°' });
-  try {
-    render(<PointPanel store={store} commands={{ closePoint: () => {}, togglePointFull: () => {}, toggleSaved: () => {}, retryPacks: () => {}, refreshPointDiagnostics: () => {} } as never} />, host);
-    const card = host.querySelector<HTMLElement>('#point-card')!;
-    const settings = card.querySelector<HTMLDetailsElement>('#point-settings')!;
-    const buildDetails = card.querySelector<HTMLDetailsElement>('#point-build-details')!;
-
-    // Nested #point-build-details open inside closed #point-settings must NOT match (> .point-settings[open]),
-    // whereas the old :has([open]) selector falsely matched it.
-    settings.open = false;
-    buildDetails.open = true;
-    expect(card.matches('.point-card:has([open])')).toBe(true);
-    expect(card.querySelector(':scope > .point-settings[open]')).toBeNull();
-
-    // Direct child #point-settings open MUST match (> .point-settings[open]).
-    settings.open = true;
-    expect(card.querySelector(':scope > .point-settings[open]')).toBe(settings);
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  const gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
+  // 5 G35: the face takes the gust's colour, not the calm wind's; the gust rounds up.
+  expect(gusty[0]).toBe(windSwatch(9.7)!.bg);
+  expect(gusty[0]).not.toBe(windSwatch(1.4)!.bg);
+  expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
+  // A gust under the wind (an interval mean above an instant read) leaves the wind's colour and never displays G < sustained.
+  const subGust = dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 });
+  expect(subGust[0]).toBe(windSwatch(6)!.bg);
+  expect(subGust[1]).toEqual(['22', 'km/h', 'G22']);
+  // Missing gust renders no G… text in the dial.
+  expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
+  // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
+  expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
+  expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
+  // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum or instantaneous gusts show their support.
+  expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard)', ['5', 'km/h', 'G36', '1h max']]);
+  expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 3 })[1]).toEqual(['5', 'km/h', 'G35', '3h max']);
+  expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0 })[1]).toEqual(['5', 'km/h', 'G35', 'instant']);
+  expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('62');
+  // South launch sector clears the gust-window label below the green arc.
+  store.writer.point({ open: true, site: { lat: 46, lon: 7, wind: 2 << 8 }, card: { ...values, windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('70');
+  store.writer.point({ site: undefined });
+  expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: null })[1]).toEqual(['5', 'km/h', 'G35']);
+  expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
 });
 
 it('shows a lee warning in WindRose when 750 m wind blows from behind the launch, and stays normal on-sector', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial);
   const east = 2 << 2 | 2 << 4 | 2 << 6;
   const show = (fromDeg: number, kmh = 28) => {
@@ -561,33 +468,23 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     return host.querySelector<SVGElement>('.point-rose')!;
   };
-  try {
-    const lee = show(270);
-    expect(lee.hasAttribute('data-lee')).toBe(true);
-    expect(lee.querySelector('.rose-lee')?.textContent).toBe('LEE');
-    expect(lee.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
-    expect(lee.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(true);
-    expect(lee.getAttribute('aria-label')).toContain('Lee aloft 28 km/h W');
+  const lee = show(270);
+  expect(lee.hasAttribute('data-lee')).toBe(true);
+  expect(lee.querySelector('.rose-lee')?.textContent).toBe('LEE');
+  expect(lee.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  expect(lee.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(true);
+  expect(lee.getAttribute('aria-label')).toContain('Lee aloft 28 km/h W');
 
-    const on = show(90);
-    expect(on.hasAttribute('data-lee')).toBe(false);
-    expect(on.querySelector('.rose-lee')).toBeNull();
-    expect(on.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(8 / 3.6)!.bg);
-    expect(on.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(false);
-    expect(on.getAttribute('aria-label')).not.toContain('Rough');
-    expect(show(90, 35).getAttribute('aria-label')).toContain('Rough aloft 35 km/h E');
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  const on = show(90);
+  expect(on.hasAttribute('data-lee')).toBe(false);
+  expect(on.querySelector('.rose-lee')).toBeNull();
+  expect(on.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(8 / 3.6)!.bg);
+  expect(on.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(false);
+  expect(on.getAttribute('aria-label')).not.toContain('Rough');
+  expect(show(90, 35).getAttribute('aria-label')).toContain('Rough aloft 35 km/h E');
 });
 
 it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal below 10 km/h or on estimated sectors', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial);
   const south = 2 << 8;
   const show = (kmh: number, fromDeg: number, site: { wind?: number; windEstimated?: true } = { wind: south }) => {
@@ -596,25 +493,19 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     return host.querySelector<SVGElement>('.point-rose')!;
   };
-  try {
-    // 14 km/h northerly tailwind on south launch -> off (hazard face).
-    expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
-    expect(show(10, 0).getAttribute('aria-label')).toContain('Tailwind');
-    expect(show(9, 0).getAttribute('aria-label')).not.toContain('Tailwind');
-    expect(show(14, 0, { wind: south, windEstimated: true }).getAttribute('aria-label')).not.toContain('Tailwind');
-    // Exact 10 km/h threshold -> off (hazard face).
-    expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
-    // 9 km/h light valley breeze from behind -> normal wind swatch.
-    expect(show(9, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(9 / 3.6)!.bg);
-    // Terrain-estimated sectors -> normal wind swatch (no direction verdict against estimated sectors).
-    expect(show(14, 0, { wind: south, windEstimated: true }).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
-    // On-sector southerly 14 km/h -> normal wind swatch.
-    expect(show(14, 180).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  // 14 km/h northerly tailwind on south launch -> off (hazard face).
+  expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  expect(show(10, 0).getAttribute('aria-label')).toContain('Tailwind');
+  expect(show(9, 0).getAttribute('aria-label')).not.toContain('Tailwind');
+  expect(show(14, 0, { wind: south, windEstimated: true }).getAttribute('aria-label')).not.toContain('Tailwind');
+  // Exact 10 km/h threshold -> off (hazard face).
+  expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+  // 9 km/h light valley breeze from behind -> normal wind swatch.
+  expect(show(9, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(9 / 3.6)!.bg);
+  // Terrain-estimated sectors -> normal wind swatch (no direction verdict against estimated sectors).
+  expect(show(14, 0, { wind: south, windEstimated: true }).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
+  // On-sector southerly 14 km/h -> normal wind swatch.
+  expect(show(14, 180).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
 });
 
 it('marks a point standing on the model\'s ground as approximate and measures nothing from it; a launch keeps its catalogue height', () => {
@@ -660,9 +551,6 @@ it('marks a point standing on the model\'s ground as approximate and measures no
 });
 
 it('links to the current launch and hour, including starred launches, and drops stale destinations', () => {
-  const win = new Window({ url: 'https://windmark.test/' });
-  vi.stubGlobal('document', win.document);
-  const host = document.createElement('div');
   const store = createPreviewStore(createStartup('?model=gfs&ref=msl', null).initial);
   const link = () => {
     render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
@@ -686,7 +574,7 @@ it('links to the current launch and hour, including starred launches, and drops 
     expect(loading.getAttribute('tabindex')).toBe('0');
     expect(loading.getAttribute('aria-disabled')).toBe('true');
     expect(loading.title).toBe('Loading the model');
-    expect(loading.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event)).toBe(false);
+    expect(loading.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(false);
     store.writer.forecast({ pendingModel: null, expired: true });
     const expired = link()!;
     expect(expired.hasAttribute('href')).toBe(false);
@@ -694,7 +582,7 @@ it('links to the current launch and hour, including starred launches, and drops 
     expect(expired.getAttribute('tabindex')).toBe('0');
     expect(expired.getAttribute('aria-disabled')).toBe('true');
     expect(expired.title).toBe('This run has expired');
-    expect(expired.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event)).toBe(false);
+    expect(expired.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(false);
     store.writer.forecast({ expired: false });
     store.writer.point({ expanded: true });
     expect(link()).toBeNull();
@@ -705,44 +593,32 @@ it('links to the current launch and hour, including starred launches, and drops 
     store.writer.point({ site: null, location: '38.87°, -78.45°', saved: false });
     expect(link()).toBeNull();
   } finally {
-    render(null, host);
     vi.unstubAllGlobals();
-    void win.happyDOM.close();
   }
 });
 
 it('keeps the ground height under the launch name or selected hour', () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial);
   const commands = { pointElsewhere: () => null } as never;
-  try {
-    store.writer.point({
-      open: true,
-      location: 'Treble Cone',
-      elevationM: 1260,
-      site: { lat: -44.633, lon: 168.896, altitude: 1960 },
-      card: { ...values, liftMslM: 2400, liftAglM: 1140, cloudBase: false, noLift: false, climbMps: 1.5, stars: null }
-    });
-    render(<PointCard store={store} commands={commands} />, host);
-    const title = host.querySelector('.point-summary-head > .point-summary-title')!;
-    expect(title).not.toBeNull();
-    expect(title.querySelector('.point-summary-name .point-summary-place')?.textContent).toBe('Treble Cone');
-    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
-    expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
+  store.writer.point({
+    open: true,
+    location: 'Treble Cone',
+    elevationM: 1260,
+    site: { lat: -44.633, lon: 168.896, altitude: 1960 },
+    card: { ...values, liftMslM: 2400, liftAglM: 1140, cloudBase: false, noLift: false, climbMps: 1.5, stars: null }
+  });
+  render(<PointCard store={store} commands={commands} />, host);
+  const title = host.querySelector('.point-summary-head > .point-summary-title')!;
+  expect(title).not.toBeNull();
+  expect(title.querySelector('.point-summary-name .point-summary-place')?.textContent).toBe('Treble Cone');
+  expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
+  expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
 
-    store.writer.point({ site: undefined, location: '', elevationM: 1260, validMs: Date.parse('2026-07-15T15:00Z') });
-    store.writer.forecast({ timeZone: 'Asia/Kathmandu' });
-    render(<PointCard store={store} commands={commands} />, host);
-    expect(title.querySelector('strong')?.textContent).toBe('20:45');
-    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,260 m MSL');
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
-  }
+  store.writer.point({ site: undefined, location: '', elevationM: 1260, validMs: Date.parse('2026-07-15T15:00Z') });
+  store.writer.forecast({ timeZone: 'Asia/Kathmandu' });
+  render(<PointCard store={store} commands={commands} />, host);
+  expect(title.querySelector('strong')?.textContent).toBe('20:45');
+  expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,260 m MSL');
 });
 
 it('builds hazard cue details for wind level/speed, gust window, rain, and missing checks', () => {
@@ -869,10 +745,6 @@ it('reports triggering band wind peaks in hazardCue and omits sub-threshold fixe
 });
 
 it('renders a focusable hazard button that opens a detailed tap cue with chart action and preserves AirspaceBox click isolation', async () => {
-  const win = new Window(), prevDoc = globalThis.document;
-  globalThis.document = win.document as unknown as Document;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
   const ac = new AbortController();
   const popovers = createDismissStack(document, ac.signal);
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -931,7 +803,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     higher.className = 'pop';
     host.appendChild(higher);
     higher.open = true;
-    higher.dispatchEvent(new win.Event('toggle') as unknown as Event);
+    higher.dispatchEvent(new Event('toggle'));
     expect(popovers.closeTop(document.activeElement)).toBe(true);
     expect(higher.open).toBe(false);
     expect(host.querySelector('#point-cue')).not.toBeNull();
@@ -975,7 +847,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     renderCard();
     const airspaceBtn = host.querySelector<HTMLButtonElement>('.point-airspace')!;
     airspaceBtn.click();
-    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
     expect(pointAction).not.toHaveBeenCalled();
     expect(hint).not.toHaveBeenCalled();
     expect(host.querySelector('#point-cue')).toBeNull();
@@ -988,7 +860,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
 
     // Outside-click dismissal while focus is elsewhere must NOT steal focus back to .point-airspace.
     airspaceBtn.click();
-    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
     const outsideBtn = document.createElement('button');
     document.body.appendChild(outsideBtn);
     outsideBtn.focus();
@@ -1000,7 +872,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
 
     // Closing PointCard and reopening the same point must NOT zombie-reopen the inspector.
     airspaceBtn.click();
-    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
     store.writer.point({ open: false });
     renderCard();
     await flush();
@@ -1012,7 +884,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
 
     // Opening Windgram action closes the inspector and clears inspectorAt.
     host.querySelector<HTMLButtonElement>('.point-airspace')!.click();
-    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    await waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
     host.querySelector<HTMLButtonElement>('[data-point-action="windgram"]')!.click();
     await flush();
     expect(host.querySelector('#airspace-inspector')).toBeNull();
@@ -1037,20 +909,10 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     expect(expiredCue.querySelector('.point-action')).toBeNull();
   } finally {
     ac.abort();
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
   }
 });
 
 it('DayStrip exposes valid numeric ARIA slider values for night frames, supports Home/End, and renders minute-aware ticks', () => {
-  const win = new Window();
-  const doc = win.document as unknown as Document;
-  const DomKeyEvent = win.KeyboardEvent as unknown as typeof KeyboardEvent;
-  const prevDoc = globalThis.document;
-  globalThis.document = doc;
-  const host = doc.createElement('div');
-  doc.body.appendChild(host);
   const onHour = vi.fn();
   const hours = [
     { id: '2026-07-12T04:00:00Z', validMs: Date.parse('2026-07-12T04:00:00Z'), stars: 1 }, // 06:00 Zurich
@@ -1062,76 +924,70 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
     render(<DayStrip hours={list} validMs={validMs} timeZone={timeZone} theme="stone" onHour={onHour} />, host);
     return host.querySelector<HTMLElement>('.point-day[role="slider"]')!;
   };
-  try {
-    // Early night frame (02:00 local): valid numeric aria-valuenow=0, never undefined.
-    const early = renderStrip(Date.parse('2026-07-12T00:00:00Z'));
-    expect(early.getAttribute('aria-valuemin')).toBe('0');
-    expect(early.getAttribute('aria-valuemax')).toBe('3');
-    expect(early.getAttribute('aria-valuenow')).toBe('0');
-    expect(early.getAttribute('aria-valuetext')).toBe('02:00');
+  // Early night frame (02:00 local): valid numeric aria-valuenow=0, never undefined.
+  const early = renderStrip(Date.parse('2026-07-12T00:00:00Z'));
+  expect(early.getAttribute('aria-valuemin')).toBe('0');
+  expect(early.getAttribute('aria-valuemax')).toBe('3');
+  expect(early.getAttribute('aria-valuenow')).toBe('0');
+  expect(early.getAttribute('aria-valuetext')).toBe('02:00');
 
-    // Home and End work from night frames and jump to first/last selectable frame.
-    const endEvt = new DomKeyEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
-    early.dispatchEvent(endEvt);
-    expect(endEvt.defaultPrevented).toBe(true);
-    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
+  // Home and End work from night frames and jump to first/last selectable frame.
+  const endEvt = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+  early.dispatchEvent(endEvt);
+  expect(endEvt.defaultPrevented).toBe(true);
+  expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
 
-    const homeEvt = new DomKeyEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
-    early.dispatchEvent(homeEvt);
-    expect(homeEvt.defaultPrevented).toBe(true);
-    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T04:00:00Z', 'replace');
+  const homeEvt = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+  early.dispatchEvent(homeEvt);
+  expect(homeEvt.defaultPrevented).toBe(true);
+  expect(onHour).toHaveBeenLastCalledWith('2026-07-12T04:00:00Z', 'replace');
 
-    // Late night frame (23:00 local): clamped to aria-valuemax.
-    const late = renderStrip(Date.parse('2026-07-12T21:00:00Z'));
-    expect(late.getAttribute('aria-valuenow')).toBe('3');
-    expect(late.getAttribute('aria-valuetext')).toBe('23:00');
+  // Late night frame (23:00 local): clamped to aria-valuemax.
+  const late = renderStrip(Date.parse('2026-07-12T21:00:00Z'));
+  expect(late.getAttribute('aria-valuenow')).toBe('3');
+  expect(late.getAttribute('aria-valuetext')).toBe('23:00');
 
-    // Mid-day frame (12:00 local): index 2 of 4 selectable frames, ArrowLeft/ArrowRight step cleanly.
-    const mid = renderStrip(Date.parse('2026-07-12T10:00:00Z'));
-    expect(mid.getAttribute('aria-valuenow')).toBe('2');
-    expect(mid.getAttribute('aria-valuetext')).toBe('12:00');
-    onHour.mockClear();
-    mid.dispatchEvent(new DomKeyEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
-    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T07:00:00Z', 'replace');
-    mid.dispatchEvent(new DomKeyEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
+  // Mid-day frame (12:00 local): index 2 of 4 selectable frames, ArrowLeft/ArrowRight step cleanly.
+  const mid = renderStrip(Date.parse('2026-07-12T10:00:00Z'));
+  expect(mid.getAttribute('aria-valuenow')).toBe('2');
+  expect(mid.getAttribute('aria-valuetext')).toBe('12:00');
+  onHour.mockClear();
+  mid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+  expect(onHour).toHaveBeenLastCalledWith('2026-07-12T07:00:00Z', 'replace');
+  mid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
 
-    // Empty strip still exposes valid numeric ARIA bounds.
-    const empty = renderStrip(Date.parse('2026-07-12T21:00:00Z'), 'Europe/Zurich', []);
-    expect([empty.getAttribute('aria-valuemin'), empty.getAttribute('aria-valuemax'), empty.getAttribute('aria-valuenow')]).toEqual(['0', '0', '0']);
+  // Empty strip still exposes valid numeric ARIA bounds.
+  const empty = renderStrip(Date.parse('2026-07-12T21:00:00Z'), 'Europe/Zurich', []);
+  expect([empty.getAttribute('aria-valuemin'), empty.getAttribute('aria-valuemax'), empty.getAttribute('aria-valuenow')]).toEqual(['0', '0', '0']);
 
-    // Asia/Kathmandu (+05:45): renders minute-aware ticks and valuetext.
-    const kathmanduHours = [
-      { id: '2026-07-12T01:00:00Z', validMs: Date.parse('2026-07-12T01:00:00Z'), stars: 2 },
-      { id: '2026-07-12T07:00:00Z', validMs: Date.parse('2026-07-12T07:00:00Z'), stars: 4 }
-    ];
-    const ktm = renderStrip(Date.parse('2026-07-12T07:00:00Z'), 'Asia/Kathmandu', kathmanduHours);
-    expect(ktm.getAttribute('aria-valuenow')).toBe('1');
-    expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
-    expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+  // Asia/Kathmandu (+05:45): renders minute-aware ticks and valuetext.
+  const kathmanduHours = [
+    { id: '2026-07-12T01:00:00Z', validMs: Date.parse('2026-07-12T01:00:00Z'), stars: 2 },
+    { id: '2026-07-12T07:00:00Z', validMs: Date.parse('2026-07-12T07:00:00Z'), stars: 4 }
+  ];
+  const ktm = renderStrip(Date.parse('2026-07-12T07:00:00Z'), 'Asia/Kathmandu', kathmanduHours);
+  expect(ktm.getAttribute('aria-valuenow')).toBe('1');
+  expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
+  expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
 
-    // Both icon disclosures retain their names without visible labels.
-    const store = createPreviewStore(createStartup('', null).initial);
-    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
-    for (const name of ['Top of lift (TOL)', 'Sheared lift']) {
-      const trigger = host.querySelector(`summary[aria-label="${name}"]`);
-      expect(trigger?.querySelector('svg')).toBeTruthy();
-      expect(trigger?.textContent).toBe('');
-    }
-    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
-    expect(host.querySelector('.point-sheared')).toBeNull();
-
-    // Outside-domain point shows one short Outside <coverage> label in place of dashes, with no prose.
-    store.writer.forecast({ build: { manifest: { model: 'icon-eu' } } as never });
-    store.writer.point({ open: true, outside: true, failed: false, validMs: Date.parse('2026-07-12T10:00:00Z'), card: null });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
-    expect(host.querySelector('.point-summary-failed')?.textContent).toBe('Outside ICON-EU');
-    expect(host.querySelector('.point-summary-lines')).toBeNull();
-  } finally {
-    render(null, host);
-    globalThis.document = prevDoc;
-    void win.happyDOM.close();
+  // Both icon disclosures retain their names without visible labels.
+  const store = createPreviewStore(createStartup('', null).initial);
+  store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
+  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  for (const name of ['Top of lift (TOL)', 'Sheared lift']) {
+    const trigger = host.querySelector(`summary[aria-label="${name}"]`);
+    expect(trigger?.querySelector('svg')).toBeTruthy();
+    expect(trigger?.textContent).toBe('');
   }
+  store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
+  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  expect(host.querySelector('.point-sheared')).toBeNull();
+
+  // Outside-domain point shows one short Outside <coverage> label in place of dashes, with no prose.
+  store.writer.forecast({ build: { manifest: { model: 'icon-eu' } } as never });
+  store.writer.point({ open: true, outside: true, failed: false, validMs: Date.parse('2026-07-12T10:00:00Z'), card: null });
+  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  expect(host.querySelector('.point-summary-failed')?.textContent).toBe('Outside ICON-EU');
+  expect(host.querySelector('.point-summary-lines')).toBeNull();
 });

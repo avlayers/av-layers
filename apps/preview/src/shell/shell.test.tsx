@@ -37,7 +37,6 @@ function world(layers: Layers = ['usable-lift-msl', 'usable-lift-agl', 'thermal-
 let host: HTMLElement;
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); });
 afterEach(() => { render(null, host); host.remove(); vi.useRealTimers(); });
-const flush = () => new Promise(resolve => setTimeout(resolve, 30));
 const pointer = (target: Element, type: string, init: Record<string, unknown> = {}) => {
   const event = new Event(type, { bubbles: true });
   Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, buttons: 1, ...init });
@@ -366,6 +365,8 @@ describe('WindColumn', () => {
 
 describe('WindColumn folded', () => {
   it('opens the ladder from its stub, and folds it on a chosen height, a press elsewhere that does nothing else, or Escape', async () => {
+    vi.useFakeTimers();
+    const flush = () => vi.advanceTimersByTimeAsync(30);
     const controller = new AbortController(), stack = createDismissStack(document, controller.signal);
     const w = world(undefined, { windVisible: true, windHeight: 'surface' });
     render(<WindColumn store={w.store} commands={w.as} />, host);

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
@@ -101,7 +102,7 @@ it.each(['time', 'model'] as const)('keeps an explicit %s choice after the resto
 
 it.each(['time', 'model'] as const)('keeps an explicit %s choice while the restored point waits for its timezone', async choice => {
   const test = setup(), restoring = test.ops.applyHistory();
-  await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
+  await waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   expect(test.history.restoring()).toBe(true);
   if (choice === 'time') test.commands.selectFrame(1, 'push');
   else test.commands.selectModel('icon-eu');
@@ -129,7 +130,7 @@ it('reopens the same launch when history selects another immutable run', async (
 
 it('keeps the keyboard point when the restored launch finishes waiting for its timezone', async () => {
   const center = { lat: 45, lon: 8 }, test = setup(null, center), restoring = test.ops.applyHistory();
-  await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
+  await waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   test.commands.forecastAtCenter();
   expect(test.history.restoring()).toBe(false);
   expect(test.point.open).toHaveBeenCalledWith(center, 'windgram', undefined);
@@ -144,7 +145,7 @@ it('keeps the keyboard point when the restored launch finishes waiting for its t
 
 it('drops a restored launch when a model choice moves to another region', async () => {
   const test = setup(), restoring = test.ops.applyHistory();
-  await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
+  await waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   test.ops.inView = () => false;
   test.ops.focusRegion = vi.fn();
   await test.commands.selectModel('icon');
@@ -614,7 +615,7 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
 
   // Camera is still at (46, 7, z=10) mid-flight, but the pushed URL entry records destination (45.86, 6.19, z=11).
   commands.openSite({ name: 'Planfait', lat: 45.86, lon: 6.19 });
-  await vi.waitFor(() => expect(point.open).toHaveBeenCalledOnce());
+  await waitFor(() => expect(point.open).toHaveBeenCalledOnce());
   expect(map.flyTo).toHaveBeenCalledOnce();
   expect(writes.at(-1)?.mode).toBe('push');
   const params = new URLSearchParams(writes.at(-1)!.search);

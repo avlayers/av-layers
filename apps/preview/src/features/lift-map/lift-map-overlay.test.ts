@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createForecastRequestScheduler, FieldMapSource, prefetchWindFrame, WindDataCache, type FieldMosaic, type FieldViewRequest, type LiftMapSource, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
@@ -280,7 +281,7 @@ it('loads the selected hour before the series warmer and holds later hours until
   expect(tasks).not.toHaveBeenCalled();
   f.pending[0]!.resolve(mosaic(frames[0]!));
   await f.settle(); await f.draw();
-  await vi.waitFor(() => expect(tasks).toHaveBeenCalled());
+  await waitFor(() => expect(tasks).toHaveBeenCalled());
   expect(f.pending).toHaveLength(1);
   expect(tasks.mock.calls.map(call => call[0] as { frame: string; coarsen?: number }).some(call => call.coarsen === 1 && call.frame === frames[1])).toBe(true);
   release([]);
@@ -300,7 +301,7 @@ it('drains completed series previews while later windows are pending', async () 
   try {
     f.overlay.preferPreviewFrames(frames.slice(1), 0);
     await f.start();
-    await vi.waitFor(() => expect(progress).toBeDefined());
+    await waitFor(() => expect(progress).toBeDefined());
     expect(f.pending).toHaveLength(1);
     progress!(frames.slice(1, 6));
     await f.settle();
@@ -1217,13 +1218,13 @@ it('drops superseded chunks behind a shared descriptor and in the scheduler queu
   await prefetchWindFrame(options, build, queued, reader);
   const shared = prefetchWindFrame(options, build, late, reader);
   overlay.select(build, 'thermal-velocity', late);
-  await vi.waitFor(() => expect(scheduler.stats().active).toBe(1));
+  await waitFor(() => expect(scheduler.stats().active).toBe(1));
   overlay.select(build, 'thermal-velocity', queued);
-  await vi.waitFor(() => expect(scheduler.stats().queued).toBeGreaterThan(0));
+  await waitFor(() => expect(scheduler.stats().queued).toBeGreaterThan(0));
   overlay.select(build, 'thermal-velocity', selected);
   gate.resolve();
   await shared;
-  await vi.waitFor(() => expect(overlay.isPrepared(build, 'thermal-velocity', selected)).toBe(true));
+  await waitFor(() => expect(overlay.isPrepared(build, 'thermal-velocity', selected)).toBe(true));
   expect(requests.filter(path => path.includes('/data/' + late + '/') || path.includes('/data/' + queued + '/'))).toEqual([]);
   await prefetchWindFrame(options, build, late, reader);
   expect(requests.filter(path => path.endsWith('/data/' + late))).toHaveLength(1);
@@ -1237,18 +1238,18 @@ it('promotes the queued Field preview through the group reset without a second f
   const host: LiftLayerHost = { show(props) { if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); return true; }, destroy() {} };
   const overlay = new LiftMapOverlay(map, [fieldKind(source)], () => {}, { host });
   overlay.select(build, 'thermal-velocity', frame);
-  await vi.waitFor(() => expect(overlay.scene()?.coarse).toBe(false));
+  await waitFor(() => expect(overlay.scene()?.coarse).toBe(false));
   expect(request.mock.calls.some(([spec]) => spec.preferBackground)).toBe(false);
   scheduler.setForegroundPending(1, true);
   request.mockClear();
   const release = overlay.prepare('star-rating', frame);
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   const preview = request.mock.calls[0]![0], handle = request.mock.results[0]!.value;
   expect(preview).toMatchObject({ priority: 'background', preferBackground: true });
   expect(handle.started).toBe(false);
   const promote = vi.spyOn(handle, 'promote');
   overlay.select(build, 'star-rating', frame); release?.();
-  await vi.waitFor(() => expect(overlay.scene()).toMatchObject({ layer: 'star-rating', frame, coarse: false }));
+  await waitFor(() => expect(overlay.scene()).toMatchObject({ layer: 'star-rating', frame, coarse: false }));
   expect(promote).toHaveBeenCalledOnce();
   expect(request.mock.calls.filter(([spec]) => spec.preferBackground)).toHaveLength(1);
   expect(request.mock.calls.filter(([spec]) => spec.url === preview.url)).toHaveLength(1);

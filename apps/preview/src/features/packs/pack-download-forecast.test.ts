@@ -13,6 +13,7 @@ import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-
 import { A, API, B, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, sha } from '~tests/pack-download-fixture';
 import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
+import * as staticAssets from './pack-assets';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { SITE_TILES } from '../sites/site-tiles';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
@@ -24,7 +25,13 @@ vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
 // Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
-beforeEach(async () => { vi.stubGlobal('CompressionStream', undefined); db = await openPackStore(); });
+beforeEach(async () => {
+  vi.stubGlobal('CompressionStream', undefined);
+  db = await openPackStore();
+  // pack-download-assets exercises the basemap and terrain pyramids.
+  vi.spyOn(staticAssets, 'packAssets').mockReturnValue([]);
+  vi.spyOn(staticAssets, 'packAssetUrls').mockReturnValue([]);
+});
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
@@ -122,6 +129,7 @@ it.each([false, true])('blocks a delayed promotion after another tab sweeps the 
 });
 
 it('rejects a sync if a promoted build is withdrawn while the terrain downloads', async () => {
+  vi.restoreAllMocks();
   const pack = await createPack(db, { name: 'Saved', bounds: BOUNDS }, NOW);
   const source = network(rollback(B, 3));
   let changed = false;
@@ -151,7 +159,8 @@ it('takes the finest models that reach the area and a global one behind them', a
 });
 
 it('stores a run so the worker can serve it, and resumes without fetching what is stored', async () => {
-  vi.unstubAllGlobals(); // real deflate
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals(); // real deflate and static assets
   const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/pack?')).length > 3 });
   const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');

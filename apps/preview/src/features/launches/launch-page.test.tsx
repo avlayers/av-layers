@@ -6,6 +6,7 @@ import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
+import { deferred } from '~tests/client-fetch';
 import { starHour } from '~tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
@@ -146,7 +147,7 @@ const SITE: Site = {
 
 const BASE_TIME_MS = Date.parse('2026-10-30T10:00:00.000Z');
 
-function makeBuild(buildId: string, expiresAtMs: number, model: ModelId = 'gfs'): PinnedBuild {
+function makeBuild(buildId = '20261030T000000Z-00000000-0000-4000-8000-000000000001', expiresAtMs = BASE_TIME_MS + 300_000, model: ModelId = 'gfs'): PinnedBuild {
   return fixtureBuild({
     model,
     buildId,
@@ -220,13 +221,6 @@ function makeRoute(overrides: Partial<LaunchRoute> = {}): LaunchRoute {
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
-
 async function flushEffects(turns = 4): Promise<void> {
   for (let i = 0; i < turns; i++) {
     await vi.advanceTimersByTimeAsync(100);
@@ -234,84 +228,67 @@ async function flushEffects(turns = 4): Promise<void> {
   }
 }
 
+let win: Window;
+let host: HTMLDivElement;
+const clipboardWrite = vi.fn(async (_url: string) => {});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(BASE_TIME_MS);
+  vi.resetAllMocks();
+  mocks.airspaceTag = '';
+  mocks.useRealSlugIndex = false;
+  mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+  mocks.seriesLoad.mockImplementation(async (build: PinnedBuild | null, _, { onProgress }) => {
+    if (build) onProgress(makeSeries(build), build.manifest.frames.length, false);
+  });
+
+  win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+  win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+  win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+  Object.defineProperty(win.navigator, 'clipboard', { value: { writeText: clipboardWrite }, configurable: true });
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('document', win.document);
+  host = document.createElement('div');
+  document.body.appendChild(host);
+});
+
+afterEach(() => {
+  render(null, host);
+  win.close();
+  vi.useRealTimers();
+});
+
+function mountPage(props: Partial<LaunchPageProps> = {}) {
+  const fullProps: LaunchPageProps = {
+    route: makeRoute(),
+    apiBaseUrl: 'https://api.test',
+    catalog: makeCatalog(),
+    savedList: [],
+    saved: () => false,
+    onToggleSaved: () => {},
+    theme: 'stone',
+    wgTheme: 'paper',
+    units: 'metric',
+    onThemeChange: () => {},
+    onWgThemeChange: () => {},
+    onUnitsChange: () => {},
+    onNavigate: () => {},
+    ...props
+  };
+  render(<LaunchPage {...fullProps} />, host);
+}
+
+function copyButton(): HTMLButtonElement {
+  return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
+}
+
+function mapLink(): HTMLAnchorElement {
+  return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+}
+
 describe('LaunchPage build expiry', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-  let clipboardWrite: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.resolveAutoBuild.mockReset();
-    mocks.sample.mockReset();
-    mocks.airspaceTag = '';
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    clipboardWrite = vi.fn(() => Promise.resolve());
-    Object.defineProperty(win.navigator, 'clipboard', {
-      value: { writeText: clipboardWrite },
-      configurable: true
-    });
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function mountPage(props: Partial<LaunchPageProps> = {}) {
-    const fullProps: LaunchPageProps = {
-      route: makeRoute(),
-      apiBaseUrl: 'https://api.test',
-      catalog: makeCatalog(),
-      savedList: [],
-      saved: () => false,
-      onToggleSaved: () => {},
-      theme: 'stone',
-      wgTheme: 'paper',
-      units: 'metric',
-      onThemeChange: () => {},
-      onWgThemeChange: () => {},
-      onUnitsChange: () => {},
-      onNavigate: () => {},
-      ...props
-    };
-    render(<LaunchPage {...fullProps} />, host);
-  }
-
-  function copyButton(): HTMLButtonElement {
-    return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
-  }
-
-  function mapLink(): HTMLAnchorElement {
-    return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
-  }
-
   it.each([
     { ground: 900, crest: 11, lee: true },
     { ground: 500, crest: 11, lee: false },
@@ -338,8 +315,6 @@ describe('LaunchPage build expiry', () => {
   });
 
   it('switches altitude on the page and its map link without reloading the forecast', async () => {
-    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
     mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
     mountPage({ route: makeRoute({ reference: 'msl' }) });
     await flushEffects(8);
@@ -832,12 +807,6 @@ describe('LaunchPage build expiry', () => {
 });
 
 describe('LaunchPage model switching', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
   const METRICS = {
     gfs: { stars: 3.5, liftAglM: 1500, liftMslM: 2700, climbMps: 2.1, windMps: 3.5, gustMps: 5.0 },
     'icon-eu': { stars: 4, liftAglM: 2400, liftMslM: 3600, climbMps: 3.2, windMps: 4.5, gustMps: 6.5 },
@@ -845,23 +814,6 @@ describe('LaunchPage model switching', () => {
   } as const;
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.airspaceTag = '';
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
     mocks.catalog.mockResolvedValue([
       { model: 'gfs', available: true },
       { model: 'icon-eu', available: true },
@@ -875,36 +827,6 @@ describe('LaunchPage model switching', () => {
       return Promise.resolve();
     });
   });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function mountPage(props: Partial<LaunchPageProps> = {}) {
-    const fullProps: LaunchPageProps = {
-      route: makeRoute({ model: 'gfs', span: '1d' }),
-      apiBaseUrl: 'https://api.test',
-      catalog: makeCatalog(),
-      savedList: [],
-      saved: () => false,
-      onToggleSaved: () => {},
-      theme: 'stone',
-      wgTheme: 'paper',
-      units: 'metric',
-      onThemeChange: () => {},
-      onWgThemeChange: () => {},
-      onUnitsChange: () => {},
-      onNavigate: () => {},
-      now: () => BASE_TIME_MS,
-      ...props
-    };
-    render(<LaunchPage {...fullProps} />, host);
-  }
 
   function modelSelect(): HTMLSelectElement {
     return host.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
@@ -971,7 +893,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('A -> B (fail): marks A stale and suppresses verdict while loading, reverts selector to A on failure, and retries B', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
     const pendingB = deferred<PinnedBuild>();
     const retryB = deferred<PinnedBuild>();
@@ -1028,7 +950,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('3d full-horizon failure does not enter an infinite loadFullHorizon retry loop and recovers on Retry', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     mocks.latest.mockResolvedValue(buildA);
     let forecastHorizonAttempts = 0;
     let shouldFailFullHorizon = true;
@@ -1068,7 +990,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('A -> B (series fail): does not partially commit B build when B series fails, reverts to A, and preserves retry', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
     mocks.latest.mockImplementation((model: ModelId) => Promise.resolve(model === 'gfs' ? buildA : buildB));
 
@@ -1105,7 +1027,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('A -> B -> C: aborts B, ignores late B response, and commits C atomically', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
     const buildC = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000003', BASE_TIME_MS + 300_000, 'icon');
     const pendingB = deferred<PinnedBuild>();
@@ -1153,7 +1075,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('ignores delayed series callbacks from A arriving after switching to B', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
     const pendingB = deferred<PinnedBuild>();
 
@@ -1203,7 +1125,7 @@ describe('LaunchPage model switching', () => {
   });
 
   it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
-    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
     let failB = true;
 
@@ -1300,45 +1222,12 @@ describe('LaunchPage model switching', () => {
 });
 
 describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
-  let win: Window;
-  let launchHost: HTMLDivElement;
   let cardHost: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.airspaceTag = '';
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    launchHost = doc.createElement('div');
-    cardHost = doc.createElement('div');
-    doc.body.appendChild(launchHost);
-    doc.body.appendChild(cardHost);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    cardHost = document.createElement('div');
+    document.body.appendChild(cardHost);
   });
-
-  afterEach(() => {
-    render(null, launchHost);
-    render(null, cardHost);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
+  afterEach(() => render(null, cardHost));
 
   function makeAssessedFrame(
     manifestFrame: PinnedBuild['manifest']['frames'][number],
@@ -1436,28 +1325,6 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     }
   ] as const;
 
-  function mountLaunch(route: LaunchRoute, now: () => number) {
-    render(
-      <LaunchPage
-        route={route}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={now}
-      />,
-      launchHost
-    );
-  }
-
   it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {
     let clock = BASE_TIME_MS;
     const gfs = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', clock + 60_000);
@@ -1506,40 +1373,40 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     mocks.seriesLoad.mockImplementation(async (build: PinnedBuild, _frame, { onProgress }) => {
       onProgress({ frames: frames(build) }, build.manifest.frames.length, false);
     });
-    mountLaunch(route, () => clock);
+    mountPage({ route, now: () => clock });
     await flushEffects();
-    const map = () => launchHost.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+    const map = () => host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
     function expectRun(build: PinnedBuild, pinned: string | null) {
       expect(mocks.seriesLoad).toHaveBeenCalledWith(build, id, expect.anything(), 'day');
       expect(mocks.deckMount.mock.lastCall?.[2]).toBe(build);
       expect(map().pathname).toBe('/');
       expect(createStartup(map().search, null).query).toMatchObject({ site: spot, model: build.manifest.model, run: pinned, validTime });
-      expectWind(launchHost, build);
+      expectWind(host, build);
     }
     expect(mocks.run).toHaveBeenCalledWith('gfs', run, expect.anything());
     expectRun(gfs, run);
-    expect(readSurface(launchHost)).toEqual(storm);
+    expect(readSurface(host)).toEqual(storm);
 
-    const select = launchHost.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
     select.value = 'icon';
     select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
     await flushEffects();
     expectRun(gfs, run);
-    expect(launchHost.querySelector('.launch-summary[data-stale]')).not.toBeNull();
-    expect(readSurface(launchHost)).toMatchObject({ ringHazard: false, starsText: null, verdictLabel: null });
+    expect(host.querySelector('.launch-summary[data-stale]')).not.toBeNull();
+    expect(readSurface(host)).toMatchObject({ ringHazard: false, starsText: null, verdictLabel: null });
     pending.reject(new TypeError('offline'));
     await flushEffects();
-    const alert = () => launchHost.querySelector('[role="alert"]')!;
+    const alert = () => host.querySelector('[role="alert"]')!;
     expect(alert().textContent).toContain('ICON unavailable');
     expectRun(gfs, run);
-    expect(readSurface(launchHost)).toEqual(storm);
+    expect(readSurface(host)).toEqual(storm);
 
     clock += 120_000;
     vi.setSystemTime(clock);
     win.dispatchEvent(new win.Event('pageshow'));
     await flushEffects();
     expect(alert().textContent).toContain('Forecast expired');
-    expect(launchHost.querySelector('.point-rose, .point-hazard, .launch-time-dock')).toBeNull();
+    expect(host.querySelector('.point-rose, .point-hazard, .launch-time-dock')).toBeNull();
     expect(map().hasAttribute('href')).toBe(false);
     expect(map().getAttribute('aria-disabled')).toBe('true');
 
@@ -1550,7 +1417,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     await flushEffects();
     expect(mocks.latest).toHaveBeenLastCalledWith('icon', expect.anything());
     expectRun(icon, null);
-    const recovered = readSurface(launchHost);
+    const recovered = readSurface(host);
     expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
     expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
     expectWind(cardHost, icon);
@@ -1558,7 +1425,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
   });
 
   it.each(cases)('matches data-hazard, aria-label, and status across LaunchPage and PointCard for $name', async ({ spec, expected }) => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const frames = build.manifest.frames.map(manifestFrame => makeAssessedFrame(manifestFrame, spec));
     const values = pointCardValues(frames[0]!, build);
 
@@ -1586,7 +1453,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       return Promise.resolve();
     });
 
-    mountLaunch(makeRoute(), () => BASE_TIME_MS);
+    mountPage({ now: () => BASE_TIME_MS });
     await flushEffects();
 
     const store = createPreviewStore(createStartup('', null).initial);
@@ -1599,12 +1466,12 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
 
-    const launchSummary = launchHost.querySelector<HTMLElement>('.launch-summary')!;
+    const launchSummary = host.querySelector<HTMLElement>('.launch-summary')!;
     const launchSurface = readSurface(launchSummary);
     const cardSurface = readSurface(cardHost);
 
     if (expected.verdictHazard) {
-      const dock = launchHost.querySelector<HTMLElement>('.launch-time-dock')!;
+      const dock = host.querySelector<HTMLElement>('.launch-time-dock')!;
       for (const panel of [launchSummary, dock]) {
         const badge = panel.querySelector<HTMLElement>('summary.point-hazard')!;
         const cue = panel.querySelector<HTMLElement>('.point-cue')!;
@@ -1629,7 +1496,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
   });
 
   it('suppresses assessment status and hazard when suppressAssessment is true', () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const values = pointCardValues(makeAssessedFrame(build.manifest.frames[0]!, { stars: 2.5, factor: 'climb', flags: STAR_FLAG_STORM, wind: true }), build);
 
     const suppressed = assessedHourPresentation({
@@ -1647,12 +1514,6 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
 });
 
 describe('LaunchPage shared horizon timestamps (#687)', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
   const CYCLE_ISO = '2026-10-30T00:00:00.000Z';
   const CYCLE_MS = Date.parse(CYCLE_ISO);
 
@@ -1692,68 +1553,16 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
   }
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.airspaceTag = '';
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy' });
-    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
+    win.history.replaceState(null, '', '/launches/annecy');
     mocks.sample.mockResolvedValue({
       frames: [{ layers: { 'star-rating': { status: 'valid', value: 3.5 } } }]
     });
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
   });
 
   const catalog = makeCatalog();
   catalog.named = () => [SITE, { ...SITE, name: 'Nearby', lat: SITE.lat + 0.01 }];
   const now = () => BASE_TIME_MS;
-
-  function mountPage(route: LaunchRoute) {
-    render(
-      <LaunchPage
-        route={route}
-        apiBaseUrl="https://api.test"
-        catalog={catalog}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={now}
-      />,
-      host
-    );
-  }
+  const openHorizon = (route: LaunchRoute) => mountPage({ route, catalog, now });
 
   it('selects f132 beyond mapFrameCount = 40 for concrete ?model=gfs&t=<day-6-iso>, loads forecast horizon once, and keeps ?t= after 300 ms URL sync', async () => {
     const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
@@ -1764,7 +1573,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
     mocks.latest.mockResolvedValue(gfsBuild);
 
-    mountPage(makeRoute({ model: 'gfs', validTime: day6Frame.validTime, span: '3d' }));
+    openHorizon(makeRoute({ model: 'gfs', validTime: day6Frame.validTime, span: '3d' }));
     await flushEffects(6);
 
     expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
@@ -1798,7 +1607,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
       return Promise.reject(new Error(`unexpected model ${model}`));
     });
 
-    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    openHorizon(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
     await flushEffects(6);
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -1846,7 +1655,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
       }]
     }));
 
-    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    openHorizon(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
     await flushEffects(6);
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -1866,7 +1675,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
     mocks.latest.mockResolvedValue(build);
     mocks.resolveAutoBuild.mockResolvedValue({ build, frame: build.manifest.frames[39] });
-    mountPage(makeRoute({ model, validTime: instant(72) }));
+    openHorizon(makeRoute({ model, validTime: instant(72) }));
     await flushEffects(8);
     const select = mocks.deckMount.mock.lastCall![3].onFrame;
     expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(72));
@@ -1893,7 +1702,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.latest.mockResolvedValue(build);
     mocks.resolveAutoBuild.mockImplementation(async (_api, opts) => opts.validTimeMs === undefined ? { build, frame: build.manifest.frames[0] } : null);
 
-    mountPage(makeRoute({ model, validTime }));
+    openHorizon(makeRoute({ model, validTime }));
     await flushEffects(8);
     expect(offered().textContent).toContain('-48 h');
     expect(host.querySelector('.launch-summary')).toBeNull();
@@ -1914,7 +1723,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }]);
     const pending = deferred<PinnedBuild>();
     mocks.latest.mockImplementation(async model => model === 'gfs' ? gfs : pending.promise);
-    mountPage(makeRoute({ model: 'gfs', validTime }));
+    openHorizon(makeRoute({ model: 'gfs', validTime }));
     await flushEffects(8);
     const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
     const choose = (model: string) => {
@@ -1955,11 +1764,11 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
     mocks.latest.mockResolvedValueOnce(build).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(build);
-    mountPage(makeRoute({ validTime: instant(hour) }));
+    openHorizon(makeRoute({ validTime: instant(hour) }));
     await flushEffects(7);
     expect(host.querySelector(hour === 120 ? '.launch-time-dock' : '.launches-error-row')).not.toBeNull();
     win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${instant(10)}`);
-    mountPage(makeRoute({ validTime: instant(10) }));
+    openHorizon(makeRoute({ validTime: instant(10) }));
     await flushEffects(7);
     expect(host.querySelector('.launch-time-dock, .point-stars, [role="alert"]')).toBeNull();
     expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(10));
@@ -1978,7 +1787,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     const build = makeOutlookBuild('gfs', SHORT_HOURS, 40);
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
     mocks.run.mockResolvedValue(build);
-    mountPage(makeRoute({ run: 'pinned', validTime: instant(-1) }));
+    openHorizon(makeRoute({ run: 'pinned', validTime: instant(-1) }));
     await flushEffects(7);
     expect(offered().textContent).toContain('+2 h');
     offered().click();
@@ -1993,7 +1802,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
     mocks.run.mockRejectedValueOnce(new ExpiredBuildError(CYCLE_ISO));
     mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
-    mountPage(makeRoute({ run: 'old', validTime: instant(120) }));
+    openHorizon(makeRoute({ run: 'old', validTime: instant(120) }));
     await flushEffects(7);
     expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
     expect(offered().textContent).toContain('-48 h');
@@ -2004,12 +1813,6 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
 });
 
 describe('LaunchPage index load failure and retry (#688)', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
   const WOODSTOCK_WORLD = {
     regions: [['Virginia', 'US']],
     places: { name: [], lat: [], lon: [] },
@@ -2023,65 +1826,11 @@ describe('LaunchPage index load failure and retry (#688)', () => {
   };
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.airspaceTag = '';
     mocks.useRealSlugIndex = true;
-
-    win = new Window({ url: 'https://windmark.test/launches/us-virginia-woodstock' });
-    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
+    win.history.replaceState(null, '', '/launches/us-virginia-woodstock');
   });
 
-  afterEach(() => {
-    mocks.useRealSlugIndex = false;
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function mountPage(route: LaunchRoute, catalog: LaunchCatalog) {
-    render(
-      <LaunchPage
-        route={route}
-        apiBaseUrl="https://api.test"
-        catalog={catalog}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-      />,
-      host
-    );
-  }
+  const openSlug = (route: LaunchRoute, catalog: LaunchCatalog) => mountPage({ route, catalog, now: () => BASE_TIME_MS });
 
   it('shows the airspace box only while the map\'s airspace switch is on', async () => {
     mocks.airspaceAt.mockResolvedValue([{ tag: '?', kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true }]);
@@ -2090,7 +1839,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
       render(null, host);
       vi.stubGlobal('localStorage', win.localStorage);
       if (fields) win.localStorage.setItem('av.fields.v1', fields); else win.localStorage.clear();
-      mountPage(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), new LaunchCatalog(async () => WOODSTOCK_WORLD));
+      openSlug(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), new LaunchCatalog(async () => WOODSTOCK_WORLD));
       await flushEffects();
       return host.querySelector('.point-airspace-badge');
     };
@@ -2112,7 +1861,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     });
     const catalog = new LaunchCatalog(fetcher);
     mocks.latest.mockResolvedValue(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
-    mountPage(makeRoute({ slug, model: 'gfs', span: '1d' }), catalog);
+    openSlug(makeRoute({ slug, model: 'gfs', span: '1d' }), catalog);
     await flushEffects();
     expect(fetcher.mock.calls.filter(([url]) => url.includes('/slug-'))).toHaveLength(1);
     expect(catalog.worldLoaded).toBe(false);
@@ -2152,7 +1901,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     });
     const catalog = new LaunchCatalog(fetcher);
 
-    mountPage(
+    openSlug(
       makeRoute({
         slug: 'us-virginia-woodstock',
         model: 'gfs',
@@ -2194,7 +1943,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
   });
 
   it('retries index resolution automatically when the browser fires online', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
 
     let failIndex = true;
@@ -2205,7 +1954,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
       return Promise.reject(new Error('404'));
     });
 
-    mountPage(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), catalog);
+    openSlug(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), catalog);
     await flushEffects();
 
     expect(catalog.worldLoaded).toBe(false);
@@ -2225,7 +1974,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
       url.endsWith('/index.json') ? Promise.resolve(WOODSTOCK_WORLD) : Promise.reject(new Error('404'))
     ));
 
-    mountPage(makeRoute({ slug: 'us-virginia-does-not-exist', model: 'gfs', span: '1d' }), catalog);
+    openSlug(makeRoute({ slug: 'us-virginia-does-not-exist', model: 'gfs', span: '1d' }), catalog);
     await flushEffects();
 
     expect(catalog.worldLoaded).toBe(true);
@@ -2235,12 +1984,12 @@ describe('LaunchPage index load failure and retry (#688)', () => {
   });
 
   it('preserves /launches/@lat,lon coordinate resolution even when index.json fails', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
 
     const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
 
-    mountPage(
+    openSlug(
       makeRoute({
         slug: '@38.87800,-78.44500',
         spot: { lat: 38.878, lon: -78.445 },
@@ -2259,7 +2008,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
 
   it('exposes full data credits, Source, and Notices on /launches/<slug> including OSM sites without site.ref', async () => {
     mocks.airspaceTag = 'airspace-2026-12-14-7';
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
 
     const osmWorld = {
@@ -2277,7 +2026,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
       url.endsWith('/index.json') ? Promise.resolve(osmWorld) : Promise.reject(new Error('404'))
     ));
 
-    mountPage(makeRoute({ slug: 'us-virginia-ridge-launch', model: 'gfs', span: '1d' }), catalog);
+    openSlug(makeRoute({ slug: 'us-virginia-ridge-launch', model: 'gfs', span: '1d' }), catalog);
     await flushEffects();
 
     expect(host.querySelector('h1')?.textContent).toContain('Ridge Launch');
@@ -2311,11 +2060,11 @@ describe('LaunchPage index load failure and retry (#688)', () => {
 
   it('exposes full data credits, Source, and Notices on /launches/@lat,lon', async () => {
     mocks.airspaceTag = 'airspace-2026-12-14-7';
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
 
     const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
-    mountPage(
+    openSlug(
       makeRoute({
         slug: '@38.87800,-78.44500',
         spot: { lat: 38.878, lon: -78.445 },
@@ -2340,87 +2089,8 @@ describe('LaunchPage index load failure and retry (#688)', () => {
 });
 
 describe('LaunchPage Copy link canonical URL (#694)', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-  let clipboardWrite: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    clipboardWrite = vi.fn(() => Promise.resolve());
-    Object.defineProperty(win.navigator, 'clipboard', {
-      value: { writeText: clipboardWrite },
-      configurable: true
-    });
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function mountPage(props: Partial<LaunchPageProps> = {}) {
-    render(
-      <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d' })}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-        {...props}
-      />,
-      host
-    );
-  }
-
   async function flushMicrotasks(turns = 6): Promise<void> {
     for (let i = 0; i < turns; i++) await Promise.resolve();
-  }
-
-  function copyButton(): HTMLButtonElement {
-    return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
-  }
-
-  function mapLink(): HTMLAnchorElement {
-    return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
   }
 
   function latestOnFrame(): (id: string) => void {
@@ -2434,7 +2104,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
   }
 
   it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const [frame0, frame1, frame2] = build.manifest.frames;
     expect(frame0).toBeDefined();
     expect(frame1).toBeDefined();
@@ -2462,7 +2132,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     await flushMicrotasks();
 
     expect(clipboardWrite).toHaveBeenCalledTimes(1);
-    const copied1 = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    const copied1 = new URL(clipboardWrite.mock.calls[0]![0]);
     expect(copied1.origin).toBe(win.location.origin);
     expect(copied1.pathname).toBe('/launches/annecy');
     expect(copied1.searchParams.get('t')).toBe(frame1!.validTime);
@@ -2486,7 +2156,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     await flushMicrotasks();
 
     expect(clipboardWrite).toHaveBeenCalledTimes(2);
-    const copied2 = new URL(clipboardWrite.mock.calls[1]![0] as string);
+    const copied2 = new URL(clipboardWrite.mock.calls[1]![0]);
     expect(copied2.origin).toBe(win.location.origin);
     expect(copied2.pathname).toBe('/launches/annecy');
     expect(copied2.searchParams.get('t')).toBe(frame2!.validTime);
@@ -2500,7 +2170,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
   });
 
   it('still copies the newly displayed hour canonical URL matching mapHref when history.replaceState throws', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const [frame0, frame1] = build.manifest.frames;
     expect(frame0).toBeDefined();
     expect(frame1).toBeDefined();
@@ -2528,7 +2198,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     expect(replaceSpy).toHaveBeenCalledTimes(1);
     expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
     expect(clipboardWrite).toHaveBeenCalledTimes(1);
-    const copied = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    const copied = new URL(clipboardWrite.mock.calls[0]![0]);
     expect(copied.origin).toBe(win.location.origin);
     expect(copied.pathname).toBe('/launches/annecy');
     expect(copied.searchParams.get('t')).toBe(frame1!.validTime);
@@ -2540,7 +2210,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
   });
 
   it('preserves the 300 ms debounce on window.history.replaceState when scrubbing hours', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const [frame0, frame1, frame2] = build.manifest.frames;
     mocks.latest.mockResolvedValue(build);
     mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
@@ -2565,73 +2235,13 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
 });
 
 describe('Launch titles and links', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.useRealSlugIndex = false;
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs&units=imperial' });
-    // Route happy-dom timers through Vitest fake timers so debounced replaceState fires deterministically.
-    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
+  beforeEach(() => { win.history.replaceState(null, '', '/launches/annecy?model=gfs&units=imperial'); });
 
   it('titles the launch and keeps imperial units out of its links', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
 
-    render(
-      <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d' })}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="imperial"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-      />,
-      host
-    );
+    mountPage({ units: 'imperial' });
 
     await flushEffects();
     await vi.advanceTimersByTimeAsync(400);
@@ -2683,45 +2293,6 @@ describe('Launch titles and links', () => {
 });
 
 describe('LaunchPage Peak shortcut', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.useRealSlugIndex = false;
-    mocks.airspaceTag = '';
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
   function makeSeriesFromStars(
     build: PinnedBuild,
     starForFrame: (frameId: string) => number | 'hazard' | 'unavailable'
@@ -2757,33 +2328,12 @@ describe('LaunchPage Peak shortcut', () => {
 
   function mountWithSeries(build: PinnedBuild, series: PointSeries, validTime: string) {
     mocks.latest.mockResolvedValue(build);
-    mocks.seriesLoad.mockImplementation((_b: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (s: PointSeries, total: number, loading: boolean) => void }) => {
-      callbacks.onProgress(series, build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-    render(
-      <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d', validTime })}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-      />,
-      host
-    );
+    mocks.seriesLoad.mockImplementation(async (_, _id, { onProgress }) => onProgress(series, build.manifest.frames.length, false));
+    mountPage({ route: makeRoute({ validTime }) });
   }
 
   it('keeps the hazard dot swatch on the day chip while omitting Peak when all 06..21 frames are hazard', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
     const series = makeSeriesFromStars(build, () => 'hazard');
 
@@ -2804,7 +2354,7 @@ describe('LaunchPage Peak shortcut', () => {
     ['all null-star', () => 'unavailable' as const],
     ['mixed zero and null', (id: string) => (id === 'f006' || id === 'f012' ? 0 : 'unavailable')]
   ] as const)('omits Peak when all 06..21 frames have %s ratings', async (_label, starForFrame) => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
     const series = makeSeriesFromStars(build, starForFrame);
 
@@ -2816,7 +2366,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 
   it('jumps to the 1★ hour when clicking Peak on a day with one 1★ hour alongside hazard hours', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
     const ratedFrame = build.manifest.frames.find(f => f.id === 'f015')!;
     const series = makeSeriesFromStars(build, id => (id === ratedFrame.id ? 1 : 'hazard'));
@@ -2838,7 +2388,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 
   it('excludes unchecked hours from DayStrip windows and prefers checked hours for Peak (#577)', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
     const uncheckedNoon = build.manifest.frames.find(f => f.id === 'f012')!;
     const checkedAfternoon = build.manifest.frames.find(f => f.id === 'f015')!;
@@ -2874,7 +2424,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 
   it('excludes 1★ storm-ring hours from uncheckedPeak and Peak while keeping the 1★ DayStrip swatch (#935)', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
     const ringFrame = build.manifest.frames.find(f => f.id === 'f012')!;
     const hazardFrame = build.manifest.frames.find(f => f.id === 'f015')!;
@@ -2905,7 +2455,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 
   it('reads a day with only storm-ring and hazard hours as hazard without 1★? or Peak (#935)', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
     const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
     const frames = build.manifest.frames.map(f => {
@@ -2927,12 +2477,6 @@ describe('LaunchPage Peak shortcut', () => {
 });
 
 describe('LaunchPage selected hour', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
   const TMA_D: ChartAirspace = {
     tag: 'TMA GENEVE D FL065–FL115',
     kind: 'ctl',
@@ -2950,32 +2494,8 @@ describe('LaunchPage selected hour', () => {
   };
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.useRealSlugIndex = false;
-    mocks.airspaceTag = '';
-    mocks.airspaceAt.mockResolvedValue([]);
-
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
-    // The map's airspace switch is on: these hours read airspace.
     win.localStorage.setItem('av.fields.v1', '{"more":{"airspace":true}}');
     vi.stubGlobal('localStorage', win.localStorage);
-    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) {
         callbacks.onProgress(
@@ -2988,42 +2508,10 @@ describe('LaunchPage selected hour', () => {
     });
   });
 
-  afterEach(() => {
-    render(null, host);
-    mocks.airspaceAt.mockResolvedValue([]);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function renderLaunch() {
-    render(
-      <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d' })}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-      />,
-      host
-    );
-  }
-
   it('reveals terrain above the time dock on open and when model ground arrives', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000);
     mocks.latest.mockResolvedValue(build);
-    renderLaunch();
+    mountPage();
     await flushEffects();
 
     const panel = host.querySelector<HTMLElement>('#launch-terrain')!;
@@ -3049,13 +2537,13 @@ describe('LaunchPage selected hour', () => {
   });
 
   it('renders ? badge on LaunchPage summary when airspaceAt rejects, then retries on online and updates summary', async () => {
-    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const build = makeBuild();
     mocks.latest.mockResolvedValue(build);
     mocks.airspaceAt
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce([TMA_D]);
 
-    renderLaunch();
+    mountPage();
     await flushEffects();
 
     const unknownBadge = host.querySelector('.launch-summary .point-airspace');
@@ -3093,7 +2581,7 @@ describe('LaunchPage selected hour', () => {
       .mockRejectedValueOnce(new Error('network error'))
       .mockResolvedValueOnce([]);
 
-    renderLaunch();
+    mountPage();
     await flushEffects();
 
     expect(host.querySelector('.launch-summary .point-airspace')?.textContent?.trim()).toBe('?');
@@ -3128,7 +2616,7 @@ describe('LaunchPage selected hour', () => {
     mocks.latest.mockResolvedValue(build);
     mocks.airspaceAt.mockResolvedValueOnce([RADIO_RMZ]);
 
-    renderLaunch();
+    mountPage();
     await flushEffects();
 
     expect(host.querySelector('.launch-summary .point-airspace')).toBeNull();
@@ -3141,68 +2629,7 @@ describe('LaunchPage selected hour', () => {
 });
 
 describe('LaunchPage audit cleanups (#943)', () => {
-  let win: Window;
-  let host: HTMLDivElement;
-  let prevWindow: typeof globalThis.window;
-  let prevDocument: typeof globalThis.document;
-  let prevNavigator: typeof globalThis.navigator;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(BASE_TIME_MS);
-    vi.clearAllMocks();
-    mocks.useRealSlugIndex = false;
-    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs&units=imperial' });
-    prevWindow = globalThis.window;
-    prevDocument = globalThis.document;
-    prevNavigator = globalThis.navigator;
-    globalThis.window = win as unknown as typeof globalThis.window;
-    const doc = win.document as unknown as Document;
-    globalThis.document = doc;
-    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
-    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
-    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
-    host = doc.createElement('div');
-    doc.body.appendChild(host);
-    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.seriesLoad.mockReset();
-    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
-      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
-      return Promise.resolve();
-    });
-  });
-
-  afterEach(() => {
-    render(null, host);
-    vi.useRealTimers();
-    globalThis.window = prevWindow;
-    globalThis.document = prevDocument;
-    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
-    win.close();
-  });
-
-  function mount(props: Partial<LaunchPageProps> = {}) {
-    render(
-      <LaunchPage
-        route={makeRoute()}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-        {...props}
-      />,
-      host
-    );
-  }
+  beforeEach(() => { win.history.replaceState(null, '', '/launches/annecy?model=gfs&units=imperial'); });
 
   it('shows Sheared badge on LaunchPage when the selected hour has sheared dry lift (LP-4)', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000010', BASE_TIME_MS + 300_000, 'gfs');
@@ -3218,12 +2645,12 @@ describe('LaunchPage audit cleanups (#943)', () => {
       }
       return Promise.resolve();
     });
-    mount();
+    mountPage();
     await flushEffects();
     expect(host.querySelector('.launch-summary .point-sheared[aria-label="Sheared lift"] svg')).toBeTruthy();
 
     render(null, host);
-    mount();
+    mountPage();
     await flushEffects();
     expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
   });
@@ -3233,7 +2660,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
     const catalog = makeCatalog();
     const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
     Object.assign(catalog, { worldLoaded: false, loadWorld, at: () => catalog.worldLoaded ? SITE : { ...SITE, altitude: undefined } });
-    mount({ catalog, route: makeRoute({ slug: '@45.806,6.246', spot: { lat: SITE.lat, lon: SITE.lon } }) });
+    mountPage({ catalog, route: makeRoute({ slug: '@45.806,6.246', spot: { lat: SITE.lat, lon: SITE.lon } }) });
     await flushEffects();
     expect(mocks.latest).toHaveBeenCalledOnce();
     expect(loadWorld).toHaveBeenCalledOnce();
@@ -3249,7 +2676,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
     Object.assign(catalog, { worldLoaded: false, loadWorld, named: () => [SITE, { ...SITE, lat: 45.8, name: 'Neighbour' }] });
     vi.stubGlobal('requestIdleCallback', (run: () => void) => setTimeout(run, 1));
     vi.stubGlobal('cancelIdleCallback', clearTimeout);
-    mount({ catalog });
+    mountPage({ catalog });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
     expect(mocks.latest).toHaveBeenCalledTimes(1);
@@ -3278,7 +2705,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
   it('preserves ?units= from a shared link on canonicalisation and Map links (LP-11)', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000012', BASE_TIME_MS + 300_000, 'gfs');
     mocks.latest.mockResolvedValue(build);
-    mount({ route: makeRoute({ units: 'imperial' }), units: 'imperial' });
+    mountPage({ route: makeRoute({ units: 'imperial' }), units: 'imperial' });
     await flushEffects(6);
     expect(new URL(win.location.href).searchParams.get('units')).toBe('imperial');
     const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href') ?? '';
@@ -3315,7 +2742,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
         if (b) cb.onProgress(windSeries(b, gustMps), b.manifest.frames.length, false);
         return Promise.resolve();
       });
-      mount({ route: makeRoute({ model: build.manifest.model }) });
+      mountPage({ route: makeRoute({ model: build.manifest.model }) });
       await flushEffects();
     };
 
