@@ -243,6 +243,41 @@ describe('R2 S3 client configuration', () => {
     send().mockResolvedValue({ Errors: [{ Key: 'key', Code: 'ObjectLockedByBucketPolicy' }] } as never);
     await expect(store().delete(['key'])).rejects.toThrow('ObjectLockedByBucketPolicy');
   });
+  it('chunks multi-delete requests into 100-key batches in order', async () => {
+    const keys = Array.from({ length: 250 }, (_, i) => `builds/gfs/old/key-${i}`);
+    const batches: string[][] = [];
+    send().mockImplementation(async command => {
+      expect(command).toBeInstanceOf(DeleteObjectsCommand);
+      batches.push(((command as DeleteObjectsCommand).input.Delete?.Objects ?? []).map(item => item.Key!));
+      return {} as never;
+    });
+    await store().delete(keys);
+    expect(batches.map(batch => batch.length)).toEqual([100, 100, 50]);
+    expect(batches.flat()).toEqual(keys);
+  });
+  it('retries a timed-out multi-delete batch and skips empty key lists while honoring aborts', async () => {
+    const spy = send();
+    await store().delete([]);
+    expect(spy).not.toHaveBeenCalled();
+    const controller = new AbortController();
+    controller.abort(new Error('already aborted'));
+    await expect(store().delete([], controller.signal)).rejects.toThrow('already aborted');
+    expect(spy).not.toHaveBeenCalled();
+    const keys = Array.from({ length: 150 }, (_, i) => `builds/gfs/old/key-${i}`);
+    let batch2Attempts = 0;
+    const deleted: string[] = [];
+    spy.mockImplementation(async command => {
+      const chunk = ((command as DeleteObjectsCommand).input.Delete?.Objects ?? []).map(item => item.Key!);
+      if (chunk[0] === 'builds/gfs/old/key-100' && ++batch2Attempts === 1) {
+        throw Object.assign(new Error('socket timeout'), { name: 'TimeoutError' });
+      }
+      deleted.push(...chunk);
+      return {} as never;
+    });
+    await withBackoff(() => store().delete(keys));
+    expect(batch2Attempts).toBe(2);
+    expect(deleted).toEqual(keys);
+  });
   it('preserves listed object sizes and distinguishes missing metadata from zero bytes', async () => {
     const lastModified = new Date('2026-11-01T00:00:00Z');
     const spy = send().mockResolvedValue({ Contents: [

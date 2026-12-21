@@ -717,7 +717,88 @@ it('publishes a frozen build without asking where main is', async () => {
 it('refuses to move the pointer while the deployed API does not read this manifest format', async () => {
   fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
   await expect(finalizeAndPublish()).rejects.toThrow(`does not read ${MANIFEST_FORMAT_CAPABILITY} builds`);
-  none(fake.publish, fake.pointer, fake.cleanup);
+  none(fake.publish, fake.cleanup);
+});
+describe('finalizeAndPublish rerun recovery for committed builds', () => {
+  const manifestKey = () => `builds/${manifest.model}/${manifest.buildId}/manifest.json`;
+  const provenanceKey = () => `builds/${manifest.model}/${manifest.buildId}/provenance.json`;
+  const committedPlan = (deadlineAt: string, numericWind = false) => ({
+    model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle,
+    createdAt: manifest.createdAt, deadlineAt, recipe: manifest.recipe, numericWind
+  });
+  const storedObjects = (rawManifest: Uint8Array, rawProvenance: Uint8Array) => ({
+    get: vi.fn(async (key: string) => {
+      if (key === manifestKey()) return { bytes: rawManifest, etag: 'manifest-etag' };
+      if (key === provenanceKey()) return { bytes: rawProvenance, etag: 'prov-etag' };
+      return null;
+    })
+  });
+
+  it.each(['before-deadline', 'past-deadline'] as const)(
+    'reuses the committed R2 manifest without re-assembling serving groups (%s)', async timing => {
+      const provenanceBytes = Buffer.from(JSON.stringify({ version: 2, model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, frames: [] }));
+      manifest.source.provenanceSha256 = createHash('sha256').update(provenanceBytes).digest('hex');
+      const mapData = { bytes: 128, sha256: 'd'.repeat(64) };
+      manifest = manifestV5Schema.parse({ ...manifest, mapData });
+      const manifestBytes = Buffer.from(JSON.stringify(manifest));
+      const store = storedObjects(manifestBytes, provenanceBytes);
+      fake.storage.mockReturnValue(store);
+      const clock = manualClock(Date.parse(manifest.createdAt) + (timing === 'past-deadline' ? BUILD_BUDGETS.elapsedMs + 60_000 : 1_000));
+      fake.readPlan.mockResolvedValue(committedPlan(new Date(Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs).toISOString(), true));
+      const ptr = published(manifest);
+      fake.pointer.mockResolvedValue({ pointer: { ...ptr, retained: [{ ...ptr.retained[0]!, mapData }] } });
+      await finalizeAndPublish(undefined, clock);
+      expect(fake.finalize).not.toHaveBeenCalled();
+      expect(fake.stageControl).toHaveBeenCalledOnce();
+      expect(fake.publish).toHaveBeenCalledWith(store, 'output', manifest, expect.objectContaining({
+        receiptsOnly: true, committedOnly: true, publishNumericWind: true, validated: undefined
+      }));
+      expect(fake.verifyServing).toHaveBeenCalledOnce();
+      expect(fake.cleanup).toHaveBeenCalledOnce();
+      expect(fake.write).toHaveBeenCalledWith(localPath('output', provenanceKey()), provenanceBytes, expect.objectContaining({ flag: 'wx' }));
+      expect(fake.write).toHaveBeenCalledWith(localPath('output', manifestKey()), expect.any(Uint8Array), expect.objectContaining({ flag: 'wx' }));
+    }
+  );
+
+  it('fails fast without finalizing when a retained build is no longer latest', async () => {
+    fake.readPlan.mockResolvedValue(committedPlan(new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString()));
+    fake.pointer.mockResolvedValue({ pointer: { ...published(manifest), latestBuildId: 'newer-build' } });
+    await expect(finalizeAndPublish()).rejects.toThrow('Retained build is no longer latest');
+    none(fake.finalize, fake.stageControl, fake.publish, fake.cleanup);
+  });
+
+  it.each([
+    'missing-manifest', 'missing-provenance', 'corrupt-provenance', 'non-canonical-manifest',
+    'recipe-mismatch', 'map-data-mismatch', 'forcing-mismatch', 'expires-mismatch', 'retained-key-mismatch', 'numeric-plan-mismatch'
+  ] as const)(
+    'rejects a committed build with %s before touching publish', async fault => {
+      const provenanceBytes = Buffer.from('{"version":2}');
+      manifest.source.provenanceSha256 = createHash('sha256').update(provenanceBytes).digest('hex');
+      const storedManifest = structuredClone(manifest);
+      const ptr = published(manifest);
+      const plan = committedPlan(new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString(), fault === 'numeric-plan-mismatch');
+      if (fault === 'recipe-mismatch') storedManifest.recipe.hash = 'f'.repeat(64);
+      if (fault === 'map-data-mismatch') storedManifest.mapData = { bytes: 99, sha256: 'e'.repeat(64) };
+      if (fault === 'forcing-mismatch') storedManifest.source.forcingCycle = '2026-10-29T18:00:00Z';
+      if (fault === 'expires-mismatch') ptr.retained[0] = { ...ptr.retained[0]!, expiresAt: '2099-01-01T00:00:00Z' };
+      if (fault === 'retained-key-mismatch') ptr.retained[0] = { ...ptr.retained[0]!, manifestKey: 'builds/gfs/other/manifest.json' };
+      const manifestBytes = fault === 'non-canonical-manifest'
+        ? Buffer.from(JSON.stringify(storedManifest, null, 2))
+        : Buffer.from(JSON.stringify(storedManifest));
+      const provResponse = fault === 'corrupt-provenance' ? Buffer.from('{"version":2,"tampered":true}') : provenanceBytes;
+      fake.storage.mockReturnValue({
+        get: vi.fn(async (key: string) => {
+          if (key === manifestKey()) return fault === 'missing-manifest' ? null : { bytes: manifestBytes, etag: 'm' };
+          if (key === provenanceKey()) return fault === 'missing-provenance' ? null : { bytes: provResponse, etag: 'p' };
+          return null;
+        })
+      });
+      fake.readPlan.mockResolvedValue(plan);
+      fake.pointer.mockResolvedValue({ pointer: ptr });
+      await expect(finalizeAndPublish()).rejects.toThrow(/Committed (build does not match|build manifest|build provenance|manifest encoding|manifest differs)/);
+      none(fake.finalize, fake.stageControl, fake.publish, fake.cleanup);
+    }
+  );
 });
 it.each(['mkdir', 'write'] as const)('preserves the original failure when journal %s fails', async operation => {
   const primary = new Error('source acquisition failed');

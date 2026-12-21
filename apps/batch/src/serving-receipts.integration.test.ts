@@ -1,14 +1,19 @@
 import { waitFor } from '~tests/wait-for.js';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import type { ProductDefinition } from '@av/contracts';
+import { encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, type ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { CYCLE, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
+import { workflowAuthority } from './authority.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
-import { validateBuild } from './validate.js';
+import { writeImmutable } from './immutable-upload.js';
+import { publish } from './publication.js';
+import { assertValidatedBuild, validateBuild } from './validate.js';
+import { BUILD_BUDGETS } from './capacity.js';
+import { sha256 } from './local-file.js';
 import * as identity from './identity.js';
 
 const temp = useTempDirs();
@@ -164,3 +169,162 @@ it.each(['hash', 'sourceDirty', 'lockHash', 'id', 'source'] as const)('rejects c
   await expect(verifyBuildReceipts(inputs.out, manifest, inputs.store, undefined, inputs)).rejects.toThrow('recipe or source revision changed');
   expect(put).not.toHaveBeenCalled();
 });
+
+it('adopts a previously uploaded R2 manifest when a finalize retry differs only in finalize runtime metrics', async () => {
+  const { inputs, plan, manifest } = receiptFixture;
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  const firstBytes = encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+  const store = publicationStore();
+  store.objects = new Map(inputs.store.objects);
+  await store.put(manifestKey, firstBytes, { ifNoneMatch: '*' }, 'application/json');
+  const out = await temp.dir('av-parallel-retry-');
+  await cp(inputs.out, out, { recursive: true });
+  await rm(join(out, `builds/${plan.model}/${plan.buildId}`), { recursive: true, force: true });
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(plan.createdAt) + 60_000);
+  let reconciled = false;
+  try {
+    const retryPath = await finalizeBuild({
+      ...inputs, out, store, plan,
+      onValidated: async validated => {
+        assertValidatedBuild(out, validated.manifest, validated, store);
+        const bytes = encodeBoundedJson(validated.manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+        await writeImmutable(store, manifestKey, bytes, { contentType: 'application/json' });
+        reconciled = true;
+      }
+    });
+    expect(reconciled).toBe(true);
+    expect(await readFile(retryPath)).toEqual(Buffer.from(firstBytes));
+  } finally { nowSpy.mockRestore(); }
+}, 60_000);
+
+it.each([
+  ['non-metrics', (stored: typeof receiptFixture.manifest) => { stored.palettes = [...stored.palettes, 'extra']; }],
+  ['deterministic-metric', (stored: typeof receiptFixture.manifest) => { stored.metrics.active = Number(stored.metrics.active) + 1; }],
+  ['shard-phase', (stored: typeof receiptFixture.manifest) => { (stored.metrics.phasesMs as Record<string, number>).acquireMs += 1; }],
+  ['preparation-phase', (stored: typeof receiptFixture.manifest) => { (stored.metrics.phasesMs as Record<string, number>).preparationMs += 1; }],
+  ['negative-phase', (stored: typeof receiptFixture.manifest) => { (stored.metrics.phasesMs as Record<string, number>).validateMs = -1; }],
+  ['over-budget-phase', (stored: typeof receiptFixture.manifest) => { (stored.metrics.phasesMs as Record<string, number>).validateMs = BUILD_BUDGETS.elapsedMs + 1; }],
+  ['null-phases', (stored: typeof receiptFixture.manifest) => { stored.metrics.phasesMs = null; }],
+  ['extra-metric', (stored: typeof receiptFixture.manifest) => { stored.metrics.extra = 1; }],
+  ['over-budget-elapsed', (stored: typeof receiptFixture.manifest) => { stored.metrics.elapsedMs = BUILD_BUDGETS.elapsedMs + 1; }],
+  ['over-budget-rss', (stored: typeof receiptFixture.manifest) => { stored.metrics.peakRssBytes = BUILD_BUDGETS.peakRssBytes + 1; }],
+  ['reordered-tool-keys', (stored: typeof receiptFixture.manifest) => {
+    stored.tool = Object.fromEntries(Object.entries(stored.tool).reverse()) as typeof stored.tool;
+  }]
+] as const)('refuses to adopt an R2 manifest with tampered %s on finalize retry', async (_kind, mutateStored) => {
+  const { inputs, plan, manifest } = receiptFixture;
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  const tampered = structuredClone(manifest);
+  mutateStored(tampered);
+  const store = publicationStore();
+  store.objects = new Map(inputs.store.objects);
+  await store.put(manifestKey, encodeBoundedJson(tampered, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS), { ifNoneMatch: '*' }, 'application/json');
+  const out = await temp.dir('av-parallel-retry-tampered-');
+  await cp(inputs.out, out, { recursive: true });
+  await rm(join(out, `builds/${plan.model}/${plan.buildId}`), { recursive: true, force: true });
+  await expect(finalizeBuild({
+    ...inputs, out, store, plan,
+    onValidated: async validated => {
+      const bytes = encodeBoundedJson(validated.manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+      await writeImmutable(store, manifestKey, bytes, { contentType: 'application/json' });
+    }
+  })).rejects.toThrow(/Immutable object (hash|size) mismatch/);
+}, 60_000);
+
+it.each(['corrupt-json', 'oversized'] as const)('falls through to writeImmutable rejection when stored manifest is %s', async mode => {
+  const { inputs, plan } = receiptFixture;
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  const store = publicationStore();
+  store.objects = new Map(inputs.store.objects);
+  const badBytes = mode === 'corrupt-json' ? Buffer.from('{bad-json') : Buffer.alloc(MAX_MANIFEST_BYTES + 1, 0x20);
+  await store.put(manifestKey, badBytes, { ifNoneMatch: '*' }, 'application/json');
+  const out = await temp.dir('av-parallel-retry-bad-');
+  await cp(inputs.out, out, { recursive: true });
+  await rm(join(out, `builds/${plan.model}/${plan.buildId}`), { recursive: true, force: true });
+  await expect(finalizeBuild({
+    ...inputs, out, store, plan,
+    onValidated: async validated => {
+      const bytes = encodeBoundedJson(validated.manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+      await writeImmutable(store, manifestKey, bytes, { contentType: 'application/json' });
+    }
+  })).rejects.toThrow(/Immutable object (hash|size) mismatch/);
+}, 60_000);
+
+it('propagates an ETag mismatch when stored manifest changes between head and get', async () => {
+  const { inputs, plan, manifest } = receiptFixture;
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  const store = publicationStore();
+  store.objects = new Map(inputs.store.objects);
+  await store.put(manifestKey, encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS), { ifNoneMatch: '*' }, 'application/json');
+  const origGet = store.get.bind(store);
+  vi.spyOn(store, 'get').mockImplementation(async (key, ...args) => {
+    if (key === manifestKey) throw Object.assign(new Error('Precondition failed'), { $metadata: { httpStatusCode: 412 } });
+    return origGet(key, ...args);
+  });
+  const out = await temp.dir('av-parallel-retry-412-');
+  await cp(inputs.out, out, { recursive: true });
+  await rm(join(out, `builds/${plan.model}/${plan.buildId}`), { recursive: true, force: true });
+  await expect(finalizeBuild({ ...inputs, out, store, plan })).rejects.toThrow('Precondition failed');
+}, 60_000);
+
+it('verifies a committed build rerun end-to-end from a plan-only workspace without serving-receipts.json', async () => {
+  const { inputs, plan, manifest } = receiptFixture;
+  const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
+  const provenance = getProvenanceReference(manifest);
+  const manifestBytes = encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+  const provenanceBytes = await readFile(join(inputs.out, provenance.key));
+  const store = publicationStore();
+  store.objects = new Map(inputs.store.objects);
+  await store.put(provenance.key, provenanceBytes, { ifNoneMatch: '*' }, 'application/json');
+  await store.put(manifestKey, manifestBytes, { ifNoneMatch: '*' }, 'application/json');
+  const pointerKey = `catalog/${plan.model}/latest.json`;
+  const pointerBody = Buffer.from(JSON.stringify({
+    version: 1, model: plan.model, latestBuildId: plan.buildId, epoch: 1, nextSeq: 2,
+    activations: [{ seq: 1, kind: 'publish', buildId: plan.buildId, cycle: plan.cycle, intentAt: plan.createdAt }],
+    retained: [{ buildId: plan.buildId, manifestKey, cycle: plan.cycle, expiresAt: manifest.expiresAt, mapData: manifest.mapData }]
+  }));
+  await store.put(pointerKey, pointerBody, { ifNoneMatch: '*' }, 'application/json');
+  const out = await temp.dir('av-committed-rerun-');
+  await cp(inputs.out, out, { recursive: true });
+  await rm(join(out, `builds/${plan.model}/${plan.buildId}`), { recursive: true, force: true });
+  const terrainManifestPath = join(out, plan.wholeDomain.terrain.key);
+  const terrainManifestBytes = await readFile(terrainManifestPath);
+  await rm(join(out, 'terrain'), { recursive: true, force: true });
+  await mkdir(dirname(terrainManifestPath), { recursive: true });
+  await writeFile(terrainManifestPath, terrainManifestBytes, { flag: 'wx' });
+  const restoredManifest = (await store.get(manifestKey, undefined, MAX_MANIFEST_BYTES))!.bytes;
+  const restoredProvenance = (await store.get(provenance.key, undefined, provenanceBytes.length))!.bytes;
+  expect(sha256(restoredProvenance)).toBe(provenance.sha256);
+  await mkdir(dirname(join(out, manifestKey)), { recursive: true });
+  await writeFile(join(out, provenance.key), restoredProvenance, { flag: 'wx' });
+  await writeFile(join(out, manifestKey), restoredManifest, { flag: 'wx' });
+  const authority = workflowAuthority({
+    GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo',
+    GITHUB_SHA: plan.recipe.sourceRevision, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main',
+    GITHUB_RUN_ID: '2', TARGET_ENV: 'staging', MODEL: plan.model
+  });
+  const onActivation = vi.fn();
+  const putSpy = vi.spyOn(store, 'put');
+  const objects = await verifyBuildReceipts(out, manifest, store, undefined, inputs);
+  const validated = await validateBuild(out, manifest, inputs.mask, inputs.product, { store, objects });
+  await publish(store, out, manifest, {
+    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
+    now: () => Date.parse(plan.deadlineAt) + 60_000, onActivation
+  });
+  expect(onActivation).toHaveBeenCalledWith({ epoch: 1, activation: expect.objectContaining({ seq: 1, buildId: plan.buildId }) });
+  expect(putSpy).not.toHaveBeenCalled();
+  // Pointer advancing before publish() rejects committed-only recovery cleanly.
+  const newerId = '20261105T000000Z-00000000-0000-4000-8000-000000000001';
+  const newerPointer = Buffer.from(JSON.stringify({
+    version: 1, model: plan.model, latestBuildId: newerId, epoch: 1, nextSeq: 3,
+    retained: [
+      { buildId: newerId, manifestKey: `builds/${plan.model}/${newerId}/manifest.json`, cycle: plan.cycle, expiresAt: manifest.expiresAt, mapData: manifest.mapData },
+      { buildId: plan.buildId, manifestKey, cycle: plan.cycle, expiresAt: manifest.expiresAt, mapData: manifest.mapData }
+    ]
+  }));
+  store.objects.set(pointerKey, { bytes: newerPointer, etag: 'advanced', lastModified: new Date() });
+  await expect(publish(store, out, manifest, {
+    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
+    now: () => Date.parse(plan.deadlineAt) + 60_000
+  })).rejects.toThrow('Recovery requires the committed latest build');
+}, 60_000);
