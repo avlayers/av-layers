@@ -555,6 +555,35 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     }
   });
 
+  it('keeps Retry visible as the map turns and only remeasures the viewport on resize', async () => {
+    const now = Date.now();
+    const env = await mountSession({ now, packs: [makePack('alps', 'Alps', [6, 45, 7, 46], [], now)] });
+    const width = vi.fn(() => 740);
+    Object.defineProperty(env.mapContainer, 'clientWidth', { get: width });
+    env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    const retry = env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')!;
+    const project = vi.spyOn(env.fakeMap, 'project');
+    const a = { x: 400, y: 160 }, b = { x: 810, y: 420 };
+    project.mockReturnValueOnce(a).mockReturnValueOnce(b);
+    env.fakeMap.emit('move');
+    const upright = retry.getAttribute('style');
+    expect(upright).toBeTruthy();
+    project.mockReturnValueOnce(b).mockReturnValueOnce(a);
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toBe(upright);
+    expect(project).toHaveBeenCalledTimes(4);
+    expect(width).toHaveBeenCalledOnce();
+    width.mockReturnValue(360);
+    project.mockReturnValueOnce(b).mockReturnValueOnce(a);
+    env.fakeMap.emit('resize');
+    expect(retry.hasAttribute('hidden')).toBe(true);
+    env.fakeMap.emit('remove');
+  });
+
   it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {
     const t0 = Date.parse('2026-12-03T12:00:00.000Z');
     const throughMs = t0 + 10_000;
@@ -612,16 +641,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(env.sources.get('av-packs-held')!.setData).toHaveBeenCalled();
     expect(env.sources.get('av-packs-scrim')!.setData).toHaveBeenCalled();
     expect(env.paint.get('av-packs-scrim')?.['fill-opacity']).toBe(0);
-    const retry = env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')!;
-    // The test map projects the west edge at 600 px. Only a resize should remeasure the map.
-    const width = vi.fn().mockReturnValueOnce(740).mockReturnValue(360);
-    Object.defineProperty(env.mapContainer, 'clientWidth', { get: width });
-    env.fakeMap.emit('resize');
-    expect(retry.hasAttribute('hidden')).toBe(false);
-    env.fakeMap.emit('move');
-    expect(width).toHaveBeenCalledOnce();
-    env.fakeMap.emit('resize');
-    expect(retry.hasAttribute('hidden')).toBe(true);
+    expect(env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')).not.toBeNull();
 
     // Panel also reflects stopped state with retry affordance.
     session.toggle();

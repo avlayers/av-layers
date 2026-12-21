@@ -538,11 +538,14 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   let room = viewport();
   const place = (mark: HTMLElement) => {
     const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
-    // Stay by the visible west edge. The 44 px target extends 8 px left and 36 px right of the anchor.
-    mark.hidden = at.x >= room.width || far.x <= 0 || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
+    // Turning the map can reverse either axis of the projected diagonal.
+    const left = Math.min(at.x, far.x), right = Math.max(at.x, far.x);
+    mark.hidden = left >= room.width || right <= 0 || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
     if (mark.hidden) return;
-    const x = Math.round(Math.max(room.left, at.x));
-    const y = `clamp(${Math.round(at.y)}px, var(--topbar-clearance, 56px) + ${x < 68 ? 96 : 64}px, ${Math.round(far.y) - MARK_ROOM}px)`;
+    // The 44 px target extends 8 px left and 36 px right of the anchor.
+    const x = Math.round(Math.max(room.left, left));
+    const top = Math.round(Math.min(at.y, far.y)), bottom = Math.round(Math.max(at.y, far.y));
+    const y = `clamp(${top}px, var(--topbar-clearance, 56px) + ${x < 68 ? 96 : 64}px, ${bottom - MARK_ROOM}px)`;
     mark.style.transform = `translate(min(${x}px, 100dvw - var(--rail-inset, 68px) - 36px), ${y})`;
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
