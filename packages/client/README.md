@@ -61,6 +61,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   center. Hazard and skipped convergence cells still establish coverage.
   A viewport can fall back to an overlapping grid or clamp an out-of-range
   time. A point alone requires a run spanning the requested time.
+  [WRF replay](../../docs/research/auto-wrf.md) compares age and lead cutoffs.
 - **Point series & paging** ([client-point.ts](src/client-point.ts),
   [point-series-controller.ts](src/point-series-controller.ts)): point routes
   default to the first frame and page within
