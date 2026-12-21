@@ -134,6 +134,7 @@ reconstructs an environmental profile at each DEM cell from native donors
   $RH_f = \sum_i v_i e_i / e_s(T_i)$ (corrected $q$ from
   [column-input.ts](../packages/forecast/src/column-input.ts)), giving
   $e_f = RH_f e_s(T_f)$ and $q_f = \epsilon e_f / [p_f - (1 - \epsilon) e_f]$.
+  [Coastal GFS sample](research/gfs-coast.md) measures land and water contributions.
 - **Profile merge**: [column.ts](../packages/soaring/src/column.ts) merges
   atmospheric heights, native grounds, and 10 bridge knots per donor. A
   single-donor own-ground cell matches the native solve; unsupported ground
