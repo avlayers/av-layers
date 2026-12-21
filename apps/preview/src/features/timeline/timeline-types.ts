@@ -1,4 +1,5 @@
 import type { OutlookShiftKit, PinnedBuild, PointHourStars } from '@av/client';
+import type { HazardCause } from '../point/hazard-items';
 import type { TimelineFrame } from './timeline-model';
 
 /** Told which frames the timeline shows, so the app can prepare them first. */
@@ -38,6 +39,8 @@ export interface Clock {
 }
 export interface StarPaint {
   readonly stars: ReadonlyMap<string, PointHourStars>;
+  /** Hard hazards with a known cause, at the same point as the rating. */
+  readonly causes?: ReadonlyMap<string, HazardCause>;
   /** Frames of the open point whose rated hour the card marks with a storm (`PointHour.storm`). */
   readonly storms?: ReadonlySet<string>;
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };

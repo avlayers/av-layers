@@ -7,6 +7,7 @@ import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgra
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
 import { pointHoursFor } from './day-strip';
+import type { HazardCause } from './hazard-items';
 import { crestWind, windGround } from './point-crest';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 
@@ -31,7 +32,7 @@ export interface PointCardState {
   readonly seriesBuild?: PinnedBuild | null;
 }
 /** `storm`: a rated hour the card marks with a storm (storm risk, a bolt or a storm nearby), which the Clock marks too. */
-export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean; readonly storm?: boolean }
+export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean; readonly storm?: boolean; readonly cause?: HazardCause }
 /** Largest gap (m) between fine-grid `siteTerrain` and the map DEM at which the card measures AGL from `siteTerrain`. */
 const SITE_TERRAIN_AGREES_M = 50;
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, series: null, seriesBuild: null };

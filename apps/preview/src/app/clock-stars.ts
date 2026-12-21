@@ -1,5 +1,6 @@
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
-import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
+import { assessHour, pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
+import { primaryHazard, type HazardCause } from '../features/point/hazard-items';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-types';
@@ -27,7 +28,8 @@ interface ClockStarsOptions {
 type Previous = ReturnType<typeof import('./previous-stars').createPreviousStars>;
 
 const SETTLE_MS = 600, CACHE_POINTS = 12;
-const EMPTY: ReadonlyMap<string, PointHourStars> = new Map();
+type Ratings = Pick<StarPaint, 'stars' | 'causes' | 'storms'>;
+const EMPTY: Ratings = { stars: new Map() };
 
 export function createClockStars(options: ClockStarsOptions): {
   refresh(): void; moved(): void; settled(): void;
@@ -36,11 +38,11 @@ export function createClockStars(options: ClockStarsOptions): {
   /** Where the painted marks were read, if the Clock shows any: a marked chip opens its Windgram there. */
   sampled(): GeoPoint | undefined;
 } {
-  const cache = new Map<string, ReadonlyMap<string, PointHourStars>>();
+  const cache = new Map<string, Ratings>();
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
   let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
-  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; storms: ReadonlySet<string> } | null = null;
+  let pointMemo: Ratings | null = null;
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
@@ -62,13 +64,13 @@ export function createClockStars(options: ClockStarsOptions): {
     }, () => undefined);
   }
 
-  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, storms?: ReadonlySet<string>): void {
+  function show(ratings: Ratings | null, state: StarPaint['state'], at?: GeoPoint): void {
     const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.forecast().build!, at) : undefined;
-    const next = [stars, state, palette.colors.join(), palette.hatch, was, storms];
+    const next = [ratings, state, palette.colors.join(), was];
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state, previous: was, storms } : null);
+    options.apply(ratings ? { ...ratings, palette, state, previous: was } : null);
   }
 
   function cancel(): void {
@@ -80,16 +82,21 @@ export function createClockStars(options: ClockStarsOptions): {
   function refresh(): void {
     if (options.signal.aborted) return;
     const hours = options.pointHours(), closed = lastHours !== null && hours === null;
+    if (hours !== lastHours) pointMemo = null;
     lastHours = hours;
     if (hours !== null) {
       cancel();
       if (options.pointFailed?.()) { show(EMPTY, 'unavailable'); return; }
-      if (pointMemo?.hours !== hours) {
-        const stars = new Map<string, PointHourStars>(), storms = new Set<string>();
-        for (const hour of hours) { stars.set(hour.id, hour.stars); if (hour.storm) storms.add(hour.id); }
-        pointMemo = { hours, stars, storms };
+      if (!pointMemo) {
+        const stars = new Map<string, PointHourStars>(), storms = new Set<string>(), causes = new Map<string, HazardCause>();
+        for (const hour of hours) {
+          stars.set(hour.id, hour.stars);
+          if (hour.storm) storms.add(hour.id);
+          if (hour.cause) causes.set(hour.id, hour.cause);
+        }
+        pointMemo = { stars, storms, causes };
       }
-      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.(), pointMemo.storms);
+      show(pointMemo, hours.length ? 'ready' : 'loading', options.point?.());
       return;
     }
     const want = target();
@@ -114,9 +121,19 @@ export function createClockStars(options: ClockStarsOptions): {
     try {
       // Every frame: the map hours and the outlook chips past them.
       const frames = want.build.manifest.frames.map(frame => frame.id);
-      const payload = await options.api!.fieldSeries(want.build, { ...want.at, layers: ['star-rating'], frames, priority: 'background', signal: controller.signal });
+      const layers = want.build.manifest.layers.filter(layer => layer === 'star-rating' || layer === 'star-rating-reason');
+      const payload = await options.api!.fieldSeries(want.build, { ...want.at, layers, frames, priority: 'background', signal: controller.signal });
       if (controller.signal.aborted || options.signal.aborted || target()?.key !== want.key) return;
-      lruSet(cache, want.key, new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame)])), CACHE_POINTS);
+      const stars = new Map<string, PointHourStars>(), causes = new Map<string, HazardCause>();
+      for (const frame of payload.frames) {
+        const value = pointHourStars(frame);
+        stars.set(frame.id, value);
+        if (value === 'hazard') {
+          const cause = primaryHazard(assessHour(frame, want.build));
+          if (cause) causes.set(frame.id, cause);
+        }
+      }
+      lruSet(cache, want.key, { stars, causes }, CACHE_POINTS);
       failed = null;
     } catch {
       if (!controller.signal.aborted) failed = want.key;

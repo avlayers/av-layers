@@ -215,8 +215,21 @@ it('maps loaded series frames into PointHour summaries with hazard and unchecked
   const hours = pointHoursFor(series, build);
   expect(hours).toEqual([
     { id: f0!.id, validMs: Date.parse(f0!.validTime), stepMs: expect.any(Number), stars: 3.5, unchecked: true },
-    { id: f1!.id, validMs: Date.parse(f1!.validTime), stepMs: expect.any(Number), stars: 'hazard', unchecked: true, warning: true }
+    { id: f1!.id, validMs: Date.parse(f1!.validTime), stepMs: expect.any(Number), stars: 'hazard', unchecked: true, warning: true, cause: 'storm' }
   ]);
+});
+
+it('ranks hard causes for the Clock including gusts added between native cells', () => {
+  const build = fixtureBuild(), gust = { 'wind-gust-10m': 45.5 / 3.6 };
+  const frames = [
+    starHour('hazard', 'storm-nearby', 0, gust),
+    starHour('hazard', 'wind-aloft', STAR_FLAG_STORM, gust),
+    starHour('hazard', 'rain', 0, gust),
+    starHour(3, 'climb', 0, gust),
+    starHour('hazard', null)
+  ];
+  expect(pointHoursFor({ layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m'], frames }, build).map(h => h.cause))
+    .toEqual(['storm-nearby', 'wind-aloft', 'gusts', 'gusts', undefined]);
 });
 
 it('flags a rated hour the card marks with a storm (storm risk, a bolt, a storm nearby) for the Clock, and neither a clean nor a hazard hour', () => {
