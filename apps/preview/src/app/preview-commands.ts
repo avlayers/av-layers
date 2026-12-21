@@ -2,7 +2,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { GeoPoint, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
-import type { StarMark } from '../features/controls/field-overlays';
 import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
 import type { WeatherChannelKey } from '../layers/channels';
@@ -34,7 +33,6 @@ export interface PreviewCommands {
   selectLayer(layer: 'lift' | LayerId): void;
   /** Draws Ridge until the pilot selects another Field. */
   selectRidge(): void;
-  setStarMark(mark: StarMark, enabled: boolean): void;
   setRidgeHatches(ridgeHatches: boolean): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string, tone?: 'info' | 'warn'): void;

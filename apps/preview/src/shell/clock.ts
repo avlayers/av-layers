@@ -1,6 +1,5 @@
 import { localMs, nextDay } from '@av/client';
 import { starFigure, starSwatch } from '../layers/bands';
-import { HAZARD_GLYPH, HAZARD_WORD, type HazardCause } from '../features/point/hazard-items';
 import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeline-types';
@@ -12,8 +11,8 @@ import { CLOCK_CANCEL_UP_PX, TAPE_TAP_PX, VELOCITY_ALPHA, VELOCITY_STALE_MS, WEE
 /** Writes that leave an equal value alone: the Clock is told the same thing many times a second while the map loads. Flags go through `toggleAttribute`, which does the same. */
 const text = (node: Element, value: string): void => { if (node.textContent !== value) node.textContent = value; };
 /** By the value last written here, not the browser's reading of it, which it may spell differently. */
-const styled = new WeakMap<HTMLElement | SVGElement, Map<string, string>>();
-const css = (node: HTMLElement | SVGElement, name: string, value: string): void => {
+const styled = new WeakMap<HTMLElement, Map<string, string>>();
+const css = (node: HTMLElement, name: string, value: string): void => {
   let last = styled.get(node);
   if (!last) styled.set(node, last = new Map());
   if (last.get(name) === value) return;
@@ -27,14 +26,8 @@ const attr = (node: Element, name: string, value: string | null): void => {
 
 /** Time to tape pixels and back: `x(ms)` and its inverse `ms(px)`. */
 type Scale = { x(ms: number): number; ms(px: number): number };
-/** A rated storm-risk strip or a blocked run with a known or unknown cause. */
-type Mark = [x0: number, x1: number, cause: HazardCause | 'risk' | 'unknown'];
-const ICON_PX = 14;
-const causeIcon = (doc: Document, cause: HazardCause | 'unknown') => {
-  const glyph = cause === 'unknown' ? 'warn' : HAZARD_GLYPH[cause];
-  const color = glyph === 'rain' ? '--av-link' : glyph === 'gust' ? '--av-launch' : glyph === 'wind-low' || glyph === 'wind-aloft' ? '--av-text-warn' : '--av-text-error';
-  return glyphElement(doc, glyph, { width: ICON_PX, height: ICON_PX, color: `var(${color})` });
-};
+/** A mark over the stars from x0 to x1 px: a hazard, or with `storm`, storm-risk hours. */
+type Mark = [x0: number, x1: number, storm: boolean];
 /** A day on the week bar: its star lane is painted at the width last read, on the day's own scale (`px` wide). */
 type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; end: number; width: number; scale: Scale; px: number };
 
@@ -68,7 +61,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 /**
  * The Clock (`Clock`), drawn as one continuous time tape under a
  * fixed needle. The tape scrolls through every map frame of the run without paging; a ribbon carries each hour's stars
- * (hazard runs underlined), nights dim, and the week bar under it taps to a day. A drag that starts on either strip
+ * (hazard hours hatched), nights dim, and the week bar under it taps to a day. A drag that starts on either strip
  * moves the tape the same way, so a thumb that lands low never turns time round. The selected frame is the one
  * nearest the needle.
  */
@@ -93,15 +86,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   // The stars of the hour under the needle: the ribbon's colour as a figure, and a storm in its kept slot after it.
   const starText = el(doc, 'span', 'ck-stars'), figureText = el(doc, 'span', 'ck-figure');
   starText.setAttribute('aria-hidden', 'true');
-  const stormIcon = glyphElement(doc, 'storm', { class: 'ck-storm', width: ICON_PX, height: ICON_PX });
-  starText.append(figureText, stormIcon);
-  let selectedCause: HazardCause | undefined;
-  function showCause(cause?: HazardCause): void {
-    if (cause === selectedCause) return;
-    selectedCause = cause;
-    starText.lastElementChild!.replaceWith(cause ? causeIcon(doc, cause) : stormIcon);
-    attr(starText, 'title', cause ? HAZARD_WORD[cause] : null);
-  }
+  starText.append(figureText, glyphElement(doc, 'storm', { class: 'ck-storm', width: 14, height: 14 }));
   const now = el(doc, 'button', 'ck-now', 'Now');
   now.type = 'button';
   now.title = 'Back to the current hour';
@@ -209,9 +194,10 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   };
   const dayName = (day: string, length: number) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`)).slice(0, length);
 
-  /** Leave a gap in the colour for a blocked hour. Only adjacent spans with the same cause share a mark. */
+  /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks, the open point's storm hours (`StarPaint.storms`) as a hatched strip over their colour. */
   function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: Mark[] } {
     const stops: string[] = [], hazards: Mark[] = [], place = (ms: number) => Math.max(0, Math.min(width, map(ms)));
+    const mark = (x0: number, x1: number, storm: boolean) => { const last = hazards.at(-1); if (last?.[2] === storm && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1, storm]); };
     if (!paint || paint.state !== 'ready') return { background: '', hazards };
     let cursor = 0;
     // The outlook's hours past the map's are fainter: less certain.
@@ -219,13 +205,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     for (const [id, start, end, pale] of spans) {
       const x0 = place(start), x1 = place(end), stars = paint.stars.get(id) ?? null;
       if (x1 <= x0) continue;
-      const cause = stars === 'hazard' ? paint.causes?.get(id) ?? 'unknown' : paint.storms?.has(id) ? 'risk' : null;
-      if (cause) {
-        const last = hazards.at(-1);
-        if (last?.[2] === cause && last[1] === x0) last[1] = x1;
-        else hazards.push([x0, x1, cause]);
-      }
-      if (stars === 'hazard') continue;
+      if (stars === 'hazard') { mark(x0, x1, false); continue; }
+      if (paint.storms?.has(id)) mark(x0, x1, true);
       const color = starSwatch(stars, paint.palette);
       if (!color) continue;
       if (x0 > cursor) stops.push(`transparent ${cursor.toFixed(1)}px ${x0.toFixed(1)}px`);
@@ -237,42 +218,18 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   }
   /** The hazard marks each ribbon and lane holds, so equal stars draw nothing again. */
   const marked = new WeakMap<HTMLElement, string>();
-  const icons: { x0: number; x1: number; node: SVGElement }[] = [];
-  function hazardMarks(parent: HTMLElement, hazards: readonly Mark[], lanePx?: number): void {
-    const drawn = hazards.join();
+  function hazardMarks(parent: HTMLElement, hazards: readonly Mark[]): void {
+    const drawn = `${hazards.join()}|${paint?.palette.hatch ?? ''}`;
     if (marked.get(parent) === drawn) return;
     marked.set(parent, drawn);
     parent.replaceChildren();
-    if (parent === band) icons.length = 0;
-    for (const [x0, x1, cause] of hazards) {
-      const mark = el(doc, 'i', cause === 'risk' ? 'ck-storm-hours' : 'ck-hazard');
-      const width = lanePx === undefined ? Math.max(cause === 'risk' ? 3 : 1, x1 - x0) : Math.min(lanePx, Math.max(3, x1 - x0));
-      const left = lanePx === undefined ? x0 : Math.max(0, Math.min(lanePx - width, (x0 + x1 - width) / 2));
-      mark.style.left = `${left.toFixed(1)}px`;
-      mark.style.width = `${width.toFixed(1)}px`;
-      if (cause !== 'risk') {
-        mark.title = cause === 'unknown' ? 'Hazard' : HAZARD_WORD[cause];
-        if (parent === band && x1 - x0 >= ICON_PX) {
-          const node = causeIcon(doc, cause);
-          icons.push({ x0, x1, node });
-          mark.append(node);
-        }
-      }
+    for (const [x0, x1, storm] of hazards) {
+      const mark = el(doc, 'i', storm ? 'ck-storm-hours' : 'ck-hazard');
+      mark.style.left = `${x0.toFixed(1)}px`;
+      mark.style.width = `${Math.max(3, x1 - x0).toFixed(1)}px`;
+      if (!storm && paint?.palette.hatch) mark.style.setProperty('--swatch-bg', paint.palette.hatch);
       parent.append(mark);
     }
-  }
-  /** A long run may extend off either edge. Centre its glyph on the visible part as the tape moves. */
-  function placeIcons(start: number, end: number, needleX: number): void {
-    let underNeedle = false;
-    for (const { x0, x1, node } of icons) {
-      if (x1 <= start || x0 >= end) continue;
-      const left = Math.max(x0, start), right = Math.min(x1, end), mid = (left + right) / 2;
-      const fits = right - left >= ICON_PX;
-      attr(node, 'visibility', fits ? null : 'hidden');
-      if (fits && Math.abs(mid - needleX) <= ICON_PX / 2) underNeedle = true;
-      css(node, 'transform', `translateX(${(mid - ICON_PX / 2 - x0).toFixed(1)}px)`);
-    }
-    needle.toggleAttribute('data-glyph', underNeedle);
   }
 
   /** What is known of the stars: none told yet is still loading; told there are none, unavailable. */
@@ -303,7 +260,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   function paintLane({ chip, lane, width, scale: day, px }: Lane): void {
     const stars = ribbon(ms => day.x(ms) / px * width, chip.indices, chip.tail, width, chip.outlook);
     css(lane, 'background-image', stars.background);
-    hazardMarks(lane, stars.hazards, width);
+    hazardMarks(lane, stars.hazards);
   }
   /** New stars on the tape as built: a pan changes them twice, and a rebuild each time costs it frames. */
   function repaint(): void {
@@ -322,7 +279,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     track.replaceChildren();
     week.replaceChildren(bracket);
     chips = []; lanes = []; band = null; placedDay = ''; metrics = null;
-    icons.length = 0;
     const days = win.days;
     const off = win.off();
     host.toggleAttribute('data-off', off);
@@ -427,9 +383,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       text(utcText, win.timeZone === 'UTC' ? 'UTC' : `${formatsNow.utc.format(ms)}Z`);
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
       const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
-      const cause = stars === 'hazard' ? paint?.causes?.get(frame.id) : undefined;
-      showCause(cause);
-      const rating = (stars === 'hazard' ? cause ? `, hazard, ${HAZARD_WORD[cause]}` : ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '') + (storm ? ', storm risk' : '');
+      const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '') + (storm ? ', storm risk' : '');
       text(figureText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
       starText.toggleAttribute('data-hazard', stars === 'hazard');
       starText.toggleAttribute('data-storm', storm);
@@ -441,8 +395,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       now.toggleAttribute('disabled', win.off() || current < 0 || current === index);
     } else {
       for (const part of [dayText, timeText, utcText, figureText]) text(part, '');
-      showCause();
-      starText.toggleAttribute('data-hazard', false);
       starText.toggleAttribute('data-storm', false);
       attr(tape, 'aria-valuetext', 'No forecast time');
       attr(tape, 'aria-valuenow', '0');
@@ -461,9 +413,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
         }
         return geo.end;
       };
-      const needleX = x(needleMs), start = needleX - geo.needle, end = start + geo.tape;
-      placeIcons(start, end, needleX);
-      const left = Math.max(geo.start, at(msAt(start))), right = Math.min(geo.end, at(msAt(end)));
+      const left = Math.max(geo.start, at(msAt(x(needleMs) - geo.needle))), right = Math.min(geo.end, at(msAt(x(needleMs) + geo.tape - geo.needle)));
       css(bracket, 'left', `${left.toFixed(1)}px`);
       css(bracket, 'width', `${Math.max(8, right - left).toFixed(1)}px`);
       bracket.toggleAttribute('hidden', false);

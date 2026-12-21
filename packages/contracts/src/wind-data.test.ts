@@ -31,14 +31,6 @@ it('admits the largest current model frame inventory within the shared byte and 
   expect(parseWindFrame(bytes(frame))).toEqual(frame);
 });
 
-it('accepts the primary cause version only on the Stars field', () => {
-  const read = (layer: string, starMarks: number) => parseWindFrame(bytes({ ...frame, version: 5,
-    fields: [{ layer, starMarks, scale: 20, offset: 0, levels: [{ stride: 1 }], shards: [shard] }] }));
-  expect(read('star-rating', 1).fields![0]!.starMarks).toBe(1);
-  expect(() => read('star-rating', 2)).toThrow();
-  expect(() => read('precip-rate', 1)).toThrow('Star marks require star-rating');
-});
-
 it('rejects old target codecs and inventory excess before accepting a frame', () => {
   for (const version of [2, 3, 7]) expect(() => parseWindFrame(bytes({ ...frame, version }))).toThrow();
   for (const version of [5, 6]) expect(parseWindFrame(bytes({ ...frame, version })).version).toBe(version);

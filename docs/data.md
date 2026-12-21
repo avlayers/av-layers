@@ -159,15 +159,6 @@ planes (~25% smaller gzip); version 4 stores cells interleaved.
 
 ## Colour and interpolation
 
-The Stars tile always carries the blocked share. The optional field descriptor
-`starMarks: 1` identifies [primary causes](../packages/contracts/src/wind-data.ts)
-in the top two flag bits. Readers mask those bits on older tiles. The batch
-writer defaults to the original format. Publication requires the API's
-`manifest-format-4` capability. Enable `AV_STAR_MARKS=true` only after
-compatible readers reach all clients. Older strict readers reject
-the extra field. Rolling back the writer preserves both kinds of tile until
-the marked runs expire.
-
 The [Classic theme](../apps/preview/src/themes/README.md) uses the published
 lift palette and colours MSL no-lift cells at stored ground elevation. Other
 themes clear those cells. AGL no-lift cells, missing values and areas outside

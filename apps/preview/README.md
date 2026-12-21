@@ -54,17 +54,8 @@ pnpm --filter @av/preview build
   An open forecast pins its `buildId`. [Catalog checks](src/features/forecast/run-update.ts)
   normally run at five-minute intervals and detect newer cycles, corrections
   and explicit rollbacks.
-- **Stars**. Stripes mark blocked areas. Dots show nearby hazards over the
-  rating. At native resolution **Layers → Hazards** filters optional marks
-  on [versioned tiles](../../docs/data.md#colour-and-interpolation).
-  Storms start on. Wind and gusts start off. Tap for all known causes.
-  For a local preview with older online builds set `VITE_STAR_REVIEW=true`.
-  After the map settles the dev server client requests up to 24 cell
-  centres in one background batch. Production reads marks from tiles.
 - **Clock** ([shell/clock.ts](src/shell/clock.ts)): one continuous tape under
   a fixed needle, with a star-coloured ribbon and a week bar of day chips.
-  A red edge marks blocked hours. Each run leaves a gap in the ribbon for
-  its cause glyph. The Clock follows the open point or the settled map centre.
   Drag anywhere on it to scrub (the week bar drags the tape too), tap a day
   chip to jump to it; arrow keys step an hour. On
   GFS, outlook chips past the map horizon open the day's Windgram and mark large

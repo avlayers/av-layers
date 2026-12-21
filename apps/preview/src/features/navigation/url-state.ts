@@ -48,9 +48,6 @@ export function previewQuery(search: string, offline: boolean) {
     liftVisible: parseFlag(params.get('field') ?? params.get('lift')),
     ridge: params.get('ridge') === '1',
     ridgeHatches: parseFlag(params.get('hatches')),
-    stormMarks: parseFlag(params.get('storms')),
-    windMarks: parseFlag(params.get('gales')),
-    gustMarks: parseFlag(params.get('gusts')),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
@@ -90,9 +87,6 @@ export function previewUrl(pathname: string, state: {
   liftVisible?: boolean;
   ridge?: boolean;
   ridgeHatches?: boolean;
-  stormMarks?: boolean;
-  windMarks?: boolean;
-  gustMarks?: boolean;
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
@@ -122,7 +116,7 @@ export function previewUrl(pathname: string, state: {
   if (state.liftVisible === false) params.set('field', '0');
   if (state.ridge) params.set('ridge', '1');
   // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
-  const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['storms', state.stormMarks], ['gales', state.windMarks], ['gusts', state.gustMarks], ['wind', state.windVisible]] as const;
+  const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
   // Written only while on, so no link switches a reader's airspace off.
   if (state.airspaceVisible) params.set('airspace', '1');

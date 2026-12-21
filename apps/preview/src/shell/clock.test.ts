@@ -515,7 +515,7 @@ it('marks a storm-risk hour beside its stars in a kept slot, and a hazard hour b
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 2], ['f31', 'hazard']]), storms: new Set(['f30', 'f31']), palette, state: 'ready' });
   expect(stars.hasAttribute('data-storm')).toBe(true);
   expect(stars.textContent).toBe('2★');
-  // The rated storm strip stays separate from the blocked run.
+  // The tape and the day's lane mark the rated storm hour over its colour; the hazard hour keeps its hatch alone.
   const ribbon = clock.host.querySelector('.ck-ribbon')!, lane = clock.host.querySelector('.ck-chip[data-day="2026-06-02"] .ck-lane')!;
   expect([ribbon, lane].map(el => [el.querySelectorAll('.ck-storm-hours').length, el.querySelectorAll('.ck-hazard').length])).toEqual([[1, 1], [1, 1]]);
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, 2 stars, storm risk');
@@ -527,55 +527,6 @@ it('marks a storm-risk hour beside its stars in a kept slot, and a hazard hour b
   expect(stars.hasAttribute('data-storm')).toBe(false);
   expect(ribbon.querySelector('.ck-storm-hours')).toBeNull();
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 2 stars');
-});
-
-it('gives each blocked run one cause, keeps tiny lanes compact and names the selection', () => {
-  const clock = world(), causes = new Map([
-    ['f30', 'wind-aloft'], ['f31', 'wind-aloft'], ['f32', 'storm'], ['f33', 'gusts'], ['f35', 'gusts']
-  ] as const);
-  const stars = new Map([...causes.keys()].map(id => [id, 'hazard'] as const));
-  clock.timeline.setStars({ stars, causes, palette: { colors: [], hatch: null }, state: 'ready' });
-  const runs = [...clock.host.querySelectorAll<HTMLElement>('.ck-ribbon .ck-hazard')];
-  expect(runs.map(node => node.title)).toEqual(['Wind aloft', 'Storm', 'Gusts', 'Gusts']);
-  expect(runs.map(node => node.childElementCount)).toEqual([1, 1, 1, 1]);
-  expect(new Set(runs.map(run => run.firstElementChild!.getAttribute('color'))).size).toBe(3);
-  expect(clock.host.querySelectorAll('.ck-lane .ck-hazard')).toHaveLength(4);
-  expect(clock.host.querySelector('.ck-lane .glyph')).toBeNull();
-  expect(clock.tape.getAttribute('aria-valuetext')).toContain('hazard, Wind aloft');
-  clock.show(32); clock.run(700);
-  expect(clock.host.querySelector('.ck-stars')!.getAttribute('title')).toBe('Storm');
-  clock.show(34); clock.run(700);
-  expect(clock.host.querySelector('.ck-stars')!.hasAttribute('title')).toBe(false);
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 10:00 UTC');
-});
-
-it('keeps short stops visible inside both day edges and at their true times on the tape', () => {
-  const clock = world({ lane: 24 }), stars = new Map([0, 12, 23].map(hour => [`f${hour}`, 'hazard'] as const));
-  clock.timeline.setStars({ stars, palette: { colors: [], hatch: null }, state: 'ready' });
-  const spans = (parent: string) => [...clock.host.querySelectorAll<HTMLElement>(`${parent} .ck-hazard`)]
-    .map(({ style }) => [Number.parseFloat(style.left), Number.parseFloat(style.width)]);
-  expect(spans('.ck-lane')).toEqual([[0, 3], [10.5, 3], [21, 3]]);
-  expect(spans('.ck-ribbon')).toEqual([[0, 9], [207, 18], [405, 18]]);
-});
-
-it('keeps one glyph visible when both ends of the blocked run are off screen', () => {
-  const clock = world(), stars = new Map(Array.from({ length: 100 }, (_, i) => [`f${i}`, 'hazard'] as const));
-  clock.timeline.setStars({ stars, palette: { colors: [], hatch: null }, state: 'ready' });
-  const icons = clock.host.querySelectorAll<SVGElement>('.ck-ribbon .glyph');
-  expect(icons).toHaveLength(1);
-  expect(clock.host.querySelector('.ck-needle[data-glyph]')).toBeTruthy();
-  expect(icons[0]!.style.transform).toBe('translateX(533.0px)');
-  clock.show(50); clock.run(700);
-  expect(icons[0]!.style.transform).toBe('translateX(893.0px)');
-  clock.timeline.setStars(null);
-  expect(clock.host.querySelector('.ck-needle[data-glyph]')).toBeNull();
-});
-
-it('splits a blocked run across a gap in the forecast', () => {
-  const clock = world();
-  clock.timeline.update([0, 1, 6].map(i => ({ id: String(i), validTime: new Date(DAY0 + i * HOUR).toISOString() })), '0');
-  clock.timeline.setStars({ stars: new Map([['0', 'hazard'], ['1', 'hazard'], ['6', 'hazard']]), palette: { colors: [], hatch: null }, state: 'ready' });
-  expect(clock.host.querySelectorAll('.ck-ribbon .ck-hazard')).toHaveLength(2);
 });
 
 it('speaks the hour with its stars or hazard, and an empty run as no time', () => {

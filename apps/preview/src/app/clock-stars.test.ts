@@ -5,14 +5,13 @@ import type { StarPaint } from '../features/timeline/timeline-types';
 import { Window } from 'happy-dom';
 import { createClock } from '../shell/clock';
 import { signal } from '@preact/signals';
-import { starHour } from '~tests/hour-fixture';
 import { createClockStars, followClockStars } from './clock-stars';
 
 const prior = vi.hoisted(() => ({ get: vi.fn(), cancel: vi.fn(), create: vi.fn() }));
 vi.mock('./previous-stars', () => ({ createPreviousStars: (options: unknown) => { prior.create(options); return prior; } }));
 
 const build = (layers = ['star-rating']) => ({ manifest: { buildId: 'b1', layers, frames: [{ id: 'h1' }, { id: 'h2' }] } }) as unknown as PinnedBuild;
-const payload = { frames: [{ ...starHour(3, null), id: 'h1' }, { ...starHour('hazard', null), id: 'h2' }] };
+const payload = { frames: [{ id: 'h1', layers: { 'star-rating': { status: 'valid', value: 3 } } }, { id: 'h2', layers: { 'star-rating': { status: 'hazard', value: null } } }] };
 
 function setup(start: { build?: PinnedBuild; hours?: readonly PointHour[] | null; point?: GeoPoint } = {}) {
   const state = { resolving: false, pendingModel: null, build: start.build ?? build(), centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
@@ -37,27 +36,10 @@ it('reads the exact settled centre in the background and reuses only that point'
   expect(t.fieldSeries.mock.calls[0]![1]).toMatchObject({ lat: 46.512, lon: 7.988, layers: ['star-rating'], frames: ['h1', 'h2'], priority: 'background' });
   expect(last(t.apply)).toMatchObject({ state: 'ready' });
   expect([...last(t.apply)!.stars]).toEqual([['h1', 3], ['h2', 'hazard']]);
-  expect(last(t.apply)!.causes?.size).toBe(0);
   // Exact point: served from the cache.
   t.state.centre = { lat: 46.512, lon: 7.988 };
   t.stars.settled();
   await vi.advanceTimersByTimeAsync(600);
-  expect(t.fieldSeries).toHaveBeenCalledTimes(1);
-});
-
-it('takes centre causes in the same bounded series and restores them when the point closes', async () => {
-  const t = setup({ build: build(['star-rating', 'star-rating-reason', 'wind-gust-10m']) });
-  t.fieldSeries.mockResolvedValueOnce({ frames: [{ ...starHour('hazard', 'wind-aloft'), id: 'h1' }, payload.frames[1]!] });
-  t.stars.settled();
-  await vi.advanceTimersByTimeAsync(600);
-  expect(t.fieldSeries.mock.calls[0]![1]).toMatchObject({ layers: ['star-rating', 'star-rating-reason'], frames: ['h1', 'h2'] });
-  expect([...last(t.apply)!.causes!]).toEqual([['h1', 'wind-aloft']]);
-  t.state.hours = [{ id: 'h1', validMs: 0, stars: 'hazard', cause: 'gusts' }];
-  t.stars.refresh();
-  expect(last(t.apply)!.causes!.get('h1')).toBe('gusts');
-  t.state.hours = null;
-  t.stars.refresh();
-  expect(last(t.apply)!.causes!.get('h1')).toBe('wind-aloft');
   expect(t.fieldSeries).toHaveBeenCalledTimes(1);
 });
 

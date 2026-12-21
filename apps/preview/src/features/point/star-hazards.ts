@@ -10,7 +10,7 @@ const CACHE_SIZE = 256;
 const LAYERS = ['star-rating', 'star-rating-reason'] as const, STORM_LAYERS = [...LAYERS, 'storm-level'] as const;
 
 /**
- * Which hazards a hatched star cell holds. The map carries at most one cause, so the reasons come
+ * Which hazards a hatched star cell holds. The map's star field carries only the hazard share, so the reason comes
  * from `/samples` at the cell's centre once the pointer rests on it, cached per build, hour and cell; `onChange`
  * repaints the readout and the reticle when one lands.
  */

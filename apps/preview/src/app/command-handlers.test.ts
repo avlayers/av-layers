@@ -153,20 +153,6 @@ it('syncs field overlays atomically on lift -> star-rating -> lift when wind is 
   expect(test.windSet).not.toHaveBeenCalled();
 });
 
-it('shares independent Stars marks and leaves the wind and rain overlays alone', () => {
-  const test = setupFieldSwitch();
-  test.commands.selectLayer('star-rating');
-  test.commands.setStarMark('gustMarks', true);
-  test.commands.setStarMark('windMarks', true);
-  test.commands.setStarMark('stormMarks', false);
-  const choices = { gustMarks: true, windMarks: true, stormMarks: false };
-  expect(test.store.view.intent.value).toMatchObject({ ...choices, windVisible: true, rainVisible: false });
-  expect(createStartup(test.location.search, memoryStorage(), false).initial.intent).toMatchObject(choices);
-  expect(createStartup('?layer=star-rating', test.storage, false).initial.intent).toMatchObject(choices);
-  test.commands.selectLayer('lift');
-  expect(new URLSearchParams(test.location.search).has('gusts')).toBe(false);
-});
-
 it('draws Ridge in the chosen Field\'s place until a Field is picked, and links it', () => {
   const test = setupFieldSwitch();
   const params = () => new URLSearchParams(test.location.search);

@@ -39,17 +39,18 @@ it('says why there is no value', () => {
   expect(formatReadout(read('thermal-velocity', null), 'metric')).toBe('unavailable');
 });
 
-it('shows a blocked star cell with one warning until its causes are known', () => {
+it('shows a hatched star cell as its hazards\' glyphs, hatched until they are known', () => {
   const cell = { ...read('star-rating', null, 'no-lift'), hazardCell: { key: '4,7', lat: -44, lon: 169 } };
   const glyphCount = (html: string) => html.match(/<svg/g)?.length ?? 0;
   const pending = readoutHtml(cell, 'metric', () => null);
-  expect(glyphCount(pending)).toBe(2);
+  expect(pending).toContain('data-hatch');
   expect(pending).not.toContain('hazard<');
   const known = readoutHtml(cell, 'metric', () => ['storm', 'wind-aloft']);
+  expect(known).not.toContain('data-hatch');
   // The Field's star, then one glyph per hazard.
   expect(glyphCount(known)).toBe(3);
-  // Mixed coverage keeps the rating with a separate nearby mark.
-  expect(readoutHtml({ ...read('star-rating', 4, 'valid', true), hazardNearby: true }, 'metric')).toMatch(/≈4<\/span><span class="readout-chip">.* Nearby<\/span>$/);
+  // A coarse cell with hazards among its stars keeps its stars and adds the hatch.
+  expect(readoutHtml({ ...read('star-rating', 4, 'valid', true), hazardNearby: true }, 'metric')).toMatch(/≈4<\/span><span class="readout-hazard" data-hatch=""><\/span>$/);
 });
 
 

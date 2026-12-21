@@ -27,9 +27,11 @@ export interface LegendModel {
   readonly cutoff: string;
   /** Set on up/down layers, which can hide sink: whether they do. */
   readonly ascentOnly?: boolean;
+  /** CSS background and word for cells the layer did not evaluate or hatched as a hazard, when it has them. */
+  readonly veil?: { readonly color: string; readonly label: string };
   /** Each label names its swatch's band (stars), so the last one sits at its band's start, not the scale's end. */
   readonly banded?: boolean;
-  /** Marks drawn over the bands: CSS background and word. */
+  /** Marks drawn over the bands (Cloud base tiers and hatch): CSS background and word. */
   readonly marks?: readonly { readonly color: string; readonly label: string; readonly term?: TermKey }[];
   /** Glossary entry behind the title, where the layer has none of its own. */
   readonly term?: TermKey;
@@ -116,16 +118,14 @@ const [, , [STAR_GUST_LIMIT_KMH]] = STAR_GUST_ANCHORS;
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
-  const { bandLabels, bandUnit, veilLabel, veil } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
+  const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
   const cutoff = layer === 'star-rating'
     ? `Gust limit ${displayedGustSpeed(STAR_GUST_LIMIT_KMH / KPH_PER_MPS, units)} ${windSpeedUnitLabel(units)}`
     : '';
   return {
     title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
-    ...hatch && veil ? { marks: [
-      { color: hatch, label: veilLabel ?? 'not evaluated' },
-      { color: `radial-gradient(${rgba(veil[theme])} 1.5px, transparent 1.6px) 0 0 / 6px 6px`, label: 'Hazard nearby' }] } : {}
+    ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
 
@@ -165,7 +165,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
     ...record?.cloudTiers ? { marks: CLOUD_MARKS } : {},
-    ...veil ? { marks: [{ color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' }] } : {}
+    ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
 }
 

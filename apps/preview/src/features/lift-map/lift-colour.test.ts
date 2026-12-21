@@ -87,31 +87,13 @@ it('ignores a gap the blend gives no weight, so a row of texel centres still ble
   expect(out.value).toBe(300);
 });
 
-it('dots mixed coverage and stripes the blocked cell over a faint wash', () => {
+it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint wash on a hazard cell', () => {
   const ramp = new Uint8Array(1024 * 4).fill(200), line: Rgba = [122, 31, 43, 170];
   const picture = { values: Uint16Array.of(80, 0), flags: Uint8Array.of(STATUS_VALID | (3 << 2), STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,
     rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: line, hazardShare: true };
   const at = (x: number, px: number, py: number) => { const out = new Uint8Array(4); colourTexel(picture, x, 0.5, ramp, out, 0, px, py); return [...out]; };
   expect(hatchLine(0, 0) && hatchLine(9, 7) && !hatchLine(3, 0) && !hatchLine(4, 2)).toBe(true);
-  expect(hatchLine(8, 0)).toBe(false);
-  // One stripe per 16 px. Mixed cells use dots, even on the opposite diagonal.
-  expect(at(0.5, 1, 2)[3]).toBeGreaterThan(200);
-  expect(at(1.5, 1, 2)[3]).toBe(Math.round(170 * HATCH_WASH));
-  const sample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
-  picture.flags[0] = STATUS_VALID | (1 << 2);
-  sampleTexel(picture, 0.5, 0.5, sample);
-  expect(sample.share).toBe(0.5);
-  for (const fifteenths of [0, 1, 3, 7]) {
-    picture.flags[0] = STATUS_VALID | (fifteenths << 2) | (2 << 6);
-    sampleTexel(picture, 0.5, 0.5, sample);
-    expect(sample.share).toBeCloseTo(2 * fifteenths / 15);
-  }
-  for (const fifteenths of [0, 1, 7]) {
-    picture.flags[0] = STATUS_VALID | (fifteenths << 2) | (3 << 6);
-    sampleTexel(picture, 0.5, 0.5, sample);
-    expect(sample.share).toBe(fifteenths ? 1 : 0);
-  }
-  // Coarse cells keep the band between dots up to the edge.
+  // Coarse cell: the band between lines, the line over it on one. Toward the hazard cell the band holds, not dimmed by it.
   expect(at(0.5, 3, 0)).toEqual([200, 200, 200, 200]);
   expect(at(0.9, 3, 0)).toEqual([200, 200, 200, 200]);
   const onLine = at(0.5, 0, 0);

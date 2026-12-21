@@ -1,3 +1,0 @@
-@layer features {
-  .star-marks span { position: absolute; left: -12px; top: -10px; pointer-events: none; outline: 1px solid currentColor; }
-}

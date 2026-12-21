@@ -287,12 +287,6 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       else if (channel === 'convergenceLines') saveMore({ convergenceLines: !cur.convergenceLinesVisible });
       else if (channel !== 'lift') saveOverlays();
     },
-    setStarMark(mark, enabled) {
-      const change = { [mark]: enabled };
-      writer.intent(change);
-      saveMore(change);
-      ops.writeUrl('replace');
-    },
     setRidgeHatches(ridgeHatches) {
       writer.intent({ ridgeHatches });
       saveMore({ ridgeHatches });

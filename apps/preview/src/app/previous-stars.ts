@@ -1,14 +1,15 @@
-import { comparableRuns, outlookShiftKit as kit, pointHourStars, previousRun, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { comparableRuns, outlookShiftKit as kit, pointHourStars, previousRun, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { StarPaint } from '../features/timeline/timeline-types';
 import { lruSet } from '../platform/lru';
 
 /** The previous run's stars at one place, beside the build they compare with (`StarPaint.previous`). */
 type PreviousStars = NonNullable<StarPaint['previous']>;
+type Stars = ReadonlyMap<string, PointHourStars>;
 
 interface PreviousStarsOptions {
   readonly api: Pick<ApiClient, 'run' | 'fieldSeries'>;
   /** the Clock's own star series by `buildId|lat|lon`: after Update the outgoing build's are there already. */
-  readonly series: ReadonlyMap<string, Pick<StarPaint, 'stars'>>;
+  readonly series: ReadonlyMap<string, Stars>;
   /** A read finished: paint again. */
   readonly changed: () => void;
   readonly now?: () => number;
@@ -66,7 +67,7 @@ export function createPreviousStars(options: PreviousStarsOptions): PreviousStar
       if (!comparableRuns(build, was)) continue;
       if (!readable(build, pick)) return null;
       const cached = options.series.get(keyOf(was, at));
-      if (cached) return { now: build, build: was, stars: cached.stars, kit };
+      if (cached) return { now: build, build: was, stars: cached, kit };
       // Only the frames past the map are compared: the previous run's frames over the same intervals.
       const frames = build.manifest.frames, tail = new Set(frames.slice(build.manifest.mapFrameCount ?? frames.length).map(span));
       const ids = was.manifest.frames.filter(frame => tail.has(span(frame))).map(frame => frame.id);
