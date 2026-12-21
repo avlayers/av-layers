@@ -94,8 +94,8 @@ domains to intercept floods before the Worker.
 
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
-`AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`
-and one `point` call. A failure triggers rollback when possible and leaves
+`AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`,
+`point` and `resolve`. A failure triggers rollback when possible and leaves
 the release green. A production failure opens an issue that closes after a
 successful MCP deploy. A first deploy may still be waiting for a certificate.
 

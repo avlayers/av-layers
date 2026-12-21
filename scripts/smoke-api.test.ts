@@ -620,10 +620,12 @@ describe('raster-free publication smoke checks', () => {
 });
 
 describe('MCP deployment', () => {
-  const fake = (point: object, deploymentId = 'rev') => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  const town = { content: [], structuredContent: { candidates: [{ name: 'Queenstown', kind: 'town' }] } };
+  const fake = (point: object, deploymentId = 'rev', lookup: object = town) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
-    const { method } = JSON.parse(String(init?.body)) as { method: string };
-    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'resolve' }] } : point;
+    const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { name: string } };
+    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'resolve' }] }
+      : params.name === 'resolve' ? lookup : point;
     return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
   });
   const check = (fetchImpl: typeof fetch) => verifyMcpDeployment({ origin: 'https://mcp.test', expectedDeploymentId: 'rev', fetchImpl, retries: 0 });
@@ -631,6 +633,12 @@ describe('MCP deployment', () => {
   it('passes a deploy that lists its tools and reads a forecast, or has spent its allowance', async () => {
     await check(fake({ content: [{ type: 'text', text: '{}' }] }));
     await check(fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }));
+  });
+
+  it('rejects a listed resolver that cannot read the catalogue or misses the town', async () => {
+    const probe = (lookup: object) => check(fake({ content: [] }, 'rev', lookup));
+    await expect(probe({ isError: true, content: [{ text: 'catalogue unavailable' }] })).rejects.toThrow('resolve failed');
+    await expect(probe({ content: [], structuredContent: { candidates: [] } })).rejects.toThrow('resolve missed Queenstown');
   });
 
   it('fails a stale deploy or a forecast read error', async () => {
