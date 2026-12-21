@@ -17,11 +17,7 @@ const keyOf = (site: GeoPoint): string => {
 export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
 const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
-/**
- * Where the build publishes the storm level, it stands in for CAPE, so five layers keep the batch at its size: the map's
- * bolt at the launch is a hazard, and the level is unknown where rain could make a bolt with no CAPE within reach.
- * Missing CAPE under the bolt's rain reads as the stars read it (`hazard-data-missing` only where its cap binds).
- */
+/** The reason carries missing hazard inputs, so the storm level can replace CAPE within the five-layer budget. */
 const STORM_LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'storm-level'] as const;
 const layersOf = (build: PinnedBuild) => build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
 const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
@@ -58,7 +54,7 @@ function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
 function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
   const hour = assessHour(frame, build);
   if (hour.status === 'hazard' || hour.hazards.length) return 'hazard';
-  if (hour.windChecks === 'unknown' || hour.missing.length || hour.factor === 'hazard-data-missing') return 'unknown';
+  if (hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length || hour.factor === 'hazard-data-missing') return 'unknown';
   if (!layersOf(build).every(layer => {
     const value = frame.layers[layer];
     return value?.status === 'valid' && Number.isFinite(value.value);
