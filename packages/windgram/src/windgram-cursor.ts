@@ -78,8 +78,8 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
       x, y: heightToY(view, heightM), top: view.top, bottom: view.bottom,
       left: panel ? panel.left : view.left, right: panel ? panel.left + panel.width : view.left + view.plotWidth,
       tolY: !useTol && tolM !== null ? heightToY(view, tolM) : null,
-      paintCallout: maxHeight => {
-        const size = boundCallout.paint({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem: view.unitSystem });
+      paintCallout: (maxHeight, maxWidth) => {
+        const size = boundCallout.paint({ maxWidth, aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem: view.unitSystem });
         const rows = airspaceRows(zonesAt(hourIndex), size.height, size.width, maxHeight - size.height);
         showRows?.(rows.markup);
         return { width: size.width, height: size.height + rows.height };

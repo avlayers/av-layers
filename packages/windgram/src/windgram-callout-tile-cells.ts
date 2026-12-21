@@ -21,7 +21,7 @@ import {
 import { cloudDepthText, outlookSpan, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { CLIMB_BANDS, classifyParagliderWind, compassPoint, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { CLIMB_BANDS, classifyParagliderWind, compassPoint, displayedGustSpeed, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 
 export const TILE_VARIO_MAX_PX = 18;
@@ -47,7 +47,6 @@ export interface TileElements {
   readonly rainBg: Element | null;
   readonly tempEl: Element | null;
   readonly dewpointEl: Element | null;
-  readonly rainIcon: Element | null;
   readonly hazardEl: Element | null;
 }
 
@@ -132,13 +131,16 @@ export function paintWindCell(
   const dir = reading.directionDeg, cardinal = dir === null ? '—' : reading.outlook ? compassPoint(dir, 8) : compass16(dir);
   // On an outlook hour a gust over the hover height's wind reads at least one step over the rounded wind, never
   // `20 mph · G20`; near the ground one at or under that wind is left out.
-  const over = reading.outlook && gustKt !== null && (reading.speedKt === null || gustKt > reading.speedKt);
-  const gustRounded = gustKt !== null ? Math.max(roundWind(knotsToMps(gustKt)), over && hasNearSurfaceGust ? roundWind(speedMps) + step : 0) : 0;
-  const gustTag = hasNearSurfaceGust && (over || !reading.outlook)
-    ? ` · G${gustRounded}`
-    : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
-      ? ` · Gnd G${gustRounded}`
-      : '';
+  const showGust = nearSurface
+    ? !reading.outlook || reading.speedKt === null || (gustKt !== null && gustKt > reading.speedKt)
+    : gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt;
+  let gustTag = '';
+  if (hasSurfaceGustExcess && showGust && gustKt !== null) {
+    const gust = reading.outlook
+      ? Math.max(roundWind(knotsToMps(gustKt)), nearSurface ? roundWind(speedMps) + step : 0)
+      : displayedGustSpeed(knotsToMps(gustKt), unitSystem);
+    if (gust !== null) gustTag = nearSurface ? ` · G${gust}` : ` · Gnd G${gust}`;
+  }
   const missing = pgWind === 'missing', calm = pgWind === 'calm';
   let effectiveAlert = pgWind;
   if (hasNearSurfaceGust && gustKt !== null && !missing && pgWind !== 'pennant' && pgWind !== 'danger') {
@@ -162,7 +164,7 @@ export function paintWindCell(
   setAttr(windCalm, 'visibility', arrow || missing ? 'hidden' : 'visible');
   const speed = calm && reading.outlook ? `<${step}` : roundWind(speedMps);
   setText(windSpeed, missing ? '—' : `${speed} ${unitLabel('wind', unitSystem)}`);
-  setAttr(windSpeed, 'class', `wg-tile-val is-${missing ? 'muted' : calm ? 'ok' : pgWind}`);
+  setAttr(windSpeed, 'class', missing ? 'wg-tile-val is-muted' : 'wg-tile-val');
   setText(windDir, missing ? gustTag.slice(3) || '—' : cardinal + gustTag);
   setAttr(windDir, 'class', `wg-tile-sub${borderMod}`);
   return { effectiveAlert, nearSurface };
@@ -223,7 +225,7 @@ export function paintClimbCell(
     climbCaption = inInversion ? 'Inversion lid' : reading.estimatedClimbMps! >= 0.05 ? 'Weak lift' : 'Above lift';
   }
   displayClimbMps = round(displayClimbMps);
-  // Value and vario bar take the dome's climb band colour.
+  // Keep the dome's band colour on the bar and the number in the tile's ink.
   const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
   const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
   const barFrac = displayClimbMps !== null && displayClimbMps > 0 ? clamp(displayClimbMps / 5.0, 0.08, 1) : 0;
@@ -232,7 +234,6 @@ export function paintClimbCell(
   setAttr(climbFill, 'height', String(barH));
   setAttr(climbFill, 'class', waveMode === 'up' ? 'wg-tile-vario-fill is-wave' : 'wg-tile-vario-fill');
   setAttr(climbFill, 'style', climbStyle);
-  setAttr(climbVal, 'style', climbStyle);
   if (displayClimbMps === null) {
     setText(climbVal, '—');
     setAttr(climbVal, 'class', 'wg-tile-val is-muted');

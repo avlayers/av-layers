@@ -210,6 +210,17 @@ describe('Meteogram', () => {
     expect(drawn.querySelector('.wg-mg-barb .wg-barb')).not.toBeNull();
   });
 
+  it.each([
+    ['metric', 96.2 / 3.6, 97], ['metric', 25, 90], ['imperial', 9, 21], ['imperial', null, null]
+  ] as const)('uses the card gust in both %s readouts at %s m/s', (system, windGustMps, expected) => {
+    const drawn = draw(forecast(() => ({ windSpeedMps: 5, windDirectionDeg: 90, windGustMps })), { system });
+    const wind = parse(drawn.cursor(at(13))).querySelector('.wg-mg-val-wind')!.textContent;
+    expect(wind).toBe(`E ${system === 'metric' ? 18 : 11}${expected === null ? '' : ` G${expected}`}`);
+    const said = drawn.readout(at(13));
+    if (expected === null) expect(said).not.toContain('gusts');
+    else expect(said).toContain(`gusts ${expected} ${system === 'metric' ? 'km/h' : 'mph'}`);
+  });
+
   it('never draws or reads a gust below the mean wind', () => {
     const drawn = draw(forecast(() => ({ windSpeedMps: 10, windGustMps: 4, windDirectionDeg: 90 })));
     const d = (cls: string) => svg(drawn).querySelector(cls)!.getAttribute('d');
@@ -709,8 +720,8 @@ describe('Meteogram', () => {
     const drawn = draw(forecast(() => ({ temperatureC: 21, dewPointC: 9, precipitationMmHr: 0.4, cloudCoverTotalPercent: 60, windSpeedMps: 5, windGustMps: 9, windDirectionDeg: 315 })));
     const layer = parse(drawn.cursor(at(13)));
     expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 13:00$/);
-    expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 13:00, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G33']);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 13:00, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 33 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {

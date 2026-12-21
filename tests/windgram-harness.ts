@@ -88,7 +88,7 @@ export function stitchedView(site: SiteForecast, over: Partial<StitchedWindgramO
   return buildStitchedWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, ...over });
 }
 
-interface PaintOptions { tol?: boolean; unit?: UnitSystem; compactTime?: string }
+interface PaintOptions { tol?: boolean; unit?: UnitSystem; compactTime?: string; maxWidth?: number }
 
 /** The real tile-2x2 callout markup, bound for painting; `el('tile-hazard')` is its `[data-tile-hazard]` node. Needs a DOM environment. */
 export function tile() {
@@ -100,8 +100,8 @@ export function tile() {
     if (!node) throw new Error(`The tile has no [data-${name}] node`);
     return node;
   };
-  const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', compactTime = '' }: PaintOptions = {}) =>
-    bound.paint({ aglText, mslText, useTol: tol, telemetry: { compactTime }, reading, unitSystem: unit });
+  const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', compactTime = '', maxWidth }: PaintOptions = {}) =>
+    bound.paint({ maxWidth, aglText, mslText, useTol: tol, telemetry: { compactTime }, reading, unitSystem: unit });
   const text = (name: string) => el(name).textContent;
   return { el, paint, text, texts: (...names: string[]) => names.map(text), cls: (name: string) => el(name).getAttribute('class') };
 }

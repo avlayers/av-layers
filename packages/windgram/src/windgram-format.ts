@@ -3,7 +3,7 @@
 export type { UnitSystem } from '@av/client';
 import { formatNumber, type UnitSystem } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
-import { compassPoint, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
 const METRES_PER_FOOT = 0.3048;
@@ -106,6 +106,16 @@ export function formatQuantity(value: number | null | undefined, kind: QuantityK
   if (converted === null) return '—';
   const precision = digits ?? quantityDefinitions[kind][system][3];
   return `${formatNumber(converted, precision)} ${unitLabel(kind, system)}`;
+}
+
+/** A 10 m gust reads at least the mean wind, like the point card. */
+export function surfaceGustMps(gust: number | null, wind: number | null): number | null {
+  return gust === null ? null : Math.max(gust, wind ?? 0);
+}
+
+export function formatGust(gustMps: number | null, system: UnitSystem): string {
+  const gust = gustMps === null ? null : displayedGustSpeed(gustMps, system);
+  return gust === null ? '—' : `${formatNumber(gust)} ${unitLabel('wind', system)}`;
 }
 
 /** Noun for a surface gust reading from the document's declaration; defaults to "gust". */

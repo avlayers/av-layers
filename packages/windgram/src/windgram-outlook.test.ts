@@ -140,7 +140,7 @@ describe('Windgram on outlook days', () => {
     expect([150, 151].map(heightAglM => { t.paint({ ...strong, heightAglM }, '', ''); return t.text('tile-wind-dir'); })).toEqual(['E · G40', 'E · Gnd G40']);
     // Map hours keep their exact figures.
     t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 15.3, surfaceWindSpeedMps: 15.3 / 1.943844, gustKt: 19.4, directionDeg: 200, outlook: false }, '', '', { unit: 'imperial' });
-    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['18 mph', 'SSW · G22']);
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['18 mph', 'SSW · G23']);
     t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-climb-val')).toBe('+300 ft/min');
   });

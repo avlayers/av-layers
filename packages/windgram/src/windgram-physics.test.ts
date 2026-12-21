@@ -206,9 +206,35 @@ describe('Windgram physics', () => {
     const dry = { waveVelocityMps: 0, cloud: null, capeJkg: 0, overdeveloped: false };
     wave({ ...dry, lapseCPer1000Ft: 1.2, relativeHumidityPercent: 42, windShear: null }, 'imperial', '1,200 ft AGL', '6,100 ft MSL');
     expect(t.texts('tile-climb-sub', 'tile-hazard')).toEqual(['Inversion lid', 'Inversion']);
-    wave({ ...dry, lapseCPer1000Ft: -1.5, relativeHumidityPercent: 45, windShear: { lowerM: 1800, upperM: 2400, vectorChangeMps: 4.5, perKmMps: 7.5 } },
-      'imperial', '2,000 ft AGL', '6,900 ft MSL');
+    const shear = { ...dry, lapseCPer1000Ft: -1.5, relativeHumidityPercent: 45, windShear: { lowerM: 1800, upperM: 2400, vectorChangeMps: 4.5, perKmMps: 7.5 } };
+    wave(shear, 'metric', '610 m AGL', '2,100 m MSL');
+    expect(t.text('tile-hazard')).toBe('Shear 7.5 m/s per km');
+    wave(shear, 'imperial', '2,000 ft AGL', '6,900 ft MSL');
     expect(t.text('tile-hazard')).toBe('Shear 5.1 mph/kft');
+    const wet = { ...shear, precipitationMmHr: 1.1, precipWindowH: 1 };
+    wave(wet, 'metric');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h · Shear 7.5 m/s per km');
+    wave(wet, 'imperial');
+    expect(t.text('tile-hazard')).toBe('0.04 in/h · Shear 5.1 mph/kft');
+    wave({ ...wet, precipWindowH: 3, outlook: true }, 'metric');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h outlook) · Shear');
+    const narrow = { ...waveReading, ...wet };
+    t.paint(narrow, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h · Shear');
+    const outlook = { ...narrow, precipWindowH: 3, outlook: true };
+    t.paint(outlook, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · Shear');
+    t.paint({ ...outlook, capeJkg: 3500 }, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · CAPE+Shr');
+    expect(t.cls('tile-hazard')).toContain('is-danger');
+    expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('hidden');
+    t.paint({ ...outlook, capeJkg: 3500 }, '', '');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · CAPE 3,500 · Shr');
+    t.paint({ ...outlook, ...slw, precipitationMmHr: 1.1 }, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · Icing');
+    expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('visible');
+    t.paint({ ...outlook, windShear: null }, '', '', { maxWidth: 235, unit: 'imperial' });
+    expect(t.text('tile-hazard')).toBe('0.04 in/h · 0.13 in/3h');
   });
 
   it('preserves native-column convective depth on high-ridge fallback hours and distinguishes unpublished model omega', async () => {

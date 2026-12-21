@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { dewpointFromGfsV16RhC, dewpointFromTempAndRhC } from '@av/thermodynamics';
-import { classifyParagliderWind } from '@av/contracts/units';
+import { classifyParagliderWind, CLIMB_BANDS } from '@av/contracts/units';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
@@ -9,6 +10,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { analyzeHourCloudLayers, buildSkyCoverSpans, skyCoverageCode } from './windgram-clouds.ts';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
 import { mpsToKnots } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
@@ -42,7 +44,6 @@ describe('Windgram callout', () => {
     expect(t.texts('cursor-badge', 'tile-wind-speed', 'tile-wind-dir', 'tile-sky-code', 'tile-cloud-text', 'tile-dewpoint', 'tile-hazard'))
       .toEqual(['▲ TOL', '16 km/h', 'W · Gnd G41', 'SCT 35%', 'Clear · RH 50%', 'Td 2°', 'Dry']);
     expect(t.el('tile-wind-arrow').getAttribute('transform')).toBe('translate(16.5 33) rotate(90)');
-    expect(t.cls('tile-wind-speed')).toContain('is-ok');
     // Aloft the dial is the wind alone: the ground gust does not colour its ring.
     expect([t.el('tile-dial').getAttribute('style'), t.el('tile-gust-ring').getAttribute('style')]).toEqual(['fill:#78ff78', 'fill:#78ff78']);
     expect(Number(t.el('tile-climb-fill').getAttribute('height'))).toBeGreaterThan(0);
@@ -65,12 +66,37 @@ describe('Windgram callout', () => {
       relativeHumidityPercent: 96, cloudHumidityPercent: 96, cloud: 'humidity', cloudCoverTotalPercent: 85, precipitationMmHr: 0.8,
     }, '900 m AGL', '2,400 m MSL');
     expect(t.texts('cursor-badge', 'tile-wind-dir', 'tile-sky-code', 'tile-cloud-text', 'tile-temp', 'tile-dewpoint', 'tile-hazard'))
-      .toEqual(['ALT', 'WNW · Gnd G44', 'OVC', '☁ In cloud · RH 96%', '❄ -2°C', 'Td -2°', '0.8 mm/h · ❄ Icing risk']);
+      .toEqual(['ALT', 'WNW · Gnd G45', 'OVC', '☁ In cloud · RH 96%', '❄ -2°C', 'Td -2°', '0.8 mm/h · ❄ Icing risk']);
     for (const name of ['cursor-back', 'tile-wind-bg']) expect(t.cls(name)).toContain('is-caution');
     expect(t.text('tile-wind-dir')).not.toMatch(/Caution|Strong/i);
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     expect(t.cls('tile-temp')).toContain('is-freeze');
     expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('visible');
+  });
+
+  it('keeps the dark inspector palette on Paper across wind and climb bands', () => {
+    const fix = fixture([15], 1), view = fix.view(merged(fix)), reading = readWindgram(view, 0, 1800);
+    // happy-dom applies SVG fills after removing the unsupported layer wrapper.
+    const sheet = (name: string) => readFileSync(`${import.meta.dirname}/styles/windgram-${name}.css`, 'utf8')
+      .replace('@layer features {', '').trimEnd().slice(0, -1);
+    const host = document.createElement('div');
+    host.innerHTML = `<style>${sheet('chart')}${sheet('callout-tile')}</style>${renderWindgramSvg(view)}`;
+    document.body.append(host);
+    try {
+      const t = tile2x2Renderer.bind(host);
+      const ink = (name: string) => getComputedStyle(host.querySelector(`[data-${name}]`)!).getPropertyValue('fill');
+      for (const [i, band] of CLIMB_BANDS.entries()) {
+        t.paint({ reading: { ...reading, estimatedClimbMps: band.minMps + 0.1, speedKt: [1, 5, 13, 20, 30, 50][i]!, gustKt: null,
+          precipitationMmHr: 1, temperatureF: 28, relativeHumidityPercent: 96 },
+          unitSystem: 'metric', aglText: '', mslText: '', telemetry: { compactTime: '' }, useTol: false });
+        expect(ink('tile-climb-fill')).toBe(band.color);
+        expect(ink('tile-climb-val')).toBe('#f1f5f9');
+        expect(ink('tile-wind-speed')).toBe('#f1f5f9');
+        expect(ink('tile-hazard')).toBe('#fca5a5');
+      }
+    } finally {
+      host.remove();
+    }
   });
 
   it.each([null, 5, 90])('separates a humid layer from low cover of %s', low => {

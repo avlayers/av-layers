@@ -15,6 +15,7 @@ import { svgNumber as fmt, type UnitSystem } from './windgram-format.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
 interface TilePaint {
+  readonly maxWidth?: number;
   readonly aglText: string;
   readonly mslText: string;
   readonly useTol: boolean;
@@ -25,6 +26,8 @@ interface TilePaint {
 }
 
 const TILE_WIDTH = 204;
+const MAX_WIDTH = 288;
+const HAZARD_CHAR_PX = 5.1;
 const TILE_HEIGHT = 74;
 const TILE_DIVIDER_X = 103;
 
@@ -104,11 +107,11 @@ export const tile2x2Renderer = {
     const divMid = q<SVGLineElement>('[data-tile-div-mid]');
     const el: TileElements = {
       back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir, climbFill, climbVal, climbSub,
-      cloudBg, oktas, skyCodeEl, cloudText, rainBg, tempEl, dewpointEl, rainIcon, hazardEl,
+      cloudBg, oktas, skyCodeEl, cloudText, rainBg, tempEl, dewpointEl, hazardEl,
     };
 
     return {
-      paint({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem }: TilePaint): { width: number; height: number } {
+      paint({ maxWidth = MAX_WIDTH, aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem }: TilePaint): { width: number; height: number } {
         setText(agl, aglText);
         setText(msl, mslText);
         // Header badge ('▲ TOL' vs 'ALT') + hovered hour timestamp
@@ -123,15 +126,20 @@ export const tile2x2Renderer = {
         const wind = paintWindCell(el, reading, unitSystem);
         const climb = paintClimbCell(el, reading, conditions, useTol, unitSystem);
         const sky = paintSkyCell(el, reading, conditions, useTol, unitSystem);
-        paintWeatherCell(el, reading, conditions, useTol, unitSystem, { ...sky, ...wind, ...climb });
-        const { hasRain } = conditions;
+        const limit = Math.min(maxWidth, MAX_WIDTH);
+        const rainX = 118.5, hazardChars = (limit - rainX) / HAZARD_CHAR_PX;
+        paintWeatherCell(el, reading, conditions, useTol, unitSystem, { ...sky, ...wind, ...climb, hazardChars });
 
         const neededHeaderWidth = compactTime
           ? aglX + aglText.length * 6.4 + mslText.length * 5.4 + 18
           : aglText.length * 6.0 + mslText.length * 5.2 + 52;
         const hazardLen = (hazardEl?.textContent ?? '').length;
-        const neededHazardWidth = hasRain ? 118.5 + hazardLen * 5.1 + 8 : 110 + hazardLen * 5.1 + 8;
-        const dynamicWidth = Math.max(TILE_WIDTH, Math.min(288, Math.ceil(Math.max(neededHeaderWidth, neededHazardWidth))));
+        const drop = conditions.hasRain && hazardLen <= hazardChars;
+        const hazardX = drop ? rainX : 109;
+        setAttr(rainIcon, 'visibility', drop ? 'visible' : 'hidden');
+        setAttr(hazardEl, 'x', String(hazardX));
+        const neededHazardWidth = hazardX + hazardLen * HAZARD_CHAR_PX + 8;
+        const dynamicWidth = Math.max(TILE_WIDTH, Math.min(limit, Math.ceil(Math.max(neededHeaderWidth, neededHazardWidth))));
         setAttr(msl, 'x', String(fmt(dynamicWidth - 5.5)));
         setAttr(dewpointEl, 'x', String(fmt(dynamicWidth - 6)));
         setAttr(divTop, 'x2', String(dynamicWidth));

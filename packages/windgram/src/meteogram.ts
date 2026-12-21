@@ -5,14 +5,14 @@
 import { assessHour, formatNumber, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
-import { KNOTS_PER_MPS } from '@av/contracts/units';
+import { displayedGustSpeed, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
-import { compass16, convertQuantity, precipIntervalDetail, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { compass16, convertQuantity, formatGust, precipIntervalDetail, roundedElevationLabel, surfaceGustMps, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
@@ -411,8 +411,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
-  // A gust is never below the mean wind.
-  const gustOf = (hour: PublishedForecastHour) => hour.surface.windGustMps === null ? null : wind(Math.max(hour.surface.windGustMps, hour.surface.windSpeedMps ?? 0));
+  const gustOf = ({ surface }: PublishedForecastHour) => surfaceGustMps(surface.windGustMps, surface.windSpeedMps);
   const wMax = Math.max(system === 'imperial' ? 15 : 20, ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
   const wStep = [5, 10, 20, 40].find(s => (windH - 4) / Math.ceil(wMax / s) >= 14) ?? 40, wTop = Math.ceil(wMax / wStep) * wStep;
   const wy = (v: number) => windY[1] - 2 - v / wTop * (windH - 6);
@@ -421,7 +420,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (wy(v) > windY[0] + 12) parts.push(label(L - 3, wy(v) + 3, formatNumber(v), 'end'));
   }
   parts.push(label(L - 3, windY[0] + 8, unitLabel('wind', system), 'end', 'wg-mg-unit'));
-  parts.push(`<path class="wg-mg-gust-line" clip-path="url(#${clip})" d="${path(series(h => gustOf(h.hour), wy))}"/>`);
+  parts.push(`<path class="wg-mg-gust-line" clip-path="url(#${clip})" d="${path(series(h => wind(gustOf(h.hour)), wy))}"/>`);
   parts.push(`<path class="wg-mg-wind" clip-path="url(#${clip})" d="${path(series(h => wind(h.hour.surface.windSpeedMps), wy))}"/>`);
   for (const h of barbHours) {
     const s = h.hour.surface;
@@ -461,7 +460,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (!c.hour) return out.join('');
     const s = c.hour.surface, tags: { y: number; text: string; className: string }[] = [];
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
-    const t = temp(s.temperatureC), w = wind(s.windSpeedMps), g = gustOf(c.hour);
+    const t = temp(s.temperatureC), w = wind(s.windSpeedMps);
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
     if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
@@ -473,7 +472,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
-      tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' });
+      const gust = gustOf(c.hour), g = gust === null ? null : displayedGustSpeed(gust, system);
+      tags.push({ y: wy(wind(gust) ?? w) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(g)}`}`, className: 'wg-mg-val-wind' });
     }
     // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, then up
     // a row at a time inside the chart, else drops.
@@ -515,7 +515,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (slp !== null) said.push(`QNH ${pressureText(slp, system)} ${unitLabel('pressure', system)}`);
     if (s.windSpeedMps !== null) {
       said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
-      if (s.windGustMps !== null) said.push(`gusts ${speed(Math.max(s.windGustMps, s.windSpeedMps))}`);
+      if (s.windGustMps !== null) said.push(`gusts ${formatGust(gustOf(c.hour), system)}`);
     }
     if (c.storm) said.push('thunderstorm');
     return said.join(', ');
