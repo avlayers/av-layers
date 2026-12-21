@@ -43,3 +43,6 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
 For local runs, copy `tiles/` to `apps/preview/public/airspace/<tag>/` and set
 `VITE_AIRSPACE=<tag>`. See
 [operations](../../../../../docs/operations.md#airspace-data) for publishing.
+
+[Delivery study](../../../../../docs/research/airspace-delivery.md) compares
+Pages files with an archive behind the same tile URLs.
