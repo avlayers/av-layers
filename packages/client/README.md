@@ -41,7 +41,8 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 
 - **Hour assessment** ([client-assessment.ts](src/client-assessment.ts)):
   `assessHour(frame, build)` normalizes one sampled hour into status, stars,
-  limiting factor, hazards (storm first), advisories, and missing checks.
+  limiting factor, hazards (storm first), cautions, advisories, and missing
+  checks.
 - **Lift map mosaics** ([client-lift-map.ts](src/client-lift-map.ts)):
   `LiftMapSource` loads fine or `lift-{stride}` chunks through the shared cache,
   scheduler, and preparation budget. Call

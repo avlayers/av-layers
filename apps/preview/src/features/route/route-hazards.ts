@@ -514,9 +514,8 @@ export function flightHazards(
     if (hazard === value.hazard && !value.otherHazards) return value;
     const { otherHazards: _, ...rest } = value;
     const removeRain = support === 'snapshot' && traversal.precipTrailing && (value.hazard === 'rain' || value.hazard === 'showers');
-    const removeGust = support === 'snapshot' && traversal.gustTrailing && value.hazard === 'gusts';
     const advisories = removeRain ? value.advisories.filter(a => a !== 'wet') : value.advisories;
-    const clearCap = (removeRain && value.weatherCap === 'rain') || (removeGust && value.weatherCap === 'gusts');
+    const clearCap = support === 'snapshot' && ((traversal.precipTrailing && value.weatherCap === 'rain') || (traversal.gustTrailing && value.weatherCap === 'gusts'));
     return { ...rest, hazard, advisories, ...(clearCap ? { weatherCap: null } : {}) };
   });
   const hazardSpans = collectHazardSpans(traversal, crossed);

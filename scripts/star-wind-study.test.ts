@@ -22,56 +22,68 @@ function setup(hour = 12) {
   return { run, frame, wind, gust, noLift, reference };
 }
 
-it('keeps the 49.1 km/h no-lift case at zero and leaves hazardous weather, gaps and night blocked', () => {
+it('keeps the 49.1 km/h case unblocked in v19 (blocked under v18 limits) and leaves >= 50 km/h gusts, rain, gaps and night blocked', () => {
   const { run, gust, wind, noLift, frame } = setup();
   gust.values[4] = 49.1 / 3.6;
-  expect(run().gust50).toMatchObject({ lost: 1, maxStars: 0.5, cautions: 1 });
+  expect(run().v19.blocked).toEqual({});
+  expect(run().v18Limits).toMatchObject({ blocked: { gusts: 1 }, gained: 1 });
   noLift();
-  expect(run().gust50).toMatchObject({ lost: 1, maxStars: 0, noLift: 1 });
+  expect(run().v19.blocked).toEqual({});
+  expect(run().v18Limits).toMatchObject({ blocked: { gusts: 1 }, gained: 1 });
+  gust.values[4] = 52 / 3.6;
+  expect(run().v19.blocked).toEqual({ gusts: 1 });
+  expect(run().gust55).toMatchObject({ lost: 1, maxStars: 0, noLift: 1 });
   frame.precipitationMmPerHour![4] = 1;
-  expect(run().BC.blocked).toEqual({ rain: 1 });
+  expect(run().C.blocked).toEqual({ rain: 1 });
   frame.precipitationMmPerHour![4] = 0;
   wind[0].missing[4] = 1;
-  expect(run().BC.blocked).toEqual({ gusts: 1 });
+  expect(run().C.blocked).toEqual({ gusts: 1 });
   const night = setup(3);
-  night.gust.values[4] = 49.1 / 3.6;
-  expect(night.run().BC.blocked).toEqual({ gusts: 1 });
+  night.gust.values[4] = 52 / 3.6;
+  expect(night.run().C.blocked).toEqual({ gusts: 1 });
 });
 
 it('replays the native neighbourhood, keeping a no-lift column at zero and preserving the exposed ridge', () => {
-  const { run, wind, noLift, reference } = setup();
+  const { run, frame, wind, noLift, reference } = setup();
+  const baseTemp2mK = frame.temp2mK[4]!;
   wind[1].values.fill(16);
   wind[2].values.fill(16);
   noLift();
-  const flat = run();
-  expect(flat.v18.blocked).toEqual({ 'wind-aloft': 1 });
-  expect(flat.neighbours).toMatchObject({ lost: 1, noLift: 1 });
+  // v19 does not propagate wind-aloft from neighbours into calm no-lift columns.
+  expect(run().v19.blocked).toEqual({});
   reference.ridgeM[4] = 550;
-  const hill = run();
-  expect(hill.near.blocked).toEqual({ 'wind-aloft': 1 });
-  expect(hill.B).toMatchObject({ lost: 1, noLift: 1 });
+  expect(run().v19.blocked).toEqual({});
+  // An exposed ridge without a capping inversion reaching into the 16 m/s layer stays blocked.
+  frame.temp2mK[4] = baseTemp2mK;
   reference.ridgeM[4] = 1100;
-  expect(run().B.blocked).toEqual({ 'wind-aloft': 1 });
+  expect(run().v19.blocked).toEqual({ 'wind-aloft': 1 });
 });
 
-it('separates both low-wind tests from the paired trigger and keeps simultaneous causes', () => {
+it('separates low-wind, 10 m surface gale and paired-column triggers and keeps simultaneous causes', () => {
   const { run, gust, wind, reference, frame } = setup();
+  frame.hgtM[0]![4] = 400;
   reference.ridgeM[4] = 500;
-  frame.auxSurface!.u10mMps!.values[4] = 10.4;
+  frame.auxSurface!.u10mMps!.values[4] = 8;
+  wind[0].values[4] = 52 / 3.6;
   const mountain = run();
-  expect(mountain.v18.blocked).toEqual({ 'wind-low': 1 });
+  expect(mountain.v19.blocked).toEqual({ 'wind-low': 1 });
   expect(mountain.low55).toMatchObject({ lost: 1, maxStars: 0.5 });
+  // 10 m surface gale (>= 38 km/h) blocks even when low55 raises the band threshold.
+  frame.auxSurface!.u10mMps!.values[4] = 10.6;
+  wind[0].values[4] = 10.6;
+  expect(run().low55.blocked).toEqual({ 'wind-low': 1 });
+  // Paired 45/45 km/h column gale blocks in v19 and clears in noPair unless gust >= 50 km/h also blocks.
   reference.ridgeM[4] = 100;
-  frame.auxSurface!.u10mMps!.values[4] = 13;
-  expect(run().low55).toMatchObject({ lost: 1, maxStars: 0.5 });
-  frame.auxSurface!.u10mMps!.values[4] = 10.4;
-  wind[0].values[4] = 11;
+  frame.auxSurface!.u10mMps!.values[4] = 8;
+  wind[0].values[4] = 46 / 3.6;
+  wind[1].values[4] = 46 / 3.6;
+  expect(run().v19.blocked).toEqual({ 'wind-aloft': 1 });
   expect(run().noPair).toMatchObject({ lost: 1, maxStars: 0.5 });
   gust.values[4] = 14;
   expect(run().noPair.blocked).toEqual({ gusts: 1 });
 });
 
-it('needs both the 565 m near limit and the crest exclusion at 44.75° S, 169.75° E on 22 Dec 2026 00 UTC', () => {
+it('bounds near-terrain wind and excludes the 1000 m crest at 44.75° S, 169.75° E on 22 Dec 2026 00 UTC', () => {
   // WRF-NZ f012, published vectors bracketing 500 m, TOL, ridge + 500 m and 1,000 m.
   const levels = [
     [1880, 7.07, 3.25], [1973, 7.83, 4.57], [2073, 8.69, 6.06],
@@ -79,13 +91,9 @@ it('needs both the 565 m near limit and the crest exclusion at 44.75° S, 169.75
   ].map(([heightM, uMps, vMps]) => ({ heightM: heightM!, uMps: uMps!, vMps: vMps!, temperatureC: NaN }));
   const native = { terrainM: 1391, surfaceTemperatureC: NaN, wind10mU: 3.666, wind10mV: -1.015, levels };
   const diagnostic = { ...deriveNativeColumnDiagnostics(native), thermalTopM: 1955.7466, thermalVelocityMps: 1.57382, effectiveCloudLimitM: 2562.85 };
-  const read = (limit?: number) => starInput({}, 0, native, levels.length, diagnostic, { ridgeM: 1611, reliefM: 871 }, true, limit);
-  const run = (name: 'v18' | 'near' | 'crest' | 'B') => trialWind(name, model, true, read);
-  const v18 = run('v18'), bounded = run('B');
-  expect(v18.candidate.nearWindMps! * 3.6).toBeCloseTo(40.17);
-  expect(v18.candidate.crestWindMps! * 3.6).toBeCloseTo(54.01);
-  expect(bounded.candidate.nearWindMps! * 3.6).toBeCloseTo(31.76);
-  expect(bounded.candidate.lowWindMps).toBe(v18.candidate.lowWindMps);
-  for (const trial of [v18, run('near'), run('crest')]) expect(trial.column.checks & STAR_CHECK_WIND_ALOFT).toBeTruthy();
-  expect(bounded.column.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
+  const read = () => starInput({}, 0, native, levels.length, diagnostic, { ridgeM: 1611, reliefM: 871 }, true);
+  const v19 = trialWind('v19', model, true, read);
+  expect(v19.candidate.nearWindMps! * 3.6).toBeCloseTo(31.76);
+  expect(v19.candidate.crestWindMps).toBe(0);
+  expect(v19.column.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
 });

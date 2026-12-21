@@ -13,22 +13,18 @@ const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'g
 
 /** A single texture below roads and labels. Only the path and its marker change on inspection. */
 export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint, done: boolean) => void, reveal: () => void, interrupt: () => void) {
-  const launch = document.createElement('div'), tip = document.createElement('div');
-  launch.className = 'glide-origin';
-  tip.className = 'glide-tip';
+  const el = (cls: string, tag = 'div') => { const d = document.createElement(tag); d.className = cls; return d; };
+  const launch = el('glide-origin'), tip = el('glide-tip'), direction = el('glide-heading', 'span'), cursor = el('glide-probe');
   render(<Glyph id="launch" width={26} height={26} />, launch);
-  const direction = document.createElement('span');
-  direction.className = 'glide-heading';
   direction.hidden = true;
   launch.append(direction);
   let firstStep: number[] | undefined;
   let contourTimer: ReturnType<typeof setTimeout> | undefined;
   let contourMask: Uint8Array | null = null;
-  const cursor = document.createElement('div');
-  cursor.className = 'glide-probe';
   let origin: GeoPoint | null = null, arrival: GeoPoint | null = null, probe: GeoPoint | null = null;
   let drag: { element: HTMLElement; id: number; x: number; y: number; dx: number; dy: number; moved: boolean } | undefined;
 
+  const project = (lon: number, lat: number) => map.project([lonNear(lon, map.getCenter().lng), lat]);
   function place(element: HTMLElement, at: GeoPoint | null) {
     if (!at) {
       if (drag?.element === element) drag = undefined;
@@ -36,7 +32,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       return;
     }
     if (!element.isConnected) map.getContainer().append(element);
-    const p = map.project([lonNear(at.lon, map.getCenter().lng), at.lat]);
+    const p = project(at.lon, at.lat);
     element.style.transform = `translate3d(${p.x}px,${p.y}px,0) translate(-50%,${element === launch ? '-50%' : '-100%'})`;
     return p;
   }
@@ -48,7 +44,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       const at = element === launch ? origin : arrival;
       if (drag || !at || event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
-      const p = map.project([lonNear(at.lon, map.getCenter().lng), at.lat]);
+      const p = project(at.lon, at.lat);
       element.setPointerCapture(event.pointerId);
       drag = { element, id: event.pointerId, x: event.clientX, y: event.clientY, dx: p.x - event.clientX, dy: p.y - event.clientY, moved: false };
     };
@@ -88,16 +84,15 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     const a = place(launch, origin), b = place(tip, arrival);
     if (!a || !b) return;
     if (firstStep) {
-      const next = map.project([lonNear(firstStep[0]!, map.getCenter().lng), firstStep[1]!]);
+      const next = project(firstStep[0]!, firstStep[1]!);
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
     }
     const near = Math.abs(a.x - b.x) < 88 && Math.abs(a.y - b.y) < 64;
     tip.toggleAttribute('data-below', near && a.y <= b.y);
     launch.toggleAttribute('data-below', near && a.y > b.y);
   }
-  const clearPath = () => {
-    if (map.getLayer(line)) map.setLayoutProperty(line, 'visibility', 'none');
-    if (map.getLayer(casing)) map.setLayoutProperty(casing, 'visibility', 'none');
+  const showPath = (on: boolean) => {
+    for (const id of [line, casing]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   };
 
   return {
@@ -133,12 +128,12 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     draw(terrain: GlideTerrain, area: ReturnType<typeof footprint>, preview: boolean) {
       const { corners, size } = terrain;
       if (!map.getSource(fill)) {
+        const before = rainCuffBeforeId(map);
         map.addSource(fill, { type: 'image', coordinates: corners });
         map.addLayer({ id: fill, type: 'raster', source: fill, paint: { 'raster-fade-duration': 0, 'raster-opacity': 1,
-          'raster-opacity-transition': { duration: 0, delay: 0 } } }, rainCuffBeforeId(map));
-        map.addSource(edge, { type: 'geojson', data: { type: 'MultiLineString', coordinates: [] } });
-        map.addLayer({ id: edge, type: 'line', source: edge, paint: { 'line-color': '#16324f', 'line-width': 1.6, 'line-opacity': 0.8 } }, rainCuffBeforeId(map));
-        map.addSource(line, { type: 'geojson', data: { type: 'MultiLineString', coordinates: [] } });
+          'raster-opacity-transition': { duration: 0, delay: 0 } } }, before);
+        for (const s of [edge, line]) map.addSource(s, { type: 'geojson', data: { type: 'MultiLineString', coordinates: [] } });
+        map.addLayer({ id: edge, type: 'line', source: edge, paint: { 'line-color': '#16324f', 'line-width': 1.6, 'line-opacity': 0.8 } }, before);
         for (const id of [casing, line]) {
           map.addLayer({ id, type: 'line', source: line, layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': id === line ? '#102947' : '#ffffff', 'line-width': id === line ? 3 : 6 } });
@@ -147,7 +142,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       map.getSource<ImageSource>(fill)!.updateImage({ image: area.image, coordinates: corners });
       // Only trace the perimeter when the pin and time slider have settled.
       clearTimeout(contourTimer);
-      if (map.getLayoutProperty(edge, 'visibility') !== 'none') map.setLayoutProperty(edge, 'visibility', 'none');
+      if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'none');
       if (!preview) contourTimer = setTimeout(() => {
         const padded = size + 2;
         if (contourMask?.length !== padded * padded) contourMask = new Uint8Array(padded * padded);
@@ -168,11 +163,11 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       firstStep = flight?.path[1]?.xy;
       direction.hidden = !firstStep;
       arrival = at;
-      if (!at) { place(tip, null); clearPath(); return; }
-      if (!flight) clearPath();
+      if (!at) { place(tip, null); showPath(false); return; }
+      if (!flight) showPath(false);
       else {
         map.getSource<GeoJSONSource>(line)?.setData({ type: 'LineString', coordinates: flight.path.map(p => p.xy) });
-        for (const id of [line, casing]) if (map.getLayoutProperty(id, 'visibility') === 'none') map.setLayoutProperty(id, 'visibility', 'visible');
+        showPath(true);
       }
       const height = flight?.arrival ?? cached;
       tip.textContent = height == null ? missing : height > 0 ? formatClearance(height, units) + ' AGL' : 'Out of reach';

@@ -73,7 +73,7 @@ function spokenHour(cell: PointWindCell, surface: boolean, level: string, unit: 
   const gust = cell.gustMps === null ? '' : `, gusts ${cell.gustText} ${unit}${period ? ' (' + period + ')' : ''}`;
   const wind = cell.sfcStatus === 'valid' ? `${from}${cell.sfcText} ${unit}${gust}${cell.windAlert}` : cell.sfcStatus;
   const sky = cell.skyFlowDeg !== null && skyFromDeg !== null ? compassPoint(skyFromDeg) + ' ' : '';
-  const upper = cell.skyStatus === 'valid' ? `${sky}${cell.skyText} ${unit}${cell.skyHazard ? ', lee' : ''}`
+  const upper = cell.skyStatus === 'valid' ? `${sky}${cell.skyText} ${unit}${cell.skyLee ? ', lee' : cell.skyHazard ? ', strong wind aloft' : ''}`
     : cell.skyStatus === 'no-lift' ? 'no usable lift' : cell.skyStatus === 'below-terrain' ? 'below terrain' : cell.skyStatus;
   return `${time}, ${cell.weather}, ${surface ? '' : level + ' ' + upper + ', surface '}${wind}`;
 }

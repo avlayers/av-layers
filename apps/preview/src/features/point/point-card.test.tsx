@@ -11,7 +11,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, WindRose } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -1030,4 +1030,51 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
   render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
   expect(host.querySelector('.point-summary-failed')?.textContent).toBe('Outside ICON-EU');
   expect(host.querySelector('.point-summary-lines')).toBeNull();
+});
+
+it('renders softened wind/gust cautions as tinted pills without red WindRose rings, and floors 30–35 km/h gusts to yellow caution (#1022)', () => {
+  const softenedAloft: PointCardStars = {
+    ...stars({ status: 'valid', stars: 0.5, factor: 'wind-aloft', text: '0.5★ (limited by wind aloft)' }),
+    hazards: [], cautions: ['wind-aloft']
+  };
+  const card: PointCardValues = {
+    ...values, windMps: 9 / 3.6, windFromDeg: 130, gustMps: 18 / 3.6, launchGustKmh: 18,
+    aloftBandWind: { mps: 42 / 3.6, fromDeg: 230, aglM: 600 }, stars: softenedAloft
+  };
+  const pres = assessedHourPresentation({ values: card, units: 'metric' });
+  expect(pres.hazard).toBe(false);
+  render(<Verdict stars={softenedAloft} cue={hazardCue(softenedAloft, card, 'metric').text} />, host);
+  const badge = host.querySelector('.point-hazard')!;
+  expect(badge).toBeTruthy();
+  expect(badge.hasAttribute('data-hazard')).toBe(false);
+  expect(badge.hasAttribute('data-caution')).toBe(true);
+  expect(badge.getAttribute('aria-label')).toBe('Wind aloft');
+  expect(host.querySelector('.point-cue')?.getAttribute('aria-label')).toBe('Caution');
+  expect(host.querySelector('.point-cue')?.textContent).toContain('600 m AGL 42 km/h SW');
+
+  // A 0★ no-lift caution omits .point-stars and prefixes aria-label with "Caution: " so screen readers distinguish it from a hard hazard.
+  const zeroStarCaution: PointCardStars = { ...softenedAloft, stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' };
+  render(<Verdict stars={zeroStarCaution} />, host);
+  expect(host.querySelector('.point-stars')).toBeNull();
+  expect(host.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Caution: Wind aloft');
+
+  // A 0★ storm-ring hazard with a simultaneous wind caution keeps hazard styling and never labels storm-ring as "Caution: Storm nearby".
+  const zeroStarStormRing: PointCardStars = {
+    ...zeroStarCaution, hazards: [{ id: 'storm-ring' }], cautions: ['wind-aloft']
+  };
+  render(<Verdict stars={zeroStarStormRing} cue="Storm within 30 km" />, host);
+  const ringBadge = host.querySelector('.point-hazard')!;
+  expect(ringBadge.hasAttribute('data-caution')).toBe(false);
+  expect(ringBadge.getAttribute('aria-label')).toBe('Storm nearby · Wind aloft');
+  expect(host.querySelector('.point-cue')?.getAttribute('aria-label')).toBe('Hazard');
+
+  // 31 km/h launch gust (16.7 kt, >= 30 km/h GUST_CROSS_KMH) renders yellow caution face (#fde047) rather than white; 37 km/h renders red hazard face.
+  const crossCard: PointCardValues = { ...card, windMps: 18 / 3.6, gustMps: 31 / 3.6, launchGustKmh: 31 };
+  render(<WindRose values={crossCard} units="metric" hazard={false} />, host);
+  expect(host.querySelector('.rose-face')?.getAttribute('style')).toContain('#fde047');
+  expect(host.querySelector('.rose-ring')?.hasAttribute('data-hazard')).toBe(false);
+
+  const offCard: PointCardValues = { ...card, windMps: 18 / 3.6, gustMps: 37 / 3.6, launchGustKmh: 37 };
+  render(<WindRose values={offCard} units="metric" hazard={false} />, host);
+  expect(host.querySelector('.rose-face')?.getAttribute('style')).toContain('var(--av-hazard-fill)');
 });

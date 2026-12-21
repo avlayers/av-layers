@@ -73,7 +73,7 @@ export function createPreviousStars(options: PreviousStarsOptions): PreviousStar
       const ids = was.manifest.frames.filter(frame => tail.has(span(frame))).map(frame => frame.id);
       if (!ids.length) return null;
       const payload = await options.api.fieldSeries(was, { ...at, layers: ['star-rating'], frames: ids, priority: 'background', signal });
-      return { now: build, build: was, stars: new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame)])), kit };
+      return { now: build, build: was, stars: new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame, was)])), kit };
     }
     return null;
   }

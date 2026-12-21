@@ -21,9 +21,11 @@ const profile = z.object({
   lat: z.number(), lon: z.number(), modelTerrainM: z.number(),
   layers: z.object({
     'star-rating-reason': z.int(), 'thermal-top-msl': z.number(), 'thermal-velocity': z.number(), 'surface-lcl-msl': z.number().nullable(),
-    'wind-10m-u': z.number(), 'wind-10m-v': z.number(), 'wind-gust-10m': z.number().nonnegative()
+    'wind-10m-u': z.number(), 'wind-10m-v': z.number(), 'wind-gust-10m': z.number().nonnegative(), 'sfc-temp-c': z.number().nullable().optional()
   }),
-  levels: z.array(z.object({ heightM: z.number(), uWindMps: z.number().nullable(), vWindMps: z.number().nullable() })).min(1).max(MAX_PROFILE_LEVELS)
+  levels: z.array(z.object({
+    heightM: z.number(), uWindMps: z.number().nullable(), vWindMps: z.number().nullable(), temperatureC: z.number().nullable().optional()
+  })).min(1).max(MAX_PROFILE_LEVELS)
 });
 type Profile = z.infer<typeof profile>;
 
@@ -105,20 +107,20 @@ for (const build of new Set(records.map(key))) {
   for (const { model, buildId, id, lat, lon, modelTerrainM: terrainM, cell, levels, layers } of rows) {
     const ridge = reference.ridgeM[cell.index]!, floor = reference.floorM[cell.index]!;
     const terrain = { ridgeM: Math.max(ridge, terrainM), reliefM: Math.max(0, ridge - floor) };
-    const native = { terrainM, surfaceTemperatureC: NaN, wind10mU: layers['wind-10m-u'], wind10mV: layers['wind-10m-v'],
-      levels: levels.map(l => ({ heightM: l.heightM, temperatureC: NaN, uMps: l.uWindMps, vMps: l.vWindMps })) };
+    const native = { terrainM, surfaceTemperatureC: layers['sfc-temp-c'] ?? NaN, wind10mU: layers['wind-10m-u'], wind10mV: layers['wind-10m-v'],
+      levels: levels.map(l => ({ heightM: l.heightM, temperatureC: l.temperatureC ?? NaN, uMps: l.uWindMps, vMps: l.vWindMps })) };
     // Use the native thermal diagnostics in the archive. Wind checks precede the quality and storm gates.
     const diagnostic = { ...deriveNativeColumnDiagnostics(native), thermalTopM: layers['thermal-top-msl'],
       thermalVelocityMps: layers['thermal-velocity'], effectiveCloudLimitM: layers['surface-lcl-msl'] };
     const gust10mMps = { values: Float32Array.of(layers['wind-gust-10m']), missing: new Uint8Array(1) };
-    const read = (limit?: number) => starInput({ auxSurface: { gust10mMps } }, 0, native, levels.length, diagnostic, terrain, true, limit);
+    const read = () => starInput({ auxSurface: { gust10mMps } }, 0, native, levels.length, diagnostic, terrain, true);
     const params = starRatingModel(product, Number(id.slice(1)));
-    const { column, tol, ceiling } = trialWind('v18', params, true, read);
+    const { column, tol, ceiling } = trialWind('v19', params, true, read);
     const published = decodeStarReason(layers['star-rating-reason']).checks, expected = published & wind;
-    const skip = !Number.isFinite(ridge - floor) || (published | column.checks) & STAR_CHECK_WIND_PROFILE_MISSING ? 'missing' : tol === null ? 'no-lift'
-      : (column.checks & wind) !== expected ? 'mismatch' : undefined;
-    const checks = skip ? undefined : Object.fromEntries((['near', 'crest', 'B', 'clearToTol', 'gust50'] as const)
-      .map(trial => [trial, trialWind(trial, params, true, read).column.checks & wind]));
-    console.log(JSON.stringify({ model, buildId, id, lat, lon, terrainM, ...terrain, tol, ceiling, expected, skip, checks }));
+    const skip = !Number.isFinite(ridge - floor) || (published | column.checks) & STAR_CHECK_WIND_PROFILE_MISSING ? 'missing' : tol === null ? 'no-lift' : undefined;
+    const trialEntries = skip ? undefined : (['v19', 'v18Limits', 'gust55'] as const).map(trial => [trial, trialWind(trial, params, true, read).column] as const);
+    const checks = trialEntries && Object.fromEntries(trialEntries.map(([trial, col]) => [trial, col.checks & wind]));
+    const hard = trialEntries && Object.fromEntries(trialEntries.map(([trial, col]) => [trial, col.windHazard >= 0]));
+    console.log(JSON.stringify({ model, buildId, id, lat, lon, terrainM, ...terrain, tol, ceiling, expected, status: column.windHazard >= 0 ? 'hazard' : 'valid', skip, checks, hard }));
   }
 }

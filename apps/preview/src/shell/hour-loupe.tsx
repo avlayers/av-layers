@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { compassPoint, windSpeedUnitLabel } from '@av/contracts/units';
+import { cautionItems, hazardItems } from '../features/point/hazard-items';
 import { PointSky } from '../features/point/point-weather';
 import { surfaceReadout } from '../features/point/point-wind-model';
 import { cardWeekday, cardHour } from '../features/point/point-widgets';
+import { starFigure } from '../layers/bands';
 import type { PreviewStore } from '../stores/app-store';
 import { STRIP_LINGER_MS } from './gesture-tokens';
 import './hour-loupe.css';
@@ -55,10 +57,17 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
   const validWind = cell.sfcStatus === 'valid';
   const validGust = cell.gustStatus === 'valid';
   const stars = validWind ? point.card?.stars : null;
+  const hasHazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0));
+  const caution = stars ? cautionItems(stars)[0] : undefined;
+  const subHazard = validWind && (cell.sfcHazard || hasHazard);
+  const subCaution = validWind && !subHazard && Boolean(caution);
   const subLabel = !validWind ? '—'
     : cell.sfcHazard ? '⚠ Wind'
-    : stars?.status === 'hazard' ? '⚠ Hazard'
-    : stars?.stars != null ? `${stars.stars} ★`
+    : hasHazard && stars ? `⚠ ${hazardItems(stars)[0]?.word ?? 'Hazard'}`
+    : stars?.stars != null && stars.stars >= 0.5 ? `${starFigure(stars.stars)}★${caution ? ` · ${caution.word}` : ''}`
+    : caution ? caution.word
+    : stars?.factor === 'night' ? 'Night'
+    : stars?.stars === 0 ? 'No lift'
     : cardWeekday(point.validMs, forecast.timeZone);
 
   return (
@@ -66,7 +75,7 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
       <span class="hour-loupe-sky"><PointSky point={point} size={26} /></span>
       <span class="hour-loupe-meta">
         <span class="hour-loupe-time">{`${cardWeekday(point.validMs, forecast.timeZone)} ${cardHour(point.validMs, forecast.timeZone)}`}</span>
-        <span class="hour-loupe-sub" data-hazard={validWind && cell.sfcHazard ? '' : undefined}>{subLabel}</span>
+        <span class="hour-loupe-sub" data-hazard={subHazard ? '' : undefined} data-caution={subCaution ? '' : undefined}>{subLabel}</span>
       </span>
       <span class="hour-loupe-wind">
         {validWind && cell.sfcFlowDeg !== null ? (

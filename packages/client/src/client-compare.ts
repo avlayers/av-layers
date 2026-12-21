@@ -5,7 +5,7 @@ import { isForcingCycle, type CatalogModelEntry, type ModelId } from '@av/contra
 import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
-import { assessHour, checkedHour, type HourAssessment } from './client-assessment.ts';
+import { checkedHour, type HourAssessment } from './client-assessment.ts';
 import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 import { comparisonInstant, expectedDaylight, siteDay } from './site-day.ts';
@@ -159,16 +159,18 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         const dayHours = hours.filter(hour => hour.day === day);
         if (!dayHours.length) continue;
         let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
-        let assessment: HourAssessment | null = null;
+        let assessment: HourAssessment | null = null, cleanNoLiftAssessment: HourAssessment | null = null;
+        let flaggedClimb: number | null = null, flaggedClimbAt: string | null = null, flaggedTop: ReturnType<typeof pilotCeiling> = null, flaggedWind = windFromComponents(null, null);
+        let flaggedAssessment: HourAssessment | null = null, flaggedNoLiftAssessment: HourAssessment | null = null;
         let hazardClimb: number | null = null, hazardClimbAt: string | null = null, hazardTop: ReturnType<typeof pilotCeiling> = null, hazardWind = windFromComponents(null, null);
         let hazardAssessment: HourAssessment | null = null;
         let dayHazard: { readonly at: string; readonly assessment: HourAssessment } | null = null, dayHazardRank = 0;
-        let hasCleanDaylight = false;
+        let hasCleanDaylight = false, hasFlaggedDaylight = false;
         let received = 0;
         for (const { frame, daylight } of dayHours) {
           const hour = frames.get(frame.id), hourLayers = hour?.layers ?? {};
-          const card = hour && pointCardValues(hour);
-          const hourAssessment = hour ? assessHour(hour, build) : null;
+          const card = hour ? pointCardValues(hour, build) : null;
+          const hourAssessment = card?.stars ?? null;
           const read = (layer: LayerId) => hourLayers[layer]?.status === 'valid' ? hourLayers[layer].value : null;
           const hourWind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
           if (hour) {
@@ -202,6 +204,16 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               hazardWind = hourWind;
               hazardAssessment = hourAssessment;
             }
+          } else if (hour && (Boolean(hourAssessment?.cautions?.length) || (hourAssessment !== null && checkedHour(hourAssessment) !== 'clear'))) {
+            hasFlaggedDaylight = true;
+            if (rate !== null && (flaggedClimb === null || rate > flaggedClimb)) {
+              flaggedClimb = rate; flaggedClimbAt = frame.validTime;
+              flaggedTop = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
+              flaggedWind = hourWind;
+              flaggedAssessment = hourAssessment;
+            } else if (flaggedNoLiftAssessment === null && hourAssessment !== null) {
+              flaggedNoLiftAssessment = hourAssessment;
+            }
           } else if (hour) {
             hasCleanDaylight = true;
             if (rate !== null && (climb === null || rate > climb)) {
@@ -209,14 +221,23 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
               wind = hourWind;
               assessment = hourAssessment;
+            } else if (cleanNoLiftAssessment === null && hourAssessment !== null) {
+              cleanNoLiftAssessment = hourAssessment;
             }
           }
           if (hourLayers['usable-lift-msl'] || hourLayers['usable-lift-agl']) { lifts++; if (card?.noLift) noLift++; }
         }
         if (!received) continue;
-        if (!hasCleanDaylight) {
-          climb = hazardClimb; climbAt = hazardClimbAt; top = hazardTop; wind = hazardWind;
-          assessment = hazardAssessment ?? dayHazard?.assessment ?? null;
+        if (climb === null) {
+          if (flaggedClimb !== null) {
+            climb = flaggedClimb; climbAt = flaggedClimbAt; top = flaggedTop; wind = flaggedWind;
+            assessment = flaggedAssessment;
+          } else if (!hasCleanDaylight && !hasFlaggedDaylight) {
+            climb = hazardClimb; climbAt = hazardClimbAt; top = hazardTop; wind = hazardWind;
+            assessment = hazardAssessment ?? dayHazard?.assessment ?? null;
+          } else {
+            assessment = (!hasCleanDaylight ? flaggedNoLiftAssessment : cleanNoLiftAssessment) ?? flaggedNoLiftAssessment ?? null;
+          }
         }
         const expected = expectedDaylight(date, build);
         const dayNoLift = lifts > 0 && noLift === lifts;
@@ -257,10 +278,10 @@ function hazardSeverity(a: HourAssessment): number {
 export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment' | 'dayHazard'> | null | undefined): boolean =>
   Boolean(peak?.dayHazard || isHourHazard(peak?.assessment));
 
-/** Whether a peak's hour has a complete, daytime, non-hazard assessment eligible to win strongest climb. */
+/** Whether a peak's hour has a complete, daytime, non-hazard, non-caution assessment eligible to win strongest climb. */
 export function isCleanPeak(peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean {
   const a = peak?.assessment;
-  return Boolean(a && a.stars !== null && a.stars > 0 && a.factor !== 'night' && checkedHour(a) === 'clear');
+  return Boolean(a && a.stars !== null && a.stars > 0 && a.factor !== 'night' && !a.cautions?.length && checkedHour(a) === 'clear');
 }
 
 /** Exact UTC-instant lookup in a ready row's retained hourly samples; returns null when absent (e.g. 3-hourly off-hour). */

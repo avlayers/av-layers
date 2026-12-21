@@ -27,6 +27,10 @@ describe('native diagnostics', () => {
     expect(nativeColumnWindReach(input, 200, 6)).toBeCloseTo(nativeColumnWindReach(column(), 200, 6)!, 6);
     input.levels[2]!.uMps = 4; input.levels[2]!.heightM = Number.NaN;
     expect(nativeColumnWindReach(input, 200, 7)).toBeNull();
+    // Sub-20 m AGL levels without wind are screened out consistently with nativeColumnWindAtHeight when fromM = terrainM.
+    const withNearSurface = column();
+    withNearSurface.levels.unshift({ heightM: 112, temperatureC: 24.5, dewPointC: 12, pressureHpa: 988, uMps: null, vMps: null });
+    expect(nativeColumnWindReach(withNearSurface, 100, 7)).toBeCloseTo(z, 6);
   });
 
   it('retains resolved depth and positive convection below the map sink threshold', () => {

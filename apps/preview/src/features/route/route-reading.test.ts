@@ -1283,6 +1283,14 @@ describe('route reading', () => {
     expect(verdict(two, [value({ weatherCap: 'gusts' }), value({ ...rainAlone, covered: false })], [350, 350], calm, 10_000, 20 / 3.6))
       .toEqual({ kind: 'advisory', factor: 'gusts' });
 
+    // Short (< 2 km) no-lift valley crossing carrying a wind-aloft caution still surfaces an advisory verdict (#1022).
+    const valleySamples = [sample(0), sample(9_000), sample(10_000), sample(11_000), sample(20_000)];
+    expect(verdict(
+      valleySamples,
+      [value(), value(), value({ noLift: true, liftMslM: null, climbMps: null, weatherCap: 'wind-aloft' }), value(), value()],
+      [350, 350, 350, 350, 350], calm, 20_000, 20 / 3.6
+    )).toEqual({ kind: 'advisory', factor: 'wind-aloft' });
+
     // 4. Spreading-out (overdeveloped: true) surfaces 'weak'.
     expect(condition(value({ liftMslM: 2200, climbMps: 2.2, overdeveloped: true }), 500)).toBe('weak');
   });

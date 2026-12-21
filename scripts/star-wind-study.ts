@@ -7,10 +7,10 @@ import { deriveFrame, starRatingModel, terrainReference, type NormalizedFrame, t
 import {
   decodeStarReason, deriveNativeColumnDiagnostics, starLiftTopM, starReasonCode,
   STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_PROFILE_MISSING,
-  STAR_RATING_PARAMETERS as P, type StarModel, type StarRatingInput
+  STAR_RATING_PARAMETERS as P, STAR_WIND_SOFTENING_PARAMETERS as W, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { buildIntervalDaylightTimestampsMs, createMaskDaylightTester } from '../packages/forecast/src/daylight.js';
-import { columnReader, CREST_HEIGHT_M, starInput } from '../packages/forecast/src/native-fields.js';
+import { columnReader, starInput } from '../packages/forecast/src/native-fields.js';
 import { starRatingPass } from '../packages/forecast/src/star-rating.js';
 import { rateStarColumnWithLimits } from '../packages/soaring/src/star-rating.js';
 import { loadCoverage } from '../apps/batch/src/coverage.js';
@@ -24,35 +24,23 @@ import { loadSparsePreparedTerrain } from '../apps/batch/src/terrain/staging.js'
 import { acquisitionSupport, loadBundledFineCoverage, wholeDomainPlan } from '../apps/batch/src/whole-domain/coverage.js';
 
 interface Trial {
-  near?: boolean;
-  crest?: boolean;
-  noLift?: boolean;
-  holes?: boolean;
-  clear?: boolean;
   limits?: Parameters<typeof rateStarColumnWithLimits>[3];
 }
-const bounds = { near: true, crest: true, noLift: true, holes: true };
-const limits = { gustKmh: 50, lowKmh: 55, clearKmh: 60 };
+const limits = { gustKmh: 55, lowKmh: 55 };
 const trials = {
-  v18: {}, near: { near: true }, crest: { crest: true }, noLift: { noLift: true },
-  neighbours: { holes: true }, B: bounds, clearToTol: { clear: true },
-  gust50: { limits: { gustKmh: limits.gustKmh } }, low55: { limits: { lowKmh: limits.lowKmh } },
-  climb60: { limits: { clearKmh: limits.clearKmh } }, ridge60: { limits: { ridgeKmh: 60 } },
-  noPair: { limits: { columnKmh: Infinity } }, C: { limits }, BC: { ...bounds, limits }
+  v19: {},
+  v18Limits: { limits: { strict: true, gustKmh: 44, lowKmh: 45, ridgeKmh: 45, clearKmh: 45, columnKmh: 38 } },
+  gust55: { limits: { gustKmh: limits.gustKmh } },
+  low55: { limits: { lowKmh: limits.lowKmh } },
+  ridge60: { limits: { ridgeKmh: 60 } },
+  noPair: { limits: { columnKmh: Infinity } }, C: { limits }
 } satisfies Record<string, Trial>;
 const incomplete = STAR_CHECK_HAZARD_INPUT_MISSING | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE;
 
-export function trialWind(name: keyof typeof trials, model: StarModel, lit: boolean, read: (nearLimitM?: number) => StarRatingInput) {
-  const change: Trial = trials[name], input = read(), tol = starLiftTopM(input);
-  const ceiling = Math.min(input.ridgeM + P.ridgeClearanceM, Math.max(tol ?? input.ridgeM, input.ridgeM));
-  const excludeCrest = change.crest && input.terrainM !== null && input.terrainM + CREST_HEIGHT_M > ceiling;
-  const dropClear = tol === null ? change.noLift : change.clear;
-  const candidate = {
-    ...(change.near ? read(ceiling) : input),
-    crestWindMps: excludeCrest && input.crestWindMps !== null ? 0 : input.crestWindMps,
-    clearHazardWindMps: dropClear ? input.clearWindMps : input.clearHazardWindMps,
-    clearWindReachM: change.holes ? undefined : input.clearWindReachM
-  };
+export function trialWind(name: keyof typeof trials, model: StarModel, lit: boolean, read: () => StarRatingInput) {
+  const change: Trial = trials[name], candidate = read(), tol = starLiftTopM(candidate);
+  const nearFloor = candidate.ridgeM + W.ridgeFlightMarginM;
+  const ceiling = Math.min(candidate.ridgeM + P.ridgeClearanceM, Math.max(tol ?? nearFloor, nearFloor));
   const column = rateStarColumnWithLimits(candidate, model, lit, change.limits);
   return { column, candidate, tol, ceiling };
 }
@@ -78,8 +66,8 @@ export function studyWindFrame(frame: NormalizedFrame, mask: CoverageMask, model
         && diagnostic.thermalVelocityMps !== null && diagnostic.thermalTopM !== null
         && diagnostic.blMeanWindU !== null && diagnostic.blMeanWindV !== null;
       fixed[i] = known ? 0 : 1;
-      const { column } = trialWind(known ? trial : 'v18', model, lit,
-        limit => starInput(frame, i, native, count, diagnostic, terrain, native.daylight!, limit));
+      const { column } = trialWind(known ? trial : 'v19', model, lit,
+        () => starInput(frame, i, native, count, diagnostic, terrain, native.daylight!));
       pass.record(i, column);
     }
     const blocked: Record<string, number> = {};
@@ -89,7 +77,7 @@ export function studyWindFrame(frame: NormalizedFrame, mask: CoverageMask, model
       if (!getBit(mask.output, index)) return;
       const before = stars.flags[index]!;
       const hard = after.status === 'hazard';
-      if (trial === 'v18' && (before !== (hard ? STATUS_NO_LIFT : after.status === 'valid' ? STATUS_VALID : STATUS_UNAVAILABLE)
+      if (trial === 'v19' && (before !== (hard ? STATUS_NO_LIFT : after.status === 'valid' ? STATUS_VALID : STATUS_UNAVAILABLE)
         || !Object.is(stars.values[index], Math.fround(after.stars ?? NaN)) || !Object.is(codes.values[index], starReasonCode(after) ?? NaN))) {
         throw new Error(`Stars control mismatch at ${index}`);
       }

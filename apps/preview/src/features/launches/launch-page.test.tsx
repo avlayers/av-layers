@@ -3000,5 +3000,40 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(windText()).toBe('W 18 km/h');
     expect(windQual()).toBeNull();
     expect(dialWindow()).toBeNull();
+
+    // Caution-only daylight peak marks the day button and Peak jump button with data-caution and spoken caution labels (#1022).
+    const cautionSeries = (b: PinnedBuild): PointSeries => ({
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames: b.manifest.frames.map((frame, idx) => ({
+        ...starHour(idx === 0 ? 0 : 0.5, idx === 0 ? 'no-thermals' : 'gusts', 0, {
+          'wind-10m-u': 5,
+          'wind-10m-v': 0,
+          'wind-gust-10m': idx === 0 ? 4 : 46 / 3.6,
+          'precip-rate': 0,
+          'cape-jkg': 0,
+          'storm-level': 0
+        }, idx === 0 ? 0 : 2),
+        id: frame.id,
+        validTime: frame.validTime,
+        intervalStart: frame.intervalStart,
+        intervalEnd: frame.intervalEnd
+      }))
+    }) as unknown as PointSeries;
+    render(null, host);
+    mocks.latest.mockResolvedValue(wrf);
+    mocks.seriesLoad.mockImplementationOnce((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) => {
+      if (b) cb.onProgress(cautionSeries(b), b.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+    mountPage({ route: makeRoute({ model: 'av-wrf', validTime: wrf.manifest.frames[0]!.validTime }) });
+    await flushEffects();
+    const dayBtn = host.querySelector('.launch-day-btn[data-caution]');
+    expect(dayBtn).not.toBeNull();
+    expect(dayBtn?.querySelector('.launch-day-stars [aria-hidden="true"]')?.textContent).toBe('½★!');
+    expect(dayBtn?.querySelector('.launch-day-stars .sr-only')?.textContent).toContain('½ stars, caution');
+    const peakBtn = host.querySelector('.launch-peak-btn[data-caution]');
+    expect(peakBtn).not.toBeNull();
+    expect(peakBtn?.getAttribute('aria-label')).toBe('Jump to peak hour with caution');
   });
 });

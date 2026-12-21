@@ -20,7 +20,7 @@ it.each(LEGACY_STARS)('regenerates the published star descriptors for %s', gener
 it('publishes the current star method for each vertical coordinate', () => {
   for (const model of starModels) {
     expect(createWholeDomainDescriptors(getProduct(model)!).layers['star-rating']!.methodId)
-      .toBe(`native-star-rating${model === 'icon' ? '-model-levels' : ''}-v18`);
+      .toBe(`native-star-rating${model === 'icon' ? '-model-levels' : ''}-v19`);
   }
 });
 

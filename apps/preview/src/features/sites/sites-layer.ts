@@ -445,7 +445,8 @@ export class SitesChannel implements MapChannel {
       const site = this.placed[id];
       if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat]) || pending && !this.hazards!.sampled(site)) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
-      const fit = this.hazards && this.hazardStates.get(id) !== 'clear' ? FIT_PLAIN : ground && launchFit(site, ground, aloft, gust);
+      const rawFit = this.hazards && this.hazardStates.get(id) !== 'clear' ? FIT_PLAIN : ground && launchFit(site, ground, aloft, gust);
+      const fit = rawFit === FIT_ON && this.hazards?.caution(site) ? FIT_CROSS : rawFit;
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
       if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
       if (ground && (!aloft || gust === null) || this.hazards?.supported && !this.hazards.evaluated(site)) this.partial.add(id); else this.partial.delete(id);

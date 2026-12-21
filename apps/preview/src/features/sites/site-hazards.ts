@@ -26,8 +26,8 @@ const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
  * (the background read goes out once the hour's own loads are done) and at most `GUST_CAP_MS` from the new hour.
  */
 const GUST_SETTLE_MS = 250, GUST_WAIT_MS = 2_500, GUST_CAP_MS = 8_000;
-/** A launch's hazard and its raw published gust for `launchFit` (km/h), or no gust where unread. */
-type LaunchRead = readonly [LaunchHazard, number?];
+/** A launch's hazard, its raw published gust for `launchFit` (km/h), and whether a sub-hazard wind/gust caution fired. */
+type LaunchRead = readonly [LaunchHazard, number?, boolean?];
 
 /** What the map gust is read for: the view, the placed launches with wind sectors, those in view, and whether the map holds the hour's wind. */
 interface GustRead { readonly view: LiftView; readonly sites: readonly GeoPoint[]; readonly visible: readonly GeoPoint[]; readonly wind: boolean }
@@ -48,18 +48,19 @@ export interface GustReader {
 
 function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   const gust = frame?.layers[GUST];
-  return [frame ? hazard(frame, build) : 'unknown', gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value) : undefined];
+  const verdict = frame ? evaluate(frame, build) : { mark: 'unknown' as const, caution: false };
+  return [verdict.mark, gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value) : undefined, verdict.caution];
 }
 
-function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
-  const hour = assessHour(frame, build);
-  if (hour.status === 'hazard' || hour.hazards.length) return 'hazard';
-  if (hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length || hour.factor === 'hazard-data-missing') return 'unknown';
+function evaluate(frame: FrameSample, build: PinnedBuild): { readonly mark: LaunchHazard; readonly caution: boolean } {
+  const hour = assessHour(frame, build), caution = (hour.cautions?.length ?? 0) > 0;
+  if (hour.status === 'hazard' || hour.hazards.length) return { mark: 'hazard', caution: false };
+  if (hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length || hour.factor === 'hazard-data-missing') return { mark: 'unknown', caution };
   if (!layersOf(build).every(layer => {
     const value = frame.layers[layer];
     return value?.status === 'valid' && Number.isFinite(value.value);
-  })) return 'unknown';
-  return 'clear';
+  })) return { mark: 'unknown', caution };
+  return { mark: 'clear', caution };
 }
 
 interface SitePriority {
@@ -123,6 +124,9 @@ export class SiteHazards {
     private readonly loadGust?: () => Promise<GustReader>) {}
 
   mark(site: GeoPoint): LaunchHazard { return this.values.get(keyOf(site))?.[0] ?? 'unknown'; }
+
+  /** Whether a sub-hazard wind or gust caution fired at `site`, capping an otherwise `FIT_ON` launch to `FIT_CROSS`. */
+  caution(site: GeoPoint): boolean { return this.values.get(keyOf(site))?.[2] === true; }
 
   /**
    * The launch gust at the displayed build/hour for `launchFit`: `/samples`', else the map's, else null until it is read

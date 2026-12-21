@@ -25,7 +25,7 @@ function stored(c: HazardCase): Partial<Record<LayerId, { value: number; flags: 
   const value = (v: number | null) => v === null ? { value: NaN, flags: STATUS_UNAVAILABLE } : { value: v, flags: STATUS_VALID };
   return {
     'star-rating': c.stars === 'hazard' ? { value: 0, flags: STATUS_NO_LIFT } : value(c.stars === 'unavailable' ? null : c.stars),
-    'star-rating-reason': value(typeof c.factor === 'number' ? c.factor : reasonCode(c.factor, c.flags)),
+    'star-rating-reason': value(typeof c.factor === 'number' ? c.factor : reasonCode(c.factor, c.flags, c.checks ?? 0)),
     ...Object.fromEntries(Object.entries(c.raw).map(([layer, v]) => [layer, value(v)]))
   };
 }
@@ -46,7 +46,7 @@ function sampled(c: HazardCase, from: PinnedBuild = build): FrameSample {
 }
 
 /** The route's hazard from an encoded and decoded v2 pack: route layers on the fine grid, the star layers on the native donor. */
-function routed(c: HazardCase): string | null | undefined {
+function routedSample(c: HazardCase) {
   const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;
   const { reads, packs } = routePackReads(build, [{ ...point, frame: frameId }]), cells = stored(c);
   const nativeLayers = ['star-rating', 'star-rating-reason', 'storm-level'] as const;
@@ -57,11 +57,11 @@ function routed(c: HazardCase): string | null | undefined {
     native: { cells: [reads[0]!.nativeCell!], layers: [...nativeLayers], scales,
       values: new Int16Array(native.map((cell, i) => Number.isNaN(cell.value) ? ROUTE_PACK_NULL : Math.round(cell.value * scales[i]!))), flags: new Uint8Array(native.map(cell => cell.flags)) }
   }));
-  return routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]))?.hazard;
+  return routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]));
 }
 
 /** The launch mark from a `/samples` answer holding only the layers the launch asks for. */
-async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<string> {
+async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<{ mark: string; caution: boolean }> {
   vi.useFakeTimers();
   const samples = vi.fn(async (_build: unknown, { layers }: { layers: readonly string[] }) => ({ points: [{ index: 0, sample: { frames: [
     { ...frame, layers: Object.fromEntries(layers.flatMap(layer => frame.layers[layer] ? [[layer, frame.layers[layer]]] : [])) }
@@ -71,7 +71,7 @@ async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<
   await vi.advanceTimersByTimeAsync(600);
   expect(samples.mock.calls[0]![1].layers).toEqual(['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', from === build ? 'storm-level' : 'cape-jkg']);
   hazards.cancel();
-  return hazards.mark(site);
+  return { mark: hazards.mark(site), caution: hazards.caution(site) };
 }
 
 /**
@@ -89,9 +89,12 @@ function charted(frame: FrameSample, from: PinnedBuild): { windgram: number | nu
 
 describe('one hour, every view', () => {
   it.each(HAZARD_CASES.map(c => [c.name, c] as const))('%s', async (_name, c) => {
-    const frame = sampled(c), hour = assessHour(frame, build);
+    const frame = sampled(c), hour = assessHour(frame, build), routeSample = routedSample(c), launchRes = await launched(frame);
     expect({
-      card: verdictItems(pointCardValues(frame, build).stars!).map(item => item.glyph), strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
+      card: verdictItems(pointCardValues(frame, build).stars!).map(item => item.glyph), strip: pointHourStars(frame, build),
+      launch: launchRes.mark, route: routeSample?.hazard,
+      ...(c.views.routeCap !== undefined ? { routeCap: routeSample?.weatherCap ?? null } : {}),
+      ...(c.views.launchCaution !== undefined ? { launchCaution: launchRes.caution } : {}),
       readout: c.stars === 'hazard' ? hazardGlyphs(hour) : null, ...charted(frame, build)
     }).toEqual(c.views);
   });
@@ -100,7 +103,7 @@ describe('one hour, every view', () => {
     const frame = sampled(c, capeBuild);
     expect(frame.layers['storm-level']).toBeUndefined();
     const { windgram, meteogram } = charted(frame, capeBuild);
-    expect({ launch: await launched(frame, capeBuild), meteogram, windgram }).toEqual({ ...c.cape, windgram: null });
+    expect({ launch: (await launched(frame, capeBuild)).mark, meteogram, windgram }).toEqual({ ...c.cape, windgram: null });
   });
 
   it('keeps the missing checks on the record for the views that show them later', () => {

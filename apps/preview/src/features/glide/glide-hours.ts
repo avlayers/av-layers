@@ -11,7 +11,7 @@ import { arrivalColour, formatClearance } from './glide-scale';
 import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
-import { hazardItems, hourMarks } from '../point/hazard-items';
+import { cautionItems, hazardItems, hourMarks } from '../point/hazard-items';
 
 type Priority = 'foreground' | 'background';
 
@@ -47,14 +47,18 @@ export function launchHours(sourceFor: (priority: Priority) => WindDataSource, b
 }
 
 /** How the launch's own forecast marks an hour, as the card judges it. Hours not yet read are unchecked. */
-export interface HourJudgement { mark: 'hazard' | 'storm' | 'unchecked' | null; word?: string; glyph?: GlyphId }
+export interface HourJudgement { mark: 'hazard' | 'storm' | 'caution' | 'unchecked' | null; word?: string; glyph?: GlyphId }
+const rowCells = (row: Element) => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
 
-export function judgeHours(series: PointSeries, build: PinnedBuild) {
+export function judgeHours(series: PointSeries, build: PinnedBuild): Map<string, HourJudgement> {
   return new Map(series.frames.map(frame => {
-    const assessed = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(assessed);
-    const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
-    const item = warning ? hazardItems(assessed)[0] : storm ? hazardItems(assessed).find(item => item.glyph === 'storm') ?? { glyph: 'storm' as const, word: 'Storm risk' } : undefined;
-    return [frame.id, { mark, ...item } satisfies HourJudgement];
+    const a = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(a), h = hazardItems(a), caution = cautionItems(a)[0];
+    const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : caution ? 'caution' : null;
+    const item = warning ? h[0]
+      : storm ? h.find(x => x.glyph === 'storm') ?? { glyph: 'storm' as const, word: 'Storm risk' }
+      : unchecked ? (caution && { word: caution.word + ' · Unchecked' })
+      : caution;
+    return [frame.id, { mark, ...item }];
   }));
 }
 
@@ -63,39 +67,34 @@ export function paintHours(root: HTMLElement, hours: ReturnType<typeof launchHou
   judged: ReadonlySignal<ReadonlyMap<string, HourJudgement> | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<UnitSystem>) {
   const row = root.querySelector('.ck-cells');
   if (!row) return;
-  const cells = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
-  const paint = () => {
+  const paint = (clear = false) => {
     const marks = judged.value, min = minimum.value, display = units.value;
     void hours.changed.value;
-    for (const cell of cells()) {
-      const id = hours.frames[Number(cell.dataset.index)]?.id ?? '', judgement = marks?.get(id);
-      const mark = judgement ? judgement.mark : 'unchecked', blocked = mark === 'hazard' || mark === 'storm';
-      const m = blocked ? null : hours.arrivals.get(id);
-      cell.toggleAttribute('data-hazard', mark === 'hazard');
-      cell.toggleAttribute('data-storm', mark === 'storm');
-      cell.toggleAttribute('data-unchecked', mark === 'unchecked' && m != null);
-      if (m == null) {
-        cell.style.removeProperty('--glide-hour');
-        cell.removeAttribute('data-short');
-      } else {
-        cell.style.setProperty('--glide-hour', !(m > 0) ? 'var(--av-text-muted)' : m < min ? 'var(--av-text-warn)' : arrivalColour(m));
-        cell.toggleAttribute('data-short', !(m >= min && m > 0));
-      }
-      const title = judgement?.word ?? (m == null ? '' : m > 0 ? formatClearance(m, display) + ' AGL' : 'Out of reach');
+    for (const cell of rowCells(row)) {
+      const id = hours.frames[Number(cell.dataset.index)]?.id ?? '', judgement = clear ? undefined : marks?.get(id);
+      const mark = clear ? null : judgement ? judgement.mark : 'unchecked', blocked = mark === 'hazard' || mark === 'storm';
+      const m = clear || blocked ? null : hours.arrivals.get(id), pinned = m != null;
+      const set = (k: string, on: boolean) => cell.toggleAttribute('data-' + k, on);
+      set('hazard', mark === 'hazard');
+      set('storm', mark === 'storm');
+      set('unchecked', mark === 'unchecked' && pinned);
+      set('caution', !blocked && Boolean(judgement?.word) && pinned);
+      set('short', pinned && !(m >= min && m > 0));
+      if (!pinned) cell.style.removeProperty('--glide-hour');
+      else cell.style.setProperty('--glide-hour', !(m > 0) ? 'var(--av-text-muted)' : m < min ? 'var(--av-text-warn)' : arrivalColour(m));
+      const reach = !pinned ? '' : m > 0 ? formatClearance(m, display) + ' AGL' : 'Out of reach';
+      const title = clear ? '' : blocked ? judgement?.word ?? '' : [reach, judgement?.word].filter(Boolean).join(' · ');
       if (title) cell.title = title;
       else cell.removeAttribute('title');
     }
   };
-  const stop = effect(paint);
-  const observer = new MutationObserver(() => untracked(paint));
+  const stop = effect(() => paint());
+  const observer = new MutationObserver(() => untracked(() => paint()));
   observer.observe(row, { childList: true });
   return () => {
     stop();
     observer.disconnect();
-    for (const cell of cells()) {
-      cell.style.removeProperty('--glide-hour');
-      for (const name of ['data-short', 'data-hazard', 'data-storm', 'data-unchecked', 'title']) cell.removeAttribute(name);
-    }
+    paint(true);
   };
 }
 
@@ -110,14 +109,13 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
   if (index < 0 || index === ground.length >> 1 || !Number.isFinite(height(at))) return;
   const controller = new AbortController();
   const results = hours.arrivals;
-  const cells = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
   const paint = () => { hours.changed.value = hours.changed.peek() + 1; };
   let stop: (() => void) | undefined;
   let worker: Worker | undefined, busy = false, request = 0, activeToken = 0;
   async function next() {
     if (busy || controller.signal.aborted || !worker) return;
     const current = hours.frames.findIndex(frame => frame.id === selected.peek());
-    const [index] = cells().map(cell => Number(cell.dataset.index)).filter(i => i !== current && !results.has(hours.frames[i]?.id ?? ''))
+    const [index] = rowCells(row!).map(cell => Number(cell.dataset.index)).filter(i => i !== current && !results.has(hours.frames[i]?.id ?? ''))
       .sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
     if (index === undefined || !hours.frames[index]) return;
     busy = true;
@@ -126,9 +124,9 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     if (controller.signal.aborted || !worker) { busy = false; return; }
     if (id === selected.peek() || results.has(id)) { busy = false; void next(); return; }
     const finish = (value: number | null) => {
-      if (controller.signal.aborted) { busy = false; return; }
-      if (!results.has(id)) results.set(id, value);
       busy = false;
+      if (controller.signal.aborted) return;
+      if (!results.has(id)) results.set(id, value);
       paint();
       void next();
     };
@@ -144,6 +142,13 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     worker.postMessage(wind);
   }
   const observer = new MutationObserver(() => { void next(); });
+  const halt = () => {
+    activeToken = 0;
+    busy = false;
+    controller.abort();
+    worker?.terminate();
+    worker = undefined;
+  };
   // Wait for the pin or slider to settle before copying a terrain grid.
   const timer = setTimeout(() => {
     // The foreground result owns its hour, including recovery after a failed background read.
@@ -156,25 +161,14 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     if (constrainedNetwork() || typeof Worker === 'undefined') return;
     try { worker = new Worker(new URL('./glide-hours.worker.ts', import.meta.url), { type: 'module' }); }
     catch { return; }
-    worker.onerror = event => {
-      event.preventDefault();
-      activeToken = 0;
-      busy = false;
-      controller.abort();
-      worker?.terminate();
-      worker = undefined;
-    };
+    worker.onerror = event => { event.preventDefault(); halt(); };
     worker.postMessage({ ground, size, stepM, index, ...settings } satisfies HourTerrain);
     void next();
   }, 250);
   return () => {
     clearTimeout(timer);
-    activeToken = 0;
-    busy = false;
-    controller.abort();
+    halt();
     results.clear();
-    worker?.terminate();
-    worker = undefined;
     observer.disconnect();
     stop?.();
     paint();

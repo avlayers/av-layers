@@ -1,6 +1,6 @@
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
-import { decodeStarReason, shownStars, STAR_RATING_PARAMETERS, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
+import { decodeStarReason, shownStars, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
   type StarFactor } from '@av/soaring';
 import type { FrameSample, PinnedBuild } from './client-types.ts';
 
@@ -14,6 +14,8 @@ export type Hazard = { readonly id: 'storm'; readonly level: 1 | 2 | 3 | null }
 export type HazardId = Hazard['id'];
 /** What a view may show that never makes a launch red: unstable air, a storm-risk cap, rain under the hazard threshold. */
 export type Advisory = 'unstable' | 'storm-risk' | 'wet';
+/** Sub-hazard wind or gust warning: launch-off gusts (`>= 36 km/h`), wind star caps (`<= 1★`), or softened gale checks. */
+export type CautionId = 'gusts' | 'wind-low' | 'wind-aloft';
 /**
  * A check the hour could not make: `reason` a rated or hazard hour whose reason code is not in the frame, unreadable or names a
  * factor this client does not know, `wind-profile` (star method v8) null band winds.
@@ -37,6 +39,8 @@ export interface HourAssessment {
   readonly limit: StarFactor | null;
   /** Storm first. */
   readonly hazards: readonly Hazard[];
+  /** Sub-hazard wind or gust warnings (including sub-hazard gusts or softened wind accompanying another hazard), limiting factor first. */
+  readonly cautions?: readonly CautionId[];
   readonly advisories: readonly Advisory[];
   readonly missing: readonly MissingCheck[];
   /** `read`: the reason holds every wind hazard and the wind-profile check (star method v8); `unknown` before, where it names the first wind hazard only. */
@@ -59,7 +63,9 @@ export interface HourAssessment {
  * Read through `decodeStarReason(code).checks`.
  */
 const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13, V15_CHECKS_STAR_METHOD_VERSION = 15;
-const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
+const WIND_CHECKS: readonly (readonly [number, CautionId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
+const CAUTION_FACTORS: ReadonlySet<StarFactor | null> = new Set<CautionId>(['gusts', 'wind-low', 'wind-aloft']);
+const [, , [GUST_CAUTION_KMH]] = STAR_GUST_ANCHORS;
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
 
@@ -81,35 +87,48 @@ const read = (frame: Frame, layer: LayerId): number | null | undefined => {
   return !cell ? undefined : cell.status === 'valid' && cell.value !== null ? cell.value : null;
 };
 
-/** What the build says once: which check bits its reasons carry. */
-type BuildFacts = { readonly windChecks: boolean; readonly lowCloudCheck: boolean; readonly v15Checks: boolean };
-const NO_BUILD: BuildFacts = { windChecks: false, lowCloudCheck: false, v15Checks: false };
+/** What the build says once: which check bits its reasons carry and its published gust hazard cutoff. */
+type BuildFacts = { readonly windChecks: boolean; readonly lowCloudCheck: boolean; readonly v15Checks: boolean; readonly v19Cautions: boolean; readonly gustHazardKmh: number };
+const NO_BUILD: BuildFacts = { windChecks: false, lowCloudCheck: false, v15Checks: false, v19Cautions: false, gustHazardKmh: STAR_RATING_PARAMETERS.gustHazardKmh };
 const facts = new WeakMap<PinnedBuild, BuildFacts>();
 function buildFacts(build: PinnedBuild | null): BuildFacts {
   if (!build) return NO_BUILD;
   let known = facts.get(build);
   if (!known) {
-    const version = starMethodVersion(build.manifest.descriptors?.layers?.['star-rating']?.methodId);
-    known = { windChecks: version >= WIND_CHECKS_STAR_METHOD_VERSION, lowCloudCheck: version >= LOW_CLOUD_CHECK_STAR_METHOD_VERSION, v15Checks: version >= V15_CHECKS_STAR_METHOD_VERSION };
+    const methodId = build.manifest.descriptors?.layers?.['star-rating']?.methodId;
+    const version = starMethodVersion(methodId);
+    const paramGust = methodId ? build.manifest.descriptors?.methods?.[methodId]?.parameters?.gustHazardKmh : undefined;
+    const gustHazardKmh = typeof paramGust === 'number' && Number.isFinite(paramGust) ? paramGust
+      : version > 0 && version < 19 ? 44 : STAR_RATING_PARAMETERS.gustHazardKmh;
+    known = {
+      windChecks: version >= WIND_CHECKS_STAR_METHOD_VERSION,
+      lowCloudCheck: version >= LOW_CLOUD_CHECK_STAR_METHOD_VERSION,
+      v15Checks: version >= V15_CHECKS_STAR_METHOD_VERSION,
+      v19Cautions: version >= 19,
+      gustHazardKmh
+    };
     facts.set(build, known);
   }
   return known;
 }
 
+/** Published raw launch-gust hard-hazard threshold (km/h) for `build` (`44` on pre-v19 builds, `50` on v19+). */
+export const buildGustHazardKmh = (build: PinnedBuild | null): number => buildFacts(build).gustHazardKmh;
+
 // Stars use the nearest donor. A bilinear gust or rain reading can cross a threshold between donors.
-function rating(frame: Frame) {
+function rating(frame: Frame, gustHazardKmh: number) {
   const cell = frame.layers['star-rating'], gust = read(frame, 'wind-gust-10m'), rain = read(frame, 'precip-rate');
-  const gusts = gust != null && gust * 3.6 >= STAR_RATING_PARAMETERS.gustHazardKmh;
+  const gusts = gust != null && gust * 3.6 >= gustHazardKmh;
   const raining = rain != null && rain >= STAR_RATING_PARAMETERS.rainHazardMmPerHour;
   const hazard = cell?.status === 'hazard', raw = cell?.status === 'valid' ? cell.value : null;
   const stars = raw !== null && !gusts && !raining ? shownStars(raw) : null;
   const status = hazard || gusts || raining ? 'hazard' : stars !== null ? 'valid' : 'unavailable';
-  return { status, stars, hazard, rated: hazard || raw !== null, gust, rain, gusts, raining } as const;
+  return { status, stars, raw, hazard, rated: hazard || raw !== null, gust, rain, gusts, raining } as const;
 }
 
 /** The hour's star status and shown stars alone, for status-only views (day strip, Clock, outlook). */
-export function hourStars(frame: Frame): Pick<HourAssessment, 'status' | 'stars'> {
-  const { status, stars } = rating(frame);
+export function hourStars(frame: Frame, build: PinnedBuild | null = null): Pick<HourAssessment, 'status' | 'stars'> {
+  const { status, stars } = rating(frame, buildFacts(build).gustHazardKmh);
   return { status, stars };
 }
 
@@ -118,8 +137,8 @@ export function hourStars(frame: Frame): Pick<HourAssessment, 'status' | 'stars'
  * reason; the storm flag on a rated cell, or on a hazard cell that is not itself a storm or showers, is a `storm-ring`.
  */
 export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessment {
-  const { status, stars, hazard, rated, gust, rain, gusts, raining } = rating(frame);
-  const { windChecks, lowCloudCheck, v15Checks } = buildFacts(build);
+  const { windChecks, lowCloudCheck, v15Checks, v19Cautions, gustHazardKmh } = buildFacts(build);
+  const { status, stars, raw, hazard, rated, gust, rain, gusts, raining } = rating(frame, gustHazardKmh);
   const reason = rated ? read(frame, 'star-rating-reason') : null;
   const decoded = reason == null ? null : decodeStarReason(reason);
   const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, checks = windChecks ? decoded?.checks ?? 0 : 0;
@@ -133,14 +152,35 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   const stormLevel = storm === undefined ? ABSENT : storm === null ? UNKNOWN : LEVELS[bolt];
 
   const ids: HazardId[] = [], add = (id: HazardId) => { if (!ids.includes(id)) ids.push(id); };
-  // Storm first, then the factor the writer ranked first, then any further wind hazard.
+  const cautions: CautionId[] = [], addCaution = (id: CautionId) => { if (!cautions.includes(id)) cautions.push(id); };
+  // Storm first, then the factor the writer ranked first, then any further hard wind hazard.
   if (level !== null || (hazard && factor === 'storm')) add('storm');
   if (hazard && factor === 'storm-nearby') add(factor);
   if (flags & STAR_FLAG_STORM && !(hazard && RING_SUPPRESSING_FACTORS.has(factor))) add('storm-ring');
   if (hazard && FACTOR_HAZARDS.has(factor)) add(factor as HazardId);
-  for (const [bit, id] of WIND_CHECKS) if (checks & bit) add(id);
-  if (gusts) add('gusts');
-  if (raining) add('rain');
+  if (status === 'hazard') {
+    if (hazard || !v19Cautions) {
+      for (const [bit, id] of WIND_CHECKS) if (checks & bit) add(id);
+      if (gusts) add('gusts');
+      if (raining) add('rain');
+    } else {
+      if (gusts) add('gusts');
+      if (raining) add('rain');
+      if (CAUTION_FACTORS.has(factor) && raw !== null && shownStars(raw) <= 1 && !ids.includes(factor as HazardId)) {
+        addCaution(factor as CautionId);
+      }
+      for (const [bit, id] of WIND_CHECKS) {
+        if (!(checks & bit)) continue;
+        if ((checks & STAR_CHECK_WIND_PROFILE_MISSING) && id !== 'gusts') add(id);
+        else if (!ids.includes(id)) addCaution(id);
+      }
+    }
+    if (v19Cautions && gust != null && gust * 3.6 >= GUST_CAUTION_KMH && !ids.includes('gusts')) addCaution('gusts');
+  } else if (status === 'valid') {
+    if (CAUTION_FACTORS.has(limit) && stars !== null && stars <= 1) addCaution(limit as CautionId);
+    for (const [bit, id] of WIND_CHECKS) if (checks & bit) addCaution(id);
+    if (gust != null && gust * 3.6 >= GUST_CAUTION_KMH) addCaution('gusts');
+  }
   const hazards = ids.map((id): Hazard => id === 'storm' ? { id, level } : { id });
 
   const cape = read(frame, 'cape-jkg');
@@ -157,7 +197,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   if (factor === 'storms') advisories.push('storm-risk');
   if (flags & STAR_FLAG_WET) advisories.push('wet');
   return {
-    status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud, boundaryIncomplete, hazardInputs,
+    status, stars, factor, limit, hazards, cautions, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud, boundaryIncomplete, hazardInputs,
     gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6 },
     rain: rain === undefined ? UNREAD : rain === null ? MISSING : { state: 'value', mmPerHour: rain },
     cape: cape === undefined ? UNREAD : cape === null ? MISSING : { state: 'value', jkg: cape },

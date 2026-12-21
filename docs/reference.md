@@ -60,7 +60,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v18`, `native-storm-level-v2`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`.
 - `precip-rate` definition: `av-wrf-precip-mm-hr-window-rate-v1`.
@@ -85,7 +85,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Frames after the map prefix (32 of 104) build 4 per shard.
 - Source interval changes at hour 75 to 3 hours.
 - Vertical coordinate: `isobaric`; maximum levels: 21.
-- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v18`, `native-storm-level-v2`, `native-cloud-bands-v1`.
+- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `cloudMidPct`, `cloudHighPct`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
 - `precip-rate` definition: `noaa-gfs-apcp-interval-mean-v1`.
@@ -110,7 +110,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 48; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 18.
-- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-star-rating-v18`, `native-storm-level-v2`.
+- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-star-rating-v19`, `native-storm-level-v2`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `star-rating`, `star-rating-reason`, `storm-level`.
 - `precip-rate` definition: `eccc-hrdps-apcp-accum1h-v1`.
@@ -132,7 +132,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v18`, `native-storm-level-v2`, `native-cloud-bands-v1`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `cloudMidPct`, `cloudHighPct`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
 - `precip-rate` definition: `dwd-icon-tot-prec-interval-mean-v1`.
@@ -157,7 +157,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v18`, `native-storm-level-v2`, `native-cloud-bands-v1`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `cloudMidPct`, `cloudHighPct`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
 - `precip-rate` definition: `dwd-icon-eu-tot-prec-interval-mean-v1`.
@@ -182,7 +182,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 84; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 25.
-- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v18`, `native-storm-level-v2`.
+- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `lightningThreat`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`.
 - `precip-rate` definition: `noaa-rrfs-apcp-preceding-hour-v1`.
@@ -205,7 +205,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v18`, `native-storm-level-v2`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`.
 - `precip-rate` definition: `av-wrf-precip-mm-hr-window-rate-v1`.
@@ -228,7 +228,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v18`, `native-storm-level-v2`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
 - Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`.
 - `precip-rate` definition: `av-wrf-precip-mm-hr-window-rate-v1`.
@@ -390,7 +390,7 @@ These [base layers](../packages/contracts/src/layers.ts) describe native quantit
 
 - Kind: `scalar`; quantity: `paraglider-thermal-star-rating`; units: `stars`.
 - Vertical reference: `surface`; time support: `interval-flux-endpoint-profile`.
-- Method: `native-star-rating-v18`; delivery: `samples-only`.
+- Method: `native-star-rating-v19`; delivery: `samples-only`.
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
@@ -398,7 +398,7 @@ These [base layers](../packages/contracts/src/layers.ts) describe native quantit
 
 - Kind: `scalar`; quantity: `paraglider-thermal-star-rating-reason`; units: `code`.
 - Vertical reference: `surface`; time support: `interval-flux-endpoint-profile`.
-- Method: `native-star-rating-v18`; delivery: `samples-only`.
+- Method: `native-star-rating-v19`; delivery: `samples-only`.
 - Supports no-lift status: false; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
@@ -877,7 +877,7 @@ Caveats:
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
 - Native shallow-column model-PBL and heat-flux closures retain positive convection below the map sink threshold. Nighttime convection is zero.
 
-### native-star-rating-model-levels-v18
+### native-star-rating-model-levels-v19
 
 - Outputs: `star-rating`, `star-rating-reason`.
 - Required inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `precipitationMmPerHour`, `pblHeightM`, `hgtM`, `tempK`, `spfhKgKg`, `rhPercent`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `capeJkg`, `cloudLowPct`, `cloudTotalPct`, `pressurePa`.
@@ -917,6 +917,7 @@ Parameters:
 - `dryAirGasConstantJkgK`: `287.05`.
 - `dryAirHeatCapacityJkgK`: `1004`.
 - `dryLapseRateKperM`: `0.0098`.
+- `extremeAloftKmh`: `60`.
 - `galeKmh`: `45`.
 - `gravityMps2`: `9.80665`.
 - `gust0Score`: `5`.
@@ -927,7 +928,7 @@ Parameters:
 - `gust2X`: `36`.
 - `gust3Score`: `0.5`.
 - `gust3X`: `40`.
-- `gustHazardKmh`: `44`.
+- `gustHazardKmh`: `50`.
 - `gustSupport0Score`: `0`.
 - `gustSupport0X`: `0`.
 - `gustSupport1Score`: `3`.
@@ -959,7 +960,7 @@ Parameters:
 - `lowCloud2Score`: `1`.
 - `lowCloud2X`: `95`.
 - `lowCloudPressureRampHpa`: `50`.
-- `lowWindHazardKmh`: `45`.
+- `lowWindHazardKmh`: `50`.
 - `lowWindLenient0Score`: `5`.
 - `lowWindLenient0X`: `18`.
 - `lowWindLenient1Score`: `3.5`.
@@ -1073,7 +1074,6 @@ Parameters:
 - `wind3X`: `30`.
 - `wind4Score`: `0.5`.
 - `wind4X`: `36`.
-- `windHoleRadiusM`: `12000`.
 - `windLeniencyRampMps`: `1.5`.
 - `windLeniencyStartMps`: `1.5`.
 
@@ -1084,12 +1084,12 @@ Caveats:
 - Paraglider thermal stars from w* (climb) and usable height above model terrain raised, with relief, heightReferenceRidgeShare of the way to the terrain reference ridge, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated at every valid hour. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
 - Ridge and relief are the terrainReferenceHighPercentile and terrainReferenceLowPercentile of prepared terrain within max(terrainReferenceRadiusM, terrainReferenceSpacings grid spacings), the ridge never below model terrain; under terrainReferenceMinimumShare of that disc with terrain, the 3x3 model terrain stands in.
 - Rain on grids up to 4.5 km is the max within rainRadiusM. Storm or showers dilate to stormDilationRadiusM and ring to stormRingRadiusM (capped at stormRingStars). A storm bolt (wet or dry lightning) is itself a storm. Launch-gust excess and convective allowance taper linearly from gust0X to gust2X on raw gust. Missing donors within stormDilationRadiusM set the boundary-incomplete bit.
-- A daylight cell without usable lift takes the wind-aloft hazard where its wind above the ridge clearance reaches the clear gale (the column gale once its low band has one) at or below the highest thermal or cloud top of wind-aloft rated cells within windHoleRadiusM; a profile gap leaves it as it is. An unknown wind band sets the wind-profile-missing check and the missing-data cap; bands with no depth read as calm.
+- Near wind stops at min(ridge + ridgeClearanceM, max(usableTop, ridge + 300 m)), omitting the 1000 m crest above it; clear wind stops at usableTop. Gales and >= gust3X gusts set valid-hour check bits and cap rated hours at minimumStars; hazard hours keep hard wind bits, firing at columnGaleKmh (10 m), galeKmh (column), lowWindHazardKmh, gustHazardKmh, incomplete-profile checks, or extremeAloftKmh above a >= 1 C, Ri_b >= 0.25 lid (>= 200 m AGL, >= ridge, >= usableTop) or >= 1000 m above terrain/ridge.
 - Thermal stars require daylight across the flux interval and the sun above minimumSolarElevationDeg at valid time; dark hours keep wind, rain and storm hazards, checks and weather flags and are otherwise night.
 - An incomplete wind band keeps observed wind maxima with the wind-profile-missing check and cap; missing CAPE, gust or rain sets hazard-input-missing. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit, excluding cumulus bases within 150 m of surfaceLclM on soarable cumulus days (LCL >= the height reference + 500 m and >= ridge + 150 m).
-- Bolt-only cells are excluded from [storm propagation](science.md#hazards-night-and-bit-encoding).
+- Bolt-only cells are excluded from [storm propagation](science.md#hazards-cautions-night-and-bit-encoding).
 
-### native-star-rating-v18
+### native-star-rating-v19
 
 - Outputs: `star-rating`, `star-rating-reason`.
 - Required inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `precipitationMmPerHour`, `pblHeightM`, `hgtM`, `tempK`, `spfhKgKg`, `rhPercent`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `capeJkg`, `cloudLowPct`, `cloudTotalPct`, `pressureLevelsHpa`.
@@ -1129,6 +1129,7 @@ Parameters:
 - `dryAirGasConstantJkgK`: `287.05`.
 - `dryAirHeatCapacityJkgK`: `1004`.
 - `dryLapseRateKperM`: `0.0098`.
+- `extremeAloftKmh`: `60`.
 - `galeKmh`: `45`.
 - `gravityMps2`: `9.80665`.
 - `gust0Score`: `5`.
@@ -1139,7 +1140,7 @@ Parameters:
 - `gust2X`: `36`.
 - `gust3Score`: `0.5`.
 - `gust3X`: `40`.
-- `gustHazardKmh`: `44`.
+- `gustHazardKmh`: `50`.
 - `gustSupport0Score`: `0`.
 - `gustSupport0X`: `0`.
 - `gustSupport1Score`: `3`.
@@ -1171,7 +1172,7 @@ Parameters:
 - `lowCloud2Score`: `1`.
 - `lowCloud2X`: `95`.
 - `lowCloudPressureRampHpa`: `50`.
-- `lowWindHazardKmh`: `45`.
+- `lowWindHazardKmh`: `50`.
 - `lowWindLenient0Score`: `5`.
 - `lowWindLenient0X`: `18`.
 - `lowWindLenient1Score`: `3.5`.
@@ -1285,7 +1286,6 @@ Parameters:
 - `wind3X`: `30`.
 - `wind4Score`: `0.5`.
 - `wind4X`: `36`.
-- `windHoleRadiusM`: `12000`.
 - `windLeniencyRampMps`: `1.5`.
 - `windLeniencyStartMps`: `1.5`.
 
@@ -1296,10 +1296,10 @@ Caveats:
 - Paraglider thermal stars from w* (climb) and usable height above model terrain raised, with relief, heightReferenceRidgeShare of the way to the terrain reference ridge, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated at every valid hour. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
 - Ridge and relief are the terrainReferenceHighPercentile and terrainReferenceLowPercentile of prepared terrain within max(terrainReferenceRadiusM, terrainReferenceSpacings grid spacings), the ridge never below model terrain; under terrainReferenceMinimumShare of that disc with terrain, the 3x3 model terrain stands in.
 - Rain on grids up to 4.5 km is the max within rainRadiusM. Storm or showers dilate to stormDilationRadiusM and ring to stormRingRadiusM (capped at stormRingStars). A storm bolt (wet or dry lightning) is itself a storm. Launch-gust excess and convective allowance taper linearly from gust0X to gust2X on raw gust. Missing donors within stormDilationRadiusM set the boundary-incomplete bit.
-- A daylight cell without usable lift takes the wind-aloft hazard where its wind above the ridge clearance reaches the clear gale (the column gale once its low band has one) at or below the highest thermal or cloud top of wind-aloft rated cells within windHoleRadiusM; a profile gap leaves it as it is. An unknown wind band sets the wind-profile-missing check and the missing-data cap; bands with no depth read as calm.
+- Near wind stops at min(ridge + ridgeClearanceM, max(usableTop, ridge + 300 m)), omitting the 1000 m crest above it; clear wind stops at usableTop. Gales and >= gust3X gusts set valid-hour check bits and cap rated hours at minimumStars; hazard hours keep hard wind bits, firing at columnGaleKmh (10 m), galeKmh (column), lowWindHazardKmh, gustHazardKmh, incomplete-profile checks, or extremeAloftKmh above a >= 1 C, Ri_b >= 0.25 lid (>= 200 m AGL, >= ridge, >= usableTop) or >= 1000 m above terrain/ridge.
 - Thermal stars require daylight across the flux interval and the sun above minimumSolarElevationDeg at valid time; dark hours keep wind, rain and storm hazards, checks and weather flags and are otherwise night.
 - An incomplete wind band keeps observed wind maxima with the wind-profile-missing check and cap; missing CAPE, gust or rain sets hazard-input-missing. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit, excluding cumulus bases within 150 m of surfaceLclM on soarable cumulus days (LCL >= the height reference + 500 m and >= ridge + 150 m).
-- Bolt-only cells are excluded from [storm propagation](science.md#hazards-night-and-bit-encoding).
+- Bolt-only cells are excluded from [storm propagation](science.md#hazards-cautions-night-and-bit-encoding).
 
 ### native-storm-level-v2
 

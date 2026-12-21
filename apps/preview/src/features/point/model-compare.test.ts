@@ -596,6 +596,14 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
   expect(cell('gfs').querySelector('.model-compare-climb .model-compare-hazard')?.getAttribute('aria-label')).toBe('Gusts');
   expect(cell('gfs').querySelector('.model-compare-sub.model-compare-hazard')?.getAttribute('aria-label')).toBe('Storm nearby · 15:00');
 
+  // Softened caution hour renders an amber caution badge (without data-hazard) in both Selected Hour and Daily Peak modes.
+  const gustCaution: typeof gusts = { ...clean3, stars: 0.5, factor: 'gusts', limit: 'gusts', hazards: [], cautions: ['gusts'] };
+  calls[0]!.onRows!([ready('gfs', 2.2, 600 * MIN, gustCaution)]);
+  const cautionBadge = cell('gfs').querySelector<HTMLElement>('.model-compare-climb .model-compare-hazard');
+  expect(cautionBadge).not.toBeNull();
+  expect(cautionBadge!.hasAttribute('data-hazard')).toBe(false);
+  expect(cautionBadge!.getAttribute('aria-label')).toBe('Caution: Gusts');
+
   comparison.close();
 });
 

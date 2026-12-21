@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveSoaringViews, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING } from '@av/soaring';
+import { deriveSoaringViews, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
@@ -499,6 +499,14 @@ it('keeps supporting profile peaks inside the known low and climb bands (#702, #
   }, build);
   expect(cap(15).aloftBandWind).toBeNull();
   expect(cap(26).aloftBandWind).toEqual(peak(26, 750));
+
+  // Softened ½★ wind-aloft caution requires >= 36 km/h corroborating peak inside the climb (withholds 18 km/h breeze below a windy ridge).
+  const cautionPeak = (kmh: number) => pointCardValues({
+    ...sampled, layers: { ...sampled.layers, ...starHour(0.5, 'wind-aloft', 0, {}, STAR_CHECK_WIND_ALOFT).layers },
+    profile: observed(7, [[500, 14], [750, kmh], [1000, 15]]).profile
+  }, build);
+  expect(cautionPeak(18).aloftBandWind).toBeNull();
+  expect(cautionPeak(38).aloftBandWind).toEqual(peak(38, 750));
 });
 
 it('flags sheared thermals on dry climbing hours and keeps displayed gust >= sustained wind', () => {
@@ -581,4 +589,36 @@ it('interpolates wind at MSL and AGL from 10 m anchor across valleys and blocks 
   };
   expect(sampleFrameWindAtMsl(gappedFrame, 700, 600)).toBeNull();
   expect(sampleFrameWindAtMsl(gappedFrame, 1110, 600)?.mps).toBeCloseTo(15, 5);
+});
+
+it('surfaces 30–35.9 km/h band peaks on ½★–1★ wind-caution hours while suppressing < 36 km/h peaks on 0★ hours (#1022)', () => {
+  const b = fixtureBuild();
+  const frame0 = b.manifest.frames[0]!;
+  const cell = (value: number | null, status: 'valid' | 'no-usable-lift' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const level = (heightM: number, uWindMps: number) => ({
+    pressureHpa: 900, heightM, temperatureC: 10, dewPointC: 2, uWindMps, vWindMps: 0, omegaPaS: null
+  });
+  const halfStarWindLow = starReasonCode({ status: 'valid', stars: 0.7, factor: 'wind-low', flags: 0, checks: 0 })!;
+  const zeroStarWindLow = starReasonCode({ status: 'valid', stars: 0, factor: 'no-thermals', flags: 0, checks: 1 })!;
+  const profile = { status: 'valid' as const, modelTerrainM: 500, surfacePressureHpa: 955, levels: [level(800, 33 / 3.6), level(1500, 20 / 3.6)] };
+
+  const derived = { ...deriveSoaringViews({ wind10mU: 3, wind10mV: 0 }), effectiveCloudLimitM: null, mixedLayerLclM: null };
+
+  // 0.5★ shown (0.7★ stored) capped by 33 km/h low-band wind surfaces lowBandWind for hazardCue.
+  const halfCard = pointCardValues({
+    ...frame0,
+    layers: { 'usable-lift-msl': cell(1700), 'usable-lift-agl': cell(1200), 'thermal-top-msl': cell(1700), 'thermal-velocity': cell(1.8), 'star-rating': cell(0.5), 'star-rating-reason': cell(halfStarWindLow) },
+    profile, derived
+  }, b);
+  expect(halfCard.stars?.cautions).toEqual(['wind-low']);
+  expect(halfCard.lowBandWind?.mps).toBeCloseTo(33 / 3.6, 5);
+
+  // 0★ hour requires >= 36 km/h to surface a band peak.
+  const zeroCard = pointCardValues({
+    ...frame0,
+    layers: { 'usable-lift-msl': cell(null, 'no-usable-lift'), 'usable-lift-agl': cell(null, 'no-usable-lift'), 'star-rating': cell(0), 'star-rating-reason': cell(zeroStarWindLow) },
+    profile, derived
+  }, b);
+  expect(zeroCard.stars?.cautions).toEqual(['wind-low']);
+  expect(zeroCard.lowBandWind).toBeNull();
 });

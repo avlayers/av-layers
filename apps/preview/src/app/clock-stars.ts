@@ -1,5 +1,5 @@
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
-import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
+import { assessHour, pointHourStars, type ApiClient, type CautionId, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-types';
@@ -37,10 +37,11 @@ export function createClockStars(options: ClockStarsOptions): {
   sampled(): GeoPoint | undefined;
 } {
   const cache = new Map<string, ReadonlyMap<string, PointHourStars>>();
+  const cautionCache = new Map<string, ReadonlyMap<string, CautionId>>();
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
   let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
-  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; storms: ReadonlySet<string> } | null = null;
+  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; storms: ReadonlySet<string>; cautions: ReadonlyMap<string, CautionId> } | null = null;
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
@@ -62,13 +63,13 @@ export function createClockStars(options: ClockStarsOptions): {
     }, () => undefined);
   }
 
-  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, storms?: ReadonlySet<string>): void {
+  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, storms?: ReadonlySet<string>, cautions?: ReadonlyMap<string, CautionId>): void {
     const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.forecast().build!, at) : undefined;
-    const next = [stars, state, palette.colors.join(), palette.hatch, was, storms];
+    const next = [stars, state, palette.colors.join(), palette.hatch, was, storms, cautions];
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state, previous: was, storms } : null);
+    options.apply(stars ? { stars, palette, state, previous: was, storms, ...(cautions?.size ? { cautions } : {}) } : null);
   }
 
   function cancel(): void {
@@ -85,11 +86,15 @@ export function createClockStars(options: ClockStarsOptions): {
       cancel();
       if (options.pointFailed?.()) { show(EMPTY, 'unavailable'); return; }
       if (pointMemo?.hours !== hours) {
-        const stars = new Map<string, PointHourStars>(), storms = new Set<string>();
-        for (const hour of hours) { stars.set(hour.id, hour.stars); if (hour.storm) storms.add(hour.id); }
-        pointMemo = { hours, stars, storms };
+        const stars = new Map<string, PointHourStars>(), storms = new Set<string>(), cautions = new Map<string, CautionId>();
+        for (const hour of hours) {
+          stars.set(hour.id, hour.stars);
+          if (hour.storm) storms.add(hour.id);
+          if (hour.caution) cautions.set(hour.id, hour.caution);
+        }
+        pointMemo = { hours, stars, storms, cautions };
       }
-      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.(), pointMemo.storms);
+      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.(), pointMemo.storms, pointMemo.cautions);
       return;
     }
     const want = target();
@@ -100,7 +105,7 @@ export function createClockStars(options: ClockStarsOptions): {
       return;
     }
     const cached = cache.get(want.key);
-    show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading', want.at);
+    show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading', want.at, undefined, cached ? cautionCache.get(want.key) : undefined);
     if (closed && !cached && !moving) schedule();
   }
 
@@ -112,11 +117,22 @@ export function createClockStars(options: ClockStarsOptions): {
     const controller = new AbortController();
     request = { key: want.key, controller };
     try {
-      // Every frame: the map hours and the outlook chips past them.
+      // Every frame: the map hours and the outlook chips past them. Include reason within the single-request value cap when published.
       const frames = want.build.manifest.frames.map(frame => frame.id);
-      const payload = await options.api!.fieldSeries(want.build, { ...want.at, layers: ['star-rating'], frames, priority: 'background', signal: controller.signal });
+      const withReason = want.build.manifest.layers.includes('star-rating-reason')
+        && frames.length * 2 <= (want.build.manifest.descriptors?.maxSampleValues ?? 0);
+      const layers = withReason ? ['star-rating', 'star-rating-reason'] as const : ['star-rating'] as const;
+      const payload = await options.api!.fieldSeries(want.build, { ...want.at, layers, frames, priority: 'background', signal: controller.signal });
       if (controller.signal.aborted || options.signal.aborted || target()?.key !== want.key) return;
-      lruSet(cache, want.key, new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame)])), CACHE_POINTS);
+      lruSet(cache, want.key, new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame, want.build)])), CACHE_POINTS);
+      if (withReason) {
+        const cautions = new Map<string, CautionId>();
+        for (const frame of payload.frames) {
+          const caution = assessHour(frame, want.build).cautions?.[0];
+          if (caution) cautions.set(frame.id, caution);
+        }
+        lruSet(cautionCache, want.key, cautions, CACHE_POINTS);
+      }
       failed = null;
     } catch {
       if (!controller.signal.aborted) failed = want.key;

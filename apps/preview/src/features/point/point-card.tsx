@@ -419,7 +419,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
         </div>
       </div>
       {cueOpen && cue ? (
-        <div id="point-cue" class="point-cue pop-body" role="region" aria-label="Hazard" onClick={event => event.stopPropagation()}>
+        <div id="point-cue" class="point-cue pop-body" role="region" aria-label={stars && (stars.status === 'hazard' || stars.hazards.length > 0) ? 'Hazard' : 'Caution'} onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>
           {cue.details.map(item => <span key={item}>{item}</span>)}
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}

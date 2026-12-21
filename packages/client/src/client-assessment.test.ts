@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring';
+import { STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
@@ -17,7 +17,7 @@ it('unions sampled gusts and rain across retained methods and keeps the original
   for (const source of [v7, v8, v13]) {
     for (const [gust, rain] of [[6 * 0.55 + 20 * 0.45, 3 * 0.45], [44 / 3.6, 1]] as const) {
       const frame = starHour(5, 'climb', 0, { 'wind-gust-10m': gust, 'precip-rate': rain });
-      expect(hourStars(frame)).toEqual({ status: 'hazard', stars: null });
+      expect(hourStars(frame, source)).toEqual({ status: 'hazard', stars: null });
       expect(assessHour(frame, source)).toMatchObject({
         status: 'hazard', stars: null, factor: 'climb', limit: 'gusts', hazards: [{ id: 'gusts' }, { id: 'rain' }]
       });
@@ -126,4 +126,37 @@ it('decodes lowCloud from bit 12 on star method v13+ and falls back to factor on
     expect(assessHour(starHour(1.5, 'climb', 0, {}, STAR_CHECK_LOW_CLOUD), retained).lowCloud).toBe(false);
     expect(assessHour(starHour(2, 'low-cloud', 0, {}, 0), retained).lowCloud).toBe(true);
   }
+});
+
+it('separates softened wind and gust cautions from hard hazards on v19 while preserving v18 44 km/h hard gusts (#1022)', () => {
+  const v18 = withStarMethod('native-star-rating-v18');
+  const gust46 = starHour(0.5, 'gusts', 0, { 'wind-gust-10m': 46 / 3.6, 'precip-rate': 0, 'storm-level': 0 }, STAR_CHECK_GUSTS);
+  expect(hourStars(gust46, build)).toEqual({ status: 'valid', stars: 0.5 });
+  expect(assessHour(gust46, build)).toMatchObject({ status: 'valid', stars: 0.5, hazards: [], cautions: ['gusts'] });
+  expect(hourStars(gust46, v18)).toEqual({ status: 'hazard', stars: null });
+  expect(assessHour(gust46, v18)).toMatchObject({ status: 'hazard', stars: null, hazards: [{ id: 'gusts' }], cautions: [] });
+
+  const gust50 = starHour(0.5, 'gusts', 0, { 'wind-gust-10m': 50 / 3.6, 'precip-rate': 0, 'storm-level': 0 }, STAR_CHECK_GUSTS);
+  expect(assessHour(gust50, build)).toMatchObject({ status: 'hazard', stars: null, hazards: [{ id: 'gusts' }], cautions: [] });
+
+  const softenedAloft = starHour(0.5, 'wind-aloft', 0, { 'wind-gust-10m': 18 / 3.6, 'precip-rate': 0, 'storm-level': 0 }, STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_LOW);
+  expect(assessHour(softenedAloft, build)).toMatchObject({
+    status: 'valid', stars: 0.5, hazards: [], cautions: ['wind-aloft', 'wind-low']
+  });
+  expect(checkedHour(assessHour(softenedAloft, build))).toBe('clear');
+
+  // Sub-hazard 42 km/h gust on a v19 rain hazard hour omits STAR_CHECK_GUSTS (hard wind bits only on hazard cells) and surfaces as a caution when wind-gust-10m is read (hard on v18).
+  const rainWith42Gust = starHour('hazard', 'rain', 0, { 'wind-gust-10m': 42 / 3.6, 'precip-rate': 1.4, 'storm-level': 0 }, 0);
+  expect(assessHour(rainWith42Gust, build)).toMatchObject({ status: 'hazard', hazards: [{ id: 'rain' }], cautions: ['gusts'] });
+  const v18RainWith42Gust = starHour('hazard', 'rain', 0, { 'wind-gust-10m': 42 / 3.6, 'precip-rate': 1.4, 'storm-level': 0 }, STAR_CHECK_GUSTS);
+  expect(assessHour(v18RainWith42Gust, v18)).toMatchObject({ status: 'hazard', hazards: [{ id: 'rain' }, { id: 'gusts' }], cautions: [] });
+  // On v19 hazard cells, set wind/gust check bits represent simultaneous hard wind/gust hazards (preserved for route-pack even when wind-gust-10m is unread).
+  const unreadHardGustRain = starHour('hazard', 'rain', 0, { 'precip-rate': 1.4, 'storm-level': 0 }, STAR_CHECK_GUSTS | STAR_CHECK_WIND_ALOFT);
+  expect(assessHour(unreadHardGustRain, build)).toMatchObject({ status: 'hazard', hazards: [{ id: 'rain' }, { id: 'gusts' }, { id: 'wind-aloft' }], cautions: [] });
+
+  // Bilinear rain crossing 1.0 mm/h on a softened valid ½★ wind-aloft cell reports rain as the hazard and wind-aloft as a caution, while incomplete wind profiles stay hard hazards.
+  const bilinearRainOnSoftWind = starHour(0.5, 'wind-aloft', 0, { 'wind-gust-10m': 20 / 3.6, 'precip-rate': 1.2, 'storm-level': 0 }, STAR_CHECK_WIND_ALOFT);
+  expect(assessHour(bilinearRainOnSoftWind, build)).toMatchObject({ status: 'hazard', hazards: [{ id: 'rain' }], cautions: ['wind-aloft'] });
+  const rainWith52Gust = starHour('hazard', 'rain', 0, { 'wind-gust-10m': 52 / 3.6, 'precip-rate': 1.4, 'storm-level': 0 }, STAR_CHECK_GUSTS);
+  expect(assessHour(rainWith52Gust, build)).toMatchObject({ status: 'hazard', hazards: [{ id: 'rain' }, { id: 'gusts' }], cautions: [] });
 });

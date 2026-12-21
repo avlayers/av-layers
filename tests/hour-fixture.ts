@@ -34,10 +34,10 @@ interface HazardViews {
 export interface HazardCase {
   readonly name: string; readonly night?: boolean;
   /** The reason's factor, or a raw reason code (a factor index this client does not know). */
-  readonly stars: number | 'hazard' | 'unavailable'; readonly factor: StarFactor | number; readonly flags: number;
+  readonly stars: number | 'hazard' | 'unavailable'; readonly factor: StarFactor | number; readonly flags: number; readonly checks?: number;
   /** At the point: gust m/s, rain mm/h, CAPE J/kg and storm level; null where the build has no value. */
   readonly raw: Raw;
-  readonly views: HazardViews;
+  readonly views: HazardViews & { readonly routeCap?: string | null; readonly launchCaution?: boolean };
   /**
    * On a build without the storm level (its frame drops the level): the launch mark, whose layer set then holds CAPE,
    * and the Meteogram's storm, from the CAPE-with-rain rule where the rating has no say. The Windgram draws no bolt.
@@ -103,5 +103,15 @@ export const HAZARD_CASES: readonly HazardCase[] = [
   // Factor 20 is unknown to this client. Route and launch mark missing data.
   { name: 'unknown factor index', stars: 3, factor: 20, flags: 0, raw: calm,
     views: { card: [], strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
-    cape: { launch: 'unknown', meteogram: false } }
+    cape: { launch: 'unknown', meteogram: false } },
+  // Softened v19 cautions: visible card caution glyph, unhatched strip/readout, non-red launch with caution, and route weatherCap (even via route-pack).
+  { name: 'softened wind-aloft caution on a rated hour', stars: 0.5, factor: 'wind-aloft', flags: 0, checks: 4, raw: calm,
+    views: { card: ['wind-aloft'], strip: 0.5, launch: 'clear', launchCaution: true, route: null, routeCap: 'wind-aloft', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'clear', meteogram: false } },
+  { name: 'softened wind-aloft caution on a 0-lift valley/sledder hour', stars: 0, factor: 'no-thermals', flags: 0, checks: 4, raw: calm,
+    views: { card: ['wind-aloft'], strip: 0, launch: 'clear', launchCaution: true, route: null, routeCap: 'wind-aloft', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'clear', meteogram: false } },
+  { name: 'softened gust caution (45 km/h) preserved through route-pack', stars: 0.5, factor: 'gusts', flags: 0, checks: 2, raw: { ...calm, 'wind-gust-10m': 45 / 3.6 },
+    views: { card: ['gust'], strip: 0.5, launch: 'clear', launchCaution: true, route: null, routeCap: 'gusts', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'clear', meteogram: false } }
 ];

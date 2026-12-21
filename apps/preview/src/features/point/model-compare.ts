@@ -1,16 +1,15 @@
 import {
-  comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
+  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { gustWindowExcessKmh } from '@av/soaring';
-import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/lift';
 import { glyphElement } from '../../ui/glyphs';
-import { hazardItems } from './hazard-items';
+import { cautionItems, hazardItems } from './hazard-items';
 
 interface ModelComparisonOptions {
   readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample' | 'rollbacks'>;
@@ -101,21 +100,24 @@ function computeDisagreement(
   const spreads: string[] = [];
 
   let minGust = Infinity, maxGust = -Infinity, minComp = Infinity, maxComp = -Infinity, gustCount = 0;
+  let gustBelowHazard = false, gustAtHazard = false;
   for (const { row, sample } of samples) {
     if (sample.assessment?.gust.state !== 'value') continue;
     const raw = sample.assessment.gust.kmh, at = 'validTime' in sample ? sample.validTime : sample.climbAt;
     const frame = at ? row.build.manifest.frames?.find(f => f.validTime === at || Date.parse(f.validTime) === Date.parse(at)) : null;
     const comp = Math.max(0, raw - gustWindowExcessKmh((frame && gustWindowHours(row.build, frame)) || 0));
+    const limit = buildGustHazardKmh(row.build);
+    if (sample.assessment.hazards.some(h => h.id === 'gusts') || raw >= limit) gustAtHazard = true;
+    else gustBelowHazard = true;
     minGust = Math.min(minGust, raw); maxGust = Math.max(maxGust, raw);
     minComp = Math.min(minComp, comp); maxComp = Math.max(maxComp, comp);
     gustCount++;
   }
   const gustSplit = gustCount >= 2
-    && (maxComp - minComp >= GUST_SPLIT_KMH
-      || (minGust < STAR_RATING_PARAMETERS.gustHazardKmh && maxGust >= STAR_RATING_PARAMETERS.gustHazardKmh));
+    && (maxComp - minComp >= GUST_SPLIT_KMH || (gustBelowHazard && gustAtHazard));
   if (gustSplit) {
     const lo = displayedGustSpeed(minGust / KPH_PER_MPS, units), hi = displayedGustSpeed(maxGust / KPH_PER_MPS, units);
-    if (lo !== null && hi !== null) spreads.push(`Gusts ${lo}–${hi} ${windSpeedUnitLabel(units)}`);
+    if (lo !== null && hi !== null) spreads.push(`Gusts ${lo === hi ? lo : `${lo}–${hi}`} ${windSpeedUnitLabel(units)}`);
   }
 
   const dirs = samples.flatMap(({ sample }) =>
@@ -240,11 +242,13 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     ].filter(Boolean) as string[];
     td.append(climb, ...lines.map(line => element('span', line, 'model-compare-sub')));
     const dayHazard = 'dayHazard' in sample ? sample.dayHazard : null;
-    const addBadge = (hazardAssessment: NonNullable<ModelDayPeak['assessment']>, time?: string) => {
-      const items = hazardItems(hazardAssessment);
-      const words = (items.map(item => item.word).join(' · ') || 'Hazard') + (time ? ` · ${time}` : '');
+    const addBadge = (badgeAssessment: NonNullable<ModelDayPeak['assessment']>, time?: string, caution = false) => {
+      const items = caution ? cautionItems(badgeAssessment) : hazardItems(badgeAssessment);
+      if (caution && !items.length) return;
+      const base = items.map(item => item.word).join(' · ') || 'Hazard';
+      const words = (caution ? `Caution: ${base}` : base) + (time ? ` · ${time}` : '');
       const badge = element('span', undefined, 'model-compare-hazard');
-      badge.dataset.hazard = '';
+      if (!caution) badge.dataset.hazard = '';
       badge.setAttribute('role', 'img');
       badge.setAttribute('aria-label', words);
       badge.title = words;
@@ -259,6 +263,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const separate = dayHazard && (!climbAt || Date.parse(dayHazard.at) !== Date.parse(climbAt));
     if (dayHazard && !separate) addBadge(dayHazard.assessment);
     else if ((!dayHazard || climbAt) && sample.assessment && isPeakHazard({ assessment: sample.assessment })) addBadge(sample.assessment);
+    else if (sample.assessment?.cautions?.length) addBadge(sample.assessment, undefined, true);
     if (dayHazard && separate) addBadge(dayHazard.assessment, clock.format(new Date(dayHazard.at)));
     return td;
   };

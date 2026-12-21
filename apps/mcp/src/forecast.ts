@@ -82,6 +82,7 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     stars: stars?.status === 'valid' ? stars.stars : null,
     limit: stars?.limit ?? null,
     hazards: stars?.hazards.map(hazard => hazard.id) ?? [],
+    ...(stars?.cautions?.length ? { cautions: stars.cautions } : {}),
     ...(storm && 'level' in storm && storm.level ? { storm_level: storm.level } : {}),
     advisories: stars?.advisories ?? [],
     ...(stars?.lowCloud ? { low_cloud: true } : {}),
@@ -137,6 +138,7 @@ function summary(listed: readonly Hour[]) {
     ...reading('max_cape_jkg', max(hour => hour.cape_jkg)),
     ...reading('max_bl_convergence_mps', max(hour => hour.bl_convergence_mps)),
     ...byId('hazard_hours', hour => hour.hazards),
+    ...byId('caution_hours', hour => hour.cautions ?? []),
     ...byId('advisory_hours', hour => hour.advisories),
     max_storm_level: max(hour => hour.storm_level ?? null),
     max_wind_10m_mps: max(hour => hour.wind_10m.mps),
@@ -245,7 +247,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     if (!classified) return { ...base, kind: 'out_of_horizon' as const };
     if (classified.kind === 'dropped') return { ...base, kind: 'dropped' as const };
     const indices = [...classified.map, ...classified.tail].sort((a, b) => a - b);
-    const figure = dayStars(indices.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!) })), timeZone);
+    const figure = dayStars(indices.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!, build) })), timeZone);
     // Night hours decide nothing and would triple the answer: listed are daylight and the 06:00-21:00 the day's stars cover.
     const light = siteDay(date, timeZone, place);
     const listed = indices.filter(index => { const ms = Date.parse(frames[index]!.validTime); return light.daylight(ms) || daytime(ms, timeZone); });
@@ -254,7 +256,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     const ahead = indices.filter(index => Date.parse(frames[index]!.validTime) + 3_600_000 > now);
     const rated = ahead.some(index => daytime(Date.parse(frames[index]!.validTime), timeZone));
     const remaining = ahead.length === indices.length ? undefined : !rated ? 'none' as const
-      : dayStars(ahead.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!) })), timeZone);
+      : dayStars(ahead.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!, build) })), timeZone);
     const whole = (stars: typeof figure) => classified.kind === 'outlook' && typeof stars === 'number' ? wholeStars(stars) : stars;
     const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? listed[0] ?? indices[0]!]!;
     return {
@@ -327,12 +329,13 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
-  day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. A number can still have warning hours (storm-ring caps an hour without making it a hazard hour): always read summary.warning_hours and hazard_hours. An outlook day\'s stars are rounded to whole stars.',
+  day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours and advisory_hours (each hazard or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
+  summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
   past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over ("none" once 06:00-21:00 is over).',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
-  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (in the lowest 500 m, from 45 km/h on flat ground down to 36 among mountains), wind-aloft (from 500 m above model ground, including ridge or crossing wind above local lift, from 45 km/h down to 36 at ridge height and 40 higher in the climb among mountains, or 38 through the whole column). wind_low_band_peak and wind_climb_band_peak show supporting profile readings in the lowest 500 m or up to the shown lift top. The exact trigger height is unknown. Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
+  hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (50 km/h or more on v19 runs; 44 km/h on legacy runs), wind-low (38 km/h at 10 m or 50 km/h in the lowest 500 m, 60 km/h when shielded below a capping inversion), wind-aloft (50 km/h unshielded in the near-terrain band up to min(ridge + 500 m, max(usable top, ridge + 300 m)) or in the lower 1000 m above ridge, 45 km/h through the whole column, or 60 km/h when shielded below a capping inversion or at least 1000 m above both terrain and ridge in a deep climb). wind_low_band_peak and wind_climb_band_peak show supporting profile readings in the lowest 500 m or up to the shown lift top. The exact trigger height is unknown. Any one makes the hour a warning; softer wind and gust exceedances appear in cautions.',
+  cautions: 'Sub-hazard wind and gust warnings (including sub-hazard wind or 36-49.9 km/h gusts accompanying another hazard; present only when at least one fired): gusts (36 to under 50 km/h), wind-low (lowest 500 m capping stars to 1 star, reaching the 36-45 km/h gale caution, or 50-59 km/h shielded below a capping inversion), wind-aloft (ridge or climb wind capping stars to 1 star, reaching the 36-45 km/h gale caution, or 50-59 km/h shielded below a capping inversion or at least 1000 m above both terrain and ridge in a deep climb). Always pass cautions on alongside hazards.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
   cloud_regime: 'Cu means cumulus, OD means overdevelopment and takes precedence. cu_hours and od_hours list their local times. cloud_capped and cloud_capped_hours independently flag cloud limiting thermal growth. Missing flags give no evidence of clear sky.',
   cloud_total_pct: 'Total cloud cover rounded to whole percent. cloud_low_pct, cloud_mid_pct and cloud_high_pct give cover by band. Bands can overlap. The low_cloud warning is separate.',

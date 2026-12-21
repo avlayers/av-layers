@@ -78,16 +78,17 @@ pnpm exec tsx scripts/star-wind-study.ts "$model" "$cycle" "$hour" "$source" "$t
 
 Use the product's sparse `terrain/prepared/<hash>/manifest.json`. For historical
 WRF receipts, append the parent model ID if it changed. The
-[runner](../../scripts/star-wind-study.ts) checks v18 status, score and reason
+[runner](../../scripts/star-wind-study.ts) checks `v19` status, score and reason
 against `deriveFrame` before varying one rule at a time. The weather and
-neighbour passes run for each trial. Night and incomplete cases keep v18.
+neighbour passes run for each trial. Night and incomplete cases keep `v19`.
 
-- **B** combines the near and crest bounds with removal of high wind and
-  neighbour checks on no-lift cells. `clearToTol` is independent.
-- **C** combines the gust, low and clear-band speed trials. Ridge and paired
-  thresholds have separate runs. **BC** applies both sets of changes.
-- `lost` counts hard warnings that become cautions. `noLift` stays at zero.
-  `cautions` counts positive scores, capped at ½★ in speed trials.
+- **`v18Limits`** restores strict single-band hard stops (`44 km/h` gusts,
+  `45 km/h` low, ridge and clear wind, `38 km/h` paired column wind) on the
+  `v19` height bounds.
+- **`gust55`**, **`low55`**, **`ridge60`**, **`noPair`**, and **`C`** vary the
+  hard-stop speed thresholds above the `v19` caution floor.
+- `gained` and `lost` compare hard warnings against `v19`. `noLift` counts
+  `0★` cells among `lost`; `cautions` counts positive scores capped at `½★`;
   `maxCell` locates the highest restored score by native grid index.
 
 ### Published profiles
@@ -102,8 +103,8 @@ pnpm exec tsx scripts/star-profile-study.ts native-profiles.jsonl terrain-cache 
 ```
 
 The 21 December sample uses 35 tiles and four frame descriptors. Keep the cache
-through build expiry. Each output line compares the wind check bits on rounded
-profiles and terrain. Zero means the wind check cleared. The runner skips
-missing inputs, control mismatches and no-lift cases requiring neighbourhood
-data. Use the full frame replay for storm precedence, neighbour changes and
-restored scores.
+through build expiry. Each output line compares hard wind status and wind check
+bits on rounded profiles and terrain (including optional surface and level
+temperatures when archived). Zero means the wind check cleared. The runner skips
+missing inputs and no-lift cases requiring neighbourhood data. Use the full
+frame replay for storm precedence, neighbour changes and restored scores.

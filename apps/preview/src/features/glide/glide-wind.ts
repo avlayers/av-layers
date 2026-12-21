@@ -20,7 +20,7 @@ function plane(values: Float32Array, i: number, width: number, x: number, y: num
 export function sampleWind(field: WindField, xM: number, yM: number, aglM: number, out: { eastMs: number; northMs: number }): boolean {
   const { size, stepM, levels, east, north } = field;
   const middle = (size - 1) / 2, x = xM / stepM + middle, y = yM / stepM + middle;
-  if (!(x >= 0 && y >= 0 && x <= size - 1 && y <= size - 1 && aglM >= 0 && aglM <= levels[levels.length - 1]!)) return false;
+  if (!(x >= 0 && y >= 0 && x <= size - 1 && y <= size - 1 && aglM >= 0 && aglM <= levels.at(-1)!)) return false;
   const col = Math.floor(x), row = Math.floor(y), fx = x - col, fy = y - row;
   let low = 0;
   while (low + 1 < levels.length && levels[low + 1]! <= aglM) low++;
@@ -32,7 +32,7 @@ export function sampleWind(field: WindField, xM: number, yM: number, aglM: numbe
     u += (plane(east, j, size, fx, fy) - u) * t;
     v += (plane(north, j, size, fx, fy) - v) * t;
   }
-  if (!Number.isFinite(u) || !Number.isFinite(v)) return false;
+  if (!Number.isFinite(u + v)) return false;
   out.eastMs = u;
   out.northMs = v;
   return true;

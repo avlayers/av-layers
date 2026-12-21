@@ -241,12 +241,12 @@ describe('read-only worker', () => {
     const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
     const sameContentV12V2 = earlier(earlier(current, star, 'native-star-rating-v12'), convergence, 'native-convergence-v2');
-    const later = earlier(current, star, 'native-star-rating-v19'), renamed = earlier(current, star, 'other-star-rating-v1');
+    const later = earlier(current, star, 'native-star-rating-v20'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    const published = (['v17', 'v16', 'v15', 'v14', 'v13'] as const).map(generation => {
+    const published = (['v18', 'v17', 'v16', 'v15', 'v14', 'v13'] as const).map(generation => {
       const { layers, method } = publishedStar('gfs', generation) as unknown as { layers: typeof current.layers; method: (typeof current.methods)[string] };
       return [{ ...current, layers: { ...current.layers, ...layers },
         methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } }, 200] as const;

@@ -29,7 +29,7 @@ fields, levels, and intervals:
   all hours. Lift needs solar elevation above the [horizon](../packages/solar/src/parameters.ts)
   at any of the [interval samples](../packages/forecast/src/daylight.ts)
   (start, midpoint, valid time). Dark lift cells with valid ground emit
-  `STATUS_NO_LIFT`. [Stars](#hazards-night-and-bit-encoding) also require
+  `STATUS_NO_LIFT`. [Stars](#hazards-cautions-night-and-bit-encoding) also require
   daylight at valid time.
 
 ## Statistical windows
@@ -232,16 +232,19 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 ### Caps (lowest names the limiting factor)
 
-- **Wind** (v14 interpolates vector components at endpoints and interior levels):
-  - Bands: **low** (0–500 m AGL), **near** (500 m AGL to ridge + 500 m), and
-    **clear** (above near to usable top).
+- **Wind** (v14 interpolates vector components at endpoints and interior levels;
+  v19 bounds wind bands to flyable height and softens upper-air cautions):
+  - Bands: **low** (0–500 m AGL), **near** (500 m AGL to
+    $\min(\text{ridge} + 500\ \mathrm{m}, \max(\text{usableTop}, \text{ridge} + 300\ \mathrm{m}))$,
+    excluding the 1,000 m crest check above that ceiling), and **clear** (above
+    near to usable top).
   - Easing: relaxes as $w_*$ rises 1.5–3 m/s (full in flat terrain, none near
     mountain ridges; clear wind eases at least halfway, and fully once usable
     top reaches 2,000 m above ridge).
 - **Gusts**: 10 m gust minus interval-max excess (ICON `VMAX_10M`) and up to
   8 km/h convective allowance; both taper out linearly over 24–36 km/h on raw
-  gust. From 36 km/h (`>= 36`), reads raw launch gust (1★ at 36 km/h, ½★ at
-  40 km/h, hazard at 44 km/h).
+  gust. From 36 km/h (`>= 36`), reads raw launch gust (1★ at 36 km/h, ½★
+  caution from 40 km/h, hard hazard from 50 km/h).
 - **Storms & spreading**: CAPE scaled by cumulus depth (`CAPE_ML` × 1.5);
   spreading uses cumulus depth and thermal-top RH.
 - **Low cloud**: low-cloud cover and `saturatedLayerM` weighted to blue/weak
@@ -263,28 +266,50 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 - **Missing inputs**: missing CAPE, gust, rain, or incomplete wind profile caps
   at 3★ while keeping observed wind hazards.
 
-### Hazards, night, and bit encoding
+### Hazards, cautions, night, and bit encoding
 
-- **Hazards** (hatched, stored as 0★, `null` in point samples):
+- **Cautions (v19)** (valid status, ½★ cap on rated hours or 0★ on no-lift
+  hours, carrying `STAR_CHECK_WIND_*` bits surfaced as `HourAssessment.cautions`):
+  - Source gust 40–49.9 km/h (with client gust caution from 36 km/h launch-off).
+  - Ordinary band exceedances below the hard limits: low/near >= 45 km/h
+    (36 km/h full relief), clear >= 45 km/h (40 km/h full relief), or >= 38 km/h
+    in both low and upper bands.
+  - Severe wind (50–59.9 km/h, or paired 45–49.9 km/h low + upper wind) when
+    the wind profile is complete and either:
+    1. *Shielded below a capping inversion*: a dynamically stable modelled
+       inversion ($\Delta T \ge 1\ ^\circ\mathrm{C}$ with gradient
+       $\ge 0.2\ ^\circ\mathrm{C}/100\ \mathrm{m}$, dry bulk Richardson number
+       $\mathrm{Ri}_b = \frac{g}{273.15 + T_{\text{base}}}\frac{(\Delta T + 0.0098\,\Delta z)\,\Delta z}{|\Delta\mathbf{v}|^2} \ge 0.25$
+       from the inversion base to the lid and to every level up to
+       $\max(\text{terrain} + 500\ \mathrm{m}, \text{nearCeiling})$, lid
+       $\ge \max(\text{terrain} + 200\ \mathrm{m}, \text{ridge})$ and strictly
+       below that ceiling) holds usable lift at or below the lid, with wind
+       below the gale threshold from ground through the lid (softening low,
+       near-ridge, and paired column gales).
+    2. *High-altitude clear-band wind*: clear-band wind first reaches
+       `lowWindHazardKmh` (50 km/h) at or above
+       $\max(\text{terrain} + 1{,}000\ \mathrm{m}, \text{ridge} + 1{,}000\ \mathrm{m})$.
+- **Hard hazards (v19)** (hatched, stored as 0★, `null` in point samples):
   - Rain >= 1 mm/h, showers, or storms (deep Cu + CAPE + rain, or
     [storm bolt](#storm-bolts), including dry RRFS lightning from v17).
-  - Source gust >= 44 km/h.
-  - Wind: low/near >= 45 km/h (36 km/h full relief), clear >= 45 km/h (40 km/h
-    full relief), or >= 38 km/h in both low and upper bands.
+  - Source gust >= 50 km/h (`gustHazardKmh`; 44 km/h on retained v18 builds).
+  - Sustained 10 m wind >= 38 km/h, unshielded low/near/lower-clear wind >=
+    50 km/h (`lowWindHazardKmh`), unshielded paired low + upper wind >= 45 km/h,
+    any triggered band >= 60 km/h (`extremeAloftKmh`), or any triggered wind
+    check on an incomplete wind profile.
 - **Spatial propagation**: storm/shower cells (excluding bolt-only cells) mark
-  `storm-nearby` within 15 km and cap at 1★ within 30 km. Daylight no-lift cells
-  within 12 km of a `wind-aloft` cell inherit `wind-aloft` if their own wind
-  meets the gale threshold at or below neighbors' climb top (starting 500 m
-  above ridges). The 30 km and 12 km searches always include the eight
-  adjacent cells. The 15 km hazard radius stays strict.
+  `storm-nearby` within 15 km and cap at 1★ within 30 km (30 km includes the
+  eight adjacent cells; 15 km stays strict). v19 removes neighbour `wind-aloft`
+  propagation into no-lift columns.
 - **Night**: dark hours keep rain, storm and wind hazards. Other dark hours
   score 0★ (`night`).
 - **`star-rating-reason` bitfield**: owned by
   [star-rating.ts](../packages/soaring/src/star-rating.ts) (`STAR_FACTORS`
-  index, storm/unstable/wet flags, wind/gust checks from v8, low-cloud deck bit
-  12 from v13/v15, 15 km boundary-incomplete bit 13 and hazard-input-missing
-  bit 14 from v15). Zoomed-out tiles show the second-best star value with
-  hazard share in flag bits.
+  index, storm/unstable/wet flags, wind/gust checks from v8 — encoding caution
+  triggers on `valid` hours and hard wind/gust triggers on `hazard` hours in
+  v19 — low-cloud deck bit 12 from v13/v15, 15 km boundary-incomplete bit 13
+  and hazard-input-missing bit 14 from v15). Zoomed-out tiles show the
+  second-best star value with hazard share in flag bits.
 
 ## Storm bolts
 

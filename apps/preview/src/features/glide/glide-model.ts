@@ -105,14 +105,9 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
 
 /** Launch to pin as [cell, metres AGL] pairs. Only this path crosses the hour worker boundary. */
 export function glidePath(reach: ReturnType<typeof solveGlide>, index: number) {
-  let n = 0;
-  if (reach.arrival[index]! >= 0) for (let i = index; i >= 0; i = reach.parent[i]!) n += 2;
-  const path = new Float32Array(n);
-  for (let i = index; n; i = reach.parent[i]!) {
-    path[--n] = reach.arrival[i]!;
-    path[--n] = i;
-  }
-  return path;
+  const out: number[] = [];
+  if (reach.arrival[index]! >= 0) for (let i = index; i >= 0; i = reach.parent[i]!) out.push(reach.arrival[i]!, i);
+  return new Float32Array(out.reverse());
 }
 
 /** A diagonal touches both neighbours halfway. A 2:1 step exits the intervening cells at ½ and ¾. */
@@ -161,13 +156,12 @@ function headings(input: GlideInput, speed: number, sink: number) {
 function gapCheck(field: WindField | undefined, stepM: number) {
   if (!field) return;
   const n = field.size ** 2;
-  const levels = field.levels.filter((_, i) =>
-    field.east.subarray(i * n, (i + 1) * n).includes(NaN) || field.north.subarray(i * n, (i + 1) * n).includes(NaN));
+  const levels = field.levels.filter((_, i) => [field.east, field.north].some(a => a.subarray(i * n, (i + 1) * n).includes(NaN)));
   if (!levels.length) return;
   const out = { eastMs: 0, northMs: 0 };
   return (east: number, south: number, a: number, b: number, move: { dx: number; dy: number }) => {
     for (const level of levels) {
-      if (level <= Math.min(a, b) || level >= Math.max(a, b)) continue;
+      if (!((level - a) * (level - b) < 0)) continue;
       const travel = stepM * (level - a) / (b - a);
       if (!sampleWind(field, east + move.dx * travel, south + move.dy * travel, level, out)) return true;
     }

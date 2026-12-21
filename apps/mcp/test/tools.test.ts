@@ -90,6 +90,20 @@ describe('point', () => {
     expect(shallow).toMatchObject({ checked: 'warning', hazards: ['wind-aloft'], wind_750m_above_model_ground: { mps: 15.8 } });
     expect(shallow).not.toHaveProperty('wind_climb_band_peak');
     expect(deep).toMatchObject({ checked: 'warning', hazards: ['wind-aloft'], wind_climb_band_peak: { mps: 20, above_model_ground_m: 900 } });
+
+    // Softened valid caution hour surfaces cautions + caution_hours without marking checked === 'warning'.
+    const cautionEdit = ({ layers, profile, validTime }: PointFrame) => {
+      if (new Date(validTime).getUTCHours() !== 6 || !profile) return;
+      Object.assign(layers['star-rating']!, { status: 'valid', value: 0.5 });
+      layers['star-rating-reason']!.value = reasonCode('wind-aloft', 0, 4);
+      Object.assign(profile.levels[1]!, { uWindMps: 12, vWindMps: 0 });
+    };
+    const softened = await pointForecast(client([], build, cautionEdit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
+    const softenedDay = softened.days[0];
+    if (softenedDay?.kind !== 'map') throw new Error('no map day');
+    const softenedHour = softenedDay.hours!.find(h => h.local_time === '07:00')!;
+    expect(softenedHour).toMatchObject({ stars: 0.5, limit: 'wind-aloft', hazards: [], cautions: ['wind-aloft'] });
+    expect(softenedDay.summary).toMatchObject({ caution_hours: { 'wind-aloft': ['07:00'] } });
   });
 
   it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {

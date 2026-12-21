@@ -19,10 +19,13 @@ export interface GlideTerrain {
   readonly corners: [[number, number], [number, number], [number, number], [number, number]];
 }
 
+const finite = Number.isFinite;
+const unavailable = () => { throw new Error('Terrain unavailable'); };
+
 /** The full reach and the central half at double resolution each span at most two tiles per axis. */
 export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundTile: GroundTile, spanM = radiusM) {
   signal.throwIfAborted();
-  if (!Number.isFinite(origin.lon) || !(Math.abs(origin.lat) <= MAX_LAT)) throw new Error('Terrain unavailable');
+  if (!finite(origin.lon) || !(Math.abs(origin.lat) <= MAX_LAT)) unavailable();
   const radius = spanM / (512 * metresPerPixel(origin.lat, 0));
   const zoom = Math.max(0, Math.min(DEM_PACK_ZOOM, Math.floor(Math.log2((1 - 2 / TILE) / (2 * radius)))));
   const [base, fine] = await Promise.all([
@@ -32,16 +35,15 @@ export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundT
   signal.throwIfAborted();
   const sample: Sample = (x, y) => {
     const high = fine(x, y);
-    return Number.isFinite(high) ? high : base(x, y);
+    return finite(high) ? high : base(x, y);
   };
   const height = ({ lat, lon }: GeoPoint) => sample((lonNear(lon, origin.lon) + 180) / 360, worldY(lat, 1));
-  if (!Number.isFinite(height(origin))) throw new Error('Terrain unavailable');
+  if (!finite(height(origin))) unavailable();
   const stepM = 40 * spanM / radiusM;
   return {
     grid: grid(origin, spanM, stepM, sample), height,
     preview(at: GeoPoint) {
-      if (!Number.isFinite(height(at))) return null;
-      return grid({ ...at, lon: lonNear(at.lon, origin.lon) }, spanM, stepM * 2, sample);
+      return finite(height(at)) ? grid({ ...at, lon: lonNear(at.lon, origin.lon) }, spanM, stepM * 2, sample) : null;
     }
   };
 }

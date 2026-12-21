@@ -225,8 +225,8 @@ export interface PointCardValues {
 /** An hour's shown stars, `'hazard'`, or null without a rating: the launch page's day strip, the Clock and the outlook. */
 export type PointHourStars = number | 'hazard' | null;
 
-export function pointHourStars(frame: PointFrame): PointHourStars {
-  const { status, stars } = hourStars(frame);
+export function pointHourStars(frame: PointFrame, build: PinnedBuild | null = null): PointHourStars {
+  const { status, stars } = hourStars(frame, build);
   return status === 'hazard' ? 'hazard' : stars;
 }
 
@@ -255,6 +255,7 @@ export const LOW_WIND_DEPTH_M = 500;
 // A low bit names one fixed band. Aloft can mean ridge, crest or crossing flow, so require a peak sufficient in either upper band on any terrain.
 const MIN_LOW_MPS = (STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh) / KPH_PER_MPS;
 const ALOFT_MPS = Math.max(STAR_RATING_PARAMETERS.galeKmh, STAR_RATING_PARAMETERS.clearGaleKmh) / KPH_PER_MPS;
+const WIND_ONE_STAR_MPS = STAR_RATING_ANCHORS.wind[3][0] / KPH_PER_MPS;
 const WIND_CAP_MPS = STAR_RATING_ANCHORS.wind[0][0] / KPH_PER_MPS;
 
 type ProfileLevel = NonNullable<PointFrame['profile']>['levels'][number];
@@ -372,7 +373,8 @@ function profileBandWinds(frame: PointFrame, stars: HourAssessment | null, ceili
   const { profile, derived } = frame;
   if (profile?.status !== 'valid' || profile.modelTerrainM === null || !derived || stars?.windChecks !== 'read' || stars.missing.includes('wind-profile')) return null;
   const low = stars.hazards.some(h => h.id === 'wind-low'), aloft = stars.hazards.some(h => h.id === 'wind-aloft');
-  const showLow = low || stars.limit === 'wind-low', showAloft = aloft || stars.limit === 'wind-aloft';
+  const showLow = low || stars.limit === 'wind-low' || Boolean(stars.cautions?.includes('wind-low'));
+  const showAloft = aloft || stars.limit === 'wind-aloft' || Boolean(stars.cautions?.includes('wind-aloft'));
   if (!showLow && !showAloft) return null;
 
   // Stars and the profile share a donor. The displayed surface wind may be bilinear.
@@ -401,9 +403,11 @@ function profileBandWinds(frame: PointFrame, stars: HourAssessment | null, ceili
     if (aglM <= LOW_WIND_DEPTH_M) lowPeak = pickBandPeak(lowPeak, reading);
     else highPeak = pickBandPeak(highPeak, reading);
   }
+  const lowCaution = Boolean(stars.cautions?.includes('wind-low')), aloftCaution = Boolean(stars.cautions?.includes('wind-aloft'));
+  const capCaution = (id: 'wind-low' | 'wind-aloft') => stars.limit === id && stars.stars !== null && stars.stars > 0;
   return {
-    lowBandWind: showLow && (low ? lowPeak.mps >= MIN_LOW_MPS : lowPeak.mps > WIND_CAP_MPS) ? lowPeak : null,
-    aloftBandWind: highPeak && (aloft ? highPeak.mps >= ALOFT_MPS : highPeak.mps > WIND_CAP_MPS) ? highPeak : null
+    lowBandWind: showLow && (low || lowCaution ? lowPeak.mps >= (capCaution('wind-low') ? WIND_ONE_STAR_MPS : MIN_LOW_MPS) : lowPeak.mps > WIND_CAP_MPS) ? lowPeak : null,
+    aloftBandWind: highPeak && (aloft || aloftCaution ? highPeak.mps >= (capCaution('wind-aloft') ? WIND_ONE_STAR_MPS : ALOFT_MPS) : highPeak.mps > WIND_CAP_MPS) ? highPeak : null
   };
 }
 
