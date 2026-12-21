@@ -340,6 +340,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     };
     const fakeMap = {
       getContainer: () => mapContainer,
+      getBearing: () => 0,
       project: ([lon, lat]: [number, number]) => ({ x: lon * 100, y: -lat * 100 }),
       unproject: ([x, y]: [number, number]) => ({ lng: x / 100, lat: -y / 100 }),
       getSource: (id: string) => sources.get(id),
@@ -581,6 +582,19 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     project.mockReturnValueOnce(b).mockReturnValueOnce(a);
     env.fakeMap.emit('resize');
     expect(retry.hasAttribute('hidden')).toBe(true);
+
+    vi.spyOn(env.fakeMap, 'getBearing').mockReturnValue(-45);
+    project.mockClear();
+    // The west edge cuts the diamond between its centre and the eastern tip.
+    project.mockImplementation(([lon, lat]) => ({
+      x: -20 + 170 * (lon - 6.5 + lat - 45.5),
+      y: 320 + 170 * (lon - 6.5 - (lat - 45.5))
+    }));
+    env.fakeMap.emit('move');
+    expect(project.mock.calls).toEqual([[[6, 46]], [[7, 45]], [[7, 46]], [[6, 45]]]);
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(320px');
+    expect(width).toHaveBeenCalledTimes(2);
     env.fakeMap.emit('remove');
   });
 
