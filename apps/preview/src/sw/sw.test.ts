@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ORIGIN = 'https://app.test';
+const LIVE_SITE = '<html><body>site</body></html><!-- injected -->';
 const OLD_CHUNK = '/assets/index-OLDHASH1.js';
 const NEW_CHUNK = '/assets/index-NEWHASH2.js';
 const OLD_SHELL = `<!doctype html><script type="module" src="${OLD_CHUNK}"></script>`;
@@ -139,14 +140,14 @@ describe('service worker shell() precache-first', () => {
     let online = true;
     const worker = await launchWorker(async input => {
       if (!online) throw new TypeError('offline');
-      return new Response('site', { status: input.url.endsWith('/unknown') ? 404 : 200 });
+      return new Response(LIVE_SITE, { status: input.url.endsWith('/unknown') ? 404 : 200 });
     });
     expect(precacheSpy).toHaveBeenCalledWith([{ url: '/index.html', revision: 'rev-old' }, { url: OLD_CHUNK, revision: null }]);
     precacheStore.set('/launches.html', 'directory');
     const read = (path: string) => worker.dispatchFetch(navigateRequest(path)).response;
-    expect(await (await read('/launches')!).text()).toBe('site');
-    expect(await (await read('/launches/')!).text()).toBe('site');
-    expect(await (await read('/launches/site')!).text()).toBe('site');
+    expect(await (await read('/launches')!).text()).toBe(LIVE_SITE);
+    expect(await (await read('/launches/')!).text()).toBe(LIVE_SITE);
+    expect(await (await read('/launches/site')!).text()).toBe(LIVE_SITE);
     expect((await read('/launches/unknown')!).status).toBe(404);
     online = false;
     for (const path of ['/launches', '/launches/', '/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('directory');
@@ -169,7 +170,7 @@ describe('service worker shell() precache-first', () => {
     expect(await (await page).text()).toBe('saved-launch-shell');
   });
 
-  it.each(['stall', 'drop', 'oversize'])('keeps the launch deadline through a body %s', async fault => {
+  it.each(['stall', 'drop', 'truncation', 'oversize'])('keeps the launch deadline through a body %s', async fault => {
     const cancel = vi.fn();
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     const worker = await launchWorker(async () => new Response(new ReadableStream<Uint8Array>({
@@ -186,10 +187,11 @@ describe('service worker shell() precache-first', () => {
     await vi.advanceTimersByTimeAsync(2_999);
     expect(committed).not.toHaveBeenCalled();
     if (fault === 'drop') stream.error(new TypeError('disconnected'));
+    else if (fault === 'truncation') stream.close();
     else if (fault === 'oversize') stream.enqueue(new Uint8Array(64 * 1024));
     else await vi.advanceTimersByTimeAsync(1);
     expect(await (await page).text()).toBe('saved-launch-shell');
-    if (fault !== 'drop') expect(cancel).toHaveBeenCalledOnce();
+    if (fault === 'stall' || fault === 'oversize') expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('serves the precached launch shell on 5xx, passes through 404 and fast 200, and clears the fallback timer', async () => {
@@ -202,7 +204,7 @@ describe('service worker shell() precache-first', () => {
         return res;
       },
       '/launches/missing': async () => new Response('not found', { status: 404 }),
-      '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', {
+      '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response(LIVE_SITE, {
         headers: { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': '47', 'content-security-policy': "default-src 'self'" }
       })), 1_000))
     };
@@ -229,7 +231,7 @@ describe('service worker shell() precache-first', () => {
     expect(fast.headers.get('content-security-policy')).toBe("default-src 'self'");
     expect(fast.headers.has('content-encoding')).toBe(false);
     expect(fast.headers.has('content-length')).toBe(false);
-    expect(await fast.text()).toBe('live-site');
+    expect(await fast.text()).toBe(LIVE_SITE);
     expect(clearSpy).toHaveBeenCalledTimes(3);
 
     // Without /launches.html in the precache, a 503 passes through as-is.
@@ -306,12 +308,12 @@ describe('service worker shell() precache-first', () => {
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url === '/sw-off.json') return Response.json({ off: true });
-      return new Response('launches');
+      return new Response(LIVE_SITE);
     });
     precacheStore.set('/launches.html', 'saved-launch-shell');
 
     const dirNav = harness.dispatchFetch(navigateRequest('/launches'));
-    expect(await (await dirNav.response!).text()).toBe('launches');
+    expect(await (await dirNav.response!).text()).toBe(LIVE_SITE);
     expect(dirNav.waitUntil).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(2_000);

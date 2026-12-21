@@ -94,7 +94,7 @@ async function launchPage(request: Request): Promise<Response> {
     if (!response.ok) return response;
     // Once respondWith commits the headers, a broken stream can no longer fall back.
     const text = await readText(response, signal, MAX_LAUNCH_BYTES);
-    return text ? decodedResponse(text, response) : cached;
+    return text.includes('</html>') ? decodedResponse(text, response) : cached;
   } catch { return cached; }
   finally { clearTimeout(timer); }
 }
