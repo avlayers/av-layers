@@ -4,7 +4,7 @@ import { compassPoint } from '@av/contracts/units';
 import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
 import { cardHour } from './point-widgets';
 import type { ComponentChildren } from 'preact';
-import { useMemo, useRef } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -26,7 +26,8 @@ export function buildWindRungs(
   windHeight: WindHeight,
   reference: WindReference,
   units: UnitSystem,
-  groundM: number | null
+  groundM: number | null,
+  anchor = windHeight
 ): readonly WindRungOption[] {
   let lowNum = 250, highNum = 750;
   if (reference === 'msl') {
@@ -44,9 +45,9 @@ export function buildWindRungs(
       highNum = stops.at(-1)!;
     }
   }
-  if (typeof windHeight === 'number' && windHeight !== lowNum && windHeight !== highNum) {
-    if (Math.abs(windHeight - highNum) <= Math.abs(windHeight - lowNum)) highNum = windHeight;
-    else lowNum = windHeight;
+  if (typeof anchor === 'number' && anchor !== lowNum && anchor !== highNum) {
+    if (Math.abs(anchor - highNum) <= Math.abs(anchor - lowNum)) highNum = anchor;
+    else lowNum = anchor;
     if (lowNum > highNum) [lowNum, highNum] = [highNum, lowNum];
   }
   const unitText = units === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
@@ -149,8 +150,15 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
     site: point.site, units: intent.units, windHeight: intent.windHeight, reference: intent.reference
   }), [seriesModel, forecast.selectedFrame, selectedMs, point.card, point.site, intent.units, intent.windHeight, intent.reference]);
 
-  const rungs = useMemo(() => buildWindRungs(intent.windHeight, intent.reference, intent.units, model?.groundM ?? null),
-    [intent.windHeight, intent.reference, intent.units, model?.groundM]);
+  // A tow pilot compares the two visible AGL levels back and forth. Only an outside choice replaces the pair.
+  const last = useRef<{ anchor: WindHeight; rungs: readonly WindRungOption[] } | null>(null);
+  const anchor = intent.reference === 'agl' && last.current?.rungs.some(rung => rung.height === intent.windHeight)
+    ? last.current.anchor : intent.windHeight;
+  const rungs = useMemo(() => buildWindRungs(intent.windHeight, intent.reference, intent.units, model?.groundM ?? null, anchor),
+    [intent.windHeight, intent.reference, intent.units, model?.groundM, anchor]);
+  useLayoutEffect(() => {
+    last.current = intent.reference === 'agl' ? { anchor, rungs } : null;
+  }, [anchor, rungs, intent.reference]);
   if (!model || !point.open || (!quick && point.expanded) || point.failed || point.outside) return null;
 
   const scrubTo = (clientX: number) => {
