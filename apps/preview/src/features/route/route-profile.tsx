@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
@@ -322,6 +323,6 @@ export function turnpointEtaMs(profile: RouteProfile, i: number): number {
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
 export function roundShown(m: number, units: UnitSystem): number {
-  const step = units === 'imperial' ? 500 * 0.3048 : 100;
+  const step = baseUnits(units) === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
 }

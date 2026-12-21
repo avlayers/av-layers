@@ -39,7 +39,11 @@ export const hazardGlyphs = (hour: Pick<HourAssessment, 'status' | 'limit' | 'ha
 
 /** An hour's marks on the card, the Clock and Glide: a hazard to fly in, a storm the card shows, or short of a full check. */
 export function hourMarks(hour: HourAssessment) {
-  const check = checkedHour(hour);
-  return { warning: check === 'warning', unchecked: check !== 'clear',
-    storm: hour.status !== 'hazard' && (hour.advisories.includes('storm-risk') || hazardGlyphs(hour).includes('storm')) };
+  const check = checkedHour(hour), warning = check === 'warning', unchecked = check !== 'clear';
+  const items = hazardItems(hour);
+  const bolt = items.find(item => item.glyph === 'storm');
+  const storm = hour.status !== 'hazard' && (!!bolt || hour.advisories.includes('storm-risk'));
+  const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
+  const item = warning ? items[0] : storm ? bolt ?? { glyph: 'storm' as const, word: 'Storm risk' } : undefined;
+  return { warning, unchecked, storm, mark, item } as const;
 }

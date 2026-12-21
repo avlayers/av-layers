@@ -1,3 +1,4 @@
+import { baseUnits, type WindSpeedSystem } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -134,7 +135,7 @@ const NO_HEIGHTS = 'No ground heights';
 
 const EXPORT_FAILED = 'Export unavailable';
 const MPH = 1.609344;
-const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
+const speedText = (kmh: number, units: WindSpeedSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
 
 function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone: string, roughMark: boolean, coarse: boolean): string {
   if (!Number.isFinite(durMs)) return '—';
@@ -307,7 +308,7 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={baseUnits(units)} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
@@ -558,10 +559,10 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
 }
 
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
-const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40, 55], imperial: [10, 12, 15, 20, 25, 34] };
+const SPEED_PRESETS: Readonly<Record<WindSpeedSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40, 55], imperial: [10, 12, 15, 20, 25, 34] };
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, and 5–80 km/h presets. */
-function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: UnitSystem; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
+function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: WindSpeedSystem; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
   const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
   return (
     <div class="route-speed" role="group" aria-label={mode === 'ground' ? 'Ground average speed' : 'Still-air average speed'}>
@@ -583,7 +584,7 @@ function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: Speed
 
 const SCENARIO_IDS: readonly SensitivityId[] = ['delay30', 'delay60', 'slower'];
 const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
-  id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
+  id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : baseUnits(units) === 'imperial' ? '−3 mph' : '−5 km/h';
 
 /** Only the ±15m steps change the start. Each scenario previews its own crux. */
 function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {

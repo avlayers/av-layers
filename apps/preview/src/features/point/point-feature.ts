@@ -3,7 +3,7 @@ import {
 } from '@av/client';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { ChartAirspace } from '@av/windgram/airspace';
-import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { windStopLabel } from '../wind/wind-model';
 import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
 
@@ -149,7 +149,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const heightLabel = wind.height === 'surface' ? 'surface'
       : wind.height === 'lift' ? (sample.surface ? 'TOL→surface' : 'TOL')
       : typeof wind.height === 'number'
-        ? `${windStopLabel(wind.height, units)} ${units === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
+        ? `${windStopLabel(wind.height, units)} ${baseUnits(units) === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
         : '';
     const base = wind.overview ? 'Map wind overview' : 'Map wind';
     const label = heightLabel ? `${base} (${heightLabel})` : base;

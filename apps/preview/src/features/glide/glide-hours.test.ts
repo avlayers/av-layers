@@ -4,13 +4,10 @@ import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
 import { judgeHours, launchHours, markHours, paintHours } from './glide-hours';
-import { hourMarks } from '../point/hazard-items';
+import { starHour } from '~tests/hour-fixture';
 import type { GlideTerrain } from './glide-terrain';
 import { inspectGlide } from './glide-view';
 import { solveGlide } from './glide-model';
-
-vi.mock('../point/hazard-items', () => ({ hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }, { glyph: 'storm', word: 'Storm nearby' }], hourMarks: vi.fn() }));
-vi.mock('@av/client', async original => ({ ...await original<typeof import('@av/client')>(), assessHour: vi.fn(() => ({})) }));
 
 it.each(['network', 'worker start', 'worker error'])('restores a blank hour from the selected pin after a %s failure', async failure => {
   const win = new Window();
@@ -168,14 +165,16 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
   const win = new Window();
   vi.stubGlobal('document', win.document);
   vi.stubGlobal('MutationObserver', win.MutationObserver);
-  const ids = ['a', 'b', 'c', 'd'];
+  const ids = ['a', 'b', 'c', 'd', 'e'];
   const root = document.createElement('div');
   root.innerHTML = `<div class="ck-cells">${ids.map((_, i) => `<i class="ck-cell" data-index="${i}"></i>`).join('')}</div>`;
-  const build = { manifest: { frames: ids.map(id => ({ id })) } } as unknown as PinnedBuild;
-  for (const marks of [{ warning: true, unchecked: true }, { storm: true }, { unchecked: true }, {}]) {
-    vi.mocked(hourMarks).mockReturnValueOnce({ warning: false, storm: false, unchecked: false, ...marks });
-  }
-  const series = { layers: [], frames: ids.map(id => ({ id })) } as never;
+  const clear = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+  const frames = [
+    starHour('hazard', 'gusts'), starHour(1, 'storms'), starHour('unavailable', null),
+    starHour(1, 'no-thermals', 0, clear), starHour('hazard', 'storm-nearby')
+  ].map((frame, i) => ({ ...frame, id: ids[i]! }));
+  const build = { manifest: { frames, descriptors: { layers: { 'star-rating': { methodId: 'native-star-rating-v13' } } } } } as unknown as PinnedBuild;
+  const series = { layers: [], frames } as never;
   const hours = launchHours(() => ({ load: vi.fn(), dispose: vi.fn() }) as unknown as WindDataSource, build, { lat: 0, lon: 0 });
   const judged = signal<ReturnType<typeof judgeHours> | null>(judgeHours(series, build));
   const cell = (id: string) => root.querySelector<HTMLElement>(`[data-index="${ids.indexOf(id)}"]`)!;
@@ -187,7 +186,9 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
     expect(judged.value?.get('a')?.glyph).toBe('gust');
     expect(judged.value?.get('b')?.glyph).toBe('storm');
     expect(cell('b').hasAttribute('data-storm')).toBe(true);
-    expect(cell('b').title).toBe('Storm nearby');
+    expect(cell('b').title).toBe('Storm risk');
+    expect(cell('e').title).toBe('Storm nearby');
+    expect(judged.value?.get('e')?.glyph).toBe('storm');
     for (const id of ['c', 'd']) expect([...cell(id).attributes].map(a => a.name)).toEqual(['class', 'data-index']);
     // A pin colours the other hours, dimmed where the launch's hour is unchecked.
     for (const id of ids) hours.arrivals.set(id, 200);

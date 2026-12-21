@@ -1,5 +1,5 @@
 import { outlookDayName } from '@av/client';
-import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
+import { climbUnits, cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
 import { cloudDrawing, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -297,7 +297,7 @@ export function renderWindgramSvg(
     const peak = source && source.mapLift.msl?.status !== 'no-usable-lift' ? cappedPeakNetClimbMps(
       source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hour?.usableLiftTopM ?? null,
     ) : null;
-    const lift = convertQuantity(peak, 'lift', system), step = system === 'metric' ? 1 : 100;
+    const lift = convertQuantity(peak, 'lift', system), step = climbUnits(system) === 'metric' ? 1 : 100;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
     const chip = chips ? liftChipMarkup(x, liftY, climbBandForNet(peak), liftStr) : null;

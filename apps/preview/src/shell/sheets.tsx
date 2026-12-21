@@ -1,3 +1,4 @@
+import { climbUnits, withClimbUnits, baseUnits } from '@av/contracts/units';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
@@ -185,8 +186,15 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
       <div class="more-row" role="group" aria-label="Units">
         <span class="more-row-label">Units</span>
         <span class="more-choices">
-          <button id="units-metric" type="button" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km · m</button>
-          <button id="units-imperial" type="button" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi · ft</button>
+          <button id="units-metric" type="button" aria-pressed={baseUnits(intent.units) === 'metric'} onClick={() => commands.setUnits('metric')}>km · m</button>
+          <button id="units-imperial" type="button" aria-pressed={baseUnits(intent.units) === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi · ft</button>
+        </span>
+      </div>
+      <div class="more-row" role="group" aria-label="Climb">
+        <span class="more-row-label">Climb</span>
+        <span class="more-choices">
+          <button id="climb-metric" type="button" aria-pressed={climbUnits(intent.units) === 'metric'} onClick={() => commands.setUnits(withClimbUnits(intent.units, 'metric'))}>m/s</button>
+          <button id="climb-imperial" type="button" aria-pressed={climbUnits(intent.units) === 'imperial'} onClick={() => commands.setUnits(withClimbUnits(intent.units, 'imperial'))}>ft/min</button>
         </span>
       </div>
       <div class="more-row more-themes" role="group" aria-label="Map theme ([ and ])">

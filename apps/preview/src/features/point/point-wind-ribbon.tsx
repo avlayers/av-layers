@@ -1,6 +1,6 @@
 import './point-wind-ribbon.css';
 import { zoneDateKey, type UnitSystem } from '@av/client';
-import { compassPoint } from '@av/contracts/units';
+import { baseUnits, compassPoint } from '@av/contracts/units';
 import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
 import { useSelectedStrip } from './use-selected-strip';
 import { cardHour } from './point-widgets';
@@ -12,7 +12,7 @@ import { Glyph } from '../../ui/glyphs';
 import { SLOP_PX } from '../../shell/gesture-tokens';
 import type { Swatch } from './tier-colours';
 import { WeatherIcon } from './point-weather';
-import { buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindCell } from './point-wind-model';
+import { columnWind, buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindCell } from './point-wind-model';
 
 interface WindRungOption {
   readonly height: WindHeight;
@@ -51,7 +51,7 @@ export function buildWindRungs(
     else lowNum = anchor;
     if (lowNum > highNum) [lowNum, highNum] = [highNum, lowNum];
   }
-  const unitText = units === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
+  const unitText = baseUnits(units) === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
   return (['lift', highNum, lowNum, 'surface'] as const).map((h): WindRungOption => {
     const below = reference === 'msl' && typeof h === 'number' && groundM !== null && Number.isFinite(groundM) && h <= groundM;
     const val = typeof h === 'number' ? windStopValue(h, units) : 0;
@@ -198,6 +198,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   };
 
   const selected = model.cells[model.selectedIndex];
+  const column = typeof intent.windHeight === 'number';
+  const frame = column ? point.series?.frames.find(f => Date.parse(f.validTime) === selectedMs) : undefined;
   const sliderText = selected ? spokenHour(selected, model.surfaceMode, model.levelWord, model.unitLabel) : selectedMs === null ? '' : cardHour(selectedMs, forecast.timeZone);
   const disabled = !forecast.build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
   const hiId = `${uid}-hi`, loId = `${uid}-lo`;
@@ -205,13 +207,17 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   return (
     <div id="point-wind-ribbon" class="pw-ribbon" data-mode={model.surfaceMode ? 'sfc' : 'sky'} role="region" aria-label="Day wind forecast" aria-busy={point.busy || undefined}>
       <div class="pw-rail" role="group" aria-label="Wind height">
-        {rungs.map(rung => (
-          <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
-            disabled={disabled} aria-pressed={rung.active} aria-label={typeof rung.height === 'number' ? rung.title : WIND_ENDS[rung.height].name} title={rung.title}
+        {rungs.map(rung => {
+          const wind = column && rung.height !== 'lift'
+            ? columnWind(frame, frame ? point.card ?? null : null, model.groundM, rung.height, intent.reference, intent.units) : null;
+          const label = typeof rung.height === 'number' ? rung.title : WIND_ENDS[rung.height].name;
+          return <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
+            disabled={disabled} aria-pressed={rung.active} aria-label={wind ? `${label}, ${wind.text} ${model.unitLabel}` : label} title={rung.title}
             onClick={() => { if (rung.height !== intent.windHeight) commands.setWind({ style: intent.windStyle, visible: intent.windVisible, paused: intent.windPaused, height: rung.height }); }}>
-            {rung.shortLabel}
-          </button>
-        ))}
+            <span>{rung.shortLabel}</span>
+            {wind && <><FlowArrow deg={wind.flow} /><b>{wind.text}</b></>}
+          </button>;
+        })}
       </div>
 
       <div class="pw-body">

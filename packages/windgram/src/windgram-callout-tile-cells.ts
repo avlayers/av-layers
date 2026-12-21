@@ -21,7 +21,7 @@ import {
 import { cloudDepthText, outlookSpan, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { CLIMB_BANDS, classifyParagliderWind, compassPoint, displayedGustSpeed, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { baseUnits, CLIMB_BANDS, classifyParagliderWind, compassPoint, displayedGustSpeed, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 
 export const TILE_VARIO_MAX_PX = 18;
@@ -60,8 +60,8 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
 function formatClearance(metres: number, system: UnitSystem, outlook: boolean | undefined, sign: string): string {
   if (outlook) return outlookSpan(metres, system, true, sign);
   const value = convertQuantity(Math.max(10, metres), 'elevation', system)!;
-  if (system === 'imperial' && value >= 10_000) return `${sign}${(value / 1000).toFixed(1)}k ft`;
-  const step = system === 'imperial' ? 50 : value >= 100 ? 10 : 5;
+  if (baseUnits(system) === 'imperial' && value >= 10_000) return `${sign}${(value / 1000).toFixed(1)}k ft`;
+  const step = baseUnits(system) === 'imperial' ? 50 : value >= 100 ? 10 : 5;
   return `${sign}${formatNumber(Math.round(value / step) * step)} ${unitLabel('elevation', system)}`;
 }
 

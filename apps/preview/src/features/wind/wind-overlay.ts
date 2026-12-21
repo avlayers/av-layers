@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
 import type { WindPreparedGrid } from '@av/client/wind';
 import type { PreparationBudget } from '@av/client';
@@ -95,7 +96,7 @@ export class WindOverlay implements MapChannel {
   update(view: ChannelView): void {
     const next: WindOverlayOptions = {
       style: view.windStyle, visible: view.windVisible && !view.peeking, paused: view.windPaused,
-      units: view.units, darkChrome: themeOption(view.theme).darkChrome
+      units: baseUnits(view.units), darkChrome: themeOption(view.theme).darkChrome
     };
     const current = this.options;
     if (next.style === current.style && next.visible === current.visible && next.paused === current.paused

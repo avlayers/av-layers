@@ -2,7 +2,7 @@
 // distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
 import { isHazard, type RouteSampleValues } from '@av/client';
-import { shownClearanceM, updraftClimbBand } from '@av/contracts/units';
+import { baseUnits, shownClearanceM, updraftClimbBand } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -215,7 +215,7 @@ function cruxLabel(left: number, y: number, label: string): string {
 export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionLayout(input)): string {
   const { width, height, lengthM, columns, system } = input, { scale, left, right, x, y } = layout;
   const theme = input.theme ?? 'paper', chips = theme !== 'navy';
-  const unitM = system === 'imperial' ? 1609.344 : 1000, unit = system === 'imperial' ? 'mi' : 'km';
+  const unitM = baseUnits(system) === 'imperial' ? 1609.344 : 1000, unit = baseUnits(system) === 'imperial' ? 'mi' : 'km';
   const plotW = right - left, plotH = scale.bottom - scale.top;
   const parts: string[] = [
     `<svg class="windgram windgram-hybrid windgram-compact route-section" data-wg-theme="${theme}" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,

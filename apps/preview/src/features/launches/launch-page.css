@@ -1,19 +1,5 @@
 /* The forecast page at large text or zoom (#1064), loaded with the page. */
 @layer features {
-  .launch-compass-wrap .point-rose-btn { position: relative; width: auto; height: auto; }
-  .launch-wind-hours { width: min(100%, 32rem); font-size: .81rem; text-align: left; font-variant-numeric: tabular-nums; }
-  .launch-wind-hours thead, .launch-wind-hours small { color: var(--av-text-muted); font-size: .69rem; }
-  .launch-wind-hours td { font-weight: 650; padding: 2px 0; }
-  .launch-wind-hours tbody tr:nth-child(odd) { background: var(--av-surface-subtle); }
-  .launch-wind-hours small { display: block; }
-  .launch-wind-hours .point-stars { display: none; }
-  @container (max-height: 480px) {
-    .launch-wind-hours { font-size: .75rem; }
-    .launch-wind-hours td { padding-block: 0; }
-  }
-  .launch-wind-hours .point-hazard { max-width: 100%; flex-wrap: wrap; }
-
-  .launch-previous { row-gap: 4px; margin-top: 16px; }
   .launch-retry, .launch-fallback { color: var(--av-text-warn); }
   .launch-fallback, .launch-copy {
     display: flex;
@@ -43,6 +29,9 @@
   .launch-day-btn[data-unchecked] .launch-day-stars,
   .launch-peak-btn[data-unchecked] { opacity: 0.58; }
 
+  /* Centring the first chart heading leaves one full control clear of the sticky bar. */
+  .launch-wg-panel .launch-panel-title { scroll-margin-block-start: calc(2 * var(--av-hit)); }
+
   /* Fit the summary in the space left by the time dock and browser bars. */
   .launch-page { container-type: size; }
   @container (max-height: 300px) or ((max-height: 480px) and (max-width: 480px)) {
@@ -65,8 +54,6 @@
     .launch-summary-metrics { display: contents; }
     .launch-summary-hero { flex-flow: row wrap; gap: 8px 12px; }
     .launch-summary-hour { flex-grow: 1; }
-    .launch-head:has(.launch-wind-hours) :is(.launch-sub, .launch-meta) { font-size: clamp(.68rem, 4.1cqw, .81rem); gap: 5px; }
-    .launch-summary:has(.launch-wind-hours) .launch-previous { margin-top: 4px; row-gap: 0; }
     .launch-summary .point-rose { width: 68px; height: 68px; }
   }
 

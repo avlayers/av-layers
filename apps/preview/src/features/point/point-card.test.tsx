@@ -134,17 +134,15 @@ it('keeps missing checks and the launch wind above a light surface legible', () 
   expect(hazardCue(complete, wind(35), 'metric', true).text).toContain('750 m AGL 35 km/h E');
 });
 
-it('distinguishes an advisory from a completed check and keeps one inline edge mark', () => {
+it('distinguishes an advisory from a completed check', () => {
   const wet = stars({ flags: STAR_FLAG_WET, storm: 0 });
   for (const hour of [{ ...wet, hazardInputs: 'missing' as const }, { ...wet, windChecks: 'unknown' as const }]) {
     render(<Verdict stars={hour} />, host);
     expect(host.querySelector('.point-incomplete')).toBeTruthy();
-    render(<Verdict stars={{ ...hour, boundaryIncomplete: true }} inlineEdge />, host);
-    expect(host.querySelectorAll('.point-incomplete')).toHaveLength(1);
   }
   const danger = stars({ status: 'hazard', stars: null, factor: 'wind-aloft' });
-  render(<Verdict stars={{ ...danger, boundaryIncomplete: true, missing: ['wind-profile'] }} inlineEdge />, host);
-  expect(host.querySelector('[data-hazard] .point-incomplete')).toBeTruthy();
+  render(<Verdict stars={{ ...danger, missing: ['wind-profile'] }} />, host);
+  expect(host.querySelector('[data-hazard]')?.getAttribute('aria-label')).toContain('Wind aloft');
 });
 
 it('shows the crest for rough wind and the peak for an aloft hazard', () => {

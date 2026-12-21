@@ -16,17 +16,18 @@
     gap: 2px; width: calc(10px + 1.85rem); padding: 2px; border-radius: 9px;
     border: 1px solid var(--av-border-subtle); background: var(--av-surface-subtle);
   }
+  .pw-rail:has(.pw-dir) { width: 6.4rem; }
+  .pw-rung:has(.pw-dir) { display: grid; grid-template-columns: 4ch 14px 1fr; align-items: center; }
   .pw-rung {
     flex: 1; min-height: 21px; padding: 0 2px; border: 0;
     border-radius: 6px; background: none; color: var(--av-text-control); font-size: .625rem; font-weight: 750; line-height: 1.1; cursor: pointer;
   }
   @media (pointer: coarse) { .pw-rung { min-height: 25px; } }
   @media (max-height: 560px) { .pw-rung { min-height: 18px; } }
+  .pw-rung::before { inset: -1px; }
   .pw-rung:hover { background: var(--av-surface-hover); }
   .pw-rung[data-below] { opacity: var(--av-disabled); }
   .pw-rung[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); opacity: 1; }
-  .pw-rung:not(:first-child)::before { top: -1px; }
-  .pw-rung:not(:last-child)::before { bottom: -1px; }
   .pw-body { position: relative; display: flex; flex-direction: column; min-width: 0; flex: 1; justify-content: space-between; }
   /* Keep whole three-digit slots in view, with the wave and all rows on the same scale. */
   .pw-track {
@@ -63,7 +64,7 @@
   .pw-hr, .pw-dir { font-size: .5625rem; line-height: 1; }
   .pw-hr { min-height: 1em; color: var(--av-text-muted); font-weight: 700; white-space: nowrap; }
   :where(.pw-col[data-selected]) .pw-hr { color: var(--av-text); font-weight: 800; }
-  .pw-dir { display: grid; place-items: center; height: 11px; color: var(--av-text); }
+  .pw-dir { display: grid; place-items: center; height: 11px; }
   :where(.pw-sky) .pw-dir { color: var(--av-text-muted); }
   .pw-arrow { transform: rotate(var(--r, 0deg)); }
   .pw-val {

@@ -12,7 +12,7 @@ import {
 } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import {
-  classifyParagliderWind,
+  baseUnits, compassPoint, classifyParagliderWind,
   displayedGustSpeed,
   displayedWindSpeed,
   windSpeedUnitLabel
@@ -142,8 +142,8 @@ const yAtMps = (mps: number, scaleTop: number, baselineY: number, plotHeight: nu
   baselineY - (Math.min(scaleTop, Math.max(0, mps)) / scaleTop) * (plotHeight - 6);
 const flowRotation = (fromDeg: number | null, mps: number | null): number | null =>
   fromDeg !== null && mps !== null && classifyParagliderWind(mps) !== 'calm' ? (fromDeg + 180) % 360 : null;
-const levelTitle = (h: WindHeight, ref: WindReference, units: UnitSystem): string =>
-  h === 'surface' ? 'SFC' : h === 'lift' ? 'TOL' : `${windStopLabel(h, units)} ${units === 'imperial' ? 'ft' : 'm'} ${ref.toUpperCase()}`;
+export const levelTitle = (h: WindHeight, ref: WindReference, units: UnitSystem): string =>
+  h === 'surface' ? 'SFC' : h === 'lift' ? 'TOL' : `${windStopLabel(h, units)} ${baseUnits(units) === 'imperial' ? 'ft' : 'm'} ${ref.toUpperCase()}`;
 
 /** Fritsch–Carlson monotone cubic Hermite spline across `[x, y]` points (split on `null` breaks), preventing extrema overshoot. */
 export function buildSmoothSegments(
@@ -311,6 +311,17 @@ function resolveUpperWind(
   }
   const sampled = levelWind(frame, groundM, windHeight, reference);
   return sampled ? { status: 'valid', mps: sampled.mps, fromDeg: sampled.fromDeg } : { status: 'unavailable', mps: null, fromDeg: null };
+}
+
+/** The selected hour only. Match the ribbon's surface, crest and terrain references. */
+export function columnWind(frame: PointFrame | undefined, values: PointCardValues | null, groundM: number | null, height: number | 'surface', reference: WindReference, units: UnitSystem) {
+  const reading = height === 'surface' ? { mps: values?.windMps ?? null, fromDeg: values?.windFromDeg ?? null }
+    : height === ALOFT_M && reference === 'agl' && values?.aloft ? values.aloft
+    : frame && values ? resolveUpperWind(frame, values, groundM, height, reference, false) : null;
+  const mps = reading?.mps ?? null, from = reading?.fromDeg ?? null;
+  const flow = flowRotation(from, mps);
+  const text = (flow !== null && from !== null ? compassPoint(from) + ' ' : '') + formatSpd(mps, units);
+  return { flow, text };
 }
 
 /** Surface readout shared by the selected hour loupe and the day's wind columns. */

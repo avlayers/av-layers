@@ -143,6 +143,11 @@ describe('Windgram on outlook days', () => {
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['18 mph', 'SSW · G23']);
     t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-climb-val')).toBe('+300 ft/min');
+    const mixed = { ...reading, estimatedClimbMps: 1.37, heightAglM: 300, speedKt: 30 / 1.852 };
+    t.paint(mixed, '', '', { unit: 'imperial-mps' });
+    expect(t.texts('tile-climb-val', 'tile-wind-speed')).toEqual(['+1.5 m/s', '20 mph']);
+    t.paint(mixed, '', '', { unit: 'metric-fpm' });
+    expect(t.texts('tile-climb-val', 'tile-wind-speed')).toEqual(['+300 ft/min', '30 km/h']);
   });
 
   it('rounds an outlook climb on its step, never to -0', () => {

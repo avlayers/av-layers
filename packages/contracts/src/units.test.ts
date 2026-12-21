@@ -7,6 +7,8 @@ import {
 it('distinguishes dry from a trace smaller than the displayed unit', () => {
   expect([0, 0.04, 0.1].map(mm => formatPrecipitation(mm, 'metric'))).toEqual(['0.0', '<0.1', '0.1']);
   expect([0, 0.125, 0.13].map(mm => formatPrecipitation(mm, 'imperial'))).toEqual(['0.00', '<0.01', '0.01']);
+  expect(formatPrecipitation(0.04, 'metric-fpm')).toBe('<0.1');
+  expect(formatPrecipitation(0.04, 'imperial-mps')).toBe('<0.01');
 });
 
 it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {

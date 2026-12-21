@@ -1,7 +1,7 @@
 // Hover-tile quadrant 4: temperature, dewpoint, and the single highest-priority hazard cue.
 
 import { formatNumber } from '@av/client';
-import { MPH_PER_MPS } from '@av/contracts/units';
+import { baseUnits, MPH_PER_MPS } from '@av/contracts/units';
 import { shearedLift } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
@@ -56,7 +56,7 @@ export function paintWeatherCell(
   const cape = highCape ? `CAPE ${formatNumber(Math.round(reading.capeJkg!))}` : '';
   const perKm = reading.windShear?.perKmMps;
   const shear = perKm !== undefined && perKm >= 6
-    ? unitSystem === 'imperial'
+    ? baseUnits(unitSystem) === 'imperial'
       ? `Shear ${((perKm * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
       : `Shear ${perKm.toFixed(1)} m/s per km`
     : '';

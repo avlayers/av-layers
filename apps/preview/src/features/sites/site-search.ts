@@ -1,5 +1,5 @@
 import { formatAltitude, formatNumber, type GeoPoint, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
+import { baseUnits, compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
 import { spotKey } from './saved-places';
 import { countryName, matchSites, type CountryLabel, type Site } from '@av/client/sites';
 import { distanceM } from '../map/mercator';
@@ -166,8 +166,8 @@ export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: numb
 /** "3 km SE" or "1.9 mi SE"; "here" within 50 m. */
 export function formatAway(item: SiteHit, units: UnitSystem): string {
   if (item.distanceM < 50) return 'here';
-  const value = item.distanceM / (units === 'imperial' ? 1609.344 : 1000);
-  return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${units === 'imperial' ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
+  const value = item.distanceM / (baseUnits(units) === 'imperial' ? 1609.344 : 1000);
+  return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${baseUnits(units) === 'imperial' ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
 }
 
 /** "Otago, New Zealand · 1,240 m": what the launch's index row knows of where it is. */

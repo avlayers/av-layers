@@ -1,6 +1,6 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
-import { formatPrecipitation } from '@av/contracts/units';
+import { baseUnits, formatPrecipitation } from '@av/contracts/units';
 import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
@@ -194,7 +194,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
             {rainStops.map(stop => {
               let label = stop.label;
               if (label === '8+ mm/h') {
-                const amount = (mm: number) => props.units === 'imperial' ? `${formatPrecipitation(mm, props.units)}+ in` : `${mm}+ mm`;
+                const amount = (mm: number) => baseUnits(props.units) === 'imperial' ? `${formatPrecipitation(mm, props.units)}+ in` : `${mm}+ mm`;
                 label = `${amount(8)}/h`;
                 if (precip.windowH != null && precip.windowH > 1) label += ` (${amount(8 * precip.windowH)} / ${precip.windowH}h)`;
               }

@@ -2,6 +2,22 @@ import { KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUp
 import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS };
+
+export type WindSpeedSystem = 'metric' | 'imperial';
+/** Distance and wind preset with an optional climb override. */
+export type UnitSystem = WindSpeedSystem | 'metric-fpm' | 'imperial-mps';
+
+export function parseUnits(value: string | null): UnitSystem | null {
+  return value === 'metric' || value === 'imperial' || value === 'metric-fpm' || value === 'imperial-mps' ? value : null;
+}
+
+export const baseUnits = (units: UnitSystem): WindSpeedSystem => units === 'imperial' || units === 'imperial-mps' ? 'imperial' : 'metric';
+export const climbUnits = (units: UnitSystem): WindSpeedSystem => units === 'imperial' || units === 'metric-fpm' ? 'imperial' : 'metric';
+
+export function withClimbUnits(units: UnitSystem, climb: WindSpeedSystem): UnitSystem {
+  return baseUnits(units) === climb ? climb : climb === 'metric' ? 'imperial-mps' : 'metric-fpm';
+}
+
 export const METRES_PER_FOOT = 0.3048;
 const METRES_PER_MILE = 1609.344;
 export const KPH_PER_MPS = 3.6;
@@ -10,8 +26,8 @@ export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
 export const MM_PER_INCH = 25.4;
 
 /** A precipitation amount or rate, without units. Keep a positive trace distinct from zero. */
-export function formatPrecipitation(mm: number, system: 'metric' | 'imperial'): string {
-  const imperial = system === 'imperial';
+export function formatPrecipitation(mm: number, system: UnitSystem): string {
+  const imperial = baseUnits(system) === 'imperial';
   const text = imperial ? (mm / MM_PER_INCH).toFixed(2) : mm.toFixed(1);
   return mm > 0 && Number(text) === 0 ? imperial ? '<0.01' : '<0.1' : text;
 }
@@ -20,26 +36,24 @@ export function formatPrecipitation(mm: number, system: 'metric' | 'imperial'): 
  * A ground clearance as shown, in metres: rounded down to 50 m or 100 ft, so the figure never overstates the room.
  * A ceiling under the ground stays negative.
  */
-export function shownClearanceM(clearanceM: number, system: 'metric' | 'imperial'): number {
-  const step = system === 'imperial' ? 100 * METRES_PER_FOOT : 50;
+export function shownClearanceM(clearanceM: number, system: UnitSystem): number {
+  const step = baseUnits(system) === 'imperial' ? 100 * METRES_PER_FOOT : 50;
   // The nudge keeps an exact multiple of the step (304.8 m is 1,000 ft) on its own figure.
   return Math.floor(clearanceM / step + 1e-9) * step;
 }
 
-export type WindSpeedSystem = 'metric' | 'imperial';
-
-export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' {
-  return system === 'imperial' ? 'mph' : 'km/h';
+export function windSpeedUnitLabel(system: UnitSystem): 'km/h' | 'mph' {
+  return baseUnits(system) === 'imperial' ? 'mph' : 'km/h';
 }
 
-const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
+const displaySpeed = (speedMps: number, system: UnitSystem): number => speedMps * (baseUnits(system) === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
 /** Map and point labels round the converted display speed. */
-export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
+export function displayedWindSpeed(speedMps: number, system: UnitSystem): number | null {
   const speed = displaySpeed(speedMps, system);
   return Number.isFinite(speed) && speed >= 0 ? Math.round(speed) : null;
 }
 /** A gust rounds up, so it never reads below the gust that judged it. */
-export function displayedGustSpeed(speedMps: number, system: WindSpeedSystem): number | null {
+export function displayedGustSpeed(speedMps: number, system: UnitSystem): number | null {
   const speed = displaySpeed(speedMps, system);
   return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - 1e-6)) : null;
 }

@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 // Banded field contours (inversion lids, cloud decks) and structured temperature contours
 // with their connected components and label candidates.
 
@@ -391,7 +392,7 @@ export function temperatureContours(
   }
   if (!Number.isFinite(minTempC)) return [];
 
-  const metric = system === 'metric';
+  const metric = baseUnits(system) === 'metric';
   const step = metric ? 5 : 8;
   const low = Math.floor(convertQuantity(minTempC, 'temperature', system)! / step) * step;
   const high = Math.ceil(convertQuantity(maxTempC, 'temperature', system)! / step) * step;

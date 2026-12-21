@@ -2,7 +2,7 @@
 
 import { formatNumber } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
-import { CLIMB_BANDS } from '@av/contracts/units';
+import { climbUnits, CLIMB_BANDS } from '@av/contracts/units';
 import { isNoGo } from './airspace-limit.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -15,7 +15,7 @@ import { windgramSeriesDefinitions, type WindgramView } from './windgram-view.ts
 /** A climb in the pilot's unit, as the key's ramp labels it. */
 const climbLimit = (mps: number, system: UnitSystem): string => {
   const val = convertQuantity(mps, 'lift', system)!;
-  return system === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
+  return climbUnits(system) === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
 };
 
 /** Marks a chart only sometimes draws, so the key lists them only then. */
@@ -116,7 +116,7 @@ function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks
 export function renderWindgramKey(system: UnitSystem, marks: WindgramKeyMarks = {}, theme: WindgramTheme = 'paper'): string {
   const chart: KeyChart = { view: '', theme };
   const liftUnit = unitLabel('lift', system);
-  const sink = formatNumber(convertQuantity(SINK_RATE_MPS, 'lift', system)!, system === 'metric' ? 1 : 0);
+  const sink = formatNumber(convertQuantity(SINK_RATE_MPS, 'lift', system)!, climbUnits(system) === 'metric' ? 1 : 0);
   // The layer Key's banded ramp: each label names where its band starts; the band's name and range on hover.
   const stops = CLIMB_BANDS.map(({ color, label, minMps, maxMps }, i) => {
     const start = climbLimit(minMps, system), open = maxMps === Infinity;

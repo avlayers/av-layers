@@ -1,5 +1,5 @@
 import { formatAltitude, formatClimbRate, windFromComponents, type UnitSystem } from '@av/client';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
@@ -41,7 +41,7 @@ function windText(wind: Wind, units: UnitSystem) {
   return direction + speed(flow.speedMps!, units);
 }
 function areaText(m2: number, units: UnitSystem) {
-  const imperial = units === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
+  const imperial = baseUnits(units) === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
   return (area > 0 && area < 0.05 ? '<0.1' : area.toFixed(1)) + (imperial ? ' mi²' : ' km²');
 }
 
@@ -49,14 +49,14 @@ function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>
   if (!area) return null;
   return <div class="glide-key">
     <div class="glide-row">
-      <b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b>
+      <b>Arrival AGL · {baseUnits(units) === 'metric' ? 'm' : 'ft'}</b>
       <span>{area.missingWind && <b>Wind gap · </b>}{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
     </div>
     <div class="glide-ramp">
       <div style={{ '--glide-gradient': gradient }}>
         {hit?.flight && <i style={{ '--glide-x': arrivalPosition(hit.flight.arrival) }} />}
       </div>
-      {heightTicks[units].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
+      {heightTicks[baseUnits(units)].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
     </div>
   </div>;
 }
@@ -93,6 +93,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
   useLayoutEffect(() => () => onProbe(null), [onProbe]);
   if (!hit) return null;
   const { groundM } = hit;
+  const arrival = flight && formatClearance(flight.arrival, units) + ' AGL';
   const duration = flight ? Math.round(flight.loss / sinkMs(settings) / 60) : 0;
   const difference = (m: number) => (m < 0 ? '−' : '+') + formatClearance(Math.abs(m), units);
   return <div class="glide-reading">
@@ -102,8 +103,8 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
       {probe.wind && <span>{icon('wind', 15)} {windText(probe.wind, units)}</span>}
       {tool('Exit profile', 'close', 11, () => setFraction(null))}
     </div> : <div class="glide-row">
-      <button type="button" class="glide-value" aria-label="Arrival forecast" title="Arrival forecast" onClick={() => onForecast(hit.at)}>
-        {flight ? 'Arrival' : hit.missing}
+      <button type="button" class="glide-value" aria-label="Arrival forecast" aria-description={arrival ?? hit.missing} onClick={() => onForecast(hit.at)}>
+        {flight ? <b>Arrival<br />{arrival}</b> : hit.missing}
       </button>
       {flight && <span>{distanceText(flight.distance, units)} · {duration || '<1'} min</span>}
       {pinned && flight && onRoute && <button type="button" class="glide-plan" onClick={onRoute}>
@@ -133,7 +134,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
       {flight && minArrival > 0 ? <span>Margin <b data-low={flight.arrival < minArrival ? '' : undefined}>{difference(flight.arrival - minArrival)}</b></span>
         : <span>Ground <b>{formatAltitude(groundM, units)}</b></span>}
       {low && flight ? <button type="button" class="glide-low" onClick={() => setFraction(low.distance / flight.distance)}>
-        Low point <b>{formatClearance(low.altitude - low.ground, units)} AGL</b>
+        Low · {distanceText(low.distance, units)} · <b>{formatClearance(low.altitude - low.ground, units)} AGL</b>
       </button> : flight && <span>Arrival <b>{formatAltitude(groundM + flight.arrival, units)} MSL</b></span>}
     </div>}
   </div>;

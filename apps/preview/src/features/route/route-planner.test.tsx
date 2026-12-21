@@ -323,7 +323,9 @@ describe('route planner model switch and date shift', () => {
 
 it.each([
   ['metric', 'air', '55', 55, 56],
-  ['imperial', 'ground', '34', 54.7, 56.3]
+  ['imperial', 'ground', '34', 54.7, 56.3],
+  ['metric-fpm', 'ground', '55', 55, 56],
+  ['imperial-mps', 'air', '34', 54.7, 56.3]
 ] as const)('sets hang glider speed in %s and steps one shown unit', async (units, routeSpeedMode, label, preset, faster) => {
   const store = createPreviewStore(createStartup(`?units=${units}`, null, false).initial);
   const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {

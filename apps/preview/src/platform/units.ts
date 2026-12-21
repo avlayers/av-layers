@@ -1,3 +1,4 @@
+import { parseUnits } from '@av/contracts/units';
 import type { UnitSystem } from '@av/client';
 import type { StorageLike } from './storage';
 
@@ -19,7 +20,7 @@ export function localeUnits(language: string, zone: string): UnitSystem {
 export function readSavedUnits(storage: StorageLike | null): UnitSystem | null {
   try {
     const value = storage?.getItem(UNITS_STORAGE_KEY) ?? (storage?.getItem(LEGACY_UNITS_STORAGE_KEY) === 'imperial' ? 'imperial' : null);
-    return value === 'imperial' || value === 'metric' ? value : null;
+    return parseUnits(value);
   } catch {
     return null;
   }

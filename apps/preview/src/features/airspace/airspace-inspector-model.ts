@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import type { UnitSystem } from '@av/client';
 import type { SliceShelf } from './airspace-slice';
 
@@ -68,7 +69,7 @@ export function azimuthAxisLabels(deg: number): { readonly left: string; readonl
 /** Lateral distance readout in the active unit system. */
 export function formatLateralDist(metres: number, units: UnitSystem): string {
   const m = Math.max(0, metres);
-  if (units === 'imperial') {
+  if (baseUnits(units) === 'imperial') {
     if (m === 0) return '0 mi';
     const mi = m / 1609.344;
     if (mi < 0.1) return '<0.1 mi';
@@ -92,7 +93,7 @@ const FT = 0.3048;
 
 /** Tick step in the unit system's own unit (m or ft) and metres per that unit. */
 function tickStep(scale: AirspaceScaleId, units: UnitSystem): { readonly step: number; readonly unitM: number } {
-  if (units === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
+  if (baseUnits(units) === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
   return { step: scale === 'fl250' ? 2000 : 1000, unitM: 1 };
 }
 
@@ -110,12 +111,12 @@ export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: 
 /** Altitude grid ticks from `floorM` (from `chartFloorM`) up to the scale top in the active unit system. */
 export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem, floorM: number): readonly { readonly m: number; readonly label: string }[] {
   const ceilingM = scaleCeilingM(scale), { step, unitM } = tickStep(scale, units);
-  const label = (v: number) => (v === 0 ? '0' : units === 'imperial' ? `${v / 1000}k` : `${v / 1000} km`);
-  const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = units === 'imperial' ? 500 : 400;
+  const label = (v: number) => (v === 0 ? '0' : baseUnits(units) === 'imperial' ? `${v / 1000}k` : `${v / 1000} km`);
+  const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = baseUnits(units) === 'imperial' ? 500 : 400;
   const out: { m: number; label: string }[] = [{ m: floorM, label: label(lowest) }];
   for (let v = Math.floor(lowest / step) * step + step; v < top - margin; v += step) {
     out.push({ m: v * unitM, label: label(v) });
   }
-  out.push({ m: ceilingM, label: scale === 'fl180' ? 'FL180' : scale === 'fl250' ? 'FL250' : units === 'imperial' ? '10k ft' : '3.0 km' });
+  out.push({ m: ceilingM, label: scale === 'fl180' ? 'FL180' : scale === 'fl250' ? 'FL250' : baseUnits(units) === 'imperial' ? '10k ft' : '3.0 km' });
   return out;
 }

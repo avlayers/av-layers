@@ -11,7 +11,6 @@ import {
   lateRun,
   siteDay,
   zoneDateKey,
-  watchBuildExpiry,
   pointCardValues,
   PointSeriesController,
   rankCatalogModels,
@@ -25,7 +24,7 @@ import {
   type PointSeries,
   type UnitSystem
 } from '@av/client';
-import { resolveSiteTimeZone, shortTimeZoneNameAt } from '@av/client/timezone';
+import { resolveSiteTimeZone } from '@av/client/timezone';
 import { locateSampleCell, withinGeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -52,7 +51,7 @@ import { useSelectedStrip } from '../point/use-selected-strip';
 import { pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
@@ -195,61 +194,6 @@ interface SeriesSnapshot {
   readonly loading: boolean;
 }
 
-interface PreviousHour {
-  readonly point: GeoPoint;
-  readonly buildId: string;
-  readonly cycle: string;
-  readonly expiresAt: number;
-  readonly validMs: number;
-  readonly values: PointCardValues;
-  readonly replacement: PinnedBuild;
-}
-
-function summaryWind(values: PointCardValues | null, units: UnitSystem) {
-  const speed = values?.windMps != null ? displayedWindSpeed(values.windMps, units) : null;
-  const gust = values?.gustMps != null ? displayedGustSpeed(values.gustMps, units) : null;
-  const direction = values?.windFromDeg != null ? compassPoint(values.windFromDeg) : null;
-  return {
-    readout: speed === null && gust === null ? '–' : `${direction ? `${direction} ` : ''}${speed ?? '–'}${gust !== null ? ` G${gust}` : ''} ${windSpeedUnitLabel(units)}`,
-    window: gust !== null ? gustWindowLabel(values?.gustWindowH) : null
-  };
-}
-
-function WindHours({ build, series, frameId, site, units, timeZone }: {
-  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: UnitSystem; timeZone: string;
-}) {
-  const frames = build.manifest.frames;
-  const start = frames.findIndex(f => f.id === frameId);
-  if (start < 0) return null;
-  const ground = windGround(series, build, site.altitude);
-  const day = zoneDateKey(Date.parse(frames[start]!.validTime), timeZone);
-  return (
-    <table class="launch-wind-hours" id="point-wind-ribbon" aria-label="Day wind">
-      <thead><tr><th>{formatShortDayLabel(day)}</th><th>10 m wind</th><th>Peak net</th><th class="sr-only">Warnings</th></tr></thead>
-      <tbody>
-        {frames.slice(start, start + 3).map(frame => {
-          const ms = Date.parse(frame.validTime);
-          if (zoneDateKey(ms, timeZone) !== day) return null;
-          const sample = series.frames.find(f => f.id === frame.id);
-          const values = sample ? pointCardValues(sample, build, { aloft: crestWind(sample, ground) }) : null;
-          const wind = summaryWind(values, units);
-          const stars = values?.stars, fit = roseFit(values, site);
-          return <tr key={frame.id}>
-            <th scope="row">{cardHour(ms, timeZone)} <small>{shortTimeZoneNameAt(ms, timeZone)}</small></th>
-            <td>{wind.readout} <small>{wind.window}</small></td>
-            <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
-            <td>
-              <Verdict stars={stars} inlineEdge />
-              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
-              {!stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
-            </td>
-          </tr>;
-        })}
-      </tbody>
-    </table>
-  );
-}
-
 export function LaunchPage({
   route,
   apiBaseUrl,
@@ -280,7 +224,6 @@ export function LaunchPage({
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
-  const [previous, setPrevious] = useState<PreviousHour | null>(null);
   const [seriesState, setSeriesState] = useState<SeriesSnapshot | null>(null);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
@@ -292,7 +235,6 @@ export function LaunchPage({
   const manualLink = useRef<HTMLInputElement>(null);
   const copyVersion = useRef<symbol | null>(null);
   const [parentClearKey, setParentClearKey] = useState('');
-  const [windOpen, setWindOpen] = useState(false);
 
   const content = useRef<HTMLElement>(null);
   function onNavigate(url: string) {
@@ -474,7 +416,7 @@ export function LaunchPage({
       setSeriesBusy(s.buildId, false);
     }
     setSeriesError(null);
-    return controller.load({ model, run: null, replacing });
+    void controller.load({ model, run: null, replacing });
   }, [controller, disposeSeries]);
 
   const retryForecast = () => {
@@ -482,8 +424,6 @@ export function LaunchPage({
       setSeriesError(null);
       fullHorizonLoaded.current = false;
       loadFullHorizon();
-    } else if (!expired && build && switchError?.replacing === build.manifest.buildId) {
-      void updateRun(build);
     } else {
       void controller.retry();
     }
@@ -547,7 +487,6 @@ export function LaunchPage({
     resetForecast();
     controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
     setSiteState('loading');
-    setWindOpen(false);
     setSite(null);
     setAirspace([]);
 
@@ -748,30 +687,6 @@ export function LaunchPage({
     }) : null,
     [build, selectedFrame, series, site?.altitude]
   );
-  const updateRun = async (shown: PinnedBuild) => {
-    const { buildId, model } = shown.manifest;
-    const updated = await selectModel(committedModel, buildId);
-    if (!updated || !point || !cardValues || validMs === null) return;
-    const next = controller.getState();
-    if (next.kind !== 'ready' || next.offer || next.build.manifest.model !== model) return;
-    setPrevious({ point, buildId, cycle: runCycle(shown.manifest), expiresAt: expiryMs(shown), validMs, values: cardValues, replacement: next.build });
-  };
-
-  const prior = previous && previous.replacement === build && !expired
-    && previous.point.lat === siteLat && previous.point.lon === siteLon && previous.validMs === validMs
-    && !withdrawn.has(previous.buildId) && previous.expiresAt > now() ? previous : null;
-  useEffect(() => {
-    if (!previous) return;
-    if (!prior) { setPrevious(null); return; }
-    return watchBuildExpiry(prior.expiresAt, () => setPrevious(null), [window, document], now);
-  }, [now, previous, prior]);
-  useLayoutEffect(() => {
-    if (prior) {
-      const main = content.current;
-      if (main?.querySelector('.launch-wind-hours')) main.scrollTop = 0;
-      else main?.querySelector('.launch-summary')?.scrollIntoView({ block: 'end' });
-    }
-  }, [prior]);
 
   const pointHours: readonly PointHour[] = useMemo(
     () => (series && build ? pointHoursFor(series, build) : []),
@@ -979,9 +894,11 @@ export function LaunchPage({
   const copied = copyState === 'copied';
   const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
-  const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
-  const priorWind = prior && summaryWind(prior.values, units);
-  const canShowWind = !isSwitching && build && series && selectedFrame;
+  const speed = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
+  const gust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
+  const gustWindow = gust !== null ? gustWindowLabel(cardValues?.gustWindowH) : null;
+  const direction = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
+  const windReadout = speed === null && gust === null ? '–' : `${direction ? `${direction} ` : ''}${speed ?? '–'}${gust !== null ? ` G${gust}` : ''} ${windSpeedUnitLabel(units)}`;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
@@ -1159,8 +1076,7 @@ export function LaunchPage({
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
-                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
-                    expanded={windOpen} onToggle={canShowWind ? () => setWindOpen(!windOpen) : null} />
+                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel} />
                 </div>
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
@@ -1172,45 +1088,32 @@ export function LaunchPage({
                     {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
-                  {windOpen && canShowWind ? (
-                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} units={units} timeZone={timeZone} />
-                  ) : (
-                    <div class="launch-kpi-grid">
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label">
-                          <span>Wind</span>
-                          {gustWindow ? <span class="launch-kpi-qual">{gustWindow}</span> : null}
-                        </span>
-                        <span class="launch-kpi-val">{windReadout}</span>
-                      </div>
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label"><TermTip term={cardValues?.cloudBase ? 'cloud-base' : 'tol'}>{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</TermTip></span>
-                        <div class="launch-kpi-val">
-                          <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                          <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
-                            ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
-                        </div>
-                      </div>
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
-                        <div class="launch-kpi-val">
-                          <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
-                          {cardValues?.sheared && <ShearBadge />}
-                        </div>
+                  <div class="launch-kpi-grid">
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label">
+                        <span>Wind</span>
+                        {gustWindow ? <span class="launch-kpi-qual">{gustWindow}</span> : null}
+                      </span>
+                      <span class="launch-kpi-val">{windReadout}</span>
+                    </div>
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label"><TermTip term={cardValues?.cloudBase ? 'cloud-base' : 'tol'}>{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</TermTip></span>
+                      <div class="launch-kpi-val">
+                        <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
+                        <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
+                          ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
                       </div>
                     </div>
-                  )}
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
+                      <div class="launch-kpi-val">
+                        <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                        {cardValues?.sheared && <ShearBadge />}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              {prior && priorWind && !isSwitching && cardValues ? (
-                <div class="launch-meta launch-previous" role="status">
-                  <strong>{windOpen && `${hourStamp} · `}Previous · {formatShortDayLabel(prior.cycle.slice(0, 10))} {prior.cycle.slice(11, 13)}Z</strong>
-                  <span>10 m wind {priorWind.readout} {priorWind.window}</span>
-                  <span>{prior.values.cloudBase ? 'Cloud base' : 'Top of lift'} <Ceiling id="previous-terrain" values={prior.values}
-                    launch={site.altitude} units={units} reference={reference} select={null} /></span>
-                  <span>Peak net {formatClimbRate(prior.values.climbMps, units).replace('—', '–')}</span>
-                </div>
-              ) : null}
             </section>
           ) : null}
         </header>
@@ -1233,7 +1136,7 @@ export function LaunchPage({
         ) : build && update && !isSwitching ? (
           <div class="launches-notice-row" role="status">
             <span>{update} {modelDisplayName(build.manifest.model)} run</span>
-            {chip('Update', () => void updateRun(build))}
+            {chip('Update', () => selectModel(committedModel, build.manifest.buildId))}
           </div>
         ) : null}
 

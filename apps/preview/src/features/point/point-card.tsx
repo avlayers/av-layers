@@ -1,3 +1,4 @@
+import { baseUnits, windSpeedUnitLabel } from '@av/contracts/units';
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
@@ -15,7 +16,8 @@ import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { PointSky } from './point-weather';
-import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
+import { windGround } from './point-crest';
+import { columnWind, levelTitle, buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
 import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
@@ -136,8 +138,8 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   if (!offer) return <button type="button" class="point-action" onClick={list}>Saved Windgrams</button>;
   const { metres, name } = offer;
   const distance = metres < 1000
-    ? units === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
-    : units === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
+    ? baseUnits(units) === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
+    : baseUnits(units) === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
     <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
       onClick={() => open({ ...offer.point, name })}><span class="point-summary-place">{name}</span> · {distance} →</button>
@@ -236,6 +238,11 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   }, [cueAt, cueKey, cueOpen]);
   const launchHref = open && place && !canRename ? pointLaunchHref(point, forecast, intent) : null;
   const seriesBuild = point.seriesBuild ?? forecast.build;
+  const height = intent.windHeight;
+  const column = open && !failed && !outside && !ribbonMounted && typeof height === 'number' && seriesBuild
+    ? columnWind(point.series?.frames.find(f => Date.parse(f.validTime) === validMs), values,
+      !point.elevationModel && point.elevationM != null ? point.elevationM : windGround(point.series, seriesBuild, launchM), height, reference, units)
+    : null;
   const ambientDayKey = open && !failed && !outside && validMs !== null ? zoneDateKey(validMs, forecast.timeZone) : '';
   const ambient = useMemo(() => ambientDayKey
     ? buildAmbientHorizonSeries({
@@ -361,6 +368,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           </button>
         </span>
       </header>
+      {column && <div class="point-line" aria-label="Wind aloft">
+        <span class="point-line-lead"><Glyph id="wind-aloft" width={14} height={14} /></span>
+        {levelTitle(height, reference, units)} <b>{column.text}</b> {windSpeedUnitLabel(units)}
+      </div>}
       <div class="point-summary-body">
         <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
           showSurface={intent.windHeight !== 'surface'} expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />

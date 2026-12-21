@@ -1,5 +1,5 @@
 import { checkedHour, formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -43,7 +43,7 @@ function precipCueText(
   outlook: boolean | undefined,
   units: UnitSystem,
 ): string {
-  const unit = units === 'imperial' ? 'in' : 'mm';
+  const unit = baseUnits(units) === 'imperial' ? 'in' : 'mm';
   const rate = `${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
   if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
   if (windowH === 0) return `Precip ${rate} (instant)`;
@@ -70,7 +70,7 @@ function Terrain({ id, units, launch, ground, model }: {
   id: string; units: UnitSystem; launch?: number; ground: number; model?: number | null;
 }) {
   const base = launch ?? ground;
-  const imperial = units === 'imperial';
+  const imperial = baseUnits(units) === 'imperial';
   const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
   const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step', term?: 'model-ground') => {
     const delta = height(metres - base);
@@ -113,7 +113,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   ground?: number | null;
   /** The ground is the model's (`PointView.elevationModel`): heights over it are not offered. */
   approx?: boolean;
-  select: ((reference: 'agl' | 'msl') => void) | null;
+  select(reference: 'agl' | 'msl'): void;
 }) {
   const msl = approx || reference === 'msl';
   const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
@@ -123,12 +123,11 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
   const model = values?.modelGroundM;
   const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
-  const reading = () => <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>;
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       approx ? <span>{signedAltitude(height ?? null, units)} <span class="point-ref">MSL</span></span> :
-      select === null ? reading() : <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
-        {reading()}
+      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
       </button>}
     {mismatch && <Terrain id={id} units={units} launch={launch} ground={ground} model={model} />}
   </>;
@@ -181,12 +180,12 @@ export function verdictItems(stars: PointCardStars) {
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, rough, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = verdictItems(stars);
   const stormOnly = stars.windChecks === 'read' && stars.hazardInputs === 'read' && stars.missing.length === 1 &&
     items.some(item => item.word === NO_STORM_DATA);
-  const incomplete = (inlineEdge && stars.boundaryIncomplete) || (checkedHour(stars) === 'unknown' && !stormOnly);
+  const incomplete = checkedHour(stars) === 'unknown' && !stormOnly;
   const aloft = rough && !items.some(item => item.glyph === 'wind-aloft');
   const words = [...items.map(item => item.word), aloft && 'Rough aloft', incomplete && 'Incomplete checks'].filter(Boolean).join(' · ');
   const glyphs = <>

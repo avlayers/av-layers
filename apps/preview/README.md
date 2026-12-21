@@ -48,6 +48,10 @@ pnpm --filter @av/preview build
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
   holds units, themes, offline areas, Help and About. Sheets load after the
   first forecast. State persists in `av.fields.v1` and URL flags.
+- **Units**. Choose a preset, then **Climb** for m/s or ft/min. Choosing a
+  preset resets climb. Saved `av.units` takes precedence over an explicit
+  `units` link, then locale. [Unit values](../../packages/contracts/src/units.ts)
+  travel on links that already carry units. Screenshots use the displayed units.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.
@@ -63,9 +67,10 @@ pnpm --filter @av/preview build
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
 - **Point card and Windgram**. Click the map or a launch for the wind rose,
   gust, ceiling, climb, stars and hazards. Tap the rose for the day's wind.
+  At a numeric wind height the card adds that wind to the surface rose.
+  The open strip shows the selected hour's wind beside both levels and SFC.
   Open Windgram, Sounding or Meteogram from the card and Models from `⋯`.
-  A named launch links to its forecast page. There, tap the rose for wind,
-  gust and peak net at the selected hour and the next two steps that day.
+  A named launch links to its forecast page.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
   Tap, hover or focus it for net climb, even with the Ridge field off.
   The Windgram pre-renders at idle behind the card. On touch, a center reticle reads
@@ -82,9 +87,10 @@ pnpm --filter @av/preview build
   preview later starts or slower flight. **Copy link** and the route QR code
   keep the planned start and fit the task on the receiving map. Export
   `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
-- **Offline**. Production builds use the service worker, Cache Storage and
-  IndexedDB for saved places, the route's Offline switch and Settings → Offline
-  areas. [Download policy](src/platform/network.ts) controls automatic sync.
+- **Offline**. Open **Settings → Offline areas** on the map in a production
+  build (`pnpm --filter @av/preview preview`). The service worker, Cache
+  Storage and IndexedDB support saved places, areas and offline routes.
+  [Download policy](src/platform/network.ts) controls automatic sync.
   [Pack status](src/features/packs/pack-store.ts) distinguishes usable data from
   a complete download. Packs omit Ridge tiles and Wave transects.
 - **Feature guides**:
