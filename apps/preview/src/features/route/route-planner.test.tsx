@@ -431,7 +431,7 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
   });
 });
 
-it.each(['flown', 'stalled', 'missing wind', 'past horizon', 'pending', 'expired', 'speed change'] as const)('opens the repeated goal at the committed arrival or identifies map time (%s)', async scenario => {
+it.each(['flown', 'stalled', 'stalled origin', 'missing wind', 'past horizon', 'pending', 'expired', 'speed change'] as const)('opens a turnpoint at its committed hour or identifies map time (%s)', async scenario => {
   const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
   const ctx = routeContext(store, { ...mockMap(root), getCenter: () => ({ lng: 44.7 }) });
@@ -442,32 +442,33 @@ it.each(['flown', 'stalled', 'missing wind', 'past horizon', 'pending', 'expired
   const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
     root, hint, snap: () => null, launch: () => null, selectFrame, openPoint, closePoint: vi.fn(), opened: vi.fn()
   });
+  const stalled = scenario === 'stalled' || scenario === 'stalled origin';
   const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(sample => {
     const value = delayedStorm(sample);
-    return value && { ...value, windMps: scenario === 'missing wind' ? null : scenario === 'stalled' ? 20 : 0 };
+    return value && { ...value, windMps: scenario === 'missing wind' ? null : stalled ? 20 : 0 };
   }));
   const ground = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
     const high = new Float32Array(groundAt.length).fill(500);
     return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
   });
-  const goal = northbound[0]!, loop = encodeRoute([...northbound, goal]);
+  const pin = northbound[0]!, route = encodeRoute(scenario === 'stalled origin' ? northbound : [...northbound, pin]);
   // The late departure reaches the goal after the last frame with most of the flight still covered.
   const routeAt = scenario === 'past horizon' ? '2026-03-30T11:45:00.000Z' : '2026-03-30T06:45:00.000Z';
   try {
-    session.restore(loop, false, { routeAt, routeSpeed: 40 });
+    session.restore(route, false, { routeAt, routeSpeed: 40 });
     if (scenario !== 'pending') {
-      const end = scenario === 'past horizon' ? '≈16:45' : scenario === 'stalled' || scenario === 'missing wind' ? '—' : '11:45';
+      const end = scenario === 'past horizon' ? '≈16:45' : stalled || scenario === 'missing wind' ? '—' : '11:45';
       await waitFor(() => expect(root.querySelector('.route-times')?.textContent).toContain(`→ ${end}`));
     }
     if (scenario === 'expired') store.writer.forecast({ expired: true });
-    if (scenario === 'speed change') session.restore(loop, false, { routeSpeed: 60 });
+    if (scenario === 'speed change') session.restore(route, false, { routeSpeed: 60 });
     for (const type of ['pointerdown', 'pointerup']) {
-      root.dispatchEvent(new win.PointerEvent(type, { pointerType: 'touch', bubbles: true, clientX: goal.lon * 10, clientY: goal.lat * 10 }) as unknown as Event);
+      root.dispatchEvent(new win.PointerEvent(type, { pointerType: 'touch', bubbles: true, clientX: pin.lon * 10, clientY: pin.lat * 10 }) as unknown as Event);
     }
     root.querySelector<HTMLButtonElement>('[data-act="forecast"]')!.click();
-    expect(openPoint).toHaveBeenCalledExactlyOnceWith(goal);
-    if (scenario === 'flown') {
-      expect(selectFrame).toHaveBeenCalledExactlyOnceWith('f4');
+    expect(openPoint).toHaveBeenCalledExactlyOnceWith(pin);
+    if (scenario === 'flown' || scenario === 'stalled origin') {
+      expect(selectFrame).toHaveBeenCalledExactlyOnceWith(scenario === 'flown' ? 'f4' : 'f1');
       expect(selectFrame).toHaveBeenCalledBefore(openPoint);
       expect(hint).not.toHaveBeenCalled();
     } else {
@@ -475,7 +476,7 @@ it.each(['flown', 'stalled', 'missing wind', 'past horizon', 'pending', 'expired
       expect(hint).toHaveBeenCalledWith('Map time');
     }
     expect(session.briefing().routeAt).toBe(routeAt);
-    expect(session.encoded()).toBe(loop);
+    expect(session.encoded()).toBe(route);
   } finally {
     session.restore(null, false);
     read.mockRestore(); ground.mockRestore();
