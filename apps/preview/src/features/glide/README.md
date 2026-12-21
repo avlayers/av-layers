@@ -12,8 +12,9 @@ with the forecast clock, terrain/wind readers, and navigation callbacks.
 [glide-model.ts](glide-model.ts) and [glide-wind.ts](glide-wind.ts) run in pure
 Node without DOM or network.
 
-Opened from the [point card](../point/point-card.tsx) or a route turnpoint;
-**Route** hands the track to the route planner and back.
+Open **Glide** on the [point card](../point/point-card.tsx) or **Glide leg**
+on a route turnpoint. Choose **Still air** or **Forecast**, then pin an
+arrival to inspect the track. **Route** sends a reachable track to the planner.
 
 ## Calculation
 

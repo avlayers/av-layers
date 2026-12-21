@@ -399,7 +399,7 @@ it('terminal retime detects later headwind stall across summary head, map line, 
     void win.happyDOM.close();
   }
 
-  // 2b. Goal-sample Pass-3 stall (stallAtM === length): goal Lift w* and Gnd temp read — (not still-air unreached values).
+  // 2b. A stall at goal leaves the goal lift and ground temperature blank.
   const goalOnlyProfile: RouteProfile = {
     ...profile,
     stallAtM: length,

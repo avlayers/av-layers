@@ -17,7 +17,7 @@ const RECHECK_MS = 60_000, MAX_REMEMBERED = 10_000;
 
 /**
  * Runs a tool call inside the spend cap: reserves the most a call may spend, runs `work` with a fresh meter, then settles
- * what it did not spend in the background. A spent cap returns its refusal text with the app's link.
+ * the difference before returning. A spent cap returns its refusal text with the app's link.
  */
 export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: string; appOrigin: string; waitUntil: (promise: Promise<unknown>) => void; now?: () => number; refused?: Remembered }) {
   const { ledger, caps, caller } = options, now = options.now ?? Date.now, refused = options.refused ?? isolateRefusals;

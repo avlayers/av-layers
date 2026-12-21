@@ -17,14 +17,15 @@ workflow and `capacity` / `input:proof` examples live in
 [CLI reference](../../docs/reference.md#batch-cli).
 
 `pnpm capacity` exits `1` over budget; bad flags, commands, or models exit `2`.
-`performance.json` records observed grid sizes and resource use.
+The manifest's `metrics` record capacity, elapsed time and peak RSS.
 
 ## Parallel builds
 
-[forecast.yml](../../.github/workflows/forecast.yml) prepares cached terrain,
-freezes the cycle and input hashes, and dispatches one job per frame group.
-Workers upload numeric map data and sample shards; assembly verifies every
-receipt before updating the latest pointer.
+[forecast.yml](../../.github/workflows/forecast.yml) selects models.
+[forecast-model.yml](../../.github/workflows/forecast-model.yml) prepares
+terrain, freezes the plan and dispatches one job per frame group. Workers
+upload map data, samples and profiles. Assembly verifies receipts before
+publication.
 
 ```mermaid
 flowchart LR
@@ -34,8 +35,9 @@ flowchart LR
   publish --> api[Verify live API]
 ```
 
-See [operations](../../docs/operations.md) to resume, roll back, or clean up a
-build.
+[identity.ts](src/identity.ts) hashes producer source bytes, including comments.
+[Resume](../../docs/operations.md#resume-a-build) requires the same producer
+content and dirty state.
 
 ## Source layout
 
@@ -44,6 +46,7 @@ build.
   [split-grib](src/split-grib/README.md), [wrf-zarr](src/wrf-zarr/README.md)).
 - [src/terrain/](src/terrain/README.md): Copernicus GLO-90 import and sparse DEM
   preparation.
+- [src/ridge/](src/ridge/README.md): static terrain responses for Ridge.
 - [src/whole-domain/frames.ts](src/whole-domain/frames.ts): derives and packs
   layers.
 - [src/parallel.ts](src/parallel.ts) & [src/build-receipts.ts](src/build-receipts.ts):

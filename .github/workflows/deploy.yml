@@ -46,8 +46,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Ensure browser for release checks
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
-      # The two newest published `airspace-*` releases of the app's tile format go out at /airspace/<tag>/: the newer for
-      # this build, the older for pages opened before it (docs/operations.md).
+      # Stage a verified current-format release and, when available, a fallback for open tabs (docs/operations.md).
       - name: Fetch airspace
         id: airspace
         run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace

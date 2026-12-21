@@ -116,7 +116,7 @@ export class SiteHazards {
   pending = false;
   /** When the new hour or wait began (ms). */
   since = 0;
-  /** Dev builds: `/samples` gusts above their map read. Always 0. */
+  /** Dev builds count `/samples` gusts above their map estimate. */
   declare demotions?: number;
 
   constructor(private readonly api: Pick<ApiClient, 'samples'>, private readonly changed: () => void, private readonly now: () => number = Date.now,

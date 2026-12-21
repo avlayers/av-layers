@@ -3,8 +3,7 @@
  *
  *   node --import tsx scripts/api-golden.ts --baseline ../avl-baseline
  *
- * Serves the same seeded fixture from both checkouts, requests every route in
- * docs/reference/openapi.json with concrete parameters taken from the fixture build,
+ * Serves the same seeded fixture from both checkouts, exercises the requests in routePaths,
  * and compares status, body SHA-256 and the caching headers clients rely on. A path prefixed `HEAD ` or `304 ` is
  * sent as HEAD, or with `If-None-Match: *`.
  */
@@ -30,7 +29,7 @@ async function observe(apiUrl: string, request: string): Promise<Observation> {
   };
 }
 
-/** Concrete request paths for every documented route, derived from the fixture build. */
+/** Fixture requests covering discovery, data, tiles, validation and cache behaviour. */
 async function routePaths(apiUrl: string, model: string): Promise<string[]> {
   const latest = await (await fetch(`${apiUrl}/v1/models/${model}/latest`)).json() as { pointer: { latestBuildId: string } };
   const buildId = latest.pointer.latestBuildId;

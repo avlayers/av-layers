@@ -23,17 +23,17 @@ export interface RouteProfile extends GroundLine {
   /** The build read. */
   readonly buildId: string;
   readonly parent?: readonly ParentReading[];
-  /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these (still air where absent). */
+  /** Average ground speed (m/s) over the reached part of each leg, null for a blocked or unreached leg. */
   readonly legSpeedMps: readonly (number | null)[];
-  /** Each leg's wind: from the read at the ETAs, or from the still-air read on a leg with no progress. */
+  /** Winds encountered along each leg, including the wind that stopped progress. */
   readonly legs: readonly LegWind[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
-  /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it; the head names the stall. */
+  /** Beyond a stall the chart samples at nominal speed from the stall time. Arrival remains unknown. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Causal ground-speed intervals from `integrateRoute`, when available. */
   readonly speedSpans?: readonly SpeedSpan[];
-  /** Distance (m) of the first Pass-3 retimed sample failing progress, or null when unblocked mid-leg. */
+  /** Distance along the route (m) where progress stops mid-leg. A stall at a leg start uses `legSpeedMps`. */
   readonly stallAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
@@ -297,7 +297,7 @@ export function stallAlong({ legSpeedMps, cumulative, stallAtM }: RouteProfile):
   return stallAtM != null ? Math.min(legAt, stallAtM) : legAt;
 }
 
-/** Whether `stallAlong(profile)` itself is unreached (a mid-leg or goal Pass-3 stall that cuts off its own sample). */
+/** Whether the first stalled position itself lacks an arrival time. */
 export function stallInclusive(profile: RouteProfile): boolean {
   const at = stallAlong(profile);
   if (at === null || profile.stallAtM == null || at !== profile.stallAtM) return false;

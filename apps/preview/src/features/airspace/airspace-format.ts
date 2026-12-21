@@ -123,8 +123,7 @@ export function limitMetres(limit: AirspaceLimit): number {
 export const isSurface = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.v === 0;
 
 /**
- * Conservative floor in metres above sea level: never above the limit's true height. An AGL limit counts as if the
- * ground were at sea level; a flight level as its height at 960 hPa and ISA −20 °C, (FL × 30.48 − 460) × 0.92.
+ * Lower estimate in metres MSL. AGL assumes sea-level ground. Flight levels assume 960 hPa and ISA −20 °C.
  */
 export function floorLowM(limit: AirspaceLimit): number {
   if (limit.u === 'FL') return Math.max(0, (limitMetres(limit) - 460) * 0.92);
@@ -132,8 +131,7 @@ export function floorLowM(limit: AirspaceLimit): number {
 }
 
 /**
- * Conservative ceiling in metres above sea level: never below the limit's true height. An AGL limit sits on `groundM`,
- * the highest ground it applies over; a flight level at 1040 hPa and ISA +20 °C, (FL × 30.48 + 300) × 1.08.
+ * Upper estimate in metres MSL. AGL uses the highest ground under the zone. Flight levels assume 1040 hPa and ISA +20 °C.
  */
 export function ceilingHighM(limit: AirspaceLimit, groundM: number): number {
   if (limit.u === 'UNL') return Infinity;

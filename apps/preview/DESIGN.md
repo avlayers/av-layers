@@ -96,7 +96,11 @@ more than the class.
 | zoom tall | `(min-height: 330px)`, with narrow. Place actions wrap when the title needs room. |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
+| coarse | `(pointer: coarse)` |
 | touch | `(hover: none) and (pointer: coarse)` |
+| reduced motion | `(prefers-reduced-motion: reduce)` |
+| higher contrast | `(prefers-contrast: more)` |
+| forced colours | `(forced-colors: active)` |
 
 Scripts read their queries from [`platform/layout.ts`](src/platform/layout.ts).
 

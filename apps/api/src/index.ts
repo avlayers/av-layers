@@ -135,7 +135,7 @@ get(ROUTES.health, async c =>
   json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, ...MANIFEST_FORMAT_CAPABILITIES],
     readers: await (readers ??= Promise.all(Object.entries(products).map(async ([model, product]) => [model, await readerDigest(product)] as const)).then(Object.fromEntries)) }));
 
-// Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
+// Log each lift fallback report, including CPU drawing on devices without shader support.
 app.use(ROUTES.liftFallback.path, rateLimit('Sample'));
 app.get(ROUTES.liftFallback.path, c => {
   const url = new URL(c.req.url);

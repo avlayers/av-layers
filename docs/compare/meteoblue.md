@@ -5,7 +5,7 @@ its own among them. AV Layers puts soaring on one free map: climb, thermal
 tops, stars and launch fit. Checked 2026-12-13; back to
 [all tools](README.md).
 
-**Choose AV Layers** for free soaring maps out to 3 days, a star rating through
+**Choose AV Layers** for free soaring maps up to 3½ days, a star rating through
 the day, your launch's wind fit, routes with XCTrack export, and offline use.
 
 **Choose meteoblue** for the widest model comparison and 14-day point
@@ -38,13 +38,13 @@ launches ParaglidingEarth.
 
 | | AV Layers | meteoblue, free | meteoblue, point+ |
 |---|---|---|---|
-| Soaring maps | 1½–3½ days by model | Current hour | 7 days |
+| Soaring maps | [2–3½ days by model](README.md#what-av-layers-does) | Current hour | 7 days |
 | Thermal diagram | Windgram, 3 days | – | 3 days, with a conditions band |
 | Sounding | Each forecast hour, 7 days on GFS | Sample | About 6 days |
 | Models | GFS plus regional models | MultiModel, about 24 | MultiModel options |
 | Launches | Wind sectors against the forecast wind | – | – |
 | Route | Profile, arrival times, XCTrack | – | Cross-section along a track |
-| Offline | Saved points, routes and areas | App keeps recent places | Same |
+| Offline | Downloaded points, routes and areas | App keeps recent places | Same |
 | Price | Free | Free, with ads | [Paid](README.md#cost) |
 
 ## Sources

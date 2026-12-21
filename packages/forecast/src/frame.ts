@@ -47,10 +47,7 @@ const branchCodes: Record<DepthBranch, FrameBranchCode> = {
 };
 
 export interface DeriveFrameOptions {
-  /**
-   * Subset of layers to allocate and derive. When omitted, derives all layers
-   * whose required inputs are present in `frame`.
-   */
+  /** Defaults to both lift layers plus precipitation when supplied. */
   readonly layers?: readonly LayerId[];
   /**
    * When true (default), dark cells skip convective column physics and are not evaluated for
@@ -61,11 +58,11 @@ export interface DeriveFrameOptions {
   readonly nativeCoverage?: SparseCoverage;
   /** Map-data frames: give the surface-LCL field its Cloud base bits (`cloudBaseBits`), which need the star pass. */
   readonly cloudBits?: boolean;
-  /** The product's star model at this frame (`starRatingModel`); the star rating layers need it. */
+  /** Required for star ratings, their reasons and storm levels. */
   readonly starModel?: StarModel;
   /** Fine-terrain reference for the star rating; without it stars use the 3×3 model terrain. */
   readonly terrainReference?: TerrainReference;
-  /** Write precip-rate's storm levels (`GridField.storm`) from the star pass: map frames only, since only map-data carries them. */
+  /** Add storm flags to the rain map during the star pass. Point samples use the separate `storm-level` layer. */
   readonly stormLevels?: boolean;
   /** Finite output cells rejected by a physical bound, keyed by layer. */
   readonly scalarRejections?: Partial<Record<LayerId, number>>;

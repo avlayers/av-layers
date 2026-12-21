@@ -116,7 +116,7 @@ export function LaunchDirectory({
   const allSites = useMemo(() => (loaded ? catalog.named() : []), [catalog, loaded]);
   const allPlaces = useMemo(() => (loaded ? catalog.places() : []), [catalog, loaded]);
 
-  // Pre-warm search folding after first paint so the first keystroke avoids synchronous NFKD folding
+  // Fold names after first paint to keep the work off the first keystroke.
   useEffect(() => {
     if (!loaded || !allSites.length) return;
     const warm = () => {

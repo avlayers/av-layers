@@ -56,7 +56,7 @@ export interface RouteSectionInput {
   readonly sunsetAtM?: number | null;
   /** Where the pilot stops making progress: turnpoints past it read `—` and its boundary-layer barbs stop there. */
   readonly unreachedAtM?: number | null;
-  /** When true, `atM === unreachedAtM` itself is unreached (mid-leg or goal Pass-3 stall); default false treats it as reached. */
+  /** Whether the stall distance itself is unreachable. Defaults to false. */
   readonly unreachedInclusive?: boolean;
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;

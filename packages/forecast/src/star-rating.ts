@@ -1,11 +1,7 @@
 /**
- * Star rating over one native frame: each column's rain-independent rating (`rateStarColumn`), then the
- * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids; storm bolts (`stormBolt`)
- * from the same rain and most-unstable CAPE (the declared parcel × `capeFactor` where a cell has none); storm and
- * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells;
- * a daylight cell without lift inside a wind-aloft area taking that hazard where its own wind would be one (`windHole`); and
- * `finishStarRating`, where a bolt is the cell's storm. The storm level marks the bolts at any hour, level 3 with
- * model lightning nearby. Used by `prepareNativeFields`.
+ * Complete native column ratings after the whole frame is available. Wet and dry bolts mark the cell's own
+ * storm hazard at any hour. Only storms and showers from `rainHazard` spread to neighbouring cells.
+ * See docs/science.md#storm-bolts.
  */
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type Grid, type ProductDefinition } from '@av/contracts';
@@ -44,7 +40,6 @@ export function starRatingWorkingBytes(active: number, { width, height }: Pick<G
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
 
-/** Collects each rated column, then `finish` writes every cell through `write`. */
 /** Without `reference` the pass takes relief and ridge from the 3×3 model terrain. */
 export function starRatingPass(frame: NormalizedFrame, model: StarModel, reference?: TerrainReference) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
@@ -99,7 +94,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
   }
 
-  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_DRY_LIGHTNING`, `PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`, or NaN where rain could make a bolt but no CAPE is within reach. */
+  /** Writes ratings first, then bolt levels or NaN where a wet or dry candidate lacks nearby CAPE. */
   function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number, level: number) => void): void {
     const source = frame.precipitationMmPerHour, missing = frame.missing.precipitation;
     for (let i = 0; i < n; i++) if (source && missing && !missing[i] && source[i]! >= 0) rain[i] = source[i]!;

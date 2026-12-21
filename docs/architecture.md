@@ -13,9 +13,10 @@ flowchart LR
   api --> clients["Preview and<br/>API clients"]
 ```
 
-[av-clock](https://github.com/avlayers/av-clock) dispatches each model's build
-once its upstream cycle publishes; manual runs can target one model. Live apps
-and workflow runs are listed in [deployments](operations.md#deployments).
+[av-clock](https://github.com/avlayers/av-clock) dispatches GRIB builds.
+[av-wrf](https://github.com/avlayers/av-wrf) dispatches each
+[committed WRF cycle](extensions.md#publish-an-external-cycle). See
+[operations](operations.md#publish-a-forecast) for manual runs.
 
 ## Workspace map
 
@@ -70,8 +71,9 @@ flowchart TB
 
 Adapters emit [normalized arrays](../packages/forecast/src/inputs.ts) with
 units, missingness masks, and intervals (shared isobaric levels or per-column
-model levels). [frame.ts](../packages/forecast/src/frame.ts) evaluates daylight
-and runs the column solver once for both lift layers.
+model levels). [frame.ts](../packages/forecast/src/frame.ts) derives native
+diagnostics. [terrain-column.ts](../packages/forecast/src/terrain-column.ts)
+solves both lift layers together on the fine grid.
 [methods.ts](../packages/contracts/src/methods.ts) records inputs and parameters
 in each build manifest. See [science](science.md) for equations.
 
@@ -93,7 +95,9 @@ in each build manifest. See [science](science.md) for equations.
 - **Publication**: [apps/batch](../apps/batch/README.md) verifies all objects
   and receipts, commits the model's latest-build pointer with compare-and-swap
   under per-environment/model concurrency locks, and verifies live API serving
-  ([operations](operations.md)).
+  ([operations](operations.md)). After publication, separate workflows build
+  the [download series](operations.md#series-copy) and drain the
+  [archive](operations.md#forecast-archive).
 
 ## Terrain preparation
 
@@ -103,6 +107,8 @@ per model grid. [prepare.ts](../apps/batch/src/whole-domain/prepare.ts) freezes
 sparse coverage and DEM hashes in the build plan;
 [`@av/forecast/refinement`](../packages/forecast/src/refinement.ts) reconstructs
 native columns over those DEMs ([science](science.md#terrain-columns)).
+[Ridge](../apps/batch/src/ridge/README.md) uses separate, static Mapterhorn
+response tiles. The browser combines them with each hour's forecast wind.
 
 ## Serving and clients
 

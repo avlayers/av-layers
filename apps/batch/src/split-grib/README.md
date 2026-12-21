@@ -4,7 +4,7 @@ Fetches single-field GRIB2 objects and normalizes model-level or isobaric
 columns for ICON-EU, ICON, and HRDPS.
 
 ```sh
-pnpm input:proof
+pnpm input:proof --model icon-eu
 pnpm test apps/batch/src/split-grib
 ```
 
@@ -44,15 +44,18 @@ pnpm test apps/batch/src/split-grib
 - Reads Continental 2.5 km rotated lat-lon objects (template 3.1) with JPEG 2000
   (DRT 5.40) decoding and rotates grid-relative winds to Earth-relative
   east/north.
-- Sets up to `MAX_REGION_DECODE_POINTS` (4,096) cells use region decode; larger
-  sets decode the full image with OpenJPEG WASM and gather.
+- [Forecast planning](../../../../scripts/publication-workflow.ts) shares one
+  compressed `HGT_Sfc` analysis per cycle. Each shard decodes its own cells and
+  records the source digest.
+- [grib.ts](grib.ts) selects region decode for small point sets and full-image
+  OpenJPEG WASM decode for larger sets.
 - **Mirror & retries** ([acquire.ts](acquire.ts)): each object tries
   `mirrorUrlTemplates` (ECCC HPFX) once, decode included, before falling back to
   `urlTemplate` with retries and byte-range resume under one per-object
   deadline. Connect failures wait 30 s outside the retry count; a session that
   has never connected to the primary host fails fast after 60 s instead of
   waiting the 12 min object deadline. A session drops
-  a mirror after 3 failed objects and > 20% failure rate. Cache keys, receipts,
+  a mirror after at least 3 failures at a failure rate of 20% or more. Cache keys, receipts,
   and run discovery use the primary URL.
 - `fetchConcurrency` caps in-flight reads per frame; JPEG 2000 decodes share the
   decoder pool. Shard logs emit `downloadMs`, `decodeMs`, bytes, retries,

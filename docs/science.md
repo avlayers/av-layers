@@ -16,7 +16,7 @@ fields, levels, and intervals:
   HRDPS ([split-grib](../apps/batch/src/split-grib/README.md)).
 - **Model levels**: ICON-EU and ICON ([split-grib](../apps/batch/src/split-grib/README.md);
   full-level heights average adjacent half levels, bottom half level matches
-  terrain) and av-wrf ([wrf-zarr](../apps/batch/src/wrf-zarr/README.md)).
+  terrain) and the WRF domains ([wrf-zarr](../apps/batch/src/wrf-zarr/README.md)).
 - **ICON derivations**: 2 m specific humidity converts from `TD_2M` and surface
   pressure; boundary-layer depth interpolates where bulk Richardson number
   (referenced to lowest-level $\theta_v$) first reaches `0.25`
@@ -25,13 +25,12 @@ fields, levels, and intervals:
 - **Normalization**: $r = q / (1 - q)$; below-ground levels are screened;
   missing pressure marks a level invalid. [inputs.ts](../packages/forecast/src/inputs.ts)
   pairs each `Float32Array` with a `Uint8Array` missingness mask.
-- **Daylight**: [frame.ts](../packages/forecast/src/frame.ts) evaluates solar
-  elevation across the trailing interval and valid time
-  (`minimumSolarElevationDeg = -0.833°` in [`@av/solar/grid`](../packages/solar/src/grid.ts)).
-  Dark lift cells with valid ground emit `STATUS_NO_LIFT`.
-  `regional-daylight` models keep hours with any covered daylight
-  ([daylight.ts](../packages/forecast/src/daylight.ts)), or all candidates
-  during polar night.
+- **Daylight**: the [configured models](reference.md#configured-models) retain
+  all hours. Lift needs solar elevation above the [horizon](../packages/solar/src/parameters.ts)
+  at any of the [interval samples](../packages/forecast/src/daylight.ts)
+  (start, midpoint, valid time). Dark lift cells with valid ground emit
+  `STATUS_NO_LIFT`. [Stars](#hazards-night-and-bit-encoding) also require
+  daylight at valid time.
 
 ## Statistical windows
 
@@ -42,8 +41,8 @@ windows and recover trailing intervals via
 
 - Two means sharing start $a$ yield trailing `[t1, t2]` mean
   $\frac{(t_2 - a)\,\overline{X}_{[a,t_2]} - (t_1 - a)\,\overline{X}_{[a,t_1]}}{t_2 - t_1}$.
-- **GFS**: recovers hourly fluxes and precipitation from configured reset
-  windows.
+- **GFS**: recovers fluxes and precipitation from configured reset windows,
+  hourly through 72 h and three-hourly for the [outlook](data.md#time-and-retention).
 - **RRFS**: reads preceding-hour mean `SHTFL`/`LHTFL` and accumulated `APCP`
   directly ([NOAA inventory](https://www.nco.ncep.noaa.gov/pmb/products/rrfs/rrfs.t06z.2dfld.3km.f004.conus.grib2.shtml)).
 - **ICON-EU / ICON**: differences consecutive run-averaged (`0..h`) downward
@@ -51,6 +50,9 @@ windows and recover trailing intervals via
 - **HRDPS**: `SHTFL_Sfc` and `LHTFL_Sfc` are valid-time upward snapshots
   (descriptors mark `valid-time` support); `APCP-Accum1h_Sfc` is preceding-hour
   accumulation.
+- **WRF**: [provider.ts](../apps/batch/src/wrf-zarr/provider.ts) averages
+  fluxes and precipitation rates over each output interval. Any missing
+  contributor marks that interval missing.
 - Small negative precipitation residuals within GRIB packing error clamp to `0`;
   larger negatives become `unavailable`. Lift pairs trailing fluxes (HRDPS:
   valid-time snapshot) with the valid-time temperature profile.
@@ -67,9 +69,10 @@ levels) lift a dry parcel at `dryLapseRateKperM = 0.0098 K/m`
 ([`@av/thermodynamics/constants`](../packages/thermodynamics/src/constants.ts)):
 
 - Profiles require ascending heights above ground with gaps $\le 1,000\text{ m}$.
-- First strictly negative parcel excess after a resolved level interpolates the
-  crossing (`SUPPORT_PARCEL_CROSSING`); without one, depth caps at the top level
-  (`SUPPORT_PROFILE_TOP`).
+- Parcel excess within [Float32 rounding tolerance](../packages/soaring/src/column.ts)
+  counts as neutral. After a resolved level, the first negative excess beyond
+  that tolerance gives an interpolated crossing (`SUPPORT_PARCEL_CROSSING`).
+  Otherwise depth caps at the top level (`SUPPORT_PROFILE_TOP`).
 - If the first level is already negative, environmental temperature extrapolates
   to ground using the first two levels' lapse rate clamped to `[0, 0.0098 K/m]`
   (or dry lapse rate for one level). Nonpositive surface excess yields zero
@@ -90,7 +93,8 @@ hydrostatically):
 - If the first level is negative while surface flux is convective, depth falls
   back to model PBL capped at that level (`model-pbl-fallback`), else shallow
   heat-flux excess (`heat-flux-fallback`).
-- Usable top caps at surface LCL. The first level within `nearSaturationSpreadC`
+- The cloud-limited top caps at surface LCL. The dry top uses the sink
+  threshold alone. The first level within `nearSaturationSpreadC`
   over liquid water (`saturatedLayerM`) feeds the star rating's low-cloud cap;
   Windgram cloud decks use liquid–ice relative humidity
   ([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)).
@@ -105,7 +109,8 @@ supplies fallback lift for unsupported valleys:
   buoyancy $B = w_*^3 / \mathrm{depth}$, sets local depth to
   `max(0, top - DEM)`, and computes `usableLiftDepthM(depth, cbrt(B * depth))`.
 - All no-lift contributors yield `0 m` AGL; mixed valid/no-lift or missing
-  DEM or donor levels yields `unavailable`. Support flags OR across contributors.
+  DEM or donor levels yields `unavailable`. Cloud support comes from the
+  highest-weight donor. Other support flags OR across contributors.
 - Dark cells with valid DEM and native geometry emit `no-lift`. Heights stay in
   each dataset's datum (EGM2008 / model datum).
 
@@ -139,19 +144,21 @@ reconstructs an environmental profile at each DEM cell from native donors
 
 ## Reconstruction and storage
 
-- **Sampling** ([`@av/forecast/sampler`](../packages/forecast/src/sampler.ts)):
+- **Sampling** ([sample-reduction.ts](../packages/contracts/src/sample-reduction.ts)):
   snaps coordinates within $10^{-10}$ grid steps, wraps periodic longitudes, and
   ignores zero-weight neighbors. When no-lift weights exceed 50%, returns public
   [no-lift values](data.md#layers-and-missing-values); otherwise interpolates
   bilinearly using stored MSL ground for no-lift contributors. Any
-  unavailable/outside contributor falls back to nearest cell. Above-ground wind
-  renormalizes across valid above-ground donors near steep terrain. Star-rating
-  uses nearest cell; convergence treats no-lift as unevaluated.
-- **Storage & legacy tiles**: 5-byte cell records (`Float32` + 1-byte
+  unavailable/outside contributor falls back to the nearest cell.
+  [Wind](../packages/forecast/src/wind.ts) renormalizes across valid
+  above-ground donors near steep terrain. Stars,
+  their reason and storm level take the nearest cell. Convergence also takes
+  the nearest cell if any contributor is unevaluated.
+- **Storage**: 5-byte cell records (`Float32` + 1-byte
   status/support flags from [layers.ts](../packages/contracts/src/layers.ts)) in
   $16 \times 16$ blocks with 1-cell halo
-  ([architecture](architecture.md#build-and-storage)). Legacy lossless-WebP tile
-  rendering evaluates 4 quarter-pixel subsamples in Web Mercator.
+  ([architecture](architecture.md#build-and-storage)). New builds use
+  [numeric map data](data.md#numeric-wind-map-data).
 
 ## Ridge lift
 
@@ -215,9 +222,10 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 - Cumulus adds up to +¼★ above 1,000 m; blue tops subtract up to ¼★. Strong
   thermals cap quality above 3.6 m/s (4.2 m/s flat).
 - **Relief & ridge**: 90th minus 10th fine-DEM percentiles over every cell
-  within $\max(10\ \mathrm{km}, \tfrac{3}{4}\Delta x)$ (exact full disc from
-  v16; fallback: 3×3 model terrain). Mountain rules ramp in across 200–400 m
-  relief.
+  within $\max(10\ \mathrm{km}, \tfrac{3}{4}\sqrt{\Delta x\,\Delta y})$.
+  The [terrain reference](../packages/forecast/src/terrain-reference.ts)
+  falls back to 3×3 model terrain below 25% valid coverage. Mountain rules
+  ramp in across 200–400 m relief.
 
 ### Caps (lowest names the limiting factor)
 
@@ -265,9 +273,8 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
   within 12 km of a `wind-aloft` cell inherit `wind-aloft` if their own wind
   meets the gale threshold at or below neighbors' climb top (starting 500 m
   above ridges).
-- **Daylight vs night**: stars require daylight across the flux interval and at
-  valid time. Dark hours keep rain/storm/wind hazards and otherwise score 0★
-  (`night`).
+- **Night**: dark hours keep rain, storm and wind hazards. Other dark hours
+  score 0★ (`night`).
 - **`star-rating-reason` bitfield**: owned by
   [star-rating.ts](../packages/soaring/src/star-rating.ts) (`STAR_FACTORS`
   index, storm/unstable/wet flags, wind/gust checks from v8, low-cloud deck bit
@@ -279,17 +286,20 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 [`stormBolt`](../packages/soaring/src/star-rating.ts) and
 [`dryLightningBolt`](../packages/soaring/src/star-rating.ts)
-(`STORM_BOLT_PARAMETERS`) mark thunderstorm and dry-lightning cells at any hour:
+(`STORM_BOLT_PARAMETERS`) mark thunderstorm and dry-lightning cells at any hour.
+The [neighbourhood pass](../packages/forecast/src/star-rating.ts) includes
+adjacent cells even outside each search radius. On grids up to 4.5 km, both
+wet and dry tests require local rain data and use the maximum within 5 km
+plus adjacent cells. All levels use `capeMostUnstableJkg` where available,
+otherwise declared parcel CAPE × its factor.
 
 - **Level 1 (dry lightning, RRFS only, v2)**: rain < 0.3 mm/h, `lightningThreat`
   (`LTNG`, UPP LTG3) >= 0.015 (passing packed 0.02, filtering 0.01 anvil-tail
-  noise) within 5 km + adjacent cells, and max CAPE within 15 km >= 400 J/kg.
-- **Level 2**: rain >= 0.3 mm/h (wettest within 5 km on grids $\le 4.5\ \mathrm{km}$)
-  and max CAPE within 15 km >= 400 J/kg (600 J/kg on grids $\le 4.5\ \mathrm{km}$).
-  Uses `capeMostUnstableJkg` (`CAPE:255-0 mb`) on GFS/RRFS and declared parcel ×
-  factor elsewhere.
+  noise) within 5 km, and max CAPE within 15 km >= 400 J/kg.
+- **Level 2**: rain >= 0.3 mm/h and max CAPE within 15 km >= 400 J/kg
+  (600 J/kg on grids $\le 4.5\ \mathrm{km}$).
 - **Level 3 (RRFS only)**: level 2 plus `lightningThreat` (`LTNG`, UPP LTG3)
-  >= 0.005 within 5 km + adjacent cells.
+  >= 0.005 within 5 km.
 - **Delivery & display**: published in `precip-rate` map-data flags and the
   `storm-level` sample layer (`native-storm-level-v2`). Pyramid aggregation uses
   `Math.max` (`0 < 1 < 2 < 3`). Preview thins bolts to one per 64 px (level 3
@@ -379,7 +389,7 @@ The Meteogram draws profile moisture decks capped by total and low cover.
 Because profiles stop near 400 hPa, high/mid cover comes from model bands
 (`cloud-cover-high`, `cloud-cover-mid`): GFS `HCDC` (above 350 hPa, `< 350 hPa`)
 and `MCDC` (642–350 hPa); ICON-EU/ICON `CLCH`/`CLCM` placed at `0.4` and `0.8`
-of surface pressure (terrain-following). RRFS (at its 256-shard cap), HRDPS, and
+of surface pressure (terrain-following). RRFS, HRDPS, and
 WRF omit mid/high bands, so their mid/high cover stays unknown. Cumulus retains
 its own cover; weather symbols read total cover.
 

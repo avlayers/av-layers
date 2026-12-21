@@ -1,5 +1,5 @@
 // Forecast bytes and requests by kind for a page load, its settling, three time steps and one pan.
-// Usage: pnpm bytes --url https://windy-av-preview.pages.dev/ [--view gfs-alps] [--out output/forecast-bytes.json]
+// Usage: pnpm bytes --url https://www.windmark.app/ [--view gfs-alps] [--out output/forecast-bytes.json]
 //   [--max settled=3000000] [--max-requests settled=250] [--max-draws 40]
 // `first-paint` ends at the app's `av:presented` mark. `settled` ends once no API request has started or
 // finished for `QUIET_MS`, or `SETTLE_CAP_MS` after first paint with `settled: false`. Each request counts in the phase it

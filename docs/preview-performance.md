@@ -43,25 +43,28 @@ for other layers), `av:presented`, `av:settled`, `av:cleared`, and `av:launches`
 (`{ visible, fitFinal, pending, unsupported, msToFinal }`, plus dev `demotions`,
 which must stay 0).
 
-## Offline packs (4–6 Dec 2026)
+## Offline packs
 
-A pack ([packs.ts](../apps/preview/src/features/packs/packs.ts)) stores one
-framed area (<= 250 km/side), the 8 most recently saved launches (0.5° boxes),
-or an Offline-enabled route (service-worker lifecycle in
-[ADR 0006](decisions/0006-service-worker.md)):
+[Each pack](../apps/preview/src/features/packs/packs.ts) covers a framed area
+(up to 250 km per side), one of the eight most recently saved launches or
+the route marked Offline. [ADR 0006](decisions/0006-service-worker.md)
+covers worker registration and updates.
 
-- **Forecasts**: 3 finest covering models + finest global model (remaining run
+- **Forecasts**: up to three finest overlapping models plus the finest available global model (remaining run
   hours of fine cells, lift/scalar pyramids, wind overviews fitting <= 64 tiles,
-  native wind within 0.06° of saved launches/turnpoints).
+  native wind in boxes extending 0.06° of latitude around saved launches and turnpoints).
 - **Map & points**: basemap to z13 (<= 2,500 tiles), Mapterhorn terrain to z10,
-  launches, saved point forecasts (~0.6 MB/place for 104-frame GFS), and <= 240
-  route packs/run.
+  launches, airspace when published, saved point forecasts and up to 240
+  route packs per run. Route packs include point forecasts for up to 12 unique
+  turnpoints. Ridge tiles and Wave transects need the network.
 
-Measured with `pnpm pack:size` on a 100 km box (before ~70% on-device deflate).
-Rows marked † were re-measured on 2026-12-18 after maps went hourly to 72 h,
+### Map data measurements
+
+`pnpm pack:size` samples five frames per model and scales to the full run.
+`--frames 0` reads every mapped frame. The table covers map data on a 100 km
+box before on-device compression. Rows marked † were re-measured on 2026-12-18
 with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
-`6.4,45.5,7.7,46.4`); the rest predate `wind-gust-10m`, which adds ~1/6 field
-bytes:
+`6.4,45.5,7.7,46.4`); the Southern Alps row predates gusts and the 72 h NZ run.
 
 | Box | Model | Hours | Requests | Wire (gzip) | Stored raw |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -75,9 +78,10 @@ bytes:
   Mapterhorn z10: 9.9 MB Alps, 8.7 MB Queenstown).
 - **Warm reload**: 665 ms with pack vs 865 ms without worker (fixture, headless
   Chromium; see [`pnpm smoke:packs`](development.md#tests-and-builds)).
-- **Refresh policy**: checks 4 s after first paint and on return after 30 min;
-  pauses auto-transfers on Offline, Save-Data, or 2G; resumes interrupted
-  downloads on foreground return.
+- **Refresh policy.** The [map](../apps/preview/src/app/pack-wiring.ts) checks
+  4 s after first paint and on return after 30 min. Automatic transfers require
+  [detected Wi-Fi](../apps/preview/src/platform/network.ts) by default.
+  **Any network** also allows cellular. Offline, Save-Data and 2G pause both.
 - **Download pool** ([pack-pool.ts](../apps/preview/src/features/packs/pack-pool.ts)):
   starts at 12 lanes (bounds 6–16), widens by 2 while throughput rises >= 10%,
   batches series requests to 512 KiB (frame packs 256 KiB), and falls back to

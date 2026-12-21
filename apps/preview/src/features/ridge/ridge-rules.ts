@@ -1,6 +1,6 @@
 /**
  * The Ridge Field's rules and hatch colours, shared by the painter (ridge-render.ts) and the key (ridge-key.ts).
- * Evidence: docs/research/ridge-lift.md ("Client Field" and "Stability").
+ * See docs/research/ridge-lift.md#method.
  */
 export const TILE_PX = 512, LATTICE = 17;
 /** Straight-flight sink. */

@@ -111,7 +111,7 @@ export class SitesChannel implements MapChannel {
     this.load();
   }
 
-  /** The saved place or loaded launch a click at `point` and `zoom` lands on, or null. Saved places snap at every zoom, still within 24 px and 2 km. */
+  /** The saved place or loaded launch a click at `point` and `zoom` lands on, or null. Saved places snap at every zoom within `snapPx` and 2 km. */
   snap(point: GeoPoint, zoom: number): Site | null {
     if (this.peeking) return null;
     const radius = snapRadius(point.lat, zoom, this.snapPx);

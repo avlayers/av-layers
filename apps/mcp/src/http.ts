@@ -47,7 +47,7 @@ export async function admit(request: Request, limiter: Pick<RateLimit, 'limit'>)
   if (Array.isArray(body)) return rpcError(400, 'Batches are not supported: send one JSON-RPC message per request', {}, -32600);
   const message = (body ?? {}) as { id?: unknown; method?: unknown };
   // Only tool calls spend: handshakes, listings and notifications pass, since hosted assistants share addresses and a
-  // refused handshake reads as a broken connector. The zone's WAF rule bounds floods of them.
+  // refused handshake reads as a broken connector. Flood protection belongs at the zone.
   if (message.method !== 'tools/call' || message.id === undefined) return { ip, caller, body };
   // A limiter fault lets the call through: the spend cap still holds.
   const { success } = await limiter.limit({ key: caller }).catch((error: unknown) => { console.error('MCP rate limiter failed', String(error)); return { success: true }; });

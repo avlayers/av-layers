@@ -31,9 +31,10 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
 ## Frame derivation
 
 - `deriveFrame` returns `{ values: Float32Array, flags: Uint8Array }` per
-  requested layer, deriving both lift layers in one column pass and gating
-  daylight via [`@av/solar`](../solar/README.md) (`daylightOnly: false` disables
-  gating).
+  requested layer. The default is both native lift layers and precipitation
+  when present. Request native diagnostics explicitly. Stars and storm levels
+  require `starModel`. Both lift layers share one pass with daylight gating
+  via [`@av/solar`](../solar/README.md) (`daylightOnly: false` disables gating).
 - `validateNormalizedFrame` checks array dimensions, vertical pressure axes
   (`pressureLevelsHpa` or per-column `pressurePa`), and missingness masks.
 - Optional `auxSurface` and `auxLevels` maps carry native diagnostics in
@@ -51,8 +52,7 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
   per-frame `derive` function over sparse DEM offsets. The solver
   [workspace](../soaring/src/column.ts) validates donors and merges their
   environmental profiles. `packedTerrainColumnBudget` reports retained buffer
-  bytes (`byteLength`, `workspaceBufferBytes`, `daylightBufferBytes`,
-  `workspaceObjectBudgetBytes`) for
+  bytes, workspace and output allocation for
   [build admission](../../apps/batch/src/capacity.ts).
 - **Terrain clearance fallback** ([clearance-cell.ts](src/clearance-cell.ts)):
   when `clearanceFallback: 'unsupported'` is set and a fine cell lies below

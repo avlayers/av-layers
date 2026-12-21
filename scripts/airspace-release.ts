@@ -355,7 +355,7 @@ async function stageRelease(client: ReleaseClient, repo: string, release: GitHub
 }
 
 /**
- * Downloads, verifies, and stages the two newest airspace releases matching `format`.
+ * Stages the verified primary and optional fallback chosen by `selectAirspaceReleases`.
  * A release that fails download or verification is skipped with a warning and the next older one takes its place;
  * fails closed with the first rejection when no primary-format release passes.
  */

@@ -23,17 +23,18 @@ pnpm --filter @av/preview build
 - **`/launches` & `/launches/<slug>`** ([launches.html](launches.html),
   [src/launches.tsx](src/launches.tsx)): zero-MapLibre launch directory and
   per-launch forecast page (Windgram, Meteogram, Sounding, Models, nearby
-  launches, and day/hour bar). Coordinate URLs (`/launches/@lat,lon`) stay
-  unindexed. [launch-worker.ts](launch-worker.ts) injects titles, canonical
+  launches, and day/hour bar). [Launch links](src/features/launches/launch-link.ts)
+  carry the forecast time and display settings. A run pin requires a concrete
+  model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed. [launch-worker.ts](launch-worker.ts) injects titles, canonical
   URLs, and Open Graph tags; [public/_routes.json](public/_routes.json) keeps
   static assets direct.
-- **`/windgram-fixtures.html`**: renders every Windgram fixture scenario
-  (`?field=lapse&units=imperial` selects display variants).
+- **`/windgram-fixtures.html`** renders synthetic and recorded forecasts.
+  Try `?height=full&units=imperial` or change the theme in the gallery.
 
 ## Core interactions
 
 - **Fields and overlays**. The dock above the Clock holds Dry top, Ridge,
-  Convergence, Stars, the cloud and rain toggles, and Layers. Layers holds all
+  Convergence, Stars, Clouds, Precip and Layers. Layers holds all
   Fields, isobars, convergence lines, wind style and airspace. Choose Dry climb
   there or press `T`. Tap the active Field to open its key.
   Hover and the touch reticle read Ridge net climb from the displayed cell.
@@ -48,9 +49,9 @@ pnpm --filter @av/preview build
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.
-  Open pages pin their `buildId` and poll the catalog for newer cycles, offering
-  **Update** in place (within the 15 s
-  [pointer cache](../../docs/serving-budgets.md)).
+  An open forecast pins its `buildId`. [Catalog checks](src/features/forecast/run-update.ts)
+  normally run at five-minute intervals and detect newer cycles, corrections
+  and explicit rollbacks.
 - **Clock** ([shell/clock.ts](src/shell/clock.ts)): one continuous tape under
   a fixed needle, with a star-coloured ribbon and a week bar of day chips.
   Drag anywhere on it to scrub (the week bar drags the tape too), tap a day
@@ -58,18 +59,26 @@ pnpm --filter @av/preview build
   GFS, outlook chips past the map horizon open the day's Windgram and mark large
   run-to-run shifts (`↑`/`↓` via [previous-stars.ts](src/app/previous-stars.ts)
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
-- **Point card and Windgram**: click the map or a launch to open a point card
-  with wind rose, wind/gust, ceiling, climb, stars/hazards, save star, external map links, and Windgram/Sounding views.
+- **Point card and Windgram**. Click the map or a launch for the wind rose,
+  gust, ceiling, climb, stars and hazards. Tap the rose for the day's wind.
+  Open Windgram, Sounding or Meteogram from the card and Models from `⋯`.
+  A named launch links to its forecast page.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
   Tap, hover or focus it for net climb, even with the Ridge field off.
   The Windgram pre-renders at idle behind the card. On touch, a center reticle reads
   the active Field and wind while panning.
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
   long-press/right-click to append, double-click/Delete to remove, draw in one
-  stroke, and undo (`Ctrl+Z`/`Cmd+Z`). Samples each stretch at arrival time via
-  the wind triangle, shows minimum clearance and wind slowdowns, exports
-  `.xctsk` (with QR), `.cup`, `.gpx`, `.kml`, or a shared URL, and supports an
-  Offline switch.
+  stroke, and undo (`Ctrl+Z`/`Cmd+Z`). XC samples the forecast at arrival.
+  Air applies the wind triangle and Ground takes the entered ground average.
+  [Scenarios](src/features/route/route-sensitivity.ts) compare later starts or
+  slower flight. [Wave](src/features/route/wave-transect.tsx) shows one hour
+  across the route. Share a URL or export `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
+- **Offline**. Production builds use the service worker, Cache Storage and
+  IndexedDB for saved places, the route's Offline switch and Settings → Offline
+  areas. [Download policy](src/platform/network.ts) controls automatic sync.
+  [Pack status](src/features/packs/pack-store.ts) distinguishes usable data from
+  a complete download. Packs omit Ridge tiles and Wave transects.
 - **Feature guides**:
   - [Glide reach](src/features/glide/README.md): opened from the point card wing
     icon or a route turnpoint.
@@ -124,9 +133,10 @@ pnpm --filter @av/preview build
 - UI views, imperative islands, and controller boundaries follow
   [DESIGN.md](DESIGN.md#models-views-commands); controllers are tested in Node
   without a browser.
-- New map layer groups implement `MapChannel`, register in the root channel
-  list, sync to `presentation-clock.ts` (`syncSky` / `beforeReveal`), and lease
-  retained memory from `PreparationBudget`.
+- New map layer groups implement [MapChannel](src/channels/channel.ts),
+  register in [create-preview-app.ts](src/app/create-preview-app.ts), follow the
+  [displayed hour](src/app/presentation-clock.ts) and lease retained memory
+  from `PreparationBudget`.
 - New scalar map layers add a `scalar` record in
   [registry.ts](src/layers/registry.ts) and a
   [`FIELD_ENCODINGS`](../../packages/contracts/src/wind-data.ts) entry.

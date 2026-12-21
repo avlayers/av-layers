@@ -12,9 +12,7 @@ export const iosBrowserTab = (): boolean =>
   && matchMedia('(display-mode: browser)').matches;
 
 /**
- * In an iOS browser tab (`tab`) Safari deletes stored packs after 7 days without a visit, whatever `persisted()` says;
- * a home-screen app keeps its own storage and starts without the tab's packs. One line says where to download, over the
- * sheet while the device holds packs, and as a toast after the first pack is created.
+ * The Home Screen app has its own storage. Tell pilots where to download while the browser tab holds packs.
  */
 export const KEEP_TEXT = 'Add to Home Screen, download there';
 /** Whether the line shows while the device holds packs in an iOS browser tab. */

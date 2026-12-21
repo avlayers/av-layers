@@ -9,8 +9,10 @@ Each forecast shard writes its own native profile pack. `finalizeBuild` in
 shard receipt. Scalars are repacked into 24-frame serving groups; profiles keep
 the shard groups.
 
-For GFS that means 40 one-frame map groups and 8 four-frame tail groups: 302 B
-records, 94.4 MB per frame, 6.80 GB per build. Records are cell-major with a
+The [current GFS schedule](../reference.md#configured-models) extends hourly
+maps to 72 h. The December 16 benchmark used 40 one-frame map groups and
+8 four-frame tail groups, with 302 B records, 94.4 MB per frame and 6.80 GB
+per build. Records are cell-major with a
 group's frames contiguous, so grouping changes the number of R2 reads per
 request and leaves the bytes read unchanged.
 
@@ -34,13 +36,13 @@ GETs with all native layers. Quantiles are linear p50.
     affects latency until those limits queue.
   - A single 4-frame request took 454 ms in the Worker as four 1-frame groups and
     443 ms as one 4-frame group (n = 35).
-- **The default point view never waits on read count.**
-  - The point panel opens on the 40-frame day horizon: 8 requests and 56 reads.
+- **Point view in the benchmark.**
+  - The point panel opened on the 40-frame day horizon: 8 requests and 56 reads.
   - The selected hour shows at 457 ms and the view completes at 1,203 ms
     (n = 17).
   - The selected hour reads one profile group under any layout.
 - **Grouping did not make loads faster in a live comparison.** GFS frames 40-71
-  already use 4-frame groups. Each round loaded frames 0-31 (1-frame groups) and
+  used 4-frame groups. Each round loaded frames 0-31 (1-frame groups) and
   frames 40-71 at the same fresh cell, with
   [client-point.ts](../../packages/client/src/client-point.ts) paging and
   alternating order (n = 26).
@@ -50,20 +52,21 @@ GETs with all native layers. Quantiles are linear p50.
     in place of the fastest of 6.
 - **Publishing cost.**
   - Regrouping in finalize would move 3.78 GB more through stage, merge and
-    upload. At today's 33 s/GB (10.56 GB of scalars in 346 s), that adds about
+    upload. At the measured 33 s/GB (10.56 GB of scalars in 346 s), that adds about
     2 min to every GFS cycle.
   - ICON-EU (9.1 GB) and HRDPS (20.7 GB) would pay about 5 and 11 min.
   - Building 4 map hours per shard is roughly time-neutral because the 40-wide
-    matrix runs in two waves today. It couples per-hour failures and changes the
+    matrix ran in two waves. It couples per-hour failures and changes the
     scalar and wind outputs too.
 - **Wider frame groups widen `/transect` reads.** They multiply the per-cell
-  stride, and transects already fail on fine models at today's 2-3 frame groups
-  ([#905](https://github.com/avlayers/av-layers/issues/905)).
+  stride, which caused failures on fine models
+  ([#905](https://github.com/avlayers/av-layers/issues/905), fixed in
+  [#949](https://github.com/avlayers/av-layers/pull/949)).
 - **R2 storage and operation costs are negligible either way.**
 
 ## Consequences
 
-- A full 72-frame GFS load keeps making about 66 cold R2 reads. That is roughly
+- The measured 72-frame GFS load made about 66 cold R2 reads. That is roughly
   $0.02 per 1,000 cold loads, well inside the free tier.
 - Pilot latency work targets per-stage R2 latency and page cache keys. The rest
   pages drop the selected frame, so their keys depend on the selected hour.
@@ -81,7 +84,7 @@ If either happens, regroup in finalize, the way
 assumes 4-byte cells, and the hour-pack `objects` filter in `finalizeBuild` must
 also drop profile packs. Adopt only if all of these hold:
 
-- #905 is fixed.
+- Transects stay within the read budget.
 - The measured finalize delta is 60 s or less.
 - A paired staging comparison fills the visible day at least 15% sooner.
 

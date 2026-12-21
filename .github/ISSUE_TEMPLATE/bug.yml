@@ -6,7 +6,7 @@ body:
     id: link
     attributes:
       label: App link
-      description: The view where it happens (About → Report bug fills this in).
+      description: Settings → About → Report bug includes display settings and omits coordinates. Check links before posting.
   - type: textarea
     id: what
     attributes:
@@ -22,4 +22,4 @@ body:
     id: version
     attributes:
       label: App version
-      description: Filled in by the app.
+      description: Filled in by Report bug.
