@@ -177,8 +177,11 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   const elevation = launchM ?? point.elevationM ?? null;
-  // The model's ground reads as approximate, its name for assistive tech.
-  const ground = elevation !== null && <>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></>;
+  const fallback = Boolean(place && !canRename && launchM === undefined);
+  const ground = elevation !== null && <>
+    {fallback && <span aria-hidden={approx}>Ground </span>}
+    <span>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+  </>;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
   const cue = stars ? hazardCue(stars, values, units) : null;
@@ -313,7 +316,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                 ) : <span class="point-summary-place" title={place}>{place}</span>}
             </span>
           ) : validMs !== null ? <strong>{cardHour(validMs, forecast.timeZone)}</strong> : null}
-          {elevation !== null && <span class="point-summary-elev">{ground}</span>}
+          {elevation !== null && <span class="point-summary-elev" data-ground={fallback ? '' : undefined}>{ground}</span>}
         </div>
         <span class="point-head-tools">
           {glide && (
