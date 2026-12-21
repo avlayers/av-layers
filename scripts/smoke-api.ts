@@ -417,10 +417,7 @@ async function mcpCall(origin: string, method: string, params: Record<string, un
   return message.data.result;
 }
 
-/**
- * Checks a deployed MCP Worker: its health names the deploy, it lists every tool, and one `point` call reads the
- * forecast through the API as the caller. A spent allowance passes: the Worker answered as configured.
- */
+/** Probe the deployed forecast API and the Pages catalogue through MCP. A spent allowance passes. */
 export async function verifyMcpDeployment(options: RetryOptions & { origin: string; expectedDeploymentId: string; fetchImpl?: typeof fetch }): Promise<void> {
   await retryProbe('MCP Worker', async () => {
     const health = await (options.fetchImpl ?? fetch)(new URL('/healthz', options.origin), { cache: 'no-store', signal: probeSignal(options.signal) });
@@ -429,9 +426,21 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
     const listed = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(await mcpCall(options.origin, 'tools/list', {}, options));
     const missing = MCP_TOOLS.filter(name => !listed.tools.some(tool => tool.name === name));
     if (missing.length) throw new Error(`tools missing: ${missing.join(', ')}`);
-    const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) })
-      .parse(await mcpCall(options.origin, 'tools/call', { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } }, options));
-    const text = call.content[0]?.text ?? '';
-    if (call.isError && !text.includes(ALLOWANCE_SPENT)) throw new Error(`point failed: ${text.slice(0, 200)}`);
+    for (const params of [
+      { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } },
+      { name: 'resolve', arguments: { name: 'Queenstown', country: 'NZ' } }
+    ]) {
+      const result = await mcpCall(options.origin, 'tools/call', params, options);
+      const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) }).parse(result);
+      if (call.isError) {
+        const text = call.content[0]?.text ?? '';
+        if (text.includes(ALLOWANCE_SPENT)) return;
+        throw new Error(`${params.name} failed: ${text.slice(0, 200)}`);
+      }
+      if (params.name === 'resolve') {
+        const { candidates } = z.object({ candidates: z.array(z.object({ name: z.string(), kind: z.string() })) }).parse(result.structuredContent);
+        invariant(candidates.some(c => c.kind === 'town' && c.name === 'Queenstown'), 'resolve missed Queenstown');
+      }
+    }
   }, options);
 }

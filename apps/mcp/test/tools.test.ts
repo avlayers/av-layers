@@ -239,7 +239,7 @@ describe('server', () => {
       const empty = (await read(await metered.fetch(lookup({ name: 'NeverNeverLandZZ' })))).result;
       expect(empty.structuredContent).toMatchObject({ candidates: [], truncated: false, similar: false });
       expect(JSON.parse(empty.content[0].text)).toEqual(empty.structuredContent);
-      expect(get).toHaveBeenCalledExactlyOnceWith(options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'error' });
+      expect(get).toHaveBeenCalledExactlyOnceWith(options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'manual' });
       expect(calls).toEqual([]);
       expect(settle).toHaveBeenCalledTimes(2);
       expect(settle).toHaveBeenCalledWith('pilot', 1, 'call', expect.any(Number));

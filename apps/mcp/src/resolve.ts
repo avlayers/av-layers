@@ -16,7 +16,7 @@ async function catalogue(appOrigin: string, caller: AbortSignal) {
   caller.throwIfAborted();
   if (cached?.url === url) return cached.index;
   const signal = AbortSignal.any([caller, AbortSignal.timeout(5000)]);
-  const response = await fetch(url, { signal, redirect: 'error' });
+  const response = await fetch(url, { signal, redirect: 'manual' });
   if (response.status !== 200 || response.redirected) {
     await response.body?.cancel();
     throw new Error('Site index unavailable');
