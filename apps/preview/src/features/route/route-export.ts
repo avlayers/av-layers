@@ -24,6 +24,7 @@ const EXACT_LAUNCH_M = 2;
 type LaunchLookup = (at: { lat: number; lon: number }, radiusM: number) => { readonly lat: number; readonly lon: number; readonly altitude?: number } | null;
 
 interface WaypointOptions {
+  readonly launchName?: (at: Turnpoint) => string | undefined;
   /** Explicitly confirmed launch elevations (m MSL) per turnpoint, used when DEM ground height is absent. */
   readonly launchAltM?: readonly (number | null | undefined)[];
   /** Launch lookup used only for exact-coordinate matches (within `EXACT_LAUNCH_M`), never nearby neighbors. */
@@ -46,7 +47,8 @@ export function waypoints(points: readonly Turnpoint[], groundM: readonly number
   // In a closed loop, the closing turnpoint shares the start launch's name rather than getting a TP fallback.
   const named = points.map((point, i) => {
     if (isClosedLoop && i === points.length - 1) return '';
-    const name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
+    const label = point.name || options?.launchName?.(point);
+    const name = label ? label.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
     if (!name || used.has(name.toLowerCase())) return '';
     used.add(name.toLowerCase());
     return name;

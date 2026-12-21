@@ -33,6 +33,7 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
+  const camera = queryCamera(params);
   const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
   const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
   return {
@@ -66,7 +67,8 @@ export function previewQuery(search: string, offline: boolean) {
     routeAt: departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
     routeSpeed,
     routeSpeedMode: routeSpeed !== null ? (params.get('routeMode') === 'ground' ? 'ground' : 'air') as SpeedMode : null,
-    camera: queryCamera(params)
+    fitRoute: !camera || params.get('routeFit') === '1',
+    camera
   };
 }
 

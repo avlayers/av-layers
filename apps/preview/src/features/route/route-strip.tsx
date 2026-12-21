@@ -392,6 +392,13 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 }
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
+// Keep the first camera for model startup. The receiving map fits the task once its own strip is visible.
+function routeLink() {
+  const link = new URL(location.href);
+  link.searchParams.set('routeFit', '1');
+  return link.href;
+}
+
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
 function Download({ start, actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
   start: string; actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
@@ -405,7 +412,7 @@ function Download({ start, actions, taskBlocked, offlineSupported, offline, pack
   };
   const opened = (event: Event) => {
     if (!(event.currentTarget as HTMLDetailsElement).open) return;
-    const link = location.href;
+    const link = routeLink();
     void import('./route-export').then(({ qrSvg }) => setQr(qrSvg(link) ?? ''));
   };
   const kept = offline && packable;
@@ -451,7 +458,7 @@ function Download({ start, actions, taskBlocked, offlineSupported, offline, pack
         <hr />
         {qr ? <img class="route-qr" alt="Route link QR code" width="176" height="176" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} /> : null}
         <button type="button" data-dismiss onClick={() => {
-          void navigator.clipboard?.writeText(location.href).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
+          void navigator.clipboard?.writeText(routeLink()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
         }}><Glyph id="copy" width={16} height={16} />Copy link{start && <span class="route-times">Start {start}</span>}</button>
         <hr />
         <XcTrack actions={actions} blocked={taskBlocked} />
