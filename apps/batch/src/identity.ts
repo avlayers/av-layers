@@ -43,7 +43,7 @@ export const PRODUCER_GROUPS = {
       'packages/solar/src',
       'packages/thermodynamics/src'
     ],
-    settings: []
+    settings: ['packages/contracts/src/scalar-policy.ts']
   },
   contracts: { directories: ['packages/contracts/src'], settings: [MODEL_CONFIG_PATH, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'] }
 } as const;
