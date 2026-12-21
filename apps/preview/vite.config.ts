@@ -229,6 +229,7 @@ function swBudget(limit: number): Plugin {
 async function launchesBundle(base: string | undefined, config: ResolvedConfig, dist: string, files: Set<string>): Promise<void> {
   await build({
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
+    define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), apiPreconnect(base),
       browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 154_900,
