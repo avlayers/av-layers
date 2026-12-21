@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { HATCH, HATCH_GROUND } from '../features/ridge/ridge-rules';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -69,6 +70,15 @@ function requiredDeclaration(block: string, prop: string): string {
 }
 
 describe('mobile touch targets and sunlight contrast', () => {
+  it('keeps every Ridge stroke distinct over the darkest relief', () => {
+    const [, , , alpha] = HATCH_GROUND;
+    const ground = relativeLuminance([alpha, alpha, alpha]);
+    for (const [r, g, b, a] of Object.values(HATCH)) {
+      expect(a).toBe(255);
+      expect((ground + 0.05) / (relativeLuminance([r, g, b]) + 0.05)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('gives right-rail buttons a 44×44 px box', () => {
     const base = extractBlock(read('../features/controls/right-rail.css'), /\.rail-button,\s*\.north-compass\s*\{/);
     expect(parsePx(requiredDeclaration(base.body, 'width'))).toBe(44);

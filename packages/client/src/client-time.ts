@@ -14,7 +14,7 @@ export function longitudeOffsetHours(lon: number): number {
   return Math.round(normalizeLon(lon) / 15);
 }
 
-export type PlaceTimeStyle = 'clock' | 'stamp';
+export type PlaceTimeStyle = 'clock' | 'stamp' | 'local';
 
 interface PlaceClock {
   readonly validTime: string;
@@ -38,11 +38,12 @@ function monthDay(utcMs: number): string {
   return new Date(utcMs).toLocaleDateString('en-US', MONTH_DAY);
 }
 
-/** Local time for a fixed offset, with UTC in parentheses. */
+/** Local time for a fixed offset. The clock and full stamp include UTC. */
 export function formatPlaceTime(utcMs: number, offsetMinutes: number, style: PlaceTimeStyle = 'stamp'): string {
   if (!Number.isFinite(utcMs) || !Number.isFinite(offsetMinutes)) return '—';
   const localMs = utcMs + offsetMinutes * 60_000;
   const localClock = clockDigits(localMs);
+  if (style === 'local') return `${monthDay(localMs)} ${localClock}`;
   const utcClock = clockDigits(utcMs);
   const sameDay = placeDateKey(utcMs, offsetMinutes) === placeDateKey(utcMs, 0);
   // The clock's UTC part leaves its date out, so it fits beside the local date; the stamp carries it.

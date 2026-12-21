@@ -42,8 +42,11 @@ export type RidgeState = (typeof RidgeState)[keyof typeof RidgeState];
 
 /** Hatch ink: too strong in near-black, outside Climb's green-to-magenta ramp. */
 export const HATCH: Readonly<Record<number, readonly [number, number, number, number]>> = {
-  [RidgeState.TooStrong]: [28, 28, 34, 220], [RidgeState.Lee]: [52, 74, 150, 190], [RidgeState.Stable]: [104, 92, 140, 180], [RidgeState.Unknown]: [96, 96, 96, 150]
+  [RidgeState.TooStrong]: [28, 28, 34, 255], [RidgeState.Lee]: [8, 24, 78, 255], [RidgeState.Stable]: [48, 10, 67, 255], [RidgeState.Unknown]: [28, 28, 28, 255]
 };
+
+/** Light backing for all hatches, even over dark relief. */
+export const HATCH_GROUND = [255, 255, 255, 114] as const;
 
 /** One byte per prepared pixel. Clear, 246 climb colours, four hatch pairs and the strong-wind highlight. */
 export const CLIMB_COLOURS = 246, HIGHLIGHT = 255;
@@ -61,8 +64,7 @@ export function ridgePalette(ramp: Uint8Array, hatches: boolean) {
   for (const state of [RidgeState.TooStrong, RidgeState.Lee, RidgeState.Stable, RidgeState.Unknown]) {
     if (state !== RidgeState.Unknown && !hatches) continue;
     const ink = HATCH[state]!, start = hatchIndex(state) * 4;
-    bytes.set(ink, start);
-    bytes[start + 3] = Math.round(ink[3] * 0.2);
+    bytes.set(HATCH_GROUND, start);
     bytes.set(ink, start + 4);
   }
   if (hatches) bytes.set([255, 255, 255, 230], HIGHLIGHT * 4);

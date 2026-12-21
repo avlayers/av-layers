@@ -252,6 +252,11 @@ describe('Point windgram panel', () => {
     expect(stepped).toEqual([]);
     press('ArrowRight');
     expect(stepped).toEqual(['f006']);
+    handle('f012', 'metric', 'f001');
+    expect(timeLine.hidden).toBe(false);
+    expect(timeLine.textContent).toMatch(/^GFS · Point .+ 16:00 · Map .+ 05:00$/);
+    handle('f012', 'metric', 'f012');
+    expect(timeLine.hidden).toBe(true);
     disposePointWindgram(container);
 
     // 2) F02: the peak-climb fallback never labels a column peak as "▲ Cu base".

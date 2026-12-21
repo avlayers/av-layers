@@ -13,7 +13,7 @@ const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
 /** The UTC time the readout states, as `HH:MM`, and the readout's text. */
-const readout = (page: Page) => page.locator('#clock .ck-read').innerText().then(text => ({ text: text.replaceAll('\n', ' '), utc: /\((\d\d:\d\d) UTC(?:, [A-Z][a-z]{2} \d+)?\)/.exec(text)?.[1] }));
+const readout = (page: Page) => page.locator('#clock .ck-read').innerText().then(text => ({ text: text.replaceAll('\n', ' '), utc: /\b(\d\d:\d\d)Z\b/.exec(text)?.[1] }));
 const linkUtc = (page: Page) => new URL(page.url()).searchParams.get('t')?.slice(11, 16);
 /** Waits up to `ms` for `test`, polling. */
 async function eventually(test: () => Promise<boolean>, ms = 15_000): Promise<boolean> {

@@ -4,6 +4,7 @@
  */
 @layer shell {
   .app {
+    --tick-height: 14px;
     --row-clearance: var(--dock-clearance, 150px);
     font-size: var(--av-type-3);
   }
@@ -79,9 +80,9 @@
     display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px;
     border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
   }
-  .sh-fields { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
+  .sh-fields { display: flex; gap: 2px; min-width: 0; }
   .sh-dock-btn {
-    position: relative; display: grid; place-items: center; flex: 0 1 auto; width: 44px; min-width: 28px; height: 44px; padding: 0;
+    position: relative; display: grid; place-items: center; width: 44px; min-width: 28px; height: 44px; padding: 0;
     border: 0; border-radius: 20px; background: none; color: var(--av-text-control); cursor: pointer;
     transition: background var(--av-fast) var(--av-ease), color var(--av-fast) var(--av-ease);
   }
@@ -96,7 +97,7 @@
   .sh-dock > .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent) 40%, transparent) 4px 6px); }
   /* Busy for a moment (an hour stepping past, a pan) never starts the pulse. */
   .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
-  .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
+  .sh-ramp { position: absolute; inset: auto 11px 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
   /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
   .sh-dock-btn[data-key]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
@@ -110,17 +111,16 @@
   /* Wind column: Top of lift, the ladder, SFC, AGL or MSL, the switch. The pill names a rung between the ends. */
   /*
    * The column takes the room between the right column's foot and the float row (`--wind-room`, from the measured clearances), and folds
-   * as that room shrinks: AGL or MSL first, once the ladder would get under 80 px (`--ref-room`), then
-   * the ladder to its stub, then TOL and SFC. Its width follows the text size, so a rung's label always fits.
+   * as that room shrinks: the ladder and reference fold to a stub together below 80 px of track, then TOL and SFC fold. Its width follows the text size, so a rung's label always fits.
    */
   .sh-wind {
     --wind-foot: calc(var(--dock-clearance, 0px) + 10px);
     --wind-room: calc(100dvh - 8px - var(--rail-clearance, 0px) - var(--wind-foot));
-    /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 32 px stub. */
-    --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, 36px);
+    /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 44 px stub. */
+    --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, min(36px, (var(--wind-room) - 88px) / 2));
     --ref-room: 232px;
     --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
-    --wind-fit: clamp(0px, (var(--wind-room) - 196px) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
+    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 152px, 140px));
     --wind-track: var(--wind-fit); --wind-width: calc(14px + 1.875rem); position: relative;
   }
   /* A wide screen's, or a phone's on its side, float row stands on the Clock. */
@@ -135,8 +135,8 @@
   .sh-wind-end { z-index: 0; height: var(--end-h); overflow: clip; overflow-clip-margin: 4px; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
   .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 14px; background: var(--av-accent); }
-  /* The folded ladder's stub: the ladder in small, which opens it. It needs 32px above the 44px switch, clear of Settings. */
-  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, min(60px - var(--wind-track), var(--wind-room) - 76px) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
+  /* The folded ladder's stub: the ladder in small, which opens it. It needs 44px above the 44px switch, clear of Settings. */
+  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, min(60px - var(--wind-track), var(--wind-room) - 88px) * 1000, 44px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
@@ -147,7 +147,7 @@
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 8px; background: var(--av-text-muted); }
   .sh-wind-rung[data-below] { opacity: .42; }
-  .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-size: var(--av-type-1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
     position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; border-radius: 50%;
     border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
@@ -199,10 +199,11 @@
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. AGL or MSL keeps its row while TOL, the stub and SFC fit. */
-  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 188px; } .sh-wind-track { display: none; } .sh-wind:not([data-open]) .sh-wind-more { height: 32px; } .map-zoom { display: none; } }
-  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone, and AGL or MSL steps aside. Three times the attribute: over every rule that folds it. */
-  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, var(--wind-room) - 116px, 110px); --ref-h: 0px; --end-h: 36px; }
-  .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
+  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 196px; } .sh-wind:not([data-open]) .sh-wind-track, .map-zoom { display: none; } }
+  /* Open, the reference takes the switch’s place. Drag past either end for TOL or SFC. */
+  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(72px, var(--wind-room) - 44px, 180px); --ref-h: 0px; --end-h: 0px; }
+  .sh-wind[data-open] :is(.sh-wind-end, .sh-wind-switch) { display: none; }
+  .sh-wind[data-open] .sh-ref { height: 44px; }
 
   /* Place sheet: the glance, then the charts, one surface. */
   .sh-place {
@@ -311,8 +312,7 @@
   }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
-  /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */
-  @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
+  .sh-place .av-point-time { order: -1; font-weight: 700; text-align: center; }
   .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
   .sh-place-bar[hidden] { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }
@@ -356,23 +356,20 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
+  .ck-read { --read-height: 30px; font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: calc(var(--read-height) + 6px); padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
-  .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
-  .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* On the narrowest phones the UTC gives way first. */
-  .ck-utc { flex: 0 1 auto; min-width: 0; }
+  .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
+  .ck-time { font-size: min(1.7em, var(--av-type-5), var(--read-height)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-utc, .ck-note { font-size: .85em; color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The map still on another hour says so in place of the UTC and the stars. */
-  .ck-note { min-width: 0; }
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
-  .ck-stars { flex: none; min-width: 3.7em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars { flex: none; min-width: 3.7em; font-weight: 650; color: var(--av-text-muted); }
   .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
   :not([data-storm]) > .ck-storm { visibility: hidden; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
-    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
+    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-weight: 650; cursor: pointer;
     transition: opacity var(--av-fast) var(--av-ease);
   }
   .ck-now::before { content: ""; position: absolute; inset: -8px 0; }
@@ -385,8 +382,8 @@
   .ck[data-loading] .ck-ready { display: block; }
   .ck-track { position: absolute; left: var(--ck-needle, 50%); top: 0; height: 100%; will-change: transform; }
   .ck-day { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--av-border-subtle); }
-  .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
+  .ck-day-name { position: absolute; left: 6px; top: 1px; font-weight: 750; line-height: var(--tick-height); color: var(--av-text-muted); white-space: nowrap; }
+  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour's end under the ribbon, spaced by its span's scale (`--ck-hour`, set in clock.ts). */
   .ck-ticks { position: absolute; top: 31px; height: 3px; margin-left: 1px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--ck-hour) - 1px), var(--av-text-faint) calc(var(--ck-hour) - 1px) var(--ck-hour)); opacity: .6; }
   .app[data-glide] .ck-ticks:not(.ck-fold) { display: none; }
@@ -414,8 +411,9 @@
   }
   .ck-chip {
     position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
-    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
+    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-weight: 650; cursor: pointer;
   }
+  .sh-wind-rung > span, .ck-chip, .ck-day-name, .ck-hour { font-size: min(var(--av-type-1), var(--tick-height)); }
   /* Each day's target starts at the week bar's top edge, never in the tape above; a press anywhere on the bar takes the day by x. */
   .ck-chip::before { content: ""; position: absolute; inset: -8px -2px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
@@ -425,13 +423,13 @@
   .ck-chip[data-link] .ck-lane { display: none; }
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
-  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
+  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; }
   .ck-bracket { position: absolute; top: 5px; height: 12px; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
   /* A wide screen's Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
   @media (min-width: 761px) {
-    .ck { --ck-needle: 33%; display: grid; grid-template-columns: 208px minmax(0, 1fr); }
+    .ck { --ck-needle: 33%; display: grid; grid-template-columns: 13rem minmax(0, 1fr); }
     .ck-read {
-      grid-row: 1 / 3; display: grid; grid-template: "date time now" auto "utc utc stars" auto / auto auto 1fr; align-content: center; align-items: baseline; gap: 6px 8px;
+      grid-row: 1 / 3; display: grid; grid-template: "date time now" auto "utc utc stars" auto / auto auto 1fr; align-content: center; gap: 6px 8px;
       height: auto; padding-top: 0; padding-right: 12px;
     }
     .ck-date { grid-area: date; }
@@ -448,7 +446,5 @@
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
     :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; }
-    .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
-  @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
 }
