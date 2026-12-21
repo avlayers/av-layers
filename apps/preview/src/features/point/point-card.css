@@ -92,7 +92,7 @@
   .point-head-tools { position: relative; z-index: 1; display: flex; flex: none; gap: 14px; }
   .point-more { position: relative; }
   /* The card's menu, as the model list and the search results: 44 px rows on one surface. */
-  .point-more-body { display: flex; flex-direction: column; padding: 6px; max-height: calc(100dvh - 24px); }
+  .point-more-body { display: flex; flex-direction: column; padding: 6px; }
   .point-more-body > .point-action { min-height: 44px; padding: 0 10px; white-space: nowrap; border-radius: 8px; background: none; font-size: var(--av-type-2); font-weight: 650; }
   .point-more-body > .point-action::before { content: none; }
   .point-star { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 0; }
@@ -158,7 +158,7 @@
     .point-summary-body { gap: 4px; container-type: inline-size; }
     .point-summary .point-actions > .point-action { padding: 0 4px; font-size: min(0.75rem, 4cqi); }
   }
-  @media (min-width: 401px) { .point-actions .point-action { min-height: 40px; } }
+  .point-actions .point-action { min-height: 40px; }
   .point-action[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   .point-body {
     flex: 1 1 auto;
@@ -265,7 +265,7 @@
     .point-actions { display: flex; flex: 1 0 100%; }
     .point-actions > .point-action { flex: 1; justify-content: center; margin-top: 0; min-height: 26px; padding: 0 4px; }
     .point-action-icons { display: contents; }
-    .point-action-icons > .point-action { flex: none; width: 40px; }
+    .point-action-icons > .point-action { flex: none; width: 40px; min-height: 26px; }
     .point-actions .point-action::before { content: ""; position: absolute; inset: -9px -2px; }
   }
   /* A short phone screen keeps the card compact, under the right column. */

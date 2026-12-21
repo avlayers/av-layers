@@ -54,7 +54,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     if (!node) return;
     const phone = isPhoneLayout(node.ownerDocument?.defaultView);
     if (!point || phone) {
-      if (node.hasAttribute('data-side')) {
+      if (node.style.getPropertyValue('--card-at')) {
         node.style.removeProperty('--card-at'); node.removeAttribute('data-side'); node.removeAttribute('data-room-above');
       }
       if (!point) { node.removeAttribute('data-offscreen'); return; }
@@ -67,21 +67,28 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
     const outside = x < 0 || x > width || y < 0 || y > height;
     const hit = outside ? null : node.ownerDocument.elementFromPoint?.(box.left + x, box.top + y);
-    const away = outside || !!hit?.closest('#topbar, #route-button, #right-rail, .sh-dock, .sh-clock, .sh-wind, .sh-float, #point-wind-ribbon') ||
+    const edges = phone || outside ? null : cardEdges(root, box);
+    const fit = edges && cardRoom(x, width, edges);
+    const cardHeight = edges ? node.offsetHeight || 132 : 0;
+    const above = y - GAP - cardHeight;
+    const cramped = edges && !fit && above < top && y + GAP + cardHeight > bottom;
+    const away = outside || !!cramped || !!hit?.closest('#topbar, #route-button, #right-rail, .sh-dock, .sh-clock, .sh-wind, .sh-float, #point-wind-ribbon') ||
       (phone && !!hit?.closest('.sh-place'));
     node.toggleAttribute('data-offscreen', away);
     if (away) node.style.setProperty('--pin-angle', `${Math.round(Math.atan2(y - (top + bottom) / 2, x - width / 2) * 180 / Math.PI)}deg`);
-    if (phone || away) return;
-    const edges = cardEdges(root, box), fit = cardRoom(projected.x, width, edges);
+    if (!edges || away) return;
     if (!side || (fit && fit !== side && (side === 'right' ? projected.x > lastRightFit(width, edges) : projected.x < edges.left + GAP + CARD_WIDTH))) side = fit ?? 'right';
-    const cardHeight = node.offsetHeight || 132;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, cardHeight);
-    node.dataset.side = side;
     if (!place) return;
-    const cardWidth = node.offsetWidth || CARD_WIDTH;
-    const left = fit === null ? Math.max(edges.left, Math.min(place.left, width - edges.right - cardWidth)) : place.left;
+    if (fit) node.dataset.side = side;
+    else {
+      // Between the two side fits on a tablet, let the pin pass above or below the card.
+      node.removeAttribute('data-side');
+      place.left = Math.max(edges.left, Math.min(x - CARD_WIDTH / 2, width - edges.right - CARD_WIDTH));
+      place.top = above >= top ? above : y + GAP;
+    }
     node.toggleAttribute('data-room-above', place.top > height - place.top - cardHeight);
-    node.style.setProperty('--card-at', `translate(${Math.round(left)}px, ${place.top}px)`);
+    node.style.setProperty('--card-at', `translate(${Math.round(place.left)}px, ${Math.round(place.top)}px)`);
     node.style.setProperty('--tail-y', `${place.tail}px`);
   };
   const watchDock = (): void => {

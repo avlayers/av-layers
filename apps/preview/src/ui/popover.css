@@ -16,6 +16,6 @@
 }
 .term-tip { position: relative; display: inline-block; }
 .term-tip-trigger { position: relative; display: inline-flex; align-items: center; gap: 2px; cursor: help; text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent); text-underline-offset: 2px; }
-.term-tip-body, .point-more-body { position: fixed; top: var(--tip-y, 0); left: var(--tip-x, 0); width: max-content; max-width: min(260px, calc(100vw - 16px)); }
+.term-tip-body, .point-more-body, .point-summary > .point-cue { position: fixed; inset: var(--tip-y, 0) auto auto var(--tip-x, 0); max-height: calc(100dvh - 16px); width: max-content; max-width: min(260px, calc(100vw - 16px)); }
 .term-tip-body { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; color: var(--av-text); font-size: var(--av-type-1, 0.78rem); font-weight: 400; letter-spacing: normal; line-height: 1.35; text-align: left; text-transform: none; white-space: normal; }
 .term-tip-body > strong { font-weight: 700; }

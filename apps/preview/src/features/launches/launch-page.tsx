@@ -1110,9 +1110,9 @@ export function LaunchPage({
               <p class="launch-meta" data-stale={staleAttr}>
                 {build ? <span>{expired ? `${modelDisplayName(build.manifest.model)} · ${revoked ? 'Withdrawn' : 'Expired'}` : `${modelDisplayName(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
                 {runFallbackNotice && (
-                  <span class="launch-fallback" role="status" title={runFallbackNotice}>
+                  <span class="launch-fallback" role="status">
                     <Glyph id="warn" width={15} height={15} />
-                    <span>Linked run expired · Latest</span>
+                    <span>Linked run expired</span>
                     <button class="launch-icon-btn" type="button" aria-label="Dismiss" onClick={() => controller.dismissRunFallback()}>
                       <Glyph id="close" width={12} height={12} />
                     </button>

@@ -263,6 +263,20 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
 
+    if (viewport.width === 320) {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page.locator('.point-more summary').tap();
+      const menu = page.locator('.point-more-body');
+      await menu.waitFor({ state: 'visible', timeout: timeoutMs });
+      for (const size of [{ width: 568, height: 320 }, viewport]) {
+        await page.setViewportSize(size);
+        await settleFrames(page);
+        const bounds = await menu.evaluate(el => el.getBoundingClientRect().toJSON() as ViewportRect);
+        assertRectWithinViewport(bounds, { innerWidth: size.width, innerHeight: size.height }, 'More after rotation');
+      }
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden', timeout: timeoutMs });
+    }
     const grip = page.locator('.sh-place > .sh-grip');
     await grip.tap();
     const info = page.locator('#point-info-trigger');

@@ -50,6 +50,8 @@ it('clamps desktop card left clear of #right-rail when zoomed viewport leaves no
     const left = Number(match![1]);
     // Card right edge (left + 350) must stay clear of #right-rail (705 - 4 = 701).
     expect(left + 350).toBeLessThanOrEqual(701);
+    expect(card.style.getPropertyValue('--card-at')).toBe('translate(200px, 30px)');
+    expect(card.hasAttribute('data-side')).toBe(false);
     expect(card.hasAttribute('data-room-above')).toBe(false);
     projected.y = 460;
     anchor.sync();

@@ -1988,7 +1988,9 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
     openHorizon(makeRoute({ run: 'old', validTime: instant(120) }));
     await flushEffects(7);
-    expect(host.querySelector('.launch-meta .launch-fallback')?.textContent).toContain('run expired');
+    const fallback = host.querySelector('.launch-meta .launch-fallback')!;
+    expect(fallback.textContent).toBe('Linked run expired');
+    expect(fallback.hasAttribute('title')).toBe(false);
     host.querySelector<HTMLButtonElement>('.launch-fallback button')!.click();
     await flushEffects();
     expect(host.querySelector('.launch-fallback')).toBeNull();

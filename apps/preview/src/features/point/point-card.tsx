@@ -192,6 +192,17 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
     ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
   const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = summaryRef.current;
+    if (!open || !el || !(cueOpen || moreOpen)) return;
+    const trigger = el.querySelector(moreOpen ? '.point-more summary' : '.point-hazard');
+    const body = el.querySelector(moreOpen ? '.point-more-body' : '#point-cue');
+    const position = () => positionTip(trigger, body);
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [open, cueOpen, moreOpen, place]);
   const inspectorKey = open && at && (point.airspace || point.airspaceNearby) ? `${at.lat},${at.lon}` : '';
   const [inspectorAt, setInspectorAt] = useState('');
   const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
@@ -331,10 +342,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             </button>
           )}
           <SaveStar id="point-save" saved={saved} pack={pack} onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
-          <details class="pop point-more" onToggle={event => {
-            const menu = event.currentTarget;
-            if (menu.open) positionTip(menu.firstElementChild, menu.lastElementChild);
-          }}>
+          <details class="pop point-more" onToggle={event => setMoreOpen(event.currentTarget.open)}>
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {place && <strong class="point-place-full">{place}</strong>}

@@ -26,7 +26,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
-      <div class="point-head-drag" aria-hidden="true" />
+      <div class="point-head-drag" aria-hidden="true" onClick={commands.collapsePoint} />
       <button type="button" id="point-card-back" class="point-card-back point-close"
         aria-label="Back to point card" title="Back to point card" onClick={commands.collapsePoint}>
         <Glyph id="back" width={14} height={14} />

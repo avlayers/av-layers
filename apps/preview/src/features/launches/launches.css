@@ -641,6 +641,8 @@
     justify-content: center;
   }
 
+  .launch-forecast .point-cue { inset-inline: 0; }
+
   .launch-time-dock .point-cue {
     bottom: 100%;
     top: auto;
