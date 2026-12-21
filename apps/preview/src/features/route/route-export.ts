@@ -3,7 +3,7 @@ import { distanceM } from '../map/mercator';
 import { encodeIntegers, type Turnpoint } from './route-model';
 
 /** Provenance of a waypoint's exported elevation. */
-export type ElevationSource = 'dem' | 'launch' | 'unknown';
+type ElevationSource = 'dem' | 'launch' | 'unknown';
 
 /** A turnpoint ready to export: its name, ground height (m MSL, null unknown), and elevation provenance. */
 export interface Waypoint {
