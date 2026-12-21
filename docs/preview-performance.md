@@ -76,7 +76,8 @@ with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
 | Alps † | ICON-EU | 72 | 9,576 | 27.6 MB | 114 MB |
 
 - **Basemap & terrain**: ~3.7 KB/vector tile, ~165 KB/terrain tile (60 km square
-  Mapterhorn z10: 9.9 MB Alps, 8.7 MB Queenstown).
+  Mapterhorn z10: 9.9 MB Alps, 8.7 MB Queenstown). See the
+  [self-hosted basemap study](research/pack-basemap.md) for vector counts and refresh costs.
 - **Warm reload**: 665 ms with pack vs 865 ms without worker (fixture, headless
   Chromium; see [`pnpm smoke:packs`](development.md#tests-and-builds)).
 - **Refresh policy.** The [map](../apps/preview/src/app/pack-wiring.ts) checks
