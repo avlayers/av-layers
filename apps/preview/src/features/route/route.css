@@ -90,7 +90,7 @@
 .route-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--av-border); }
 .route-pop-label { color: var(--av-text-muted); font: 700 0.69rem/1 var(--av-font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
 /* Speed: Air|Ground toggle, the figure between − and +, presets under it. */
-.route-speed { display: grid; gap: 6px; padding: 4px 4px 8px; }
+.route-speed { display: grid; gap: 10px; padding: 4px 4px 8px; }
 .route-speed-head { display: flex; align-items: center; gap: 6px; }
 .route-speed-head > .route-pop-label { flex: 1; }
 .route-speed-mode { display: inline-flex; flex: 1; }
@@ -98,8 +98,8 @@
 .route-speed-mode > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-speed-head > output { min-width: 72px; font: 800 1.06rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
 .route-speed-head > button { color: inherit; font: 700 1rem/1 var(--av-font-sans); cursor: pointer; }
-.route-chips { display: flex; gap: 4px; }
-.route-chips > button { flex: 1; height: 30px; border: 0; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.route-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 4px; }
+.route-chips > button { height: 30px; border: 0; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .route-chips > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 /* Tools: a glyph over a word, four across. */
 .route-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 0; border-block: 1px solid var(--av-border); }
@@ -148,13 +148,20 @@
   /* The panel has the top bar's corner. */
   [data-route] .topbar { display: none; }
   [data-route] .route-strip {
+    --route-room-x: calc(100dvw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    --route-room-y: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
-    right: auto; width: 380px;
+    /* Leave the speed menu beside the tools and keep the toolbar below the chart in view. */
+    right: auto; width: clamp(268px, var(--route-room-x) - 276px, 380px);
   }
-  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: 190px; }
-  /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
-  /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
-  .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: clamp(100px, var(--route-room-y) - 206px, 190px); }
+  .route-strip .route-step-btn, .route-strip .route-sens-pill { min-width: 44px; padding-inline: 4px; }
+  .route-strip .route-step-group { padding-right: 3px; }
+  /* The panel's blur makes it the containing block. */
+  .route-pop {
+    position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px);
+    max-width: calc(var(--route-room-x) - 100%); max-height: var(--route-room-y);
+  }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
   /* Route focus: the planner takes the foot; upright, the model its times come from stays in its corner, and the route button under it, pressed. */

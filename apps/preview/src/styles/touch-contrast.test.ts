@@ -90,7 +90,9 @@ describe('mobile touch targets and sunlight contrast', () => {
 
     const landscape = extractBlock(css, /@media\s*\(max-height:\s*560px\)\s*and\s*\(orientation:\s*landscape\)\s*\{/);
     const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-profile,\s*\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
-    expect(parsePx(requiredDeclaration(landscapeProfile.body, 'height'))).toBe(190);
+    // Short landscape phones keep the controls below the profile in view.
+    expect(requiredDeclaration(landscapeProfile.body, 'height')).toBe('clamp(100px, var(--route-room-y) - 206px, 190px)');
+    expect(landscape.body).toContain('--route-room-y: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))');
 
     // The tallest sheet stops under the top row on a wide screen and under the right column on a phone.
     expect(css).toMatch(/^\.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - var\(--row-clearance, 254px\) - var\(--topbar-clearance, 64px\) - 212px\)\); \}$/m);

@@ -320,6 +320,30 @@ describe('route planner model switch and date shift', () => {
   });
 });
 
+it.each([
+  ['metric', 'air', '55', 55, 56],
+  ['imperial', 'ground', '34', 54.7, 56.3]
+] as const)('sets hang glider speed in %s and steps one shown unit', async (units, routeSpeedMode, label, preset, faster) => {
+  const store = createPreviewStore(createStartup(`?units=${units}`, null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const routeAt = '2026-12-22T02:45:00.000Z';
+  try {
+    session.restore(encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]), false, { routeAt, routeSpeed: 40, routeSpeedMode });
+    const button = [...host.querySelectorAll<HTMLButtonElement>('.route-chips button')].find(b => b.textContent === label)!;
+    button.click();
+    expect(session.briefing()).toEqual({ routeAt, routeSpeed: preset, routeSpeedMode });
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+    host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!.click();
+    expect(session.briefing().routeSpeed).toBe(faster);
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('false'));
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
   const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
   const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');

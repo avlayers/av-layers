@@ -515,7 +515,7 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
 }
 
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
-const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25] };
+const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40, 55], imperial: [10, 12, 15, 20, 25, 34] };
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, and 5–80 km/h presets. */
 function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: UnitSystem; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
