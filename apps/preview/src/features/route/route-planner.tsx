@@ -74,18 +74,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
   /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
   const heightless = signal<readonly Turnpoint[] | null>(null);
+  // Terrain still supports task export when the forecast expires offline.
+  const taskGround = signal<Pick<RouteProfile, 'points' | 'turnpointGround'> | null>(null);
   const taskBlocked = computed(() => {
-    const p = profile.value;
+    const p = taskGround.value;
     return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
   });
   // A new route opens as the slim bar, leaving the map to the line; the grip brings up the profile.
   const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
   void loadSection();
   const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
-  const forecast = new RouteForecast(host.api);
+  let forecast = new RouteForecast(host.api);
   const { view } = host.store;
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
-  const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
+  const expired = computed(() => view.forecast.value.expired);
+  const build = computed(() => expired.value ? null : view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const waveAvailable = computed(() => { const b = build.value; return !!b && hasNativeProfiles(b); });
   // Anchor route time formatting to the route start coordinate's TZ rather than map.getCenter().
   const zoneLoaded = signal(0);
@@ -293,6 +296,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) {
       const ms = msOf(id);
+      if (ms === null) return;
       if (ms === startMs.peek()) retryMissing(); else startMs.value = ms;
       host.selectFrame(id); host.changed();
     },
@@ -307,9 +311,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       host.changed();
     },
     // Explicit pilot confirmation of a date shift when the asked start is outside the selected model's horizon.
-    shiftDeparture(ms: number, id: string) { startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed(); },
+    shiftDeparture(ms: number, id: string) {
+      if (!build.peek()) return;
+      startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed();
+    },
     async waypoints(task) {
-      const p = points.value, held = profile.value?.points === p ? profile.value.turnpointGround : null;
+      const p = points.value, held = taskGround.value?.points === p ? taskGround.value.turnpointGround : null;
       const module = import('./route-export');
       let heights: readonly number[] | null = held;
       // Ground heights already loaded, else (or for a task, any still missing) what a fresh read brings in time.
@@ -459,7 +466,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * (i / (GROUND_SAMPLES - 1)));
     const base = { points: p, cumulative, startMs: departure, speedMps, speedMode: mode, buildId: build.manifest.buildId, groundAt };
     const still = plan.samples, lost = new Set<string>();
-    let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
+    let ground: ReturnType<typeof grounds> | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
     const fill = () => {
       const shown = profile.peek();
@@ -467,16 +474,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       // The ground alone already draws the chart: every column shimmers until its hour lands.
       const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ...grounds(ground), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
+        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ...ground, pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };
     try {
       const [read, groundRead] = await Promise.all([
         readFlight(forecast, build, p, plan, signal, lost, (values, done) => { part = { values, done }; fill(); }),
-        groundEnvelope(p, cumulative, groundAt, signal).then(heights => { ground = heights; fill(); return heights; })
+        groundEnvelope(p, cumulative, groundAt, signal).then(heights => {
+          signal.throwIfAborted();
+          ground = grounds(heights);
+          taskGround.value = { points: p, turnpointGround: ground.turnpointGround };
+          fill();
+          return { fields: ground, failed: heights.failed };
+        })
       ]);
       if (signal.aborted) return;
-      const made: RouteProfile = { ...base, ...read, ...grounds(groundRead) };
+      const made: RouteProfile = { ...base, ...read, ...groundRead.fields };
       failed.value = lost.size ? 'forecast' : groundRead.failed ? 'terrain' : null;
       profile.value = made;
       mark('av:route-profile');
@@ -550,7 +563,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
         sensitivity={sensitivity.value} canStepEarlier={canStepEarlier.value} canStepLater={canStepLater.value}
-        hoursStale={!current.value || loading.value}
+        hoursStale={!current.value || loading.value} expired={expired.value}
         outOfHorizon={outOfHorizon.value}
         mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
         wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
@@ -618,7 +631,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       return false;
     },
     update: viewState => editor.update(viewState),
-    clear() {},
+    clear() {
+      if (!expired.peek()) return;
+      forecast.dispose();
+      forecast = new RouteForecast(host.api);
+      hourScores.value = null;
+    },
     destroy() {
       disposed = true;
       clearTimeout(timer); controller?.abort(); cancelAnimationFrame(scrubFrame);

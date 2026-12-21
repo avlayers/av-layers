@@ -68,6 +68,7 @@ interface StripProps {
   /** The turnpoint heights a task needs could not be read: .xctsk, CUP and XCTrack are off. */
   readonly taskBlocked: boolean;
   readonly loading: boolean;
+  readonly expired?: boolean;
   readonly speedKmh: number;
   readonly speedMode?: SpeedMode;
   readonly units: UnitSystem;
@@ -285,6 +286,7 @@ export function RouteStrip(props: StripProps) {
               </button>
             </div>
           )
+          : props.expired ? <div class="route-profile route-out-of-horizon" data-empty role="status">Forecast expired</div>
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         {mode !== 'wave' && shownSensitivity ? (
