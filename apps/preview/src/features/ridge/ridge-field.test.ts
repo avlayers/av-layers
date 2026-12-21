@@ -10,7 +10,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { tileLat } from '../map/mercator';
 import { installRidgeField } from './ridge-field';
 import { RIDGE_BUILD, RIDGE_DETAIL_BUILD } from './ridge-release';
-import { hatchIndex, RidgeState, STABLE_LOST } from './ridge-rules';
+import { HATCH, hatchIndex, RidgeState, STABLE_LOST } from './ridge-rules';
 import { readRidgeManifest, responseTiles } from './ridge-tile';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
@@ -552,7 +552,7 @@ it('replaces the overlap with unknown dots on failure and clears them on the nex
   t.fire('moveend'); await tick();
   t.worker.onerror(); await tick();
   expect(t.onFailed).toHaveBeenLastCalledWith(true);
-  expect(t.uploads.at(-1)!.image.data[3]).toBe(150);
+  expect(t.uploads.at(-1)!.image.data[3]).toBe(HATCH[RidgeState.Unknown]![3]);
   t.camera.column += 0.125;
   t.fire('moveend');
   expect(t.mounted()).toBe(false);

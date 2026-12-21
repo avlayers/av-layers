@@ -4,9 +4,10 @@ import { displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/
 import { rgba } from '../../layers/bands';
 import { displayUnit, type LegendModel } from '../controls/legend-model';
 import { RIDGE_STOPS } from './ridge-status';
-import { HATCH, RidgeState, SINK_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
+import { HATCH, HATCH_GROUND, RidgeState, SINK_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
 
-const ink = (state: RidgeState, opacity = 1) => { const [r, g, b, a] = HATCH[state]!; return rgba([r, g, b, a * opacity]); };
+const ink = (state: RidgeState) => rgba(HATCH[state]!);
+const ground = rgba(HATCH_GROUND);
 /** The map's diagonal: 2 px every 8 px along a row, which is 1.4 px every 5.66 px across it. */
 const stripe = (deg: number, bands: string, period = 5.66) => `repeating-linear-gradient(${deg}deg, ${bands}, transparent 0 ${period}px)`;
 const twoTone = (deg: number) => stripe(deg, `${ink(RidgeState.TooStrong)} 0 .7px, #ffffffe6 0 1.4px`);
@@ -21,10 +22,10 @@ export function ridgeLegend(units: UnitSystem, hatches: boolean): LegendModel {
     noLift: '',
     cutoff: '',
     marks: [
-      { color: `${twoTone(45)}, ${twoTone(-45)}, ${ink(RidgeState.TooStrong, 0.2)}`, label: `too strong ≥ ${displayedWindSpeed(TOO_STRONG_MPS, units)} ${windSpeedUnitLabel(units)} · gust ${displayedGustSpeed(TOO_STRONG_GUST_MPS, units)}` },
-      { color: `${stripe(45, `${ink(RidgeState.Lee)} 0 1.4px`)}, ${ink(RidgeState.Lee, 0.2)}`, label: 'lee' },
-      { color: `${stripe(0, `${ink(RidgeState.Stable)} 0 1px`, 6)}, ${ink(RidgeState.Stable, 0.2)}`, label: 'inversion', term: 'inversion' as const },
-      { color: `radial-gradient(circle at 1px 1px, ${ink(RidgeState.Unknown)} 1px, transparent 1.4px) 0 0 / 6px 6px, ${ink(RidgeState.Unknown, 0.2)}`, label: 'unknown' }
+      { color: `${twoTone(45)}, ${twoTone(-45)}, ${ground}`, label: `too strong ≥ ${displayedWindSpeed(TOO_STRONG_MPS, units)} ${windSpeedUnitLabel(units)} · gust ${displayedGustSpeed(TOO_STRONG_GUST_MPS, units)}` },
+      { color: `${stripe(45, `${ink(RidgeState.Lee)} 0 1.4px`)}, ${ground}`, label: 'lee' },
+      { color: `${stripe(0, `${ink(RidgeState.Stable)} 0 1px`, 6)}, ${ground}`, label: 'inversion', term: 'inversion' as const },
+      { color: `radial-gradient(circle at 1px 1px, ${ink(RidgeState.Unknown)} 1px, transparent 1.4px) 0 0 / 6px 6px, ${ground}`, label: 'unknown' }
     ].slice(hatches ? 0 : -1),
     term: 'ridge'
   };

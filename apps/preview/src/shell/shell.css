@@ -110,17 +110,16 @@
   /* Wind column: Top of lift, the ladder, SFC, AGL or MSL, the switch. The pill names a rung between the ends. */
   /*
    * The column takes the room between the right column's foot and the float row (`--wind-room`, from the measured clearances), and folds
-   * as that room shrinks: AGL or MSL first, once the ladder would get under 80 px (`--ref-room`), then
-   * the ladder to its stub, then TOL and SFC. Its width follows the text size, so a rung's label always fits.
+   * as that room shrinks: the ladder and reference fold to a stub together below 80 px of track, then TOL and SFC fold. Its width follows the text size, so a rung's label always fits.
    */
   .sh-wind {
     --wind-foot: calc(var(--dock-clearance, 0px) + 10px);
     --wind-room: calc(100dvh - 8px - var(--rail-clearance, 0px) - var(--wind-foot));
-    /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 32 px stub. */
-    --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, 36px);
+    /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 44 px stub. */
+    --end-h: clamp(0px, (var(--wind-room) - 160px) * 1000, 36px);
     --ref-room: 232px;
     --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
-    --wind-fit: clamp(0px, (var(--wind-room) - 196px) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
+    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
     --wind-track: var(--wind-fit); --wind-width: calc(14px + 1.875rem); position: relative;
   }
   /* A wide screen's, or a phone's on its side, float row stands on the Clock. */
@@ -135,8 +134,8 @@
   .sh-wind-end { z-index: 0; height: var(--end-h); overflow: clip; overflow-clip-margin: 4px; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
   .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 14px; background: var(--av-accent); }
-  /* The folded ladder's stub: the ladder in small, which opens it. It needs 32px above the 44px switch, clear of Settings. */
-  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, min(60px - var(--wind-track), var(--wind-room) - 76px) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
+  /* The folded ladder's stub: the ladder in small, which opens it. It needs 44px above the 44px switch, clear of Settings. */
+  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, min(60px - var(--wind-track), var(--wind-room) - 88px) * 1000, 44px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
@@ -199,10 +198,12 @@
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. AGL or MSL keeps its row while TOL, the stub and SFC fit. */
-  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 188px; } .sh-wind-track { display: none; } .sh-wind:not([data-open]) .sh-wind-more { height: 32px; } .map-zoom { display: none; } }
-  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone, and AGL or MSL steps aside. Three times the attribute: over every rule that folds it. */
-  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, var(--wind-room) - 116px, 110px); --ref-h: 0px; --end-h: 36px; }
-  .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
+  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 196px; } .sh-wind-track { display: none; } .map-zoom { display: none; } }
+  /* Open, the reference takes the switch’s place. Drag past either end for TOL or SFC. */
+  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(72px, var(--wind-room) - 44px, 180px); --ref-h: 0px; --end-h: 0px; }
+  .sh-wind[data-open] .sh-wind-track { display: block; }
+  .sh-wind[data-open] :is(.sh-wind-end, .sh-wind-switch) { display: none; }
+  .sh-wind[data-open] .sh-ref { height: 44px; }
 
   /* Place sheet: the glance, then the charts, one surface. */
   .sh-place {
@@ -311,8 +312,7 @@
   }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
-  /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */
-  @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
+  .sh-place .av-point-time { order: -1; font-weight: 700; text-align: center; }
   .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
   .sh-place-bar[hidden] { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }

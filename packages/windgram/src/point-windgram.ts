@@ -4,7 +4,6 @@ import { renderedFrames } from '@av/contracts/publication';
 import {
   formatMapLiftCell,
   formatPlaceTime,
-  formatPointMapTimes,
   hasNativeProfiles,
   outsideCoverageLabel,
   pointLiftExpectation,
@@ -15,7 +14,7 @@ import {
   type PointFrame,
   type UnitSystem,
 } from '@av/client';
-import { formatSitePlaceTime, timeZoneOffsetMinutesAt } from '@av/client/timezone';
+import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import './styles/windgram-panel.css';
@@ -53,8 +52,6 @@ import type { ChartAirspace } from './airspace-limit.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
-  point: GeoPoint,
-  explicitTimeZone: string | undefined,
   isUtcFallback: boolean,
   pointValidTime: string | null,
   pointOffsetMinutes: number,
@@ -62,21 +59,10 @@ function formatSplitClocks(
   mapOffsetMinutes: number,
 ): string {
   if (!pointValidTime) return 'Point time unavailable';
-  if (!isUtcFallback) {
-    return formatPointMapTimes(
-      { validTime: pointValidTime, offsetMinutes: pointOffsetMinutes },
-      mapValidTime ? { validTime: mapValidTime, offsetMinutes: mapOffsetMinutes } : null,
-    );
-  }
-  const pointMs = Date.parse(pointValidTime);
-  const pointStamp = formatSitePlaceTime(pointMs, point, 'stamp', explicitTimeZone);
-  if (!mapValidTime) return `Point: ${pointStamp} · Map: unavailable`;
-  const mapMs = Date.parse(mapValidTime);
-  if (pointMs === mapMs && mapOffsetMinutes === 0) return pointStamp;
-  const mapStamp = mapOffsetMinutes === 0
-    ? formatSitePlaceTime(mapMs, point, 'stamp', explicitTimeZone)
-    : formatPlaceTime(mapMs, mapOffsetMinutes, 'stamp');
-  return `Point: ${pointStamp} · Map: ${mapStamp}`;
+  const stamp = (iso: string, offset: number) => formatPlaceTime(Date.parse(iso), offset, 'local') + (isUtcFallback && offset === 0 ? ' UTC' : '');
+  const point = stamp(pointValidTime, pointOffsetMinutes);
+  if (pointValidTime === mapValidTime && pointOffsetMinutes === mapOffsetMinutes) return point;
+  return `Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
 }
 
 /** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
@@ -420,8 +406,6 @@ function createPointWindgram(
     const pointOffset = resolvePointOffsetMinutes(pointFrame?.validTime);
     const resolvedMapOffset = explicitMapOffset ?? resolvePointOffsetMinutes(mapFrame?.validTime);
     time.textContent = formatSplitClocks(
-      options.point,
-      options.timeZone,
       Boolean(initialProbeSite.isUtcFallback),
       pointFrame?.validTime ?? null,
       pointOffset,
