@@ -26,8 +26,8 @@
   @media (min-width: 761px) and (pointer: coarse) {
     .airspace-snap { min-height: calc(var(--av-hit) - 6px); }
   }
-  .airspace-strip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.74rem; color: var(--av-text-soft); border-top: 1px solid var(--av-border-subtle); }
-  .airspace-strip[data-selected] { color: var(--av-text); }
+  .airspace-strip { justify-content: space-between; text-align: center; overflow-wrap: anywhere; font-size: 0.8rem; border-top: 1px solid var(--av-border-subtle); }
+  .airspace-strip button { width: var(--av-hit); height: var(--av-hit); font-size: 1.5rem; }
   @media (max-width: 760px) {
     .airspace-inspector {
       inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));

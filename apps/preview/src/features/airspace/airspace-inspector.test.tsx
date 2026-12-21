@@ -44,11 +44,11 @@ describe('airspace-inspector-model', () => {
     expect(terrainMaxM(new Float32Array([1200, NaN, 3450, 900]), 800)).toBe(3450);
   });
 
-  it('formats 1-line cockpit strip with class, equipment, limits, and lateral distance', () => {
-    expect(formatShelfStrip(SHELVES[0]!, 'metric')).toBe('[D] CTR ANNECY · SFC–4000ft · 0 km');
-    expect(formatShelfStrip(SHELVES[1]!, 'metric')).toBe('R 42 · 500ft AGL–3000ft · 3.2 km');
-    expect(formatShelfStrip(SHELVES[1]!, 'imperial')).toBe('R 42 · 500ft AGL–3000ft · 2.0 mi');
-    expect(formatShelfStrip(SHELVES[2]!, 'metric')).toBe('[G] RMZ VALLEY · SFC–2500ft · 6.0 km');
+  it('keeps the lateral distance and unit together after class, equipment and published limits', () => {
+    expect(formatShelfStrip(SHELVES[0]!, 'metric')).toBe('[D] CTR ANNECY · SFC–4000ft · 0\u00a0km');
+    expect(formatShelfStrip(SHELVES[1]!, 'metric')).toBe('R 42 · 500ft AGL–3000ft · 3.2\u00a0km');
+    expect(formatShelfStrip(SHELVES[1]!, 'imperial')).toBe('R 42 · 500ft AGL–3000ft · 2.0\u00a0mi');
+    expect(formatShelfStrip(SHELVES[2]!, 'metric')).toBe('[G] RMZ VALLEY · SFC–2500ft · 6.0\u00a0km');
   });
 
   it('produces cardinal axis labels and altitude ticks', () => {
@@ -90,6 +90,38 @@ describe('AirspaceInspector component', () => {
   const shelves = () => [...host.querySelectorAll<SVGElement>('svg[role="group"] [role="button"]')];
   const status = () => host.querySelector('[role="status"]')!.textContent;
   const azimuth = () => host.querySelector('[role="slider"]')!.getAttribute('aria-valuenow');
+
+  it('steps across visible shelves in slice order and wraps without reloading', async () => {
+    const loadSlice = mockSlice();
+    mount({ loadSlice });
+    await waitFor(() => expect(shelves()).toHaveLength(3));
+    const step = async (direction: string, index: number) => {
+      host.querySelector<HTMLButtonElement>(`[aria-label="${direction} zone"]`)!.click();
+      await flush();
+      expect(status()).toBe(formatShelfStrip(SHELVES[index]!, 'metric'));
+      expect(pressed(shelves())[index]).toBe(true);
+    };
+    await step('Next', 2);
+    await step('Previous', 1);
+    await step('Next', 2);
+    await step('Next', 0);
+    expect(loadSlice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, 1])('counts only the %i reachable zones against the full slice after lowering the scale', async visible => {
+    const high = { ...SHELVES[1]!, floorM: 3500, ceilingM: 4600, limitsText: 'FL115–FL150' };
+    const loadSlice = mockSlice([...SHELVES.slice(0, visible), high]);
+    mount({ loadSlice });
+    await waitFor(() => expect(shelves()).toHaveLength(visible + 1));
+    expect(status()).toBe(visible ? '2 zones · 20 km' : '1 zone · 20 km');
+    host.querySelector<HTMLButtonElement>('[aria-label="Previous zone"]')!.click();
+    await waitFor(() => expect(status()).toBe(formatShelfStrip(high, 'metric')));
+    buttons('Altitude scale')[0]!.click();
+    await waitFor(() => expect(status()).toBe(visible ? '1/2 zones · 20 km' : '0/1 zone · 20 km'));
+    expect(shelves()).toHaveLength(visible);
+    expect(host.querySelectorAll('.airspace-strip button')).toHaveLength(visible ? 2 : 0);
+    expect(loadSlice).toHaveBeenCalledTimes(1);
+  });
 
   it('isolates a shelf on tap, keeps focus across re-renders, switches scale without reading again, rotates, and closes on dismiss', async () => {
     const ac = new AbortController(), stack = createDismissStack(document, ac.signal);
@@ -231,7 +263,7 @@ describe('AirspaceInspector component', () => {
     expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(false);
     expect(tickLabels()[0]).toBe('1 km');
     // A surface floor and a floor under the chart floor end on the plot floor; the ground covers them.
-    for (const rect of shelves()) expect(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height'))).toBeLessThanOrEqual(184);
+    for (const rect of shelves()) expect(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height'))).toBeLessThanOrEqual(178);
     expect(host.querySelector('.airspace-terrain')!.getAttribute('fill')).not.toContain('transparent');
   });
 

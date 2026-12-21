@@ -31,7 +31,7 @@ export interface AirspaceInspectorProps {
   readonly loadGround?: typeof groundAlong;
 }
 
-const W = 420, H = 208, L = 38, R = 408, T = 12, B = 184, PW = R - L, PH = B - T;
+const W = 420, H = 208, L = 66, R = 408, T = 14, B = 178, PW = R - L, PH = B - T;
 const shelfKey = (s: SliceShelf) => `${s.id}:${Math.round(s.fromM)}`;
 /** Plot y for `m` metres MSL on a chart spanning `floorM`..`ceilingM`, clamped to the plot. */
 const yAt = (m: number, floorM: number, ceilingM: number) => B - ((Math.max(floorM, Math.min(ceilingM, m)) - floorM) / (ceilingM - floorM)) * PH;
@@ -129,6 +129,13 @@ export function AirspaceInspector({
   const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => s.terrainMissing || ((s.floorM ?? 0) < ceilingM && (s.ceilingM ?? ceilingM) > floorM)), [slice, floorM, ceilingM]);
   const selectedShelf = useMemo(() => (selectedKey ? visibleShelves.find(s => shelfKey(s) === selectedKey) ?? null : null), [selectedKey, visibleShelves]);
 
+  const stepZone = (by: number) => {
+    // The SVG stacks by hazard. Traverse the same shelves from left to right.
+    const zones = [...visibleShelves].sort((a, b) => a.fromM - b.fromM);
+    const i = selectedShelf ? zones.indexOf(selectedShelf) : by > 0 ? -1 : 0;
+    setSelectedKey(shelfKey(zones[(i + by + zones.length) % zones.length]!));
+  };
+
   const dragCompass = (e: PointerEvent) => {
     const r = (e.currentTarget as Element).getBoundingClientRect();
     const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
@@ -138,9 +145,11 @@ export function AirspaceInspector({
   const windAz = windFromDeg != null && Number.isFinite(windFromDeg) ? normalizeAzimuth(windFromDeg) : null;
   const azRad = azimuth * Math.PI / 180, axX = Math.sin(azRad) * 17, axY = -Math.cos(azRad) * 17;
   const cx = xOf(0);
+  const total = slice?.shelves.length ?? 0;
+  const count = visibleShelves.length === total ? total : `${visibleShelves.length}/${total}`;
   const stripText = selectedShelf ? formatShelfStrip(selectedShelf, units)
     : slice?.tileFailed ? 'Airspace unavailable'
-    : slice ? `${slice.shelves.length} ${slice.shelves.length === 1 ? 'zone' : 'zones'} · ${formatLateralDist(radiusM, units)}`
+    : slice ? `${count} ${total === 1 ? 'zone' : 'zones'} · ${formatLateralDist(radiusM, units)}`
     : 'Loading…';
 
   return (
@@ -167,7 +176,7 @@ export function AirspaceInspector({
           {ticks.map(t => <line key={t.m} stroke="var(--av-border-subtle)" stroke-width="0.8" x1={L} y1={yOf(t.m)} x2={R} y2={yOf(t.m)} />)}
           <line stroke="var(--av-text-muted)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65" x1={cx} y1={T} x2={cx} y2={B} />
           <g clip-path="url(#as-above-floor)">{visibleShelves.map(s => {
-            const key = shelfKey(s), sel = selectedShelf !== null && key === shelfKey(selectedShelf);
+            const key = shelfKey(s), sel = s === selectedShelf;
             const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, sel);
             const x1 = xOf(s.fromM), x2 = xOf(s.toM);
             const y1 = s.terrainMissing && s.ceilingM === null ? T : yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM));
@@ -196,18 +205,22 @@ export function AirspaceInspector({
           {!noLift && cloudBase && dryTopMslM !== undefined && Number.isFinite(dryTopMslM) && dryTopMslM > (liftMslM ?? 0) && dryTopMslM <= ceilingM ? (
             <line class="airspace-lift-line" stroke="var(--av-text-warn)" stroke-width="1.5" stroke-dasharray="4 2" x1={cx - 16} y1={yOf(dryTopMslM)} x2={cx + 16} y2={yOf(dryTopMslM)} />
           ) : null}
-          <g fill="var(--av-text-muted)" font-size="9" font-weight="600">
-            {ticks.map(t => <text key={t.m} x={L - 4} y={yOf(t.m) + 3} text-anchor="end">{t.label}</text>)}
+          <g fill="var(--av-text-muted)" font-size="16.5" font-weight="600">
+            {ticks.map((t, i) => {
+              const y = yOf(t.m);
+              if (i && i < ticks.length - 1 && (y < T + 18 || y > B - 18)) return null;
+              return <text key={t.m} x={L - 4} y={y + 5} text-anchor="end">{t.label}</text>;
+            })}
             {!noLift && liftMslM !== null && Number.isFinite(liftMslM) && liftMslM <= ceilingM ? (
               <text x={cx + 27} y={yOf(liftMslM) + 3}>{cloudBase ? 'Base' : 'TOL'}</text>
             ) : null}
-            {[-radiusM, -radiusM / 2, 0, radiusM / 2, radiusM].map(m => (
+            {[-radiusM, 0, radiusM].map(m => (
               <text key={m} x={xOf(m)} y={H - 4} text-anchor={m === -radiusM ? 'start' : m === radiusM ? 'end' : 'middle'}>
                 {m === 0 ? '0' : `${m > 0 ? '+' : '−'}${formatLateralDist(Math.abs(m), units)}`}
               </text>
             ))}
-            <text x={L + 2} y={T + 9}>{axis.left}</text>
-            <text x={R - 2} y={T + 9} text-anchor="end">{axis.right}</text>
+            <text x={L + 2} y={T + 16}>{axis.left}</text>
+            <text x={R - 2} y={T + 16} text-anchor="end">{axis.right}</text>
           </g>
         </svg>
 
@@ -242,7 +255,11 @@ export function AirspaceInspector({
         </div>
       </div>
 
-      <div class="airspace-strip" role="status" data-selected={selectedShelf ? '' : undefined}>{stripText}</div>
+      <div class="as-row airspace-strip">
+        {visibleShelves.length > 0 && <button type="button" class="point-close" aria-label="Previous zone" onClick={() => stepZone(-1)}>‹</button>}
+        <span role="status">{stripText}</span>
+        {visibleShelves.length > 0 && <button type="button" class="point-close" aria-label="Next zone" onClick={() => stepZone(1)}>›</button>}
+      </div>
     </section>
   );
 }
