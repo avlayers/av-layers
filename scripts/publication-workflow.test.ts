@@ -638,23 +638,30 @@ it('aborts before publication when the deadline expires during API health check'
 });
 it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
   const log = quiet('log');
-  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
+  fake.cleanup.mockRejectedValueOnce(Object.assign(new Error('list timed out'), { name: 'TimeoutError' }));
   await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
   expect(log).toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance (staging, gfs, cleanup)'));
   log.mockClear();
   expect(fake.verifyServing).toHaveBeenCalledOnce();
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"status": "verified"'));
   fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build'));
-  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
+  fake.cleanup.mockRejectedValueOnce(Object.assign(new Error('list timed out'), { name: 'TimeoutError' }));
   await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
   expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance'));
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
 });
 
+it('withholds cleanup-only guidance when the current manifest needs recovery', async () => {
+  const log = quiet('log');
+  fake.cleanup.mockRejectedValueOnce(new Error('Latest manifest missing'));
+  await expect(finalizeAndPublish()).rejects.toThrow('Latest manifest missing');
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance'));
+});
+
 it('withholds cleanup-only guidance when verification timed out', async () => {
   const log = quiet('log');
   fake.verifyServing.mockRejectedValueOnce(new ServingSlow('timeout'));
-  fake.cleanup.mockRejectedValueOnce(new Error('timeout'));
+  fake.cleanup.mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
   await expect(finalizeAndPublish()).rejects.toThrow('maintenance failed');
   expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Retry Forecast maintenance'));
 });

@@ -204,13 +204,16 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
         const maintenanceStarted = clock.now();
         try {
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'running', publication: 'committed', summary: null, authority }, null, 2));
-          const deletedObjects = await cleanup(storage, manifest.model, authority, clock.now(), report => { summary = report; }, signal);
+          const deletedObjects = await cleanup(storage, manifest.model, authority, clock.now(), report => { summary = report; }, signal)
+            .catch((error: unknown) => {
+              if (servingVerified && !signal.aborted && isTransientStorageError(error)) {
+                console.log(`::error title=Forecast cleanup failed::Published ${manifest.buildId} and verified serving. Retry Forecast maintenance (${authority.environment}, ${manifest.model}, cleanup).`);
+              }
+              throw error;
+            });
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'complete', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, deletedObjects, summary: summary ?? null, authority }, null, 2));
         } catch (error) {
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'failed', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, error: String(error), summary: summary ?? null, authority }, null, 2)).catch(() => {});
-          if (servingVerified && !signal.aborted) {
-            console.log(`::error title=Forecast cleanup failed::Published ${manifest.buildId} and verified serving. Retry Forecast maintenance (${authority.environment}, ${manifest.model}, cleanup).`);
-          }
           maintenanceError = error;
         }
       }
