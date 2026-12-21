@@ -110,6 +110,6 @@ export function meteoblueLink(view: ElsewhereView): ElsewhereLink {
 }
 
 /** Google Maps with a pin on the point (its documented search action; terrain is the pilot's own layer choice there). */
-export const googleMapsLink = (view: ElsewhereView): ElsewhereLink => ({
+export const googleMapsLink = (view: Pick<ElsewhereView, 'lat' | 'lon'>): ElsewhereLink => ({
   url: `https://www.google.com/maps/search/?api=1&query=${view.lat.toFixed(5)}%2C${view.lon.toFixed(5)}`
 });
