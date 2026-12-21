@@ -410,6 +410,18 @@ describe('PointCard + PointWindRibbon', () => {
     expect(commands.selectFrameId).toHaveBeenCalledExactlyOnceWith('f017', 'replace');
   });
 
+  it('scrubs in a scrolled ribbon without selecting a hidden hour beyond its edge', () => {
+    const { slider, commands } = mountScrubber();
+    Object.defineProperties(slider, { scrollWidth: { value: 300 }, clientWidth: { value: 150 } });
+    slider.getBoundingClientRect = () => new DOMRect(75, 0, 150, 80);
+    slider.querySelector('.pw-grid .pw-cols')!.getBoundingClientRect = () => new DOMRect(-25, 0, 300, 80);
+    pointer(slider, 'pointerdown', { clientX: 100 });
+    pointer(slider, 'pointermove', { clientX: 280 });
+    pointer(slider, 'pointermove', { clientX: 15 });
+    pointer(slider, 'pointerup', { clientX: 15, buttons: 0 });
+    expect(commands.selectFrameId.mock.calls).toEqual([['f018', 'none'], ['f016', 'none'], ['f016', 'replace']]);
+  });
+
   it('accepts a new drag after a failed capture and settles once when the track loses it', () => {
     const { slider, commands } = mountScrubber();
     vi.spyOn(slider, 'setPointerCapture').mockImplementationOnce(() => { throw new DOMException('Inactive pointer'); });

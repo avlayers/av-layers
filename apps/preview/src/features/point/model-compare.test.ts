@@ -573,6 +573,7 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
   expect(gfsCell.hasAttribute('data-best')).toBe(true);
   const badge = gfsCell.querySelector<HTMLElement>('.model-compare-hazard[data-hazard]');
   expect(badge).not.toBeNull();
+  expect(badge!.parentElement).toBe(gfsCell);
   expect(badge!.getAttribute('aria-label')).toBe('Storm nearby · 15:00');
   expect(badge!.textContent).toContain('15:00');
   expect(gfsCell.textContent).toContain('14:00');

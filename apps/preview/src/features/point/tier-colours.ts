@@ -8,7 +8,7 @@ import { climbBandForNet, KNOTS_PER_MPS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpe
 export interface Swatch { readonly bg: string; readonly ink: string }
 
 /** Red hazard fill swatch shared by `WindRose` and `PointWindRibbon`. */
-export const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
+export const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard-fill)', ink: '#ffffff' };
 
 const ink = (hex: string): string => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);

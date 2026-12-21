@@ -87,6 +87,7 @@ interface PointWindRibbonSeriesModel {
   readonly defaultGustWindow: string | null;
   readonly skyTitle: string;
   readonly cells: readonly PointWindCell[];
+  readonly columns: number;
   readonly centers: readonly number[];
   readonly scaleTop: number;
   readonly baselineY: number;
@@ -402,12 +403,15 @@ export function buildPointWindRibbonSeries(
   });
 
   const wave = ribbonWave(cells, surfaceMode, plotWidth, plotHeight);
+  // One minimum-width column per shortest interval, including days with mixed cadence.
+  const weights = cells.map(cell => cell.weight);
+  const columns = weights.reduce((sum, w) => sum + w, 0) / Math.min(...weights);
 
   return {
     surfaceMode, thinHours, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
-    cells, ...wave, groundM, plotWidth, plotHeight
+    cells, columns, ...wave, groundM, plotWidth, plotHeight
   };
 }
 

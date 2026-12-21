@@ -435,7 +435,7 @@ describe('day-wind ribbon model', () => {
     expect(ribbon.groundM).toBe(1500);
     expect(ribbon.cells.map(c => c.skyStatus)).toEqual(['below-terrain', 'below-terrain', 'below-terrain']);
     expect(ribbon.cells.every(c => c.sfcHazard)).toBe(true);
-    expect(buildAmbientHorizonSeries(input)!.sfcStops.map(s => s.color)).toEqual(Array(3).fill(HAZARD_SWATCH.bg));
+    expect(buildAmbientHorizonSeries(input)!.sfcStops.map(s => s.color)).toEqual(Array(3).fill('var(--av-hazard)'));
   });
 
   it('handles protruding peaks, deep valleys (MSL and TOL), below-terrain MSL rungs, and mixed gust windows', () => {

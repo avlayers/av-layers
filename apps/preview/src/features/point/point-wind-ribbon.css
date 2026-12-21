@@ -1,7 +1,7 @@
 @layer features {
-  .pw-ribbon, .pw-rail { position: relative; display: flex; }
+  .pw-ribbon, .pw-rail { display: flex; }
   .pw-ribbon {
-    align-items: stretch; gap: 6px; margin-top: 4px; padding: 6px 4px 4px;
+    gap: 6px; margin-top: 4px; padding: 6px 4px 4px;
     border-top: 1px solid var(--av-border-subtle); font-variant-numeric: tabular-nums; user-select: none;
   }
   @media (min-width: 761px) {
@@ -12,12 +12,12 @@
     }
   }
   .pw-rail {
-    z-index: var(--av-z-card); flex: none; flex-direction: column; justify-content: space-between;
+    z-index: var(--av-z-card); flex: none; flex-direction: column;
     gap: 2px; width: calc(10px + 1.85rem); padding: 2px; border-radius: 9px;
     border: 1px solid var(--av-border-subtle); background: var(--av-surface-subtle);
   }
   .pw-rung {
-    display: grid; place-items: center; flex: 1; width: 100%; min-height: 21px; padding: 0 2px; border: 0;
+    flex: 1; min-height: 21px; padding: 0 2px; border: 0;
     border-radius: 6px; background: none; color: var(--av-text-control); font-size: .625rem; font-weight: 750; line-height: 1.1; cursor: pointer;
   }
   @media (pointer: coarse) { .pw-rung { min-height: 25px; } }
@@ -27,9 +27,13 @@
   .pw-rung[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); opacity: 1; }
   .pw-rung:not(:first-child)::before { top: -1px; }
   .pw-rung:not(:last-child)::before { bottom: -1px; }
-  .pw-body, .pw-track { position: relative; display: flex; flex-direction: column; min-width: 0; }
-  .pw-body { flex: 1; justify-content: space-between; }
-  .pw-track { touch-action: none; cursor: pointer; outline-offset: var(--av-focus-inset); }
+  .pw-body { position: relative; display: flex; flex-direction: column; min-width: 0; flex: 1; justify-content: space-between; }
+  /* Keep whole three-digit slots in view, with the wave and all rows on the same scale. */
+  .pw-track {
+    --step: calc(3ch + 3px); --day: calc(var(--columns) * var(--step));
+    width: round(down, 100% - 16px, var(--step)); margin-left: 16px; font-size: .55rem;
+    overflow: hidden; touch-action: none; cursor: pointer; outline-offset: var(--av-focus-inset);
+  }
   .pw-close { display: none; }
   @media (min-width: 761px) {
     .pw-close {
@@ -38,16 +42,13 @@
     }
   }
   .pw-meta {
-    display: block; overflow: hidden; padding: 0 12px 1px 16.5px; color: var(--av-text-muted);
+    overflow: hidden; padding: 0 0 1px 16px; color: var(--av-text-muted);
     font-size: var(--av-type-1); font-weight: 650; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap;
   }
-  .pw-sky, .pw-grid { display: flex; align-items: flex-end; gap: 1.5px; }
-  .pw-sky { padding-bottom: 3px; margin-bottom: 2px; border-bottom: 1px solid var(--av-border-subtle); }
-  .pw-grid { margin-top: -1px; }
-  .pw-lead { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; width: 15px; padding-bottom: 2px; color: var(--av-text-muted); }
-  .pw-lead > span { display: grid; }
-  .pw-sky-lead { justify-content: flex-end; color: var(--av-text-control); }
-  .pw-wave-wrap { position: relative; margin-left: 16.5px; padding-top: 21px; }
+  .pw-sky, .pw-grid { display: flex; align-items: flex-end; }
+  .pw-sky { padding-bottom: 5px; }
+  .pw-lead { position: absolute; margin-left: -16px; display: grid; gap: .35rem; padding-bottom: 2px; color: var(--av-text-muted); }
+  .pw-wave-wrap { min-width: var(--day); position: relative; padding-top: 21px; }
   .pw-weather { position: absolute; inset: 0; }
   .pw-weather svg { width: 100%; max-width: 19px; }
   .pw-wave { position: relative; display: block; width: 100%; height: 30px; overflow: visible; }
@@ -55,7 +56,7 @@
   .pw-ref-line { stroke: var(--av-text-muted); stroke-opacity: .6; }
   .pw-playhead { stroke: var(--av-playhead); }
   .pw-playhead-dot { fill: var(--av-playhead); stroke: var(--av-surface); }
-  .pw-cols { display: flex; flex: 1; gap: 1.5px; min-width: 0; }
+  .pw-cols { display: flex; flex: 1; min-width: var(--day); }
   .pw-col { display: flex; flex: var(--w, 1) 1 0; flex-direction: column; align-items: center; min-width: 0; padding: 1px .5px; border-radius: 4px; }
   .pw-col[data-night] { background: color-mix(in srgb, var(--av-scrim) 12%, transparent); }
   .pw-col[data-selected] { box-shadow: 0 0 0 1.75px var(--av-playhead); }
@@ -68,26 +69,24 @@
   .pw-val {
     width: 100%; border-radius: 2.5px;
     background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--swatch-ink, var(--av-text-muted));
-    box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-size: .65rem; font-weight: 800; line-height: 1.45; text-align: center; overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-size: .65rem; font-weight: 800; line-height: 1.45; text-align: center;
   }
   .pw-val + .pw-val { margin-top: 1px; font-weight: 700; }
-  .pw-val[data-wide] { font-size: .55rem; letter-spacing: -.03em; }
-  .pw-val[data-hazard] { background: var(--av-hazard-fill); box-shadow: inset 0 -2.5px 0 var(--av-ink), inset 0 0 0 1.5px var(--av-halo); }
+  .pw-val[data-wide] { font-size: inherit; letter-spacing: -.03em; }
+  .pw-val[data-hazard] { box-shadow: inset 0 -2.5px 0 var(--av-ink), inset 0 0 0 1.5px var(--av-halo); }
   .pw-val[data-hatched] {
     background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--av-text-muted) 28%, transparent) 3px 5px) var(--av-surface-subtle);
     color: var(--av-text-muted);
   }
   @media (max-width: 400px) {
     .pw-rail { width: calc(6px + 1.8rem); }
-    .pw-cols { gap: 1px; }
-    .pw-col { padding-inline: 0; }
-    .pw-val { font-size: .59rem; line-height: 1.42; }
-    .pw-val[data-wide] { font-size: .5rem; }
+    .pw-val { font-size: .59rem; }
+    .pw-track { font-size: .5rem; }
   }
   @media (max-height: 560px) and (orientation: landscape) {
     .pw-ribbon { margin-top: 2px; padding: 3px 4px 2px; }
     .pw-meta { padding-bottom: 0; line-height: 1.05; }
-    .pw-sky { padding-bottom: 0; margin-bottom: 1px; }
+    .pw-sky { padding-bottom: 1px; }
     .pw-col { padding-block: 0; }
     .pw-wave-wrap { padding-top: 15px; }
     .pw-weather svg { height: 13px; }

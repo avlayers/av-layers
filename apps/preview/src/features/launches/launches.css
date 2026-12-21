@@ -1012,10 +1012,6 @@
     padding: 8px 10px;
   }
 
-  .launch-models-host .model-compare-day[data-best] {
-    border-radius: 6px;
-  }
-
   @media (max-width: 760px) {
     .launch-sticky-inner {
       padding: 6px var(--av-space-3);

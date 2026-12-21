@@ -1708,6 +1708,30 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
   const now = () => BASE_TIME_MS;
   const openHorizon = (route: LaunchRoute) => mountPage({ route, catalog, now });
 
+  it('reveals the selected date locally and preserves a deliberate scroll within that day', async () => {
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    mocks.latest.mockResolvedValue(build);
+    openHorizon(makeRoute({ validTime: build.manifest.frames[8]!.validTime }));
+    await flushEffects();
+    const strip = host.querySelector<HTMLElement>('.launch-dock-days')!;
+    Object.defineProperties(strip, { scrollWidth: { value: 480 }, clientWidth: { value: 300 } });
+    strip.getBoundingClientRect = () => new win.DOMRect(10, 0, 300, 40);
+    strip.querySelectorAll('button').forEach((button, i) => {
+      button.getBoundingClientRect = () => new win.DOMRect(10 + i * 60 - strip.scrollLeft, 0, 60, 40);
+    });
+    const frame = mocks.deckMount.mock.lastCall![3].onFrame;
+    frame('f150');
+    await flushEffects();
+    expect(strip.scrollLeft).toBe(120);
+    strip.scrollLeft = 45;
+    frame('f153');
+    await flushEffects();
+    expect(strip.scrollLeft).toBe(45);
+    frame('f009');
+    await flushEffects();
+    expect(strip.scrollLeft).toBe(0);
+  });
+
   it('shows three consecutive local hours in imperial and stops at midnight', async () => {
     const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
     mocks.latest.mockResolvedValue(build);
