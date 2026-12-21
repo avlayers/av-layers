@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointCardValues, sampleFrameWindAtMsl, zoneDateKey, type PointCardValues, type PointFrame, type PointSeries, type PointTerrain } from '@av/client';
+import { pointCardValues, sampleFrameWindAtMsl, zoneDateKey, type PointFrame, type PointSeries, type PointTerrain } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import {
@@ -17,19 +17,13 @@ function buildPointWindRibbonModel(
   input: Omit<Parameters<typeof buildPointWindRibbonSeries>[0], 'dayKey'> & {
     readonly selectedMs: number;
     readonly selectedFrameId?: string | null;
-    readonly activeCard?: PointCardValues | null;
   }
 ) {
   const dayKey = zoneDateKey(input.selectedMs, input.timeZone);
   const seriesModel = buildPointWindRibbonSeries({ ...input, dayKey });
   return resolvePointWindRibbonView(seriesModel, {
     selectedFrameId: input.selectedFrameId,
-    selectedMs: input.selectedMs,
-    activeCard: input.activeCard,
-    site: input.site,
-    units: input.units,
-    windHeight: input.windHeight,
-    reference: input.reference
+    selectedMs: input.selectedMs
   });
 }
 
@@ -232,14 +226,14 @@ describe('day-wind ribbon model', () => {
     expect(skyModel.cells[4]!.skyHazard).toBe(true);
   });
 
-  it('scopes Sky Strip hazard strictly to 750 m lee-rotor flow on sectored launches and syncs activeCard.aloft', () => {
+  it('scopes Sky Strip hazard strictly to 750 m lee-rotor flow on sectored launches and keeps hourly values invariant across playhead selection', () => {
     const build = hourlyBuild();
     const frames = build.manifest.frames.map(f =>
       makeFrame(f.id, f.validTime, {
         u10: 0, v10: -3, gustMps: 4, modelTerrainM: 500,
         levels: [
           { heightM: 750, uWindMps: 0, vWindMps: -4 },
-          { heightM: 1250, uWindMps: 0, vWindMps: 11 }, // 750 m AGL from S (lee on N launch; normal speed tier on unsectored point)
+          { heightM: 1250, uWindMps: 0, vWindMps: 10.24 }, // 36.86 km/h -> 37 km/h from S across all hours
           { heightM: 2500, uWindMps: 0, vWindMps: 12 }
         ]
       })
@@ -258,52 +252,35 @@ describe('day-wind ribbon model', () => {
     })!;
     expect(sectoredCrest.cells[0]!.skyHazard).toBe(true);
     expect(sectoredCrest.cells[0]!.sfcHazard).toBe(true);
+    expect(sectoredCrest.cells[0]!.windAlert).toContain('lee');
 
     // Unsectored terrain point at 750 m AGL shows WMO speed tier without false red launch-sector alarm
-    const unsectoredCrest = buildPointWindRibbonModel({
+    const at13 = buildPointWindRibbonModel({
       series, build,
       selectedMs: Date.parse(build.manifest.frames[0]!.validTime),
+      selectedFrameId: build.manifest.frames[0]!.id,
       timeZone: 'America/Denver',
       windHeight: 750,
       reference: 'agl',
       units: 'metric'
     })!;
-    expect(unsectoredCrest.cells[0]!.skyHazard).toBe(false);
-
-    // When activeCard carries 4-donor bilinear 750 m aloft on-sector (fromDeg = 0), active cell Sky Strip and sfcHazard sync together
-    const synced = buildPointWindRibbonModel({
+    const at14 = buildPointWindRibbonModel({
       series, build,
-      selectedMs: Date.parse(build.manifest.frames[0]!.validTime),
-      selectedFrameId: build.manifest.frames[0]!.id,
-      activeCard: {
-        windMps: 3, windFromDeg: 0, gustMps: 4, launchGustKmh: 14.4, gustWindowH: 1,
-        aloft: { mps: 5, fromDeg: 0 },
-        liftMslM: 1500, liftAglM: 1000, cloudBase: false, noLift: false, climbMps: 2, modelGroundM: 500, stars: null
-      },
+      selectedMs: Date.parse(build.manifest.frames[1]!.validTime),
+      selectedFrameId: build.manifest.frames[1]!.id,
       timeZone: 'America/Denver',
       windHeight: 750,
       reference: 'agl',
-      units: 'metric',
-      site: { altitude: 500, wind: 2 }
+      units: 'metric'
     })!;
-    expect(synced.cells[0]!.skyHazard).toBe(false);
-    expect(synced.cells[0]!.sfcHazard).toBe(false);
-    expect(synced.cells[0]!.skyText).toBe('18');
-    // Wave spline starting Y matches playhead dot Y when activeCard.aloft overrides skyMps
-    const waveStartY = Number(/^M [\d.]+ ([\d.]+)/.exec(synced.hiSegments[0]!.linePath)?.[1]);
-    expect(waveStartY).toBeCloseTo(synced.playhead!.y!, 1);
-  });
-
-  it('updates the spoken lee warning even if strong surface wind keeps the hazard colour', () => {
-    const build = hourlyBuild(), first = build.manifest.frames[0]!;
-    const frame = makeFrame(first.id, first.validTime, { v10: -16, levels: [{ heightM: 1250, uWindMps: 0, vWindMps: 11 }] });
-    const options = {
-      series: { layers: [], frames: [frame], siteTerrain: terrainOf(500) }, build, selectedMs: Date.parse(first.validTime),
-      timeZone: 'America/Denver', windHeight: 'surface', reference: 'agl', units: 'metric', site: { wind: 2 }
-    } as const;
-    const activeCard = { ...pointCardValues(frame, build), aloft: { mps: 5, fromDeg: 0 } };
-    expect(buildPointWindRibbonModel(options)!.cells[0]?.windAlert).toContain('lee');
-    expect(buildPointWindRibbonModel({ ...options, activeCard })!.cells[0]).toMatchObject({ sfcHazard: true, windAlert: '' });
+    expect(at13.cells[0]!.skyHazard).toBe(false);
+    expect(at13.cells.map(c => c.skyText)).toEqual(Array(frames.length).fill('37'));
+    expect(at14.cells.map(c => c.skyText)).toEqual(at13.cells.map(c => c.skyText));
+    expect(at14.hiSegments).toEqual(at13.hiSegments);
+    expect(at14.hiStops).toEqual(at13.hiStops);
+    const waveStartY = Number(/^M [\d.]+ ([\d.]+)/.exec(at13.hiSegments[0]!.linePath)?.[1]);
+    expect(waveStartY).toBeCloseTo(at13.playhead!.y!, 1);
+    expect(at14.playhead!.y!).toBeCloseTo(at13.playhead!.y!, 5);
   });
 
   it('hatches no-usable-lift and missing-sample TOL hours while resolving cloud-capped ridge TOL from usable-lift-msl', () => {
@@ -367,9 +344,6 @@ describe('day-wind ribbon model', () => {
     const agl = buildPointWindRibbonModel(input)!;
     for (const cell of msl.cells) expect(cell).toMatchObject({ skyMps, skyFromDeg, sfcHazard: lee });
     for (const cell of agl.cells) expect(cell).toMatchObject({ skyMps, skyFromDeg, skyHazard: lee, sfcHazard: lee });
-    const live = buildPointWindRibbonModel({ ...input, activeCard: { ...card, aloft: { mps: 4, fromDeg: 0 } } })!;
-    expect(live.cells.map(c => c.skyMps)).toEqual([skyMps, 4, skyMps]);
-    expect(live.cells.map(c => c.sfcHazard)).toEqual([lee, false, lee]);
   });
 
   it('leaves AGL unavailable below the model wind column', () => {
@@ -460,11 +434,11 @@ describe('day-wind ribbon model', () => {
 
     const crestSample = sampleFrameWindAtMsl(peakFrames[5]!, 900 + 750, 500)!;
     const peakCard = pointCardValues(peakFrames[5]!, build, { aloft: { mps: crestSample.mps, fromDeg: crestSample.fromDeg ?? 0 } });
+    expect(peakCard.aloft).toMatchObject({ mps: 11, fromDeg: 180 });
     const peakCrest = buildPointWindRibbonModel({
       series: peakSeries, build,
       selectedMs: Date.parse(build.manifest.frames[5]!.validTime),
       selectedFrameId: build.manifest.frames[5]!.id,
-      activeCard: peakCard,
       timeZone: 'America/Denver', windHeight: 750, reference: 'agl', units: 'metric',
       site: { altitude: 900, wind: 2 }
     })!;

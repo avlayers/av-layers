@@ -152,6 +152,36 @@ const pointer = (target: Element, type: string, init: PointerEventInit) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true, buttons: 1, ...init }));
 
 describe('PointCard + PointWindRibbon', () => {
+  it('keeps 750 m AGL hourly speeds steady when scrubbing across hours even if point.card.aloft differs', () => {
+    const w = makeHourlyWorld();
+    const series = w.store.view.point.value.series!;
+    const ridgeFrames = series.frames.map(frame => ({
+      ...frame,
+      profile: {
+        ...frame.profile!,
+        modelTerrainM: 655,
+        levels: [
+          { pressureHpa: 925, heightM: 900, temperatureC: 16, dewPointC: 6, uWindMps: 0, vWindMps: -8, omegaPaS: null },
+          { pressureHpa: 850, heightM: 1525, temperatureC: 11, dewPointC: 3, uWindMps: 0, vWindMps: -(36.85 / 3.6), omegaPaS: null },
+          { pressureHpa: 780, heightM: 2100, temperatureC: 5, dewPointC: -2, uWindMps: 0, vWindMps: -13, omegaPaS: null }
+        ]
+      }
+    }));
+    w.store.writer.intent({ units: 'metric', reference: 'agl', windHeight: 750 });
+    w.store.writer.point({
+      expanded: true,
+      elevationM: 775,
+      series: { ...series, frames: ridgeFrames },
+      card: { ...w.store.view.point.value.card!, aloft: { mps: 35.2 / 3.6, fromDeg: 0 } }
+    });
+    const skyTexts = () => [...host.querySelectorAll('.pw-sky .pw-val')].map(el => el.textContent);
+    for (const f of w.frames) {
+      w.commands.selectFrameId(f.id, 'none');
+      render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} quick />, host);
+      expect(skyTexts()).toEqual(Array(w.frames.length).fill('37'));
+    }
+  });
+
   it('keeps the wind preview and ribbon lee warning together as terrain changes under a saved launch', () => {
     const w = makeHourlyWorld(true);
     w.store.writer.point({ site: { lat: 40, lon: -105, altitude: 400, wind: 2 } });
