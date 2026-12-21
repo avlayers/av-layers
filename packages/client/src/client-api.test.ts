@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, sampleResponseV5Schema, LIFT_METHOD, profileResponseSchema,
   estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, type latestV5Schema, type ManifestV5, type ProfileResponse } from '@av/contracts';
@@ -351,8 +352,8 @@ describe('shared JSON preparation budget', () => {
     const requests = controllers.map(controller => client.latest('gfs', { signal: controller.signal }));
     const outcomes = Promise.allSettled(requests);
     try {
-      await vi.waitFor(() => expect(scheduler.stats().active + scheduler.stats().queued).toBe(24));
-      await vi.waitFor(() => expect(headers.length).toBeGreaterThan(0));
+      await waitFor(() => expect(scheduler.stats().active + scheduler.stats().queued).toBe(24));
+      await waitFor(() => expect(headers.length).toBeGreaterThan(0));
       headers[0](new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } })));
       streams[0].enqueue(new TextEncoder().encode(JSON.stringify(latestPayload()))); streams[0].close();
       expect((await requests[0]).manifest.buildId).toBe(FIXTURE_BUILD_ID);
@@ -416,11 +417,11 @@ describe('shared JSON preparation budget', () => {
     const pending = client.latest('gfs', { signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     try {
-      await vi.waitFor(() => expect(budget.snapshot()).toEqual({ response: 1024 * 1024, 'json-buffer': 1024 }));
+      await waitFor(() => expect(budget.snapshot()).toEqual({ response: 1024 * 1024, 'json-buffer': 1024 }));
       controller.abort(); await rejected;
       expect(budget.snapshot()).toEqual({ response: 1024 * 1024, 'json-buffer': 1024 });
       release();
-      await vi.waitFor(() => expect(budget.used).toBe(0));
+      await waitFor(() => expect(budget.used).toBe(0));
       expect(response.body?.locked).toBe(false);
     } finally { release(); }
   });
@@ -434,18 +435,18 @@ describe('shared JSON preparation budget', () => {
     const requests = controllers.slice(0, 2).map(controller => client.latest('gfs', { signal: controller.signal }));
     requests.forEach(request => void request.catch(() => {}));
     try {
-      await vi.waitFor(() => expect(budget.snapshot()).toEqual({ response: 2048, 'json-buffer': 2048 }));
+      await waitFor(() => expect(budget.snapshot()).toEqual({ response: 2048, 'json-buffer': 2048 }));
       requests.push(client.latest('gfs', { signal: controllers[2].signal }));
       void requests[2].catch(() => {});
       expect(fetchImpl).toHaveBeenCalledTimes(2);
       expect(scheduler.stats()).toEqual({ active: 2, queued: 1 });
       controllers[0].abort();
-      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
-      await vi.waitFor(() => expect(budget.snapshot()).toEqual({ response: 2048, 'json-buffer': 2048 }));
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(budget.snapshot()).toEqual({ response: 2048, 'json-buffer': 2048 }));
     } finally {
       controllers.forEach(controller => controller.abort());
       await Promise.allSettled(requests); scheduler.dispose();
-      await vi.waitFor(() => expect(budget.used).toBe(0));
+      await waitFor(() => expect(budget.used).toBe(0));
     }
   });
 });

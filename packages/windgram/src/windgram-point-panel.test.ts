@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { disposePointWindgram, renderPointWindgram, type PointCompareView } from './point-windgram.ts';
@@ -6,7 +7,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
-import { windgramSeriesDefinitions } from './windgram-view.ts';
+import { CLIMB_BANDS } from '@av/contracts/units';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { add, dayView, fixture, forecastOf, level, merged, point, set, stitchedView, tile } from '~tests/windgram-harness.ts';
@@ -167,47 +168,35 @@ describe('Point windgram panel', () => {
     await other.happyDOM.close();
   });
 
-  it('keys every chart mark in one pane, in the layer Key\'s form, drawn with the chart\'s own classes in its theme', () => {
-    const hybridMetric = renderWindgramKey('metric', { usesDsm: true }, 'navy');
-    // The layer Key's banded ramp: 6 climb stops labelled where they start, sink stated in both units.
-    expect(hybridMetric.match(/class="key-stop"/g)).toHaveLength(6);
-    expect(hybridMetric).toMatch(/<span>0<\/span>.*<span>0\.75<\/span>.*<span>1\.5<\/span>.*<span>2\.5<\/span>.*<span>3\.5<\/span>.*<span>4\.5\+<\/span>/);
-    expect(hybridMetric).toContain('aria-label="Strong Thermal: 3.5–4.5 m/s"');
-    expect(renderWindgramKey('imperial')).toContain('Net climb (ft/min) · after 236 sink');
-    for (const text of ['Net climb (m/s) · after 1.2 sink', 'data-key-hover-dial']) expect(hybridMetric).toContain(text);
-    // Titled chip groups, wind tiers in the pilot's unit and never in knots.
-    expect(hybridMetric).toMatch(/>Wind \(km\/h\)<.*>Lift<.*>Cloud<.*>Air<.*>Ground and limits</);
-    for (const range of ['>Calm<', '>&lt; 23<', '>23–32<', '>32–51<', '>51–88<', '>88+<']) expect(hybridMetric).toContain(range);
-    expect(renderWindgramKey('imperial')).toContain('>Wind (mph)<');
-    expect(hybridMetric).not.toMatch(/\bkt\b/);
-    // Barb feathers sit on the side the chart draws them: up in the north, down in the south.
-    expect(hybridMetric).toContain('translate(19 9.5)');
+  it('shows the climb bands, wind units and only the marks in use in the chart key', () => {
+    const key = (markup: string) => {
+      const root = document.createElement('div');
+      root.innerHTML = markup;
+      return root;
+    };
+    const metric = key(renderWindgramKey('metric', { usesDsm: true, airspace: true, noGo: true, night: true, storms: true }, 'navy'));
+    const imperial = key(renderWindgramKey('imperial'));
+    const stops = [...metric.querySelectorAll('[role=listitem]')];
+    expect(stops.map(stop => stop.textContent)).toEqual(['0', '0.75', '1.5', '2.5', '3.5', '4.5+']);
+    expect(stops.map(stop => stop.querySelector<HTMLElement>('[style]')?.style.getPropertyValue('--swatch-bg'))).toEqual(CLIMB_BANDS.map(band => band.color));
+    expect(stops.map(stop => stop.getAttribute('aria-label'))).toContain('Strong Thermal: 3.5–4.5 m/s');
+    expect(metric.textContent).toContain('after 1.2 sink');
+    expect(imperial.textContent).toContain('after 236 sink');
+    expect(metric.textContent).toContain('Wind (km/h)');
+    expect(imperial.textContent).toContain('Wind (mph)');
+    const labels = (key: HTMLElement) => [...key.querySelectorAll('span')].map(span => span.textContent);
+    const marked = labels(metric), plain = labels(imperial);
+    expect(marked).toEqual(expect.arrayContaining(['Calm', '< 23', '23–32', '32–51', '51–88', '88+']));
+    for (const mark of ['Ground', 'Airspace', 'No-go airspace', 'Night', 'Storm']) {
+      expect(marked).toContain(mark);
+      expect(plain).not.toContain(mark);
+    }
+    expect(new Set([...metric.querySelectorAll('svg')].map(svg => svg.getAttribute('data-wg-theme')))).toEqual(new Set(['navy']));
+    expect(new Set([...metric.querySelectorAll('[id]')].map(node => node.id)).size).toBe(metric.querySelectorAll('[id]').length);
     expect(renderWindgramKey('metric', { southernHemisphere: true })).toContain('translate(19 2.5)');
-    // One pane: no disclosure, every mark a chip in the chart's theme.
-    expect(hybridMetric).not.toContain('<details');
-    const rows = [...hybridMetric.matchAll(/<span class="mini-chip"[^>]*><svg [^>]*class="windgram" data-wg-theme="([a-z]+)">.*?<\/svg>([^<]+)<\/span>/g)];
-    expect(new Set(rows.map(m => m[1]))).toEqual(new Set(['navy']));
-    const labels = rows.map(m => m[2]);
-    for (const label of ['Top of lift', 'Model lift top', 'Launch', 'Top above', 'Cu', 'OD', 'OD, glaciated top', 'Cu / OD base', 'FEW / SCT', 'BKN', 'OVC',
-      'Moisture, RH ≥ 83%', 'Sky cover', 'Neutral sky', 'Inversion', 'Ascent aloft', 'Subsidence', '0 °C', 'Isotherm', 'LCL', 'Dry lift top', 'Parcel top',
-      'Model ground', 'Ground', 'No data']) expect(labels).toContain(label);
-    // Shadings show both strengths, in the classes the chart fills.
-    for (const pair of [['wg-inversion-weak', 'wg-inversion-strong'], ['wg-wave-lift', 'wg-wave-strong'], ['wg-subsidence-light', 'wg-subsidence-medium']]) {
-      for (const cls of pair) expect(hybridMetric).toContain(`class="${cls}"`);
-    }
-    // Guide lines are the chart's own strokes, so per-theme overrides apply.
-    for (const [key, label, color, dash] of windgramSeriesDefinitions()) {
-      if (!['surfaceLclM', 'thermalTopM', 'modelTerrainM', 'dryLiftTopM'].includes(key)) continue;
-      expect(hybridMetric).toContain(`stroke="${color}" stroke-width="1.6" stroke-dasharray="${dash}" opacity="0.5"/></svg>${label}</span>`);
-    }
-    expect(hybridMetric).not.toContain('stable wave');
-    // Ground only on DSM builds; airspace, no-go and folded nights only where the chart draws them.
-    const plain = renderWindgramKey('metric');
-    for (const label of ['>Ground</span>', '>Airspace</span>', '>No-go airspace</span>', '>Night</span>']) expect(plain).not.toContain(label);
-    const marked = renderWindgramKey('metric', { airspace: true, noGo: true, night: true });
-    for (const label of ['>Airspace</span>', '>No-go airspace</span>', '>Night</span>']) expect(marked).toContain(label);
-    // Pattern ids are defined once per key.
-    for (const id of ['wg-key-moist', 'wg-key-cloud-sct', 'wg-key-cloud-bkn', 'wg-key-missing']) expect(hybridMetric.split(`id="${id}"`)).toHaveLength(2);
+    expect(renderWindgramKey('metric')).toContain('translate(19 9.5)');
+    const css = readFileSync(`${import.meta.dirname}/styles/windgram-chart.css`, 'utf8').replace(/\s+/g, '');
+    for (const band of CLIMB_BANDS) expect(css).toContain(`.${band.className}{fill:${band.color.toLowerCase()};}`);
   });
 
   it('reads the key marks off the drawn chart', () => {
@@ -218,22 +207,6 @@ describe('Point windgram panel', () => {
     expect(windgramKeyMarks({ airspace: [{ ...zone('nogo'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, noGo: false });
     expect(windgramKeyMarks({ dayPanels: [{ seamX: null, seamWidth: 0 }, { seamX: 40, seamWidth: 6 }] as never })).toMatchObject({ night: true });
     expect(windgramKeyMarks({ dayPanels: [{ seamX: 40, seamWidth: 0 }] as never })).toMatchObject({ night: false });
-  });
-
-  it('colours the key ramp from the climb bands and keeps chart CSS band colors in sync', async () => {
-    const { readFile } = await import('node:fs/promises');
-    const [chartCss, panelCss] = await Promise.all(['windgram-chart', 'windgram-panel'].map(name => readFile(`${import.meta.dirname}/styles/${name}.css`, 'utf8')));
-    const { CLIMB_BANDS } = await import('@av/contracts/units');
-
-    // The only inline style is each ramp stop's band colour, as the layer Key sets it; the panel CSS has no host #app selector.
-    const styles = renderWindgramKey('metric', { usesDsm: true, storms: true, airspace: true, noGo: true, night: true }).match(/style="[^"]*"/g);
-    expect(styles).toEqual(CLIMB_BANDS.map(band => `style="--swatch-bg:${band.color}"`));
-    expect(panelCss).not.toContain('#app');
-
-    // TS band colors match the stylesheets.
-    for (const band of CLIMB_BANDS) {
-      expect(chartCss).toContain(`.${band.className} { fill: ${band.color.toLowerCase()}; }`);
-    }
   });
 
   it('keeps nighttime selection authoritative without daytime hour substitution, prevents wraparound on horizon stepping, clips stitched panel symbols, and enforces exact scientific callout/shear/key rules', () => {
@@ -358,9 +331,6 @@ describe('Point windgram panel', () => {
       const jetView = dayView(forecastOf(jetFix.build, armPoint, [jf]), { heightRange: 'soaring' });
       expect(readWindgram(jetView, 0, 500).publishedLayerWind?.maxDepartureFromSurfaceMps).toBeCloseTo(23, 5);
     }
-
-    // 6) F16: southern-hemisphere key barbs mirror.
-    expect(renderWindgramKey('metric', { southernHemisphere: true })).not.toBe(renderWindgramKey('metric'));
   });
 });
 

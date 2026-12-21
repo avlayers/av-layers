@@ -10,10 +10,7 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import starV14Fixture from '../../../packages/contracts/src/fixtures/star-v14-descriptors.json' with { type: 'json' };
-import starV15Fixture from '../../../packages/contracts/src/fixtures/star-v15-descriptors.json' with { type: 'json' };
-import starV16Fixture from '../../../packages/contracts/src/fixtures/star-v16-descriptors.json' with { type: 'json' };
-import starV17Fixture from '../../../packages/contracts/src/fixtures/star-v17-descriptors.json' with { type: 'json' };
+import { publishedStar } from '~tests/legacy-stars.js';
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
@@ -249,15 +246,15 @@ describe('read-only worker', () => {
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    const published = (fixture: unknown) => {
-      const { layers, method } = fixture as { layers: typeof current.layers; method: (typeof current.methods)[string] };
-      return { ...current, layers: { ...current.layers, ...layers },
-        methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } };
-    };
+    const published = (['v17', 'v16', 'v15', 'v14', 'v13'] as const).map(generation => {
+      const { layers, method } = publishedStar('gfs', generation) as unknown as { layers: typeof current.layers; method: (typeof current.methods)[string] };
+      return [{ ...current, layers: { ...current.layers, ...layers },
+        methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } }, 200] as const;
+    });
     const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
     const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
     const legacyStormV1 = createWholeDomainDescriptors(gfs, { legacyStormLevel: 'v1' });
-    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [legacyStormV1, 200], [published(starV17Fixture.gfs), 200], [published(starV16Fixture.gfs), 200], [published(starV15Fixture.gfs), 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [legacyStormV1, 200], ...published,
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     const publication = await realPublication(gfs, '20261030T000000Z-12345678-1234-4234-8234-000000000010', now);
     for (const [descriptors, status] of cases) {

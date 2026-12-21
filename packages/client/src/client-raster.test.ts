@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createRasterTileProtocol, createSourceRasterTileProtocol } from './client-raster';
 import { createForecastRequestScheduler } from './client-request-scheduler';
@@ -42,7 +43,7 @@ it('admits two active requests, drains queued tiles, and preserves cache metadat
   expect(fetchImpl).toHaveBeenCalledTimes(2);
   for (let i = 0; i < pending.length; i++) {
     finish[i](webp());
-    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBe(Math.min(i + 3, 5)));
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBe(Math.min(i + 3, 5)));
   }
   for (const result of await Promise.all(pending)) expect(result.cacheControl).toBe('public, max-age=100');
 });
@@ -320,7 +321,7 @@ it('keeps prepared map sources in the background lane and promotes them without 
   expect(fetchImpl).toHaveBeenCalledTimes(4);
   for (const done of finish.slice()) done(webp());
   await interactive;
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(5));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(5));
   finish[4](webp()); await Promise.all(prepared);
   expect(new Set(fetchImpl.mock.calls.map(([url]) => url)).size).toBe(5);
 });
@@ -374,7 +375,7 @@ it('bounds the expanded source window while preserving background admission', as
   finish[0](webp()); await pending[0];
   expect(fetchImpl).toHaveBeenCalledTimes(3);
   finish[1](webp()); await pending[1];
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
   finish[2](webp()); finish[3](webp()); await Promise.all(pending);
   sources[1].dispose();
   expect(() => protocol.createSource(false)).not.toThrow();
@@ -409,13 +410,13 @@ it('promotes the physical request when a queued source becomes interactive', asy
   });
   const winds = [1, 2].map(i => scheduler.request({ url: `${base}/wind/${i}`, priority: 'background', kind: 'wind', maxResponseBytes: MiB }));
   winds.forEach(handle => handle.response.catch(() => {}));
-  await vi.waitFor(() => expect(scheduler.detail().backgroundActive).toBe(2));
+  await waitFor(() => expect(scheduler.detail().backgroundActive).toBe(2));
   const protocol = setupSources({ request: spec => scheduler.request(spec), maxActive: 2, maxSources: 2 }), source = protocol.createSource(false);
   const pendingTile = protocol.load({ url: source.url(tile(0)) }, new AbortController());
-  await vi.waitFor(() => expect(scheduler.stats().queued).toBe(1));
+  await waitFor(() => expect(scheduler.stats().queued).toBe(1));
   expect(tileFetches).toBe(0);
   source.setInteractive(true);
-  await vi.waitFor(() => expect(tileFetches).toBe(1));
+  await waitFor(() => expect(tileFetches).toBe(1));
   pending.find(entry => entry.url.includes('/tiles/'))!.resolve(webp());
   await expect(pendingTile).resolves.toMatchObject({ data: expect.any(ArrayBuffer) });
   winds.forEach(handle => handle.cancel());
@@ -484,11 +485,11 @@ it.each(['queued', 'active', 'body'] as const)('immediately promotes the shared 
 it('keeps a complete scheduler-backed tile after its only consumer leaves during the body', async () => {
   const body = streamedWebp(), fetchImpl = vi.fn<typeof fetch>(async () => body.response), { protocol } = scheduled(fetchImpl);
   const controller = new AbortController(), rejected = expect(protocol.load({ url: protocol.createSource(false).url(tile()) }, controller)).rejects.toMatchObject(aborted);
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
   await Promise.resolve();
   controller.abort(); await rejected;
   body.stream.enqueue(Uint8Array.from(RIFF)); body.stream.close();
-  await vi.waitFor(() => expect(protocol.stats().cachedTiles).toBe(1));
+  await waitFor(() => expect(protocol.stats().cachedTiles).toBe(1));
   expect(new Uint8Array((await load(protocol)).data)[0]).toBe(82);
   expect(fetchImpl).toHaveBeenCalledOnce();
 });
@@ -514,10 +515,10 @@ it('retries a promoted raster as foreground while the selected gate is active', 
   const { scheduler, protocol } = scheduled(fetchImpl, undefined, {}, { retryDelayMs: 0 });
   const handle = protocol.requestTile(tile(), { priority: 'background' }), outcome = Promise.allSettled([handle.response]);
   try {
-    await vi.waitFor(() => expect(resolveFirst).toBeDefined());
+    await waitFor(() => expect(resolveFirst).toBeDefined());
     handle.promote(); scheduler.setForegroundPending(1, true);
     resolveFirst(new Response(null, { status: 503 }));
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
     const result = await handle.response;
     expect(result.data.byteLength).toBe(12); result.release();
   } finally { protocol.dispose(); scheduler.dispose(); await outcome; }
@@ -597,7 +598,7 @@ it('charges fallback response and compressed buffers until the response body set
   try {
     expect(budget.snapshot()).toEqual({ response: MiB });
     finish[0](body.response);
-    await vi.waitFor(() => expect(budget.snapshot()).toEqual({ response: MiB, 'raster-compressed': 12 }));
+    await waitFor(() => expect(budget.snapshot()).toEqual({ response: MiB, 'raster-compressed': 12 }));
     body.stream.enqueue(Uint8Array.from(RIFF)); body.stream.close();
     const result = await handle.response;
     expect(budget.snapshot()).toEqual({ 'raster-compressed': 12, 'raster-delivered': 12 });
@@ -618,7 +619,7 @@ it('settles the scheduler and releases the reader and budget when raster allocat
   try {
     await expect(protocol.requestTile(tile()).response).rejects.toThrow('allocation failed');
     expect(failed).toBe(true);
-    await vi.waitFor(() => expect(scheduler.stats()).toEqual({ active: 0, queued: 0 }));
+    await waitFor(() => expect(scheduler.stats()).toEqual({ active: 0, queued: 0 }));
     expect(failedResponse.body?.locked).toBe(false);
     expect(budget.used).toBe(0);
     (await protocol.requestTile(tile(1)).response).release(); protocol.evictBuild();
@@ -645,11 +646,11 @@ it.each([true, false])('streams a valid 40 KiB tile when the declared length is 
 it('reserves the next raster capacity while the previous buffer is still held', async () => {
   const { budget, peaks } = watchedBudget(4 * MiB), body = streamedWebp();
   const protocol = setupSources({ fetchImpl: vi.fn(async () => body.response), budget }), handle = protocol.requestTile(tile());
-  await vi.waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(16 * 1024));
+  await waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(16 * 1024));
   body.stream.enqueue(bigWebp(20 * 1024));
-  await vi.waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(32 * 1024));
+  await waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(32 * 1024));
   body.stream.enqueue(bigWebp(20 * 1024));
-  await vi.waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(64 * 1024));
+  await waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(64 * 1024));
   body.stream.close();
   const result = await handle.response, deltas = peaks.map(value => value - MiB);
   expect(deltas).toContain(48 * 1024);
@@ -670,12 +671,12 @@ it('aborts a background stream that cannot reserve growth capacity', async () =>
 it('releases a partial raster reservation when the reader is cancelled mid-body', async () => {
   const budget = createPreparationBudget(4 * MiB), body = streamedWebp({ 'content-type': 'image/webp' });
   const protocol = setupSources({ fetchImpl: vi.fn(async () => body.response), budget }), handle = protocol.requestTile(tile());
-  await vi.waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(16 * 1024));
+  await waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(16 * 1024));
   body.stream.enqueue(bigWebp(20 * 1024));
-  await vi.waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(32 * 1024));
+  await waitFor(() => expect(budget.snapshot()['raster-compressed']).toBe(32 * 1024));
   protocol.dispose();
   await expect(handle.response).rejects.toMatchObject(aborted);
-  await vi.waitFor(() => expect(budget.used).toBe(0));
+  await waitFor(() => expect(budget.used).toBe(0));
 });
 
 /** A fetch whose first response carries `first` and later ones `rest`. */
@@ -698,7 +699,7 @@ it('keeps cached tiles when background admission cannot succeed after eviction',
   await load(protocol, 0);
   expect(protocol.stats().cachedTiles).toBe(1);
   const blocker = budget.reserve('other', 105 * MiB)!, controller = new AbortController(), prefetch = protocol.prefetch(tile(9), controller.signal);
-  await vi.waitFor(() => expect(scheduler.stats().queued).toBe(1));
+  await waitFor(() => expect(scheduler.stats().queued).toBe(1));
   controller.abort();
   await expect(prefetch).rejects.toMatchObject(aborted);
   expect(protocol.stats().cachedTiles).toBe(1);
@@ -725,7 +726,7 @@ it('reconsiders cache eviction for a queued request after capacity is released',
   const blocker = budget.reserve('other', 500 * 1024)!;
   expect(budget.limit - budget.used).toBe(4 * 1024);
   const pending = protocol.requestTile(tile(1)).response;
-  await vi.waitFor(() => expect(scheduler.stats().queued).toBe(1));
+  await waitFor(() => expect(scheduler.stats().queued).toBe(1));
   blocker.resize(480 * 1024);
   const result = await pending;
   expect(result.data.byteLength).toBe(tiny.byteLength);

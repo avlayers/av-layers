@@ -290,9 +290,12 @@ it('delivers next-macrotask cancellation before a fine frame completes', async (
     expect(sort.mock.calls.length).toBeGreaterThan(0);
     expect(sort.mock.calls.length).toBeLessThan(full);
     sort.mockClear();
-    const deadlineAt = Date.now() + 100; let deadlineYields = 0;
-    await expect(prepared.deriveAsync(frame, terrain, day, { daylightOnly: false, deadlineAt,
-      yieldControl: () => new Promise(resolve => { if (++deadlineYields === 1) setImmediate(resolve); else setTimeout(resolve, 150); }) })).rejects.toThrow('deadline exceeded');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    let deadlineYields = 0;
+    try {
+      await expect(prepared.deriveAsync(frame, terrain, day, { daylightOnly: false, deadlineAt: 100,
+        yieldControl: async () => { if (++deadlineYields === 2) clock.mockReturnValue(100); } })).rejects.toThrow('deadline exceeded');
+    } finally { clock.mockRestore(); }
     expect(sort.mock.calls.length).toBeGreaterThan(0);
     expect(sort.mock.calls.length).toBeLessThan(full);
     expect(controller.signal.aborted).toBe(true);

@@ -1,24 +1,28 @@
-import { readFileSync } from 'node:fs';
+import { publishedStar } from '~tests/legacy-stars.js';
 import { expect, it } from 'vitest';
-import { createWholeDomainDescriptors, LEGACY_STARS, type LegacyStar } from './descriptors.js';
+import { createWholeDomainDescriptors, LEGACY_STARS } from './descriptors.js';
 import { cloudBandTops, lowCloudBandTop, renderedLayers } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
 
-// The star layers and method as earlier builds published them, from the code that published them. v13 is v14 under its own id.
-const starFixture = (generation: LegacyStar) => readFileSync(new URL(`./fixtures/star-${generation}-descriptors.json`, import.meta.url), 'utf8');
-const publishedStar = (generation: LegacyStar): Record<string, unknown> => JSON.parse(generation === 'v13'
-  ? starFixture('v14').replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"') : starFixture(generation));
-it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => LEGACY_STARS.map(generation => [modelId, generation] as const)))(
-  'regenerates the %s star descriptors that %s builds published', (modelId, generation) => {
-    const descriptors = createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!, { legacyStar: generation });
-    const methodId = descriptors.layers['star-rating']!.methodId;
-    expect({ layers: { 'star-rating': descriptors.layers['star-rating'], 'star-rating-reason': descriptors.layers['star-rating-reason'] }, method: descriptors.methods[methodId] })
-      .toEqual(publishedStar(generation)[modelId]);
-    expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId)
-      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v18`);
-  });
+const starModels = ['gfs', 'icon', 'hrdps'] as const;
+
+it.each(LEGACY_STARS)('regenerates the published star descriptors for %s', generation => {
+  for (const model of starModels) {
+    const { layers, methods } = createWholeDomainDescriptors(getProduct(model)!, { legacyStar: generation });
+    const rating = layers['star-rating']!;
+    expect({ layers: { 'star-rating': rating, 'star-rating-reason': layers['star-rating-reason'] }, method: methods[rating.methodId] }, model)
+      .toEqual(publishedStar(model, generation));
+  }
+});
+
+it('publishes the current star method for each vertical coordinate', () => {
+  for (const model of starModels) {
+    expect(createWholeDomainDescriptors(getProduct(model)!).layers['star-rating']!.methodId)
+      .toBe(`native-star-rating${model === 'icon' ? '-model-levels' : ''}-v18`);
+  }
+});
 
 it('describes today\'s method apart from every earlier generation', () => {
   const descriptors = createWholeDomainDescriptors(PRODUCTS.find(product => product.modelId === 'gfs')!);

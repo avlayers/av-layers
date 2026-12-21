@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from './client-types.ts';
 import type { SeriesWarmTarget } from './client-numeric-mosaic.ts';
@@ -89,7 +90,7 @@ it('leaves foreground capacity available while warming a series', async () => {
   scheduler.setForegroundPending(1, true);
   try {
     const pending = warmSeriesWindow({ source: target(scheduler.fetch), build: build(), frames: ['f0'], bounds, metresPerPixel: 1000 });
-    await vi.waitFor(() => expect(scheduler.stats().queued).toBe(1));
+    await waitFor(() => expect(scheduler.stats().queued).toBe(1));
     expect(fetchImpl).not.toHaveBeenCalled();
     scheduler.setForegroundPending(2, false);
     await pending;
@@ -184,7 +185,7 @@ it('shares one in-flight layout read across callers and survives one caller abor
   const source = target(fetchImpl), pinned = build(), first = new AbortController();
   const a = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: first.signal });
   const b = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
   first.abort();
   await a;
   release();
@@ -218,13 +219,13 @@ it('aborts the shared layout read and frees scheduler and budget when all caller
   try {
     const first = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: a.signal });
     const second = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: b.signal });
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
     a.abort();
     await first;
     expect(stalled.cancel).not.toHaveBeenCalled();
     b.abort();
     await second;
-    await vi.waitFor(() => expect(stalled.cancel).toHaveBeenCalledOnce());
+    await waitFor(() => expect(stalled.cancel).toHaveBeenCalledOnce());
     expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
     expect(budget.used).toBe(0);
   } finally { scheduler.dispose(); }
@@ -241,7 +242,7 @@ it('starts a fresh layout read for a warm that follows the last caller aborting'
   });
   const source = target(fetchImpl), pinned = build(), first = new AbortController();
   const a = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: first.signal });
-  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
   first.abort();
   await a;
   await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });

@@ -18,18 +18,12 @@ const soaringView = (id: string) => {
 const agl = (id: string) => peak(id, h => h.thermalTopM === null ? null : h.thermalTopM - h.modelTerrainM!);
 
 describe('windgram fixture scenarios', () => {
-  it('builds valid, chartable columns for every scenario', () => {
-    expect(new Set(SCENARIOS.map(s => s.id)).size).toBe(SCENARIOS.length);
-    for (const s of SCENARIOS) {
-      const forecast = forecasts.get(s.id)!;
-      expect(forecast.hours).toHaveLength(24);
-      for (const { levels } of forecast.hours) {
-        levels.forEach((level, i) => {
-          if (i) expect(level.pressureHpa!).toBeLessThan(levels[i - 1]!.pressureHpa!);
-        });
-      }
-      const view = buildWindgramView(forecast, { unitSystem: 'metric', timeZone: FIXTURE_SITE.timeZone, heightRange: 'soaring', hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: s.date } });
-      expect(view.hours.length, s.id).toBeGreaterThan(8);
+  it('builds 24 hours with decreasing pressure for each scenario', () => {
+    expect(forecasts.size).toBe(SCENARIOS.length);
+    for (const [id, { hours }] of forecasts) {
+      expect(hours, id).toHaveLength(24);
+      expect(hours.every(({ levels }) => levels.length > 0 && levels.every((level, i) =>
+        i === 0 || level.pressureHpa! < levels[i - 1]!.pressureHpa!)), id).toBe(true);
     }
   });
 

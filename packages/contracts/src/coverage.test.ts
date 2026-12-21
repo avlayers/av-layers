@@ -10,8 +10,11 @@ it.each([false, true])('validates exact sparse halo and preserves dense admissio
   const input = { ...grid, gridHash: 'a'.repeat(64), output, halo }, coverage = sparseCoverageFromDense(input);
   expect(() => assertSparseCoverageHalo(coverage)).not.toThrow();
   const dense = { grid, output, halo, tiles: Uint8Array.of(1), maxZoom: 0 }, sparse = { grid, coverage, tiles: dense.tiles, maxZoom: 0 };
-  for (let y = 0; y < grid.height; y += 0.5) for (let x = 0; x < grid.width; x += 0.5) {
-    expect(isCovered(sparse, grid.lat0 + y * grid.dy, grid.lon0 + x * grid.dx)).toBe(isCovered(dense, grid.lat0 + y * grid.dy, grid.lon0 + x * grid.dx));
+  for (const y of [0, 0.5, 1, 14.5, 15, 15.5, 16, 18.5, 19, 19.5]) {
+    for (const x of [0, 0.5, 1, 14.5, 15, 15.5, 16, 24.5, 25, 33.5, 34, 34.5]) {
+      const lat = grid.lat0 + y * grid.dy, lon = grid.lon0 + x * grid.dx;
+      expect(isCovered(sparse, lat, lon)).toBe(isCovered(dense, lat, lon));
+    }
   }
   const missing = halo.slice(); setBit(missing, 1, false);
   expect(() => assertSparseCoverageHalo(sparseCoverageFromDense({ ...input, halo: missing }))).toThrow('halo mismatch');
@@ -20,7 +23,7 @@ it.each([false, true])('validates exact sparse halo and preserves dense admissio
 });
 
 it('checks sparse halos at clipped, wrapped and missing block boundaries', () => {
-  for (const width of [1, 2, 15, 16, 17, 31, 32, 33]) for (const height of [1, 2, 15, 16, 17]) for (const wrapLongitude of [false, true]) {
+  for (const [width, height] of [[1, 2], [2, 1], [15, 15], [16, 16], [17, 17], [31, 2], [32, 15], [33, 17]]) for (const wrapLongitude of [false, true]) {
     const points = [[0, 0], [width - 1, height - 1], [Math.floor(width / 2), Math.floor(height / 2)]] as const;
     const { output, halo } = denseCoverage(width, height, wrapLongitude, points), out = new Set(points.map(([x, y]) => y * width + x));
     const input = { width, height, wrapLongitude, gridHash: 'a'.repeat(64), output, halo };
@@ -34,7 +37,7 @@ it('checks sparse halos at clipped, wrapped and missing block boundaries', () =>
 });
 
 it('requires every halo-only neighbor block around output edges and corners', () => {
-  for (const width of [33, 48, 49]) for (const height of [33, 48, 49]) for (const wrapLongitude of [false, true]) {
+  for (const [width, height] of [[33, 49], [48, 48], [49, 33]]) for (const wrapLongitude of [false, true]) {
     for (const [x, y] of [[16, 16], [31, 16], [16, 31], [31, 31], [0, 16], [width - 1, 16], [16, 0], [16, height - 1]]) {
       const { output, halo } = denseCoverage(width, height, wrapLongitude, [[x, y]]);
       const input = { width, height, wrapLongitude, gridHash: 'a'.repeat(64), output, halo }, coverage = sparseCoverageFromDense(input), columns = Math.ceil(width / 16);

@@ -1,3 +1,4 @@
+import { waitFor } from '~tests/wait-for.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
@@ -194,7 +195,7 @@ it('releases a failed layout and switches a promoted load to the frame descripto
   const promoted = src({ cache, fetchImpl: fetcher, priority: 'background' });
   try {
     const pending = promoted.load({ build: pinned, frame, bounds });
-    await vi.waitFor(() => expect(layout).not.toBeNull());
+    await waitFor(() => expect(layout).not.toBeNull());
     promoted.setPriority('foreground');
     expect(await pending).toBe('ready');
     expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
@@ -301,7 +302,7 @@ it('keeps cancelled allocations charged until their requests settle', async () =
   const source = src({ fetchImpl: fetcher, cache }), current = build();
   const load = source.load({ build: current, frame: current.manifest.frames[0].id, bounds });
   const rejected = expect(load).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
   source.dispose();
   expect(() => cache.take('replacement', 32 * 1024, expires)).toThrow('byte budget');
   settle(); await rejected;
@@ -321,7 +322,7 @@ it('demotes future chunk and preparation claims after a held descriptor', async 
   const source = src({ budget, request, coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   try {
-    await vi.waitFor(() => expect(resolveDescriptor).toBeDefined());
+    await waitFor(() => expect(resolveDescriptor).toBeDefined());
     expect(request.mock.calls[0][0].priority).toBe('foreground');
     source.setPriority('background');
     resolveDescriptor(jsonResponse(descriptor(frame)));
@@ -353,11 +354,11 @@ it('reselects queued shared requests without changing their handles or cancellin
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([one, two]);
   try {
-    await vi.waitFor(() => expect(scheduler.stats().queued).toBe(2));
+    await waitFor(() => expect(scheduler.stats().queued).toBe(2));
     expect(fetcher).not.toHaveBeenCalled();
     const originals = handles.map(handle => handle.response);
     second.setPriority('foreground');
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
     first.setPriority('foreground'); first.setPriority('background');
     expect(handles.map(handle => handle.response)).toEqual(originals);
     expect(handles).toHaveLength(2);
@@ -377,9 +378,9 @@ it.each(['resolve', 'reject'] as const)('holds direct response and destination u
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = pending.then(() => 'resolved', () => 'rejected');
   try {
-    await vi.waitFor(() => expect(budget.snapshot()).toEqual({ 'wind-numeric': WIND_FRAME_LIMIT, response: WIND_FRAME_LIMIT }));
+    await waitFor(() => expect(budget.snapshot()).toEqual({ 'wind-numeric': WIND_FRAME_LIMIT, response: WIND_FRAME_LIMIT }));
     source.dispose();
-    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    await waitFor(() => expect(cancel).toHaveBeenCalledOnce());
     expect(budget.snapshot()).toEqual({ 'wind-numeric': WIND_FRAME_LIMIT, response: WIND_FRAME_LIMIT });
     expect(response.body?.locked).toBe(true);
     finish();
@@ -405,7 +406,7 @@ it('allows foreground raster and JSON while a real background wind wave is gated
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = Promise.allSettled([pending]);
   try {
-    await vi.waitFor(() => expect(scheduler.stats().queued).toBeGreaterThan(0));
+    await waitFor(() => expect(scheduler.stats().queued).toBeGreaterThan(0));
     expect(fetcher).not.toHaveBeenCalled();
     const raster = scheduler.request({ url: 'https://api.test/selected-raster', kind: 'raster', priority: 'foreground', maxResponseBytes: 1024 });
     const json = scheduler.request({ url: 'https://api.test/selected-json', kind: 'json', priority: 'foreground', maxResponseBytes: 1024 });
@@ -480,7 +481,7 @@ it('returns unavailable for old builds and cancels a superseded request', async 
   const source = new WindDataSource('https://api.test'), pinned = build();
   const pending = source.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds });
   const rejection = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   expect(await source.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds })).toBe('unavailable');
   await rejection;
   expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
@@ -495,7 +496,7 @@ it('waits for aborted loads to release their responses before starting replaceme
   const pinned = build(), source = src({ fetchImpl: fetcher }), frame = pinned.manifest.frames[0].id;
   const first = source.load({ build: pinned, frame, bounds });
   const aborted = expect(first).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   const second = source.load({ build: pinned, frame, bounds });
   await Promise.resolve();
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -606,7 +607,7 @@ it('propagates caller abort to an in-flight request', async () => {
   const source = src({ fetchImpl: fetcher });
   const load = source.load({ build: pinned, frame, bounds, signal: caller.signal });
   const rejected = expect(load).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
   caller.abort();
   await rejected;
   expect(fetcher.mock.calls[0][1]!.signal!.aborted).toBe(true);
@@ -620,7 +621,7 @@ it('does not rescan the cache when an aborted detail fetch cannot fall back', as
   const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES), source = src({ fetchImpl: fetcher, cache });
   const scans = vi.spyOn(cache, 'horizonScan');
   const rejected = expect(source.load({ build: pinned, frame, bounds, signal: caller.signal })).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(1));
   caller.abort();
   await rejected;
   expect(scans).toHaveBeenCalledOnce();
@@ -635,7 +636,7 @@ it('aborts a queued caller without starting the next fetch early', async () => {
   const source = src({ fetchImpl: fetcher });
   const first = source.load({ build: pinned, frame, bounds });
   const firstRejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
   const queued = source.load({ build: pinned, frame, bounds, signal: caller.signal });
   const queuedRejected = expect(queued).rejects.toMatchObject({ name: 'AbortError' });
   caller.abort();
@@ -798,7 +799,7 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     try {
       expect(await racing.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
       const stale = racing.loadHeight(1000);
-      await vi.waitFor(() => expect(stalled.length).toBeGreaterThan(0));
+      await waitFor(() => expect(stalled.length).toBeGreaterThan(0));
       expect(await racing.prepareAsync('lift', { size: 8 })).not.toBeNull();
       const release = setInterval(() => { for (const resume of stalled.splice(0)) resume(); }, 1);
       await stale.catch(error => { expect(error).toBeInstanceOf(WindCapacityError); }).finally(() => clearInterval(release));
@@ -1273,9 +1274,9 @@ it('shares descriptor and chunk acquisitions across six concurrent sources', asy
   const sources = Array.from({ length: 6 }, () => src({ fetchImpl: fetcher, cache }));
   const loads = sources.map(source => source.load({ build: pinned, frame, bounds }));
   try {
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
     releaseDescriptor();
-    await vi.waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(true));
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(true));
     releaseChunks();
     expect(await Promise.all(loads)).toEqual(Array(6).fill('ready'));
     expect(fetcher.mock.calls.map(([url]) => String(url)).sort()).toEqual([
@@ -1306,7 +1307,7 @@ it('keeps a shared acquisition alive until its last consumer cancels', async () 
   const loads = [first.load({ build: pinned, frame, bounds }), second.load({ build: pinned, frame, bounds })];
   const settled = Promise.allSettled(loads);
   try {
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await new Promise(resolve => setTimeout(resolve, 0));
     first.dispose();
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -1454,7 +1455,7 @@ it('promotes active and queued handles and future chunks without restarting a lo
   const load = source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const settled = Promise.allSettled([load]);
   try {
-    await vi.waitFor(() => expect(requests.filter(item => item.spec.kind === 'wind')).toHaveLength(4));
+    await waitFor(() => expect(requests.filter(item => item.spec.kind === 'wind')).toHaveLength(4));
     const inFlight = requests.filter(item => item.spec.kind === 'wind');
     (source as WindDataSource & { promote(): void }).promote();
     for (const item of inFlight) expect(item.promote).toHaveBeenCalledOnce();
@@ -1479,7 +1480,7 @@ it('does not allocate or fetch overlapping pending tiles twice across spans', as
   const sources = Array.from({ length: 2 }, () => src({ fetchImpl: fetcher, cache, coalesceSpans: true }));
   const loads = [sources[0]!.load({ build: pinned, frame, bounds: [0, 0, 64, 1] }), sources[1]!.load({ build: pinned, frame, bounds: [48, 0, 127, 1] })];
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.some(([url]) => /\/(wind|fine)\//.test(String(url)))).toBe(true));
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => /\/(wind|fine)\//.test(String(url)))).toBe(true));
     await new Promise(resolve => setTimeout(resolve, 0));
     release();
     expect(await Promise.all(loads)).toEqual(['ready', 'ready']);
@@ -1529,7 +1530,7 @@ it.each([
   const leading = first === 'wind' ? loadWind() : loadMap();
   await started.promise;
   const trailing = first === 'wind' ? loadMap() : loadWind();
-  await vi.waitFor(() => expect(take.mock.calls.some(([url]) => url.endsWith('/fine/1'))).toBe(true));
+  await waitFor(() => expect(take.mock.calls.some(([url]) => url.endsWith('/fine/1'))).toBe(true));
   gate.resolve();
   const [status, mosaic] = await Promise.all(first === 'wind' ? [leading, trailing] : [trailing, leading]);
   expect(status).toBe('ready');
@@ -1605,7 +1606,7 @@ it('keeps a joined consumer usable when another source is cancelled', async () =
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const rejected = expect(one).rejects.toMatchObject({ name: 'AbortError' });
   try {
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     first.dispose();
     await rejected;
     expect(signals[0]!.aborted).toBe(false);
@@ -1728,7 +1729,7 @@ it('counts shared pending horizon backing once even with several source leases',
   const loads = sources.map((source, index) => source.load({ build: pinned, frame: index === 2 ? other : frame, bounds }));
   const settled = Promise.allSettled(loads);
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(2));
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(2));
     expect(budget.used).toBe((perFrame + wind.length + fine.length) * 2);
     expect(sources[0]!.memoryUsage().horizonNumericRemaining).toBe(0);
     release();
@@ -1842,7 +1843,7 @@ it('fails one source promptly without cancelling a different consumer of shared 
   const two = second.load({ build: pinned, frame, bounds: [48, 0, 64, 1] });
   const settled = Promise.allSettled([one, two]);
   try {
-    await vi.waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/2'))).toBe(true));
+    await waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/2'))).toBe(true));
     await new Promise(resolve => setTimeout(resolve, 0));
     fail();
     expect(await Promise.race([one, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('fallback stalled')), 1000))])).toBe('ready');
@@ -1879,14 +1880,14 @@ it('waits for unshared aborted bodies before replanning a missing detail chunk',
   let shared: Promise<'ready' | 'unavailable'> | undefined;
   let pressure: ReturnType<typeof budget.reserve> = null;
   try {
-    await Promise.race([vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12)), pending.then(value => { throw new Error(`unexpected ${value}`); })]);
+    await Promise.race([waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12)), pending.then(value => { throw new Error(`unexpected ${value}`); })]);
     shared = sharedSource.load({ build: pinned, frame, bounds: [17, 0, 21, 1] });
     void shared.catch(() => {});
-    await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/2')).length).toBe(2));
+    await waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/2')).length).toBe(2));
     pressure = budget.reserve('other', budget.limit - budget.used - 2 * layout.chunkBytes - 2 * globalFine.length);
     expect(pressure).not.toBeNull();
     fail();
-    await vi.waitFor(() => expect(cancels).toHaveLength(10));
+    await waitFor(() => expect(cancels).toHaveLength(10));
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
     cancels.forEach(resolve => resolve());
     expect(await pending).toBe('ready');
@@ -1926,25 +1927,25 @@ it('drains newly unshared cancellation while another shared body stays live', as
   let outcome = 'pending', pressure: ReturnType<typeof budget.reserve> = null;
   void one.then(() => { outcome = 'ready'; }, () => { outcome = 'failed'; });
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12));
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12));
     two = departing.load({ build: pinned, frame, bounds: [17, 0, 21, 1] }); void two.catch(() => {});
     three = retained.load({ build: pinned, frame, bounds: [25, 0, 29, 1] }); void three.catch(() => {});
-    await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/3')).length).toBe(2));
+    await waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/3')).length).toBe(2));
     pressure = budget.reserve('other', budget.limit - budget.used - 2 * layout.chunkBytes - 2 * globalFine.length);
     expect(pressure).not.toBeNull();
     fail();
-    await vi.waitFor(() => expect([...cancellations.keys()].some(path => path.endsWith('/wind/1'))).toBe(true));
+    await waitFor(() => expect([...cancellations.keys()].some(path => path.endsWith('/wind/1'))).toBe(true));
     departing.dispose();
-    await vi.waitFor(() => expect([...cancellations.keys()].some(path => path.endsWith('/wind/2'))).toBe(true));
+    await waitFor(() => expect([...cancellations.keys()].some(path => path.endsWith('/wind/2'))).toBe(true));
     const before = budget.used;
     [...cancellations.entries()].find(([path]) => path.endsWith('/wind/1'))![1]();
-    await vi.waitFor(() => expect(budget.used).toBeLessThan(before));
+    await waitFor(() => expect(budget.used).toBeLessThan(before));
     await Promise.resolve(); await Promise.resolve();
     expect(outcome).toBe('pending');
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
     expect([...signals.entries()].find(([path]) => path.endsWith('/wind/3'))![1].aborted).toBe(false);
     // Every other unshared lane (wind/2 and wind/4–11) drains before the overview fallback.
-    await vi.waitFor(() => expect(cancellations.size).toBe(10));
+    await waitFor(() => expect(cancellations.size).toBe(10));
     for (const [path, release] of cancellations) if (!path.endsWith('/wind/1')) release();
     expect(await one).toBe('ready');
     expect(first.isOverview).toBe(true);
@@ -1973,8 +1974,8 @@ it('cancels unstarted lane followers without waiting for a shared predecessor', 
   const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcome = Promise.allSettled([one, two]);
   try {
-    await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
-    await vi.waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
+    await waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
+    await waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
     first.dispose();
     expect(await Promise.race([one.then(() => 'ready', () => 'cancelled'), new Promise<string>(resolve => setTimeout(() => resolve('stalled'), 1000))])).toBe('cancelled');
     const shared = [...signals.entries()].find(([path]) => path.endsWith('/wind/0'))!;
@@ -2003,13 +2004,13 @@ it('dispatches later lanes at live priority while retaining a different foregrou
   const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcomes = Promise.allSettled([one, two]);
   try {
-    await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
-    await vi.waitFor(() => expect([...streams.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
+    await waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
+    await waitFor(() => expect([...streams.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
     const shared = [...streams.entries()].find(([path]) => path.endsWith('/wind/0'))!;
     first.setPriority('background');
     expect(signals.get(shared[0])!.aborted).toBe(false);
     shared[1].enqueue(globalWind); shared[1].close();
-    await vi.waitFor(() => expect(request.mock.calls.some(([spec]) => spec.url.endsWith('/wind/12'))).toBe(true));
+    await waitFor(() => expect(request.mock.calls.some(([spec]) => spec.url.endsWith('/wind/12'))).toBe(true));
     expect(request.mock.calls.find(([spec]) => spec.url.endsWith('/wind/12'))![0].priority).toBe('background');
     expect(request.mock.calls.find(([spec]) => spec.url.endsWith('/wind/0'))![0].priority).toBe('foreground');
     expect(signals.get(shared[0])!.aborted).toBe(false);
@@ -2032,7 +2033,7 @@ it('frees unissued foreground wind claims on demotion so a new selected request 
   const outcomes = Promise.allSettled([pending]);
   let selected: ReturnType<typeof scheduler.request> | undefined;
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(12));
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(12));
     scheduler.setForegroundPending(1, true);
     expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + 12 * globalWind.length);
     const before = budget.used, required = budget.limit - before;
@@ -2040,7 +2041,7 @@ it('frees unissued foreground wind claims on demotion so a new selected request 
     expect(budget.used).toBe(before);
     selected = scheduler.request({ url: 'https://api.test/selected', kind: 'json', priority: 'foreground', maxResponseBytes: required });
     void selected.response.catch(() => {});
-    await vi.waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/selected'))).toBe(true));
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/selected'))).toBe(true));
   } finally {
     selected?.cancel(); source.dispose(); scheduler.dispose(); await outcomes;
     if (selected) await selected.settled;
@@ -2062,7 +2063,7 @@ it.each(['release', 'promote'] as const)('parks unissued background lanes and re
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = Promise.allSettled([pending]);
   try {
-    await vi.waitFor(() => expect(subscriptions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(subscriptions).toHaveBeenCalledTimes(2));
     expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT);
     expect(fetcher).not.toHaveBeenCalled();
     if (action === 'release') pressure.release(); else source.promote();
@@ -2092,11 +2093,11 @@ it('releases demoted wind working sets already queued behind another physical re
   const pending = source.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([pending]);
   try {
-    await vi.waitFor(() => expect(scheduler.stats()).toEqual({ active: 1, queued: 2 }));
+    await waitFor(() => expect(scheduler.stats()).toEqual({ active: 1, queued: 2 }));
     const before = budget.used;
     scheduler.setForegroundPending(1, true);
     source.setPriority('background');
-    await vi.waitFor(() => expect(budget.used).toBeLessThan(before));
+    await waitFor(() => expect(budget.used).toBeLessThan(before));
     expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT);
     expect(fetcher).toHaveBeenCalledOnce();
     background.release(); scheduler.setForegroundPending(1, false);
@@ -2125,8 +2126,8 @@ it('preserves shared foreground queued wind work through demotion and reselect',
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([one, two]);
   try {
-    await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0'))).toHaveLength(2));
-    await vi.waitFor(() => expect(scheduler.stats().queued).toBe(2));
+    await waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0'))).toHaveLength(2));
+    await waitFor(() => expect(scheduler.stats().queued).toBe(2));
     const original = handles.map(handle => handle.response), before = budget.used;
     first.setPriority('background');
     expect(budget.used).toBe(before);

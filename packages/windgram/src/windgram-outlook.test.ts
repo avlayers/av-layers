@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { Window } from 'happy-dom';
 import { outlookShiftKit, type PointFrame } from '@av/client';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
@@ -23,72 +22,58 @@ function outlook() {
   return { ...data, frames };
 }
 
-function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = false) {
-  const { build, frames } = outlook();
+const full = outlook();
+const tuesday = full.frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
+const wednesday = full.frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id;
+
+function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = false, { build, frames } = full) {
   // The previous run as the same build with Tuesday 3 at 4½★: the banner shows `5→2★`.
   const previous = changed ? { build, stars: new Map(frames.map(frame => [frame.id, /^2026-11-03T[12]/.test(frame.validTime) ? 4.5 : 2.4] as const)), kit: outlookShiftKit } : undefined;
-  const other = new Window();
-  vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
-  const container = other.document.createElement('div') as unknown as HTMLElement;
-  const render = () => renderPointWindgram(container, { frames }, build, { point, frameId, unitSystem: 'metric', viewMode, totalFrames: frames.length, previous, onFrame: vi.fn() });
-  render();
-  Object.defineProperty(container.querySelector<HTMLElement>('.av-windgram-host')!, 'clientWidth', { configurable: true, value: width });
-  render();
+  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '400px' } as CSSStyleDeclaration);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+  const container = document.createElement('div');
+  renderPointWindgram(container, { frames }, build, { point, frameId, unitSystem: 'metric', viewMode, totalFrames: frames.length, previous, onFrame: vi.fn() });
   const banners = [...container.querySelectorAll('.wg-day-banner')].map(node => ({
-    day: node.getAttribute('data-windgram-day'), outlook: /\bis-outlook\b/.test(node.outerHTML.slice(0, node.outerHTML.indexOf('>'))),
+    day: node.getAttribute('data-windgram-day'), outlook: node.classList.contains('is-outlook'),
     label: node.querySelector('.wg-day-banner-label')?.textContent, change: node.querySelector('.wg-day-banner-change')?.textContent ?? null, name: node.getAttribute('aria-label'), title: node.querySelector('title')?.textContent
   }));
-  const html = container.innerHTML;
   disposePointWindgram(container);
-  return { banners, html };
+  return banners;
 }
 
 describe('Windgram multi-day window', () => {
   it.each([54, 61])('leaves out a day with under 3 h of daylight at either end of a %i h run, so a phone\'s three days show no near-empty panel', (length) => {
     // From 30 Oct 00Z in New York: an evening on Thu 29, Fri 30 and Sat 31 whole, then Sunday to 01:00 (54 h) or 08:00 (61 h, sunrise ~06:30).
     const data = fixture(Array.from({ length }, (_, i) => i + 1), length), frames = merged({ sample: data.sample, profile: data.profile }) as PointFrame[];
-    const other = new Window();
-    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
-    const container = other.document.createElement('div') as unknown as HTMLElement;
     const frameId = frames.find(frame => frame.validTime === '2026-10-31T18:00:00.000Z')!.id;
-    const render = () => renderPointWindgram(container, { frames }, data.build, { point, frameId, unitSystem: 'metric', viewMode: '3d', totalFrames: frames.length, onFrame: vi.fn() });
-    render();
-    Object.defineProperty(container.querySelector<HTMLElement>('.av-windgram-host')!, 'clientWidth', { configurable: true, value: 390 });
-    render();
-    expect([...container.querySelectorAll('.wg-day-banner')].map(node => node.getAttribute('data-windgram-day'))).toEqual(['2026-10-30', '2026-10-31']);
-    disposePointWindgram(container);
+    const shown = panel(frameId, '3d', 390, false, { ...data, frames });
+    expect(shown.map(banner => banner.day)).toEqual(['2026-10-30', '2026-10-31']);
   });
 });
 
 describe('Windgram on outlook days', () => {
   it('marks outlook banners hollow with the word and names them with their figure; map days stay as they were', () => {
-    const { frames } = outlook();
-    const tuesday = frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
-    const { banners } = panel(tuesday, '3d');
+    const banners = panel(tuesday, '3d');
     // The window opens on the picked day: the map ends Sunday 1 Nov at 19:00 local, so Monday on are outlook days.
     expect(banners.map(banner => [banner.day, banner.outlook])).toEqual([['2026-11-01', false], ['2026-11-02', true], ['2026-11-03', true]]);
     expect(banners[2]).toMatchObject({ label: 'Tue 3 · outlook', name: 'Zoom to Tuesday 3, outlook, about 2 stars', title: 'Tuesday 3, outlook, about 2 stars' });
     // Sunday holds the map's last frames and a 22:00 tail frame: a map day, named as before.
     expect(banners[0]).toMatchObject({ label: 'Sun 1', name: 'Zoom to Sun 1' });
-    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, hazard' });
+    expect(panel(wednesday, '3d')[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, hazard' });
   });
 
   it('draws the outlook pill on a phone-width panel, and in the day view', () => {
-    const { frames } = outlook();
-    const wednesday = frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id;
-    expect(panel(wednesday, '3d', 300).banners.map(banner => banner.label)).toEqual(['Mon · outlook', 'Tue · outlook', 'Wed · outlook']);
-    expect(panel(wednesday, '1d').banners).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'Wed 4 · outlook' })]);
+    expect(panel(wednesday, '3d', 300).map(banner => banner.label)).toEqual(['Mon · outlook', 'Tue · outlook', 'Wed · outlook']);
+    expect(panel(wednesday, '1d')).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'Wed 4 · outlook' })]);
   });
 
   it('adds the change since the previous run to a changed outlook day, muted, and its was-clause to the name', () => {
-    const { frames } = outlook();
-    const tuesday = frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
-    const wide = panel(tuesday, '3d', 1000, true).banners;
+    const wide = panel(tuesday, '3d', 1000, true);
     expect(wide.map(banner => banner.change)).toEqual([null, null, '5→2★']);
     expect(wide[2]).toMatchObject({ label: 'Tue 3 · outlook 5→2★', name: 'Zoom to Tuesday 3, outlook, about 2 stars, was 5 stars at 00Z' });
     // A phone's three-day pill gives up the date, then the word: the figures stay.
-    expect(panel(tuesday, '3d', 300, true).banners[2]).toMatchObject({ label: 'Tue · 5→2★', change: '5→2★' });
-    expect(panel(tuesday, '1d', 390, true).banners[0]).toMatchObject({ label: 'Tue 3 · outlook 5→2★' });
+    expect(panel(tuesday, '3d', 300, true)[2]).toMatchObject({ label: 'Tue · 5→2★', change: '5→2★' });
+    expect(panel(tuesday, '1d', 390, true)[0]).toMatchObject({ label: 'Tue 3 · outlook 5→2★' });
   });
 
   it('fits the banner text to its pill: date, word, weekday, then the change', () => {
@@ -104,7 +89,7 @@ describe('Windgram on outlook days', () => {
   });
 
   it('shows outlook columns\' lift muted and rounded, and rounds the hover tile there', () => {
-    const { forecast, frames } = outlook();
+    const { forecast, frames } = full;
     const site = forecast(frames);
     const view = stitchedView(site, { widthPx: 900, heightPx: 400, dateKeys: ['2026-11-01', '2026-11-03'], outlookDays: new Map([['2026-11-03', '']]) });
     const svg = renderWindgramSvg(view);
