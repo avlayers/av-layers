@@ -220,13 +220,13 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
   });
 }
 
-/** Ground speed at or under this (m/s) is no progress. */
+/** The planner treats ground speeds at or below this threshold (m/s) as no forward progress. */
 const NO_PROGRESS_MPS = 1;
 
 /**
  * Ground speed by the wind triangle: the pilot crabs into the crosswind, keeping `√(S² − Vc²)` of the airspeed on
- * the course, and the wind along it adds to that. Null when that makes no progress: a crosswind at least the
- * airspeed, or a ground speed at most `NO_PROGRESS_MPS`.
+ * the course, and the wind along it adds to that. The planner returns null when the crosswind magnitude
+ * reaches the airspeed or along-track ground speed falls to `NO_PROGRESS_MPS` or less.
  */
 export function groundSpeedMps(speedMps: number, alongMps: number | null, crossMps: number | null = null): number | null {
   const cross = crossMps ?? 0;

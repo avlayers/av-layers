@@ -162,14 +162,13 @@ describe('route reading', () => {
   });
 
   it('uses the wind triangle and marks ground speeds of 1 m/s or less as blocked', () => {
-    // Head and tail winds as before.
     expect(groundSpeedMps(10, 3)).toBe(13);
     expect(groundSpeedMps(10, null)).toBe(10);
     expect(groundSpeedMps(10, -8.5)).toBe(1.5);
     expect(groundSpeedMps(10, -9)).toBeNull();
     expect(groundSpeedMps(10, -20)).toBeNull();
     expect(groundSpeedMps(10, 3, 0)).toBe(13);
-    // A crosswind equal to the airspeed, either side, leaves nothing to fly the course with.
+    // Apply the crosswind limit on either side.
     expect(groundSpeedMps(25 / 3.6, 0, 25 / 3.6)).toBeNull();
     expect(groundSpeedMps(25 / 3.6, 0, -25 / 3.6)).toBeNull();
     expect(groundSpeedMps(10, 5, 12)).toBeNull();
@@ -178,11 +177,10 @@ describe('route reading', () => {
     expect(groundSpeedMps(25 / 3.6, 0, -18 / 3.6)! * 3.6).toBeCloseTo(17.35, 2);
     // Crabbing and a headwind together.
     expect(groundSpeedMps(10, -3, 6)).toBeCloseTo(5);
-    // The planner's leg speeds take the crosswind: 5 m/s across a 10 m/s eastbound leg.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], two = [sample(0), sample(50_000)];
     expect(legSpeeds(points, two, two.map(() => value({ windFromDeg: 0, windMps: 6 })), 10)[0]).toBeCloseTo(8);
     expect(legSpeeds(points, two, two.map(() => value({ windFromDeg: 0, windMps: 10 })), 10)[0]).toBeNull();
-    // A crosswind equal to the airspeed makes no progress even with a tailwind.
+    // The planner blocks the leg at the crosswind limit even with a tailwind.
     expect(groundSpeedMps(10, 3, 10)).toBeNull();
   });
 
