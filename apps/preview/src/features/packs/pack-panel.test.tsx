@@ -309,7 +309,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       persisted: null
     });
     const sync = vi.fn(async () => {});
-    const estimate = vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 }));
+    const estimate = vi.fn<Packs['estimate']>(async () => ({ map: 0, weather: 0, headroom: 0, points: [], builds: [] }));
     const dispose = vi.fn();
 
     vi.doMock('./packs', () => ({
@@ -405,6 +405,37 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     };
   }
 
+  it('previews local model horizons and planned points from one estimate, then hides them offline', async () => {
+    const env = await mountSession({ now: Date.now(), packs: [], online: true });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => ({ name: 'Col des Frêtes' }), zone: () => 'Europe/Paris',
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    env.estimate.mockResolvedValueOnce({
+      map: 7e6, weather: 37e6, headroom: 37e6, points: [{ lat: 45.85, lon: 6.2 }],
+      builds: [{ model: 'gfs', throughMs: Date.parse('2026-12-24T00:00Z') }]
+    });
+    session.toggle();
+    env.host.querySelector('.packs-frame')!.getBoundingClientRect = () => new env.dom.DOMRect(0, 0, 100, 100);
+    env.fakeMap.emit('moveend');
+    await vi.advanceTimersByTimeAsync(400);
+    const preview = env.host.querySelector('.packs-size')!.querySelector('details')!;
+    expect(preview.querySelector('summary')?.textContent).toContain('1 Windgram');
+    preview.open = true;
+    preview.dispatchEvent(new env.dom.Event('toggle'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(preview.textContent).toContain('Planned · 1 Windgram');
+    expect(preview.textContent).toContain('Col des Frêtes');
+    expect(preview.textContent).toContain('GFS');
+    expect(preview.querySelector('time')?.textContent).toContain('01:00');
+    expect(preview.textContent).not.toContain('Ready');
+    expect(env.estimate).toHaveBeenCalledTimes(1);
+    env.dom.dispatchEvent(new env.dom.Event('offline'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.host.querySelector('.packs-plan')).toBeNull();
+    env.fakeMap.emit('remove');
+  });
+
   it('dims the old estimate as movement starts and drops it if the new estimate fails', async () => {
     const env = await mountSession({ now: Date.now(), packs: [], online: true });
     const session = env.panelMod.createPackSession({
@@ -417,10 +448,12 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('moveend');
     await vi.advanceTimersByTimeAsync(400);
     expect(badge.textContent).toContain('0 MB');
+    expect(badge.textContent).toContain('0 Windgrams');
     expect(badge.hasAttribute('data-stale')).toBe(false);
     env.fakeMap.emit('movestart');
     await vi.advanceTimersByTimeAsync(1);
     expect(badge.hasAttribute('data-stale')).toBe(true);
+    expect(badge.querySelector('.packs-plan')).toBeNull();
     env.estimate.mockRejectedValueOnce(new Error('offline'));
     env.fakeMap.emit('moveend');
     await vi.advanceTimersByTimeAsync(300);

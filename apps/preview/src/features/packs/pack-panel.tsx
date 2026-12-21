@@ -92,9 +92,13 @@ export const heldBoxes = (packs: readonly Pack[], now: number, model?: string | 
 /** The map outside held coverage: dimmed offline so the pilot sees where stored forecasts end. */
 export const scrim = (packs: readonly Pack[], now: number, model?: string | null): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now, model)));
 
+const centre = ([west, south, east, north]: GeographicBounds): PackPoint => ({
+  lat: (south + north) / 2, lon: lonNear((west + (east < west ? east + 360 : east)) / 2, 0)
+});
+
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
-  const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
-  const name = launch({ lat, lon }, (north - south) * KM_PER_DEGREE * 500)?.name;
+  const { lat, lon } = centre(bounds);
+  const name = launch({ lat, lon }, (bounds[3] - bounds[1]) * KM_PER_DEGREE * 500)?.name;
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
 
@@ -214,7 +218,7 @@ function Mark({ pack, state, pending, now = Date.now(), onRetry }: { pack: Pack;
 }
 
 /** Whether the device has room for `size`, including overlapping-run headroom; true when quota is unknown. */
-export const hasRoom = (size: PackEstimate | null, usage: number | null, quota: number | null): boolean =>
+export const hasRoom = (size: Pick<PackEstimate, 'map' | 'weather' | 'headroom'> | null, usage: number | null, quota: number | null): boolean =>
   size === null || usage === null || quota === null || size.map + size.weather + size.headroom < quota - usage;
 
 /** Storage bar and persistence status inside the downloads popover. */
@@ -242,6 +246,39 @@ type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
 interface Kept { readonly frame: string; readonly id: string }
 
+const pointName = (deps: PackSessionDeps, point: PackPoint) => deps.launch(point, 1)?.name ?? pointKey(point);
+const through = (timeZone = 'UTC') => new Intl.DateTimeFormat(undefined, {
+  weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: timeZone === 'UTC' ? 'short' : undefined
+});
+const windgrams = (count: number) => `${count} Windgram${count === 1 ? '' : 's'}`;
+
+function FrameEstimate({ size, bounds, deps, stale }: { size: PackEstimate; bounds: GeographicBounds; deps: PackSessionDeps; stale: boolean }) {
+  const [expanded, setExpanded] = useState<PackEstimate | null>(null);
+  const label = `Map ${megabytes(size.map)}, weather ${megabytes(size.weather)}`;
+  const bytes = <span class="packs-bytes" aria-label={label}><Glyph id="terrain" width={14} height={14} />{megabytes(size.map)}<Glyph id="wind" width={14} height={14} />{megabytes(size.weather)}</span>;
+  if (stale || !online.value) return bytes;
+  const count = windgrams(size.points.length);
+  const time = expanded === size ? through(deps.zone?.(size.points.length === 1 ? size.points[0]! : centre(bounds))) : null;
+  return (
+    <details class="packs-plan pop" onToggle={event => setExpanded(event.currentTarget.open ? size : null)}>
+      <summary class="packs-tool" aria-label={`${label}, ${count} planned`}>
+        {bytes}
+        <span>{count} <Glyph id="info" width={12} height={12} /></span>
+        <span class="packs-compact"><Glyph id="windgram" width={14} height={14} />{size.points.length}<Glyph id="info" width={12} height={12} /></span>
+      </summary>
+      {time && (
+        <div class="packs-pop pop-body">
+          <strong>Planned · {count}</strong>
+          <span class="packs-compact">{label}</span>
+          {size.points.map(at => <span key={pointKey(at)}>{pointName(deps, at)}</span>)}
+          <strong>{size.builds.length ? 'Forecast through' : 'No forecast'}</strong>
+          {size.builds.map(run => <div key={run.model}>{modelLabel(run.model)}<time>{time.format(run.throughMs)}</time></div>)}
+        </div>
+      )}
+    </details>
+  );
+}
+
 function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
   const [size, setSize] = useState<number | null>(null);
@@ -253,7 +290,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   const inside = withinGeographicBounds(point.lat, point.lon, pack.bounds);
   const fresh = inside && !pack.points?.some(item => pointKey(item) === key);
   const full = (pack.added?.length ?? 0) >= MAX_EXTRA_POINTS;
-  const name = (at: PackPoint) => deps.launch(at, 1)?.name ?? pointKey(at);
+  const name = (at: PackPoint) => pointName(deps, at);
   useEffect(() => {
     let current = true;
     setRows([]);
@@ -276,7 +313,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
           {models.length ? models.map(run => (
             <div key={run.buildId}>
               <span>{modelLabel(run.model)}</span>
-              <time>{new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: deps.zone?.(at) ?? 'UTC' }).format(run.throughMs)}</time>
+              <time>{through(deps.zone?.(at)).format(run.throughMs)}</time>
               <span>{run.status}</span>
             </div>
           )) : <span>Queued</span>}
@@ -372,7 +409,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
             <ul class="packs-list">
               {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                  <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {pack.points?.length ?? 0} Windgram{pack.points?.length === 1 ? '' : 's'}</small></span></button>
+                  <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small></span></button>
                   {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
                   <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                   <RowState pack={pack} state={state} now={now} onRetry={() => onRetry(pack.id)} />
@@ -386,9 +423,9 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
             <StorageStatus usage={usage} quota={quota} persisted={persisted} failed={failed} />
           </div>
         </details>
-        <span class="packs-size" role={bounds.value ? undefined : 'status'} aria-label={bounds.value && bytes.value && !status ? `Map ${megabytes(bytes.value.map)}, weather ${megabytes(bytes.value.weather)}` : undefined} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
-          <><Glyph id="terrain" width={14} height={14} />{megabytes(bytes.value.map)}<Glyph id="wind" width={14} height={14} />{megabytes(bytes.value.weather)}</>
-        ) : bounds.value ? null : `Zoom in · ${MAX_SIDE_KM} km max`}</span>
+        <div class="packs-size" role={bounds.value ? undefined : 'status'} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
+          <FrameEstimate size={bytes.value} bounds={bounds.value} deps={deps} stale={stale.value} />
+        ) : bounds.value ? null : `Zoom in · ${MAX_SIDE_KM} km max`}</div>
         {stopped && status !== 'stopped' ? (
           <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={() => onRetry()}><Glyph id="retry" width={20} height={20} /></button>
         ) : null}

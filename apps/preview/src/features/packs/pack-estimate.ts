@@ -17,6 +17,7 @@ interface WeatherEstimate {
   readonly tiles: number;
   readonly route: number;
   readonly points: number;
+  readonly builds: readonly BuildPlan['build'][];
 }
 
 type EstimatePack = Pick<Pack, 'bounds' | 'detail'> & Partial<Pick<Pack, 'line' | 'points'>>;
@@ -90,6 +91,6 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
     }
     signal.throwIfAborted();
     const weather = tiles + route + points;
-    return { weather, headroom: weather, tiles, route, points };
+    return { weather, headroom: weather, tiles, route, points, builds: plans.map(plan => plan.build) };
   };
 }
