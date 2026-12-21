@@ -1,10 +1,11 @@
 import type { GeoPoint, UnitSystem } from '@av/client';
+import { windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
 import { FIT_CROSS, FIT_OFF, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
 import { defaultName } from './saved-places';
-import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
+import { formatAway, formatPlace, formatSurfaceWind, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
   readonly units: UnitSystem;
@@ -76,7 +77,10 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
   const markOf = (hit: SiteHit) => hit.name && !hit.place && marks ? marks.mark(hit) : 0;
   const hazardOf = (hit: SiteHit) => hit.name && !hit.place ? marks?.hazard?.(hit) ?? null : null;
-  const hourGroup = marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined;
+  const favourites = marks?.wind && groups.find(group => group.favourites);
+  const hourGroup = favourites ?? (marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined);
+  const period = marks?.gustWindowH;
+  const windLabel = `SFC ${windSpeedUnitLabel(units)}${period == null ? '' : period ? ` · G ${period}h max` : ' · G instant'}`;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
     const hit = hits[index];
@@ -118,8 +122,11 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
           />
           <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches and places" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
             {groups.map(group => (
-              <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}` : group.title}>
-                <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}</p>
+              <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}${group === favourites ? ', ' + windLabel : ''}` : group.title}>
+                <p class="site-search-title" aria-hidden="true">
+                  {group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}
+                  {group === favourites ? <span class="site-search-wind">{windLabel}</span> : null}
+                </p>
                 {group.hits.map(hit => {
                   const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null, shown = warning ? undefined : MARKS[markOf(hit)];
                   return (
@@ -132,7 +139,10 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                         {warning ? <span class="site-result-hazard" data-hazard={hazard} role="img" aria-label={warning} title={warning}>{hazard === 'hazard' ? <Glyph id="warn" width={12} height={12} /> : '?'}</span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>
-                      <span class="site-result-away">{formatAway(hit, units)}</span>
+                      <span class="site-result-away">
+                        {group === favourites ? <b>{formatSurfaceWind(marks!.wind!(hit), units)}</b> : null}
+                        {formatAway(hit, units)}
+                      </span>
                     </button>
                   );
                 })}

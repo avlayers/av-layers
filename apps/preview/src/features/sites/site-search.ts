@@ -1,5 +1,5 @@
 import { formatAltitude, formatNumber, type GeoPoint, type UnitSystem } from '@av/client';
-import { compassPoint } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
 import { spotKey } from './saved-places';
 import type { Site } from './site-catalog';
 import { distanceM } from '../map/mercator';
@@ -15,11 +15,26 @@ export interface SiteHit extends Site {
   readonly place?: true;
 }
 
-/** The map's launch marks for the search box: the hour they are for ("Sun 14:00") and each launch's green mark or plain. */
-export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit; hazard?(site: GeoPoint): LaunchHazard | null }
+export interface SearchWind { readonly mps: number | null; readonly fromDeg: number | null; readonly gustMps: number | null }
+
+/** Map marks and surface wind at one displayed hour ("Sun 14:00"). */
+export interface SearchMarks {
+  readonly hour: string;
+  mark(site: GeoPoint): LaunchFit;
+  hazard?(site: GeoPoint): LaunchHazard | null;
+  wind?(site: GeoPoint): SearchWind | null;
+  readonly gustWindowH?: number | null;
+}
+
+export function formatSurfaceWind(wind: SearchWind | null, units: UnitSystem): string {
+  if (!wind) return '–';
+  const speed = wind.mps === null ? null : displayedWindSpeed(wind.mps, units);
+  const gust = wind.gustMps === null ? null : displayedGustSpeed(wind.gustMps, units);
+  return `${speed && wind.fromDeg !== null ? compassPoint(wind.fromDeg) + ' ' : ''}${speed ?? '–'} G${gust ?? '–'}`;
+}
 
 /** A titled run of results in the search box. */
-export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }
+export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[]; readonly favourites?: boolean }
 
 const RAD = Math.PI / 180;
 /** Rows one search shows; with a town's launches listed too, the name matches take `TOWN_ROWS` of two more. */

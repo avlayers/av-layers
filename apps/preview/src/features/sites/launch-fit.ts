@@ -21,6 +21,8 @@ export interface LaunchWind {
   readonly key: object;
   readonly buildId?: string;
   readonly frame: string;
+  /** Area averages used for map marks while zoomed out. */
+  readonly overview?: boolean;
   /** When `frame` is valid, ms since the epoch. */
   readonly validMs: number;
   sample(lat: number, lon: number, height: 'surface' | number): { mps: number; fromDeg: number } | null;
