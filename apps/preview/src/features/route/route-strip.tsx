@@ -309,7 +309,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
+          <Download start={start && `${start} ${tzAbbr}`} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
@@ -393,8 +393,8 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
-function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
-  actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+function Download({ start, actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
+  start: string; actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
 }) {
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
@@ -452,7 +452,7 @@ function Download({ actions, taskBlocked, offlineSupported, offline, packable, o
         {qr ? <img class="route-qr" alt="Route link QR code" width="176" height="176" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} /> : null}
         <button type="button" data-dismiss onClick={() => {
           void navigator.clipboard?.writeText(location.href).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
-        }}><Glyph id="copy" width={16} height={16} />Copy link</button>
+        }}><Glyph id="copy" width={16} height={16} />Copy link{start && <span class="route-times">Start {start}</span>}</button>
         <hr />
         <XcTrack actions={actions} blocked={taskBlocked} />
       </div>
@@ -583,20 +583,21 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
   return (
     <div class="route-sensitivity" role="group" aria-label="Start sensitivity" aria-busy={stale ? 'true' : undefined}>
       <div class="route-sens-row">
-        <div class="route-step-group">
+        <div class="route-step-group" role="group" aria-label="Change start">
           <button type="button" class="route-step-btn" aria-label="15 minutes earlier" disabled={stale || !canStepEarlier} onClick={() => onStep(-15)}>−15m</button>
           <button type="button" class="route-step-btn" aria-label="15 minutes later" disabled={stale || !canStepLater} onClick={() => onStep(15)}>+15m</button>
         </div>
+        <span class="route-pop-label" aria-hidden="true">Preview</span>
         <div class="route-sens-pills">
           {list.map(item => {
             const tag = scenarioTag(item.id, units);
             if (!item.available) {
-              return <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-unavailable="" disabled aria-label={`${tag}: unavailable`}><span>{tag}</span><span>—</span></button>;
+              return <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-unavailable="" disabled aria-label={`Preview ${tag}: unavailable`}><span>{tag}</span><span>—</span></button>;
             }
             const badge = verdictBadge(item.verdict, units);
             return (
               <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-tone={badge.tone}
-                disabled={stale} aria-pressed={!stale && activeId === item.id} aria-label={`${tag}: ${badge.label}`} title={`${tag} · ${badge.label}`}
+                disabled={stale} aria-pressed={!stale && activeId === item.id} aria-label={`Preview ${tag}: ${badge.label}`} title={`${tag} · ${badge.label}`}
                 style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined} onClick={() => toggle(item)}>
                 <span>{tag}</span>
                 <span class="route-sens-val"><Glyph id={badge.glyph} width={12} height={12} />{badge.figure}</span>
@@ -607,11 +608,11 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
       </div>
       {active && activeBadge ? (
         <div class="route-sens-preview" data-tone={activeBadge.tone} role="status">
-          <span>{scenarioTag(active.id, units)}</span>
+          <span>Preview {scenarioTag(active.id, units)}</span>
           {active.limitingLeg !== null ? <span>{`Leg ${active.limitingLeg + 1}`}</span> : null}
           {active.focusAtM !== null ? <span>{distanceText(active.focusAtM, units)}</span> : null}
           <span class="route-sens-val"><Glyph id={activeBadge.glyph} width={12} height={12} />{activeBadge.figure ?? activeBadge.label}</span>
-          <span class="route-sens-preview-eta">{activeUnknown ? '—' : formatArrival(active.startMs, active.arrivalMs - active.startMs, active.speedMode, timeZone, activeRough, coarse || (active.stepHours ?? 1) > 1)}</span>
+          <span class="route-sens-preview-eta">{cardHour(active.startMs, timeZone)} → {activeUnknown ? '—' : formatArrival(active.startMs, active.arrivalMs - active.startMs, active.speedMode, timeZone, activeRough, coarse || (active.stepHours ?? 1) > 1)}</span>
         </div>
       ) : null}
     </div>

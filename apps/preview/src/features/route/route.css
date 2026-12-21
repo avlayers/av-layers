@@ -167,7 +167,7 @@
 /* Expanded-sheet sensitivity strip: ±15m stepping and 3 compact scenario pills. */
 .route-sensitivity { position: relative; display: grid; gap: 4px; padding-top: 4px; }
 .route-sens-row, .route-sens-pills { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.route-step-group { display: inline-flex; flex: none; gap: 3px; }
+.route-step-group { display: inline-flex; flex: none; gap: 3px; padding-right: 6px; border-right: 1px solid var(--av-border-subtle); }
 .route-sens-pills { flex: 1; overflow-x: auto; scrollbar-width: none; padding: 4px 3px; }
 .route-step-btn, .route-sens-pill {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 7px;
@@ -298,7 +298,6 @@
 .route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); }
 /* A pill with a verdict keeps its tone's fill. */
 .route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
-.route-strip .route-step-btn { padding: 0 10px; }
 .route-strip .route-hour-chips { gap: 2px; }
 /* All of the day's starts stay in view: the chips share the row. */
 .route-strip .route-hour-chip { flex: 1 0 28px; min-width: 28px; max-width: 36px; height: 30px; border-radius: 3px; }

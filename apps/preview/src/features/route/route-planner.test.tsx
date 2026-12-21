@@ -838,7 +838,7 @@ describe('route planner parent warnings and known hazards across pack failures (
         expect(chips()[0]!.dataset.condition).toBe('good');
         const delay30 = root.querySelector<HTMLButtonElement>('.route-sens-pill[data-scenario="delay30"]');
         expect(delay30?.dataset.tone).toBe('hazard');
-        expect(delay30?.getAttribute('aria-label')).toBe('+30m: RRFS Storm');
+        expect(delay30?.getAttribute('aria-label')).toBe('Preview +30m: RRFS Storm');
       });
     } finally {
       session.restore(null, false);
