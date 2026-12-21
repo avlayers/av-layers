@@ -233,19 +233,6 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const hazard = isPeakHazard(sample);
     // Below the map's lowest drawn climb the table marks no strongest day either; only complete, non-hazard assessments win.
     if (sample.climbMps !== null && isCleanPeak(sample) && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
-    const hazardAssessment = 'dayHazard' in sample && sample.dayHazard ? sample.dayHazard.assessment : sample.assessment;
-    if (hazard && hazardAssessment) {
-      const items = hazardItems(hazardAssessment);
-      const words = items.map(item => item.word).join(' · ') || 'Hazard';
-      const badge = element('span', undefined, 'model-compare-hazard');
-      badge.dataset.hazard = '';
-      badge.setAttribute('role', 'img');
-      badge.setAttribute('aria-label', words);
-      badge.title = words;
-      const doc = host?.ownerDocument ?? document;
-      badge.append(...items.map(item => glyphElement(doc, item.glyph, { width: 12, height: 12, 'stroke-width': 2.2 })));
-      climb.append(' ', badge);
-    }
     const at = showTime && climbAt ? clock.format(new Date(climbAt)) : null;
     const lines = [
       sample.noLift ? 'no usable lift' : sample.liftTopMslM === null ? null : `${sample.cloudBase ? 'base' : 'top'} ${formatAltitude(sample.liftTopMslM, units)}`,
@@ -253,6 +240,25 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         .filter(Boolean).join(' · ')
     ].filter(Boolean) as string[];
     td.append(climb, ...lines.map(line => element('span', line, 'model-compare-sub')));
+    const dayHazard = 'dayHazard' in sample ? sample.dayHazard : null;
+    const hazardAssessment = dayHazard?.assessment ?? sample.assessment;
+    if (hazard && hazardAssessment) {
+      const time = dayHazard && (!climbAt || Date.parse(dayHazard.at) !== Date.parse(climbAt)) ? clock.format(new Date(dayHazard.at)) : null;
+      const items = hazardItems(hazardAssessment);
+      const words = (items.map(item => item.word).join(' · ') || 'Hazard') + (time ? ` · ${time}` : '');
+      const badge = element('span', undefined, 'model-compare-hazard');
+      badge.dataset.hazard = '';
+      badge.setAttribute('role', 'img');
+      badge.setAttribute('aria-label', words);
+      badge.title = words;
+      const doc = host?.ownerDocument ?? document;
+      badge.append(...items.map(item => glyphElement(doc, item.glyph, { width: 12, height: 12, 'stroke-width': 2.2 })));
+      if (time) {
+        badge.classList.add('model-compare-sub');
+        badge.append(' ', time);
+        td.append(badge);
+      } else climb.append(' ', badge);
+    }
     return td;
   };
 
