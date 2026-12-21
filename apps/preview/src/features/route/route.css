@@ -179,7 +179,7 @@
 .route-step-btn:disabled, .route-sens-pill:disabled, .route-sens-pill[data-unavailable] { opacity: 0.5; cursor: default; }
 .route-sens-pill[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3px var(--av-accent); }
 .route-sens-val { display: inline-flex; align-items: center; gap: 3px; }
-.route-sens-preview { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; flex-wrap: wrap; min-width: 0; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text-muted); font: 650 0.72rem/1.2 var(--av-font-sans); font-variant-numeric: tabular-nums; }
+.route-sens-preview { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; flex-wrap: wrap; min-width: 0; column-gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text-muted); font: 650 0.72rem/1.2 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-sens-preview-eta { margin-left: auto; font-weight: 750; color: var(--av-text); }
 /* The start hour: a day picker, then hour chips that scroll sideways. */
 .route-hours { display: flex; align-items: center; gap: 6px; height: 44px; }
