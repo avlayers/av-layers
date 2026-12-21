@@ -877,7 +877,7 @@ it('stars any map point, estimates its facing sectors, renames it, searches it, 
   const test = await harness();
   mocks.pointOptions!.publish.open({ lat: 45.81234, lon: 6.25123 });
   expect(test.app.store.view.point.value).toMatchObject({ saved: false, site: null });
-  expect(test.location.search).not.toContain('site=');
+  expect(test.location.search).toContain('site=45.81234,6.25123');
 
   test.app.commands.toggleSaved();
   expect(test.app.store.view.point.value).toMatchObject({ location: '45.812°, 6.251°', saved: true, site: { own: true } });
@@ -887,13 +887,14 @@ it('stars any map point, estimates its facing sectors, renames it, searches it, 
 
   test.app.commands.renameSaved('My Secret Ridge');
   expect(test.app.store.view.point.value.location).toBe('My Secret Ridge');
+  expect(decodeURIComponent(test.location.search)).not.toContain('Secret');
   expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Favourites', hits: [{ name: 'My Secret Ridge', own: true }] }]);
   expect(test.app.commands.findSites('secret')).toMatchObject([{ hits: [{ name: 'My Secret Ridge', own: true }] }]);
 
   // Unstarring keeps the card open; starring again before close restores the custom name.
   test.app.commands.toggleSaved();
   expect(test.app.store.view.point.value).toMatchObject({ open: true, saved: false, site: null });
-  expect(test.location.search).not.toContain('site=');
+  expect(test.location.search).toContain('site=45.81234,6.25123');
   test.app.commands.toggleSaved();
   expect(test.app.store.view.point.value).toMatchObject({ location: 'My Secret Ridge', saved: true, site: { own: true } });
 });

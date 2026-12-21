@@ -59,7 +59,7 @@ Result order (nearest first within each tier):
 Before typing, the box lists saved places, recently opened launches, launches
 nearest the map center, and launches nearest the user. Starred non-launch points
 rename in place and estimate facing sectors from basemap DEM tiles
-([site-facing.ts](site-facing.ts)). Open launches and saved places serialize as
+([site-facing.ts](site-facing.ts)). An open point serializes as
 `site=<lat>,<lon>` in the URL.
 
 ## Tile build and delivery
