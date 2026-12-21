@@ -33,16 +33,20 @@ function page(packs = true) {
   return { service, registration, worker, reload, show, finish, watch };
 }
 
-it('picks up a waiting release in a pack holder\'s controlled tab before the first forecast', async () => {
-  const { registration, service, worker, reload } = page();
+it('defers a late takeover until the next show after the map resumes', async () => {
+  const { registration, service, worker, reload, show } = page();
   const now = vi.spyOn(performance, 'now').mockReturnValue(2_990);
   registration.waiting = worker;
   await import('./worker-control');
-  await observeWorker();
+  expect(await observeWorker()).toBe(false);
   expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting', [expect.any(MessagePort)]);
   expect(service.register).not.toHaveBeenCalled();
   now.mockReturnValue(3_010);
+  registration.waiting = null;
   service.dispatchEvent(new Event('controllerchange'));
+  expect(reload).not.toHaveBeenCalled();
+  show(false);
+  show(true);
   expect(reload).toHaveBeenCalledOnce();
 });
 
@@ -164,18 +168,15 @@ it('registers the worker for an installed app even with no reported link type', 
   expect(service.register).toHaveBeenCalledExactlyOnceWith('/sw.js');
 });
 
-it('runs a waiting update in a browser tab the pilot reloads', async () => {
-  const { registration, service, worker, reload } = page(false);
+it.each([true, false])('runs a waiting update on reload (packs %s)', async packs => {
+  const { registration, service, worker, reload } = page(packs);
   vi.spyOn(performance, 'now').mockReturnValue(500);
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming]);
   registration.waiting = worker;
-  const ready = vi.fn(async () => {});
   const opening = observeWorker();
   await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
   service.dispatchEvent(new Event('controllerchange'));
   expect(await opening).toBe(true);
-  await registerWorkerWhenPresented(ready);
-  expect(ready).not.toHaveBeenCalled();
   expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting', [expect.any(MessagePort)]);
   expect(reload).toHaveBeenCalledOnce();
   expect(service.register).not.toHaveBeenCalled();

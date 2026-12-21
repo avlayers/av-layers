@@ -32,7 +32,6 @@ function keepCurrent(registration: ServiceWorkerRegistration, opening?: Opening)
   registration.addEventListener('updatefound', installing, { signal });
   installing();
   if (controlled && registration.waiting && performance.now() < SHOWN_MS) {
-    shown = performance.now();
     if (opening) opening.activate(registration.waiting);
     else activate();
   } else installed();
