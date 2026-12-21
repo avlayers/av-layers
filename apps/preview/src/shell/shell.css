@@ -227,8 +227,8 @@
   @keyframes sh-rise { from { transform: translateY(24px); opacity: 0; } }
   @keyframes sh-fade { from { opacity: 0; } }
   .sh-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
-  /* Its target is its strip and the gap above it, the sheet's full width: the dock above and the head's buttons below keep theirs. */
-  .sh-grip::before { content: ""; position: absolute; inset: -8px 0 0; }
+  /* Use the gap below the dock for the top of the grip's target. */
+  .sh-place > .sh-grip { height: var(--av-hit); margin: -8px 0 1px; }
   .sh-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
   .point-summary {
     position: relative; min-height: 104px; padding: 0 4px 4px;
@@ -290,18 +290,20 @@
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }
   .point-card {
-    --card-reserve: 154px;
+    --card-reserve: 180px;
     --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve));
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative;
   }
   /* A wide screen's charts leave the dock its row under them. */
-  @media (min-width: 761px) { .point-card { --card-reserve: 222px; } }
+  @media (min-width: 761px) { .point-card { --card-reserve: 248px; } }
   /* A phone on its side gives the charts the Clock's room too; the height holds before they open, as they are drawn then. */
-  @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 128px); } }
+  @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 154px); } }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
-  .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 100px); --av-wg-chart-max-height: max(140px, var(--card-height)); }
+  .point-card[data-wg-fit] { --card-reserve: 126px; --av-wg-chart-max-height: max(140px, var(--card-height)); }
+  /* On a phone the full-screen model and run take a second header row. */
+  @media (max-width: 760px) { .point-card[data-wg-fit]:has(.point-info-model) { --card-reserve: 160px; } }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */

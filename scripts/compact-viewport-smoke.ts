@@ -262,6 +262,20 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     assert(await page.locator('#clock [role="slider"]').count() === 1, `${tag} missing hour selector`);
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
+
+    const grip = page.locator('.sh-place > .sh-grip');
+    await grip.tap();
+    const info = page.locator('#point-info-trigger');
+    await info.tap();
+    const details = page.locator('#point-settings[open]');
+    assert(await details.isVisible(), `${tag}: Point details did not open`);
+    await info.tap();
+    const box = await grip.boundingBox();
+    assert(box, `${tag}: Windgram grip is missing`);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await settleFrames(page);
+    assert(await details.count() === 0, `${tag}: Windgram grip opened Point details`);
+    assert(await page.locator('#point-summary').isVisible(), `${tag}: Windgram grip did not return to the summary`);
     await page.locator('#point-close').tap();
     await page.locator('#point-summary').waitFor({ state: 'hidden', timeout: timeoutMs });
     await settleFrames(page);

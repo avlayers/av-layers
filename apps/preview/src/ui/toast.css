@@ -3,8 +3,9 @@
   .toast {
     display: flex; align-items: center; gap: var(--av-space-3); max-width: 100%; margin: 0; padding: var(--av-space-3) var(--av-space-4) var(--av-space-3) 10px;
     border: 1px solid var(--av-border-inverse); border-radius: 10px; background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: var(--av-shadow-popover);
-    font-size: var(--av-text-lg); line-height: 1.35; pointer-events: auto; animation: toast-in 0.16s ease-out;
+    font-size: var(--av-text-lg); line-height: 1.35; animation: toast-in 0.16s ease-out;
   }
+  .toast[title], .toast button, .toast a { pointer-events: auto; }
   .toast[hidden] { display: none; }
   .toast[data-tone="info"], .toast[data-tone="busy"] { --tone: var(--av-info); }
   .toast[data-tone="warn"] { --tone: var(--av-warn); }

@@ -4,6 +4,7 @@
   .key-body > p, .key-note { order: -3; margin: 0 0 6px; font-size: var(--av-type-2); line-height: 1.4; color: var(--av-text-soft); }
   .key-body > p:has(strong), .key-note { order: 0; margin: 14px 0 0; }
   .key-scale { order: -2; margin: 6px 0 4px; }
+  .key-title .term-tip-trigger { z-index: 1; }
   .key-veil { margin: 2px 0 0; }
   .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--av-type-2); color: var(--av-text-soft); }
   .mini-bolt, .mini-diamond { width: 12px; height: 12px; }

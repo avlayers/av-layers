@@ -19,11 +19,11 @@
   /* The head: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
   .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
   .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
-  .point-card > .point-body { margin-top: 6px; }
+  .point-card > .point-body { margin-top: 8px; }
   .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; }
-  /* 44 px targets: 7 px either side, so two round buttons stand 14 px apart and the wide ⓘ pads only up and down; one more px from the sheet's grip above, as the chart starts 6 px below. */
-  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain > summary, .point-info-trigger)::before { content: ""; position: absolute; inset: -8px -7px -7px; }
-  .point-card summary.point-info-trigger::before { left: 0; right: 0; }
+  /* Borderless header targets split the gap and leave the grip centre and first chart row clear. */
+  .point-card :is(.point-close, .ceiling-button, .point-info-trigger)::before,
+  .point-head-tools .point-close::before { inset: min(0px, (100% - var(--av-hit)) / 2); }
   .point-card :is(.point-card-full, .point-card-close) { margin-left: 14px; }
   .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
   .point-card .point-card-back { grid-column: 1; margin-left: 0; }
@@ -44,7 +44,7 @@
   .point-card .point-card-save { grid-column: 5; }
   .point-card .point-card-full { grid-column: 6; }
   .point-card .point-card-close { grid-column: 7; }
-  .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
+  .point-card :is(.ceiling-levels, .point-settings-body) { top: 38px; right: 0; left: auto; bottom: auto; }
   /* Its open ⓘ shows over toasts. */
   .point-card:has(> .point-settings[open]) { z-index: var(--av-z-open); }
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
@@ -98,8 +98,6 @@
   .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
   .point-star[data-status="stopped"] { color: var(--av-text-warn); }
   .point-star-pct { font-variant-numeric: tabular-nums; }
-  /* 44 px targets: neighbours 14 px apart split the gap. */
-  .point-head-tools .point-close::before { inset: -9px -7px -5px; }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
   .point-card-full { display: none; }
   @media not ((max-height: 560px) and (orientation: landscape)) {
@@ -130,6 +128,7 @@
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   .point-line .tol-badge { min-width: 36px; display: flex; justify-content: center; }
+  .point-line .tol-badge::before { z-index: 1; }
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }
@@ -244,7 +243,7 @@
     .point-info-trigger:not(:has(.point-info-model)) .point-info-coords { max-width: min(100vw - 308px, max(0px, (100vw - 352px) * 1000)); }
     .point-info-coords { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .point-card .point-settings:has(.point-info-model) { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: 100%; margin: 4px 0 0; }
-    .point-settings:has(.point-info-model) > .point-settings-body { top: 70px; }
+    .point-settings:has(.point-info-model) > .point-settings-body { top: 72px; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
