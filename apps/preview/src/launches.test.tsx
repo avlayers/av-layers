@@ -96,7 +96,7 @@ function makeBuild(): PinnedBuild {
     model: 'gfs',
     buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001',
     createdAt: new Date(BASE_TIME_MS - 3_600_000).toISOString(),
-    expiresAt: new Date(BASE_TIME_MS + 6 * 3_600_000).toISOString()
+    expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString()
   });
 }
 
@@ -278,7 +278,6 @@ describe('standalone /launches boot under blocked or missing storage', () => {
 
   it('keeps a pinned comparison and filters when returning before the URL debounce', async () => {
     const build = makeBuild(), run = build.manifest.buildId;
-    build.manifest.expiresAt = new Date(Date.now() + 3_600_000).toISOString();
     const [first, second] = build.manifest.frames;
     mocks.run.mockResolvedValue(build);
     const app = await bootAt(`https://windmark.test/launches?country=FR&q=Forclaz&model=gfs&run=${run}&t=${first!.validTime}&units=metric&span=1d`, blockStorage);
