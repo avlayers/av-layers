@@ -42,10 +42,10 @@ export type RidgeState = (typeof RidgeState)[keyof typeof RidgeState];
 
 /** Hatch ink: too strong in near-black, outside Climb's green-to-magenta ramp. */
 export const HATCH: Readonly<Record<number, readonly [number, number, number, number]>> = {
-  [RidgeState.TooStrong]: [28, 28, 34, 220], [RidgeState.Lee]: [8, 24, 78, 255], [RidgeState.Stable]: [48, 10, 67, 255], [RidgeState.Unknown]: [28, 28, 28, 255]
+  [RidgeState.TooStrong]: [28, 28, 34, 255], [RidgeState.Lee]: [8, 24, 78, 255], [RidgeState.Stable]: [48, 10, 67, 255], [RidgeState.Unknown]: [28, 28, 28, 255]
 };
 
-/** Light backing for single-ink hatches, even over dark relief. */
+/** Light backing for all hatches, even over dark relief. */
 export const HATCH_GROUND = [255, 255, 255, 114] as const;
 
 /** One byte per prepared pixel. Clear, 246 climb colours, four hatch pairs and the strong-wind highlight. */

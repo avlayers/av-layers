@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HATCH, HATCH_GROUND, RidgeState } from '../features/ridge/ridge-rules';
+import { HATCH, HATCH_GROUND } from '../features/ridge/ridge-rules';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -70,11 +70,10 @@ function requiredDeclaration(block: string, prop: string): string {
 }
 
 describe('mobile touch targets and sunlight contrast', () => {
-  it('keeps single-colour Ridge strokes distinct over the darkest relief', () => {
+  it('keeps every Ridge stroke distinct over the darkest relief', () => {
     const [, , , alpha] = HATCH_GROUND;
     const ground = relativeLuminance([alpha, alpha, alpha]);
-    for (const state of [RidgeState.Lee, RidgeState.Stable, RidgeState.Unknown]) {
-      const [r, g, b, a] = HATCH[state]!;
+    for (const [r, g, b, a] of Object.values(HATCH)) {
       expect(a).toBe(255);
       expect((ground + 0.05) / (relativeLuminance([r, g, b]) + 0.05)).toBeGreaterThanOrEqual(3);
     }

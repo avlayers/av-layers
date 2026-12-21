@@ -10,7 +10,8 @@ const ink = (state: RidgeState) => rgba(HATCH[state]!);
 const ground = rgba(HATCH_GROUND);
 /** The map's diagonal: 2 px every 8 px along a row, which is 1.4 px every 5.66 px across it. */
 const stripe = (deg: number, bands: string, period = 5.66) => `repeating-linear-gradient(${deg}deg, ${bands}, transparent 0 ${period}px)`;
-const twoTone = (deg: number) => stripe(deg, `${ink(RidgeState.TooStrong)} 0 .7px, #ffffffe6 0 1.4px`);
+// A narrower dark stroke drops out at 1× on a light key.
+const twoTone = (deg: number) => stripe(deg, `${ink(RidgeState.TooStrong)} 0 1.4px, #ffffffe6 0 2.1px`);
 
 export function ridgeLegend(units: UnitSystem, hatches: boolean): LegendModel {
   const shown = displayUnit('m/s', units), height = displayUnit('m', units);
