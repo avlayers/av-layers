@@ -540,16 +540,14 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const place = (mark: HTMLElement) => {
     const [west, north, east, south] = mark.dataset.at!.split(',').map(Number);
     let at = map.project([west!, north!]), far = map.project([east!, south!]);
-    // At an oblique bearing only the other diagonal may reach the viewport.
-    let outside = offscreen(at.x, far.x), bottom = Math.max(at.y, far.y);
-    if (outside && map.getBearing() % 90) {
-      at = map.project([east!, north!]);
-      far = map.project([west!, south!]);
-      outside = offscreen(at.x, far.x);
-      // Keep room below the model even when the visible diagonal is horizontal.
-      bottom = Math.max(bottom, at.y, far.y);
+    // When the map turns, either diagonal can reach the viewport or extend below the model.
+    let bottom = Math.max(at.y, far.y);
+    if (map.getBearing() % 90) {
+      const ne = map.project([east!, north!]), sw = map.project([west!, south!]);
+      bottom = Math.max(bottom, ne.y, sw.y);
+      if (offscreen(at.x, far.x)) { at = ne; far = sw; }
     }
-    mark.hidden = outside || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
+    mark.hidden = offscreen(at.x, far.x) || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
     if (mark.hidden) return;
     // The 44 px target extends 8 px left and 36 px right of the anchor.
     const x = Math.round(Math.max(room.left, Math.min(at.x, far.x)));

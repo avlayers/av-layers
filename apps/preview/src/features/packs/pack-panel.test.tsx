@@ -585,7 +585,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('resize');
     expect(retry.hasAttribute('hidden')).toBe(true);
 
-    vi.spyOn(env.fakeMap, 'getBearing').mockReturnValue(-45);
+    const bearing = vi.spyOn(env.fakeMap, 'getBearing').mockReturnValue(-45);
     project.mockClear();
     // The west edge cuts the diamond between its centre and the eastern tip.
     project.mockImplementation(([lon, lat]) => ({
@@ -603,7 +603,13 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('move');
     expect(retry.hasAttribute('hidden')).toBe(false);
     expect(retry.getAttribute('style')).toContain('clamp(20px, var(--topbar-clearance, 56px) + 96px, 276px)');
-    expect(project).toHaveBeenCalledTimes(8);
+    bearing.mockReturnValue(45);
+    project.mockReturnValueOnce({ x: -120, y: 20 }).mockReturnValueOnce({ x: 480, y: 20 })
+      .mockReturnValueOnce({ x: 180, y: -280 }).mockReturnValueOnce({ x: 180, y: 320 });
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(20px, var(--topbar-clearance, 56px) + 96px, 276px)');
+    expect(project).toHaveBeenCalledTimes(12);
     expect(width).toHaveBeenCalledTimes(2);
     expect(height).toHaveBeenCalledTimes(2);
     env.fakeMap.emit('remove');
