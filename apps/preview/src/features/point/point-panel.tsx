@@ -48,7 +48,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
           approx={modelGround(point, true)}
           units={intent.units} reference={intent.reference} select={commands.selectReference} />
       </div>}
-      <details id="point-settings" class="point-settings pop point-info-tip">
+      <details id="point-settings" class="point-settings pop">
         <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
           <span class="point-info-coords">{point.location}</span>
           {modelRun ? <span class="point-info-model">{modelRun}</span> : null}

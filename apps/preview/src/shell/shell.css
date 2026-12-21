@@ -47,8 +47,9 @@
   /* The model owns the corner; the route planner stands under it, out of the top bar's flow, so the bar (and what keeps clear of it) is the chip's height. */
   .route-button { position: absolute; top: calc(100% + 8px); left: 0; }
   /* The chip clears the right column and the north compass beside its top: 2 × 16 px edges, column 52, compass 40, 4 spare. */
-  @media (max-width: 760px) { .topbar-row { flex-wrap: nowrap; } .model-selected { width: min(224px, 100vw - 128px); } }
   @media (max-width: 760px) {
+    .topbar-row { flex-wrap: nowrap; }
+    .model-selected { width: min(224px, 100vw - 128px); }
     /* The profile at full height is the view; the map's tools come back when it steps down. */
     .app[data-route]:has(.route-strip[data-sheet="full"]) .sh-float { display: none; }
     /* The column stands on the route's sheet and folds to the room above it. */
@@ -266,6 +267,9 @@
     .point-summary-head { flex-wrap: wrap; row-gap: 0; height: auto; }
     .point-summary:not([data-offscreen]) .point-summary-title { flex-basis: 5.25rem; }
   }
+  @media (max-width: 760px) and (max-height: 560px) {
+    .ceiling-levels { position: fixed; inset: auto 8px 8px; }
+  }
   @media (max-width: 760px) and (max-height: 420px) and (orientation: landscape) {
     .sh-bottom[data-place="glance"] :is(.sh-dock, .ck-week) { display: none; }
   }
@@ -273,7 +277,6 @@
   @media (max-width: 299px) and (max-height: 420px) {
     .sh-bottom .ck-week, .point-return { display: none; }
     .sh-bottom[data-place] .sh-stack { max-height: calc(100dvh - var(--topbar-clearance, 56px)); overflow: hidden auto; }
-    .ceiling-levels { position: fixed; inset: auto 8px 8px; }
     .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
   }
   /*
