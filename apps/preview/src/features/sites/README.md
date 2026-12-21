@@ -77,6 +77,7 @@ Starred non-launch points rename in place and estimate facing sectors from basem
   direction count as possible (45° cross-slope) unless the source table already
   names a possible sector.
 - Output writes z6 Web Mercator tiles to `public/sites/<hash>/`, `index.json`,
+  [the shared version and digest](../../../../../packages/client/src/site-version.ts),
   and [site-tiles.ts](site-tiles.ts). Named links load one of 16
   [slug shards](site-slug.ts) before the full search index arrives.
 - [sites-layer.ts](sites-layer.ts) and [site-catalog.ts](site-catalog.ts) fetch
