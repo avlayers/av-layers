@@ -91,6 +91,7 @@ pnpm --filter @av/preview build
     chart overlays.
   - [Map themes](src/themes/README.md): Stone, Slate, Chart, and Classic over
     Mapterhorn DEM hillshade and OpenFreeMap vectors.
+    [Otago source check](../../docs/research/otago-terrain.md) traces resolution changes at launches.
 - **Keyboard shortcuts**: press `?` for all keyboard shortcuts
   ([help.tsx](src/shell/help.tsx)); [shortcuts.ts](src/app/shortcuts.ts) acts on them.
 
