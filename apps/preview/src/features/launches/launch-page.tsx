@@ -440,6 +440,8 @@ export function LaunchPage({
       setSeriesError(null);
       fullHorizonLoaded.current = false;
       loadFullHorizon();
+    } else if (!expired && build && switchError?.replacing === build.manifest.buildId) {
+      void updateRun(build);
     } else {
       void controller.retry();
     }

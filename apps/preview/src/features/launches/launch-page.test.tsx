@@ -679,6 +679,19 @@ describe('LaunchPage build expiry', () => {
     expect(previous()).toBeUndefined();
   });
 
+  it('compares the same hour after retrying a failed Update', async () => {
+    mocks.latest.mockRejectedValueOnce(new TypeError('offline'));
+    await updateRun();
+    const alert = host.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('GFS unavailable');
+    expect(host.querySelector('.launch-previous')).toBeNull();
+    alert.querySelector('button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-previous')?.textContent).toContain('G30');
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+    expect(mocks.latest).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps missing previous gusts absent and retires the row at the earlier expiry', async () => {
     await updateRun({ missing: true });
     const previous = host.querySelector('.launch-previous');
