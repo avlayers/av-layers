@@ -163,7 +163,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   const open = point.open && (quick || !point.expanded) && !point.failed && !point.outside;
   // Freeze the hour positions under a captured finger until release.
   const [dragging, setDragging] = useState(false);
-  const strip = useSelectedStrip('.pw-grid [data-selected]', open && !dragging ? model?.cells[model.selectedIndex]?.id : null, true);
+  const strip = useSelectedStrip('.pw-grid [data-selected]', open && !dragging ? model?.cells[model.selectedIndex]?.id : null, model?.columns);
   if (!model || !open) return null;
 
   const scrubTo = (clientX: number) => {
@@ -221,7 +221,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
 
         <div class="pw-meta" aria-hidden="true">{model.metaLabel}</div>
 
-        <div ref={strip} class="pw-track" style={{ '--columns': String(model.columns) }} role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
+        <div ref={strip} class="pw-track" style={{ '--columns': String(model.columns), '--step': model.minuteLabels ? '6ch' : undefined }}
+          role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
           aria-valuenow={model.sliderNow} aria-valuetext={sliderText}
           onPointerDown={event => {
             if (event.button !== 0 || scrubRef.current) return;

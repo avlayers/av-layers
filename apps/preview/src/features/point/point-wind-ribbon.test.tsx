@@ -395,6 +395,25 @@ describe('PointCard + PointWindRibbon', () => {
     return { slider, commands: w.commands };
   }
 
+  it('reserves room for minutes and realigns a partial scroll to a whole wind column', () => {
+    const w = makeHourlyWorld();
+    const draw = () => render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    w.store.writer.forecast({ timeZone: 'America/St_Johns' });
+    draw();
+    const track = host.querySelector<HTMLElement>('.pw-track')!;
+    expect(track.querySelector('[data-selected] .pw-hr')!.textContent).toBe('13:30');
+    expect(track.style.getPropertyValue('--step')).toBe('6ch');
+    Object.defineProperties(track, { scrollWidth: { value: 300 }, clientWidth: { value: 200 } });
+    track.getBoundingClientRect = () => new DOMRect(0, 0, 200, 80);
+    track.scrollLeft = 55;
+    track.querySelectorAll('.pw-grid .pw-col').forEach((col, i) => {
+      col.getBoundingClientRect = () => new DOMRect(i * 50 - track.scrollLeft, 0, 50, 80);
+    });
+    w.commands.selectFrameId('f017');
+    draw();
+    expect(track.scrollLeft).toBe(50);
+  });
+
   it('keeps a finger drag through child capture loss, reverses, and commits only the final hour', () => {
     const { slider, commands } = mountScrubber();
     const icon = slider.querySelector('.pw-weather svg')!;

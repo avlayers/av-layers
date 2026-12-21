@@ -82,6 +82,7 @@ export interface PointWindCell {
 interface PointWindRibbonSeriesModel {
   readonly surfaceMode: boolean;
   readonly thinHours: boolean;
+  readonly minuteLabels: boolean;
   readonly levelWord: string;
   readonly unitLabel: string;
   readonly defaultGustWindow: string | null;
@@ -355,7 +356,8 @@ export function buildPointWindRibbonSeries(
   const byId = new Map((series?.frames ?? []).map(f => [f.id, f]));
   const siteObj = input.site ?? {};
   const unitLabel = windSpeedUnitLabel(units), levelWord = levelTitle(windHeight, reference, units);
-  const thinHours = scheduled.length > 12 || (scheduled.length > 8 && scheduled.some(item => item.local.minute !== 0));
+  const minuteLabels = scheduled.some(item => item.local.minute !== 0);
+  const thinHours = scheduled.length > (minuteLabels ? 8 : 12);
   const { groundM, valuesFor } = seriesWinds(build, input);
   const gustWindows: string[] = [];
 
@@ -408,7 +410,7 @@ export function buildPointWindRibbonSeries(
   const columns = weights.reduce((sum, w) => sum + w, 0) / Math.min(...weights);
 
   return {
-    surfaceMode, thinHours, levelWord, unitLabel,
+    surfaceMode, thinHours, minuteLabels, levelWord, unitLabel,
     defaultGustWindow: gustWindows.length ? gustWindows.join(' / ') : null,
     skyTitle: windHeight === 'lift' ? 'Top of lift' : levelWord,
     cells, columns, ...wave, groundM, plotWidth, plotHeight
