@@ -14,6 +14,37 @@ import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 
 
 describe('Windgram interaction', () => {
+  it('activates a day once by click alone, pointer or keyboard until disposed', () => {
+    const fix = fixture([14, 16, 38, 40, 62, 64]);
+    const site = fix.forecast(merged(fix));
+    const dateKeys = [...new Set(site.hours.map(h => localDateKey(h.validAt, site.site.timeZone)))];
+    const view = stitchedView(site, { dateKeys, widthPx: 480 });
+    const { host } = svgHost(view);
+    const onSelectDay = vi.fn();
+    const chart = mountWindgram(host, { view, idPrefix: 'days', selectedValidAt: view.hours[0].validAt, onSelectDay });
+    const day = host.querySelectorAll('[data-windgram-day]')[1]!;
+    const click = (detail: number) => day.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    const check = () => {
+      expect(onSelectDay).toHaveBeenCalledExactlyOnceWith(dateKeys[1]);
+      onSelectDay.mockClear();
+    };
+    try {
+      click(0);
+      check();
+      for (const key of ['Enter', ' ']) {
+        day.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        check();
+      }
+      day.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      click(1);
+      check();
+    } finally {
+      chart.dispose();
+    }
+    click(0);
+    expect(onSelectDay).not.toHaveBeenCalled();
+  });
+
   it('keeps the depth bracket clear on a narrow touch screen', () => {
     const tile = placeWindgramCallout({
       bounds: { left: 52, right: 328, top: 46, bottom: 294 }, width: 198, height: 68,
