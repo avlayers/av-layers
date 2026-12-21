@@ -8,8 +8,8 @@ import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type SpeedMode, type Turnpoint } from './route-model';
-import { clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
-import { CONDITION_COLOUR, groundArrivalRangeMs, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
+import { CONDITION_COLOUR, groundArrivalRangeMs, roughArrival, type Condition, type Verdict } from './route-reading';
 import type { SensitivityId, SensitivityScenario } from './route-sensitivity';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
@@ -167,11 +167,7 @@ export function RouteStrip(props: StripProps) {
   const fresh = props.current && profile && profile.points === props.points ? profile : null;
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
-  // The arrival waits for the ground-speed read: until then it would be a still-air guess.
-  // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈), and one
-  // mostly without it is no arrival at all.
-  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? fresh.unforecastM ?? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
-  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2;
+  const { unforecast, unknownEnd } = arrivalCoverage(fresh, props.failed === 'forecast', length ?? 0);
   const stalled = !!fresh && !fresh.pending && (fresh.stallAtM != null || fresh.legSpeedMps.includes(null));
   const rough = !unknownEnd && !stalled && roughArrival(unforecast, length ?? 0);
   const coarse = (props.stepHours ?? 1) > 1;
