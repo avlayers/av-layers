@@ -96,7 +96,7 @@ export function createPointDataSource(
               surfaceWindMps: h.surface.windSpeedMps,
               stars: assessed.stars,
               status: assessed.status,
-              hazards: assessed.hazards,
+              hazards: [...assessed.hazards, ...(assessed.cautions ?? []).map(id => ({ id }))],
               missing: assessed.factor === 'hazard-data-missing' ? [...assessed.missing, 'hazard-data-missing'] : assessed.missing,
             },
           ];
@@ -105,11 +105,11 @@ export function createPointDataSource(
       bestDayKey = findBestSoaringDayKey(mapDays.map(day => day.day), calendar.days, forecastMap, starsPublished);
     }
     const outlookDays = new Map(classified.filter(day => day.kind === 'outlook').map(day => [day.day, outlookDayFigure(
-      [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame) }; }),
+      [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame, build) }; }),
       forecast.site.timeZone,
     )]));
     const prior = nextOptions.previous, cycle = prior && prior.kit.cycleLabel(prior.build, build);
-    const outlookChanges = new Map(prior ? [...prior.kit.outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame)])) }, prior, forecast.site.timeZone)]
+    const outlookChanges = new Map(prior ? [...prior.kit.outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame, build)])) }, prior, forecast.site.timeZone)]
       .map(([day, shift]) => [day, { figures: prior.kit.shiftFigures(shift), was: prior.kit.shiftWas(shift, cycle!) }]) : []);
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`

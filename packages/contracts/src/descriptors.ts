@@ -30,11 +30,11 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 /** Earlier star descriptors retained builds may carry, newest first. */
-export const LEGACY_STARS = ['v17', 'v16', 'v15', 'v14', 'v13', 'v12', 'v10', 'v9', 'v7'] as const;
+export const LEGACY_STARS = ['v18', 'v17', 'v16', 'v15', 'v14', 'v13', 'v12', 'v10', 'v9', 'v7'] as const;
 export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
   /**
-   * Earlier star ratings. `v17` checked low-cloud decks up to `min(usableLiftTop, terrain + 1500 m)` without trimming cumulus bases near `surfaceLclM`, `v16` gated storm bolts on rain and omitted dry lightning, `v15` strided wide terrain-reference discs to at most 9 samples per axis, `v14` predates raw launch-gust convergence, boundary/input check bits, and decoupled low-cloud
+   * Earlier star ratings. `v18` made every gale or >= 44 km/h gust a hard hazard, checked near-terrain wind to `ridge + 500 m` plus the `1000 m` crest regardless of usable top, and propagated `wind-aloft` into no-lift neighbours, `v17` checked low-cloud decks up to `min(usableLiftTop, terrain + 1500 m)` without trimming cumulus bases near `surfaceLclM`, `v16` gated storm bolts on rain and omitted dry lightning, `v15` strided wide terrain-reference discs to at most 9 samples per axis, `v14` predates raw launch-gust convergence, boundary/input check bits, and decoupled low-cloud
    * corroboration, `v13` omitted the lower wind-band endpoint, `v12` carried no low-cloud check bit in the reason code,
    * `v10` dropped pressure-bounded low-cloud cover abruptly
    * below 820 hPa, `v9` discarded observed lower-band winds whenever a band
@@ -46,7 +46,9 @@ interface DescriptorOptions {
   /** Earlier storm-level builds (`v1` emitted only 0, 2 or 3, without dry lightning level 1). */
   readonly legacyStormLevel?: 'v1';
 }
-// Each star generation undone, newest first: version 18's cumulus-base LCL margin, version 17's dry lightning, version 15's gust taper/check bits/low-cloud deck, version 13's low-cloud check bit, version 12's night hazards and version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, then version 9's valid-time sun and version 8's wind holes.
+// Each star generation undone, newest first: version 19's wind-aloft softening and bounded bands, version 18's cumulus-base LCL margin, version 17's dry lightning, version 15's gust taper/check bits/low-cloud deck, version 13's low-cloud check bit, version 12's night hazards and version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, then version 9's valid-time sun and version 8's wind holes.
+const V19_STAR_PARAMETERS = /^extremeAloftKmh$/;
+const V18_STAR_WIND_HOLE_CAVEAT = 'A daylight cell without usable lift takes the wind-aloft hazard where its wind above the ridge clearance reaches the clear gale (the column gale once its low band has one) at or below the highest thermal or cloud top of wind-aloft rated cells within windHoleRadiusM; a profile gap leaves it as it is. An unknown wind band sets the wind-profile-missing check and the missing-data cap; bands with no depth read as calm.';
 const V17_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band keeps observed in-column wind maxima while setting the wind-profile-missing check and cap; missing CAPE, gust or rain sets the hazard-input-missing check bit. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit.';
 const V16_STAR_NEIGHBOURHOOD_CAVEAT = 'Rain on grids up to 4.5 km is the max within rainRadiusM. Storm or showers dilate to stormDilationRadiusM and ring to stormRingRadiusM (capped at stormRingStars). A storm bolt is itself a storm. Launch-gust excess and convective allowance taper linearly from gust0X to gust2X on raw gust. Missing donors within stormDilationRadiusM set the boundary-incomplete bit.';
 const V14_STAR_NEIGHBOURHOOD_CAVEAT = 'Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars. A cell with a storm bolt (storm-level method level 2 or 3) is itself a storm. The launch-gust convective allowance tapers out from gust0X to gust2X.';
@@ -61,8 +63,17 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const current = methodDescriptorSchema.parse(raw);
-  const v17 = { ...current, id: legacyStarMethodId(current.id, 'v17'),
-    caveats: current.caveats.map((caveat, i) => i === current.caveats.length - 1 ? V17_STAR_INCOMPLETE_BAND_CAVEAT : caveat) };
+  const v18 = { ...current, id: legacyStarMethodId(current.id, 'v18'),
+    parameters: {
+      ...Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !V19_STAR_PARAMETERS.test(key))),
+      lowWindHazardKmh: 45,
+      gustHazardKmh: 44,
+      windHoleRadiusM: 12000
+    } as Record<string, number>,
+    caveats: current.caveats.map((caveat, i) => i === 5 ? V18_STAR_WIND_HOLE_CAVEAT : caveat) };
+  if (generation === 'v18') return v18;
+  const v17 = { ...v18, id: legacyStarMethodId(current.id, 'v17'),
+    caveats: v18.caveats.map((caveat, i) => i === v18.caveats.length - 1 ? V17_STAR_INCOMPLETE_BAND_CAVEAT : caveat) };
   if (generation === 'v17') return v17;
   const { lightningThreat: _lightningThreat, ...v16Inputs } = v17.inputs;
   const v16 = { ...v17, id: legacyStarMethodId(current.id, 'v16'),

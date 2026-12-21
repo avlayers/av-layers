@@ -38,10 +38,10 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival = 0) {
 export function inspectGlide(grid: GlideTerrain, reach: Reach, at: GeoPoint, height: (point: GeoPoint) => number, air: FlightAir) {
   const i = grid.index(at), atLaunch = i === grid.ground.length >> 1;
   const groundM = i < 0 ? NaN : height(at);
-  const valid = !atLaunch && Number.isFinite(groundM);
+  const valid = !atLaunch && finite(groundM);
   const flight = valid ? tracePin(grid, glidePath(reach, i), at, height, air) : null;
-  const missing = i < 0 ? 'Outside map' : atLaunch ? 'Launch' : !Number.isFinite(groundM) || flight === undefined ? 'No terrain'
-    : flight === 'Wind gap' || (reach.missingWind && !Number.isFinite(reach.arrival[i])) ? 'Wind gap' : 'Out of reach';
+  const missing = i < 0 ? 'Outside map' : atLaunch ? 'Launch' : !finite(groundM) || flight === undefined ? 'No terrain'
+    : flight === 'Wind gap' || (reach.missingWind && !finite(reach.arrival[i])) ? 'Wind gap' : 'Out of reach';
   return { at, flight: flight === 'Wind gap' ? null : flight ?? null, groundM, missing };
 }
 
@@ -79,6 +79,8 @@ export function windAt(field: WindField, origin: GeoPoint, at: GeoPoint, aglM: n
   return sampleLocal(field, origin, at.lon, at.lat, aglM, wind, offset) ? wind : null;
 }
 
+const mix = (x: number, y: number, f: number) => x + f * (y - x);
+
 /** Interpolate at distance along the drawn track. Segment loss gives elapsed time at the wing's sink rate. */
 export function profilePoint(flight: GlideFlight, fraction: number, settings: Settings, flow?: Wind | null) {
   const { path, distance } = flight;
@@ -90,21 +92,12 @@ export function profilePoint(flight: GlideFlight, fraction: number, settings: Se
     else hi = mid;
   }
   const a = path[lo]!, b = path[hi]!, t = (d - a.distance) / (b.distance - a.distance);
-  const sample = crossing(a, b, t);
-  const at = { lon: sample.xy[0]!, lat: sample.xy[1]! }, agl = sample.altitude - sample.ground;
-  const origin = { lon: path[0]!.xy[0]!, lat: path[0]!.xy[1]! };
-  const wind = flow?.field ? windAt(flow.field, origin, at, agl, flow) : null;
+  const lon = mix(a.xy[0]!, b.xy[0]!, t), lat = mix(a.xy[1]!, b.xy[1]!, t);
+  const altitude = mix(a.altitude, b.altitude, t), ground = mix(a.ground, b.ground, t);
+  const at = { lon, lat }, agl = altitude - ground;
+  const wind = flow?.field ? windAt(flow.field, { lon: path[0]!.xy[0]!, lat: path[0]!.xy[1]! }, at, agl, flow) : null;
   const groundSpeed = (b.distance - a.distance) * sinkMs(settings) / (a.altitude - b.altitude);
-  return { ...sample, at, agl, wind, groundSpeed };
-}
-
-const mix = (x: number, y: number, f: number) => x + f * (y - x);
-
-function crossing(start: Sample, end: Sample, f: number): Sample {
-  return {
-    xy: [mix(start.xy[0]!, end.xy[0]!, f), mix(start.xy[1]!, end.xy[1]!, f)],
-    distance: mix(start.distance, end.distance, f), altitude: mix(start.altitude, end.altitude, f), ground: mix(start.ground, end.ground, f)
-  };
+  return { xy: [lon, lat], distance: mix(a.distance, b.distance, t), altitude, ground, at, agl, wind, groundSpeed };
 }
 
 type Vertex = [lon: number, lat: number, x: number, y: number, alt: number];
@@ -196,12 +189,12 @@ export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoin
       if (alt <= g || (Math.hypot(endX - mix(a[2], b[2], t), endY - mix(a[3], b[3], t)) >= stepM &&
         !(alt - g >= clearanceM(min, v0[4] - alt - lagM)))) return 3;
       if (air) {
-        const agl = alt - g, lo = Math.min(prevAgl, agl), hi = Math.max(prevAgl, agl);
+        const agl = alt - g;
         for (const lvl of air.field.levels) {
-          if (lvl <= lo) continue;
-          if (lvl >= hi) break;
-          const f = (lvl - prevAgl) / (agl - prevAgl);
-          if (!readWind(mix(prevLon, lon, f), mix(prevLat, lat, f), lvl)) return 2;
+          if ((lvl - prevAgl) * (lvl - agl) < 0) {
+            const f = (lvl - prevAgl) / (agl - prevAgl);
+            if (!readWind(mix(prevLon, lon, f), mix(prevLat, lat, f), lvl)) return 2;
+          }
         }
         const err = stepLoss(lon, lat, agl);
         if (err) return err;

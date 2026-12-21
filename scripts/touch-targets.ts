@@ -25,9 +25,17 @@ function missedTargets(): string[] {
       const apart = at && (at.right <= box.left || at.left >= box.right || at.bottom <= box.top || at.top >= box.bottom);
       return other && apart ? [`${name(control)} centre taken by ${name(other)}`] : [];
     }
+    const offScroll = (px: number, py: number) => {
+      for (let sc = control.parentElement; sc; sc = sc.parentElement) {
+        const s = getComputedStyle(sc), r = sc.getBoundingClientRect();
+        if (/(auto|scroll)/.test(s.overflowY) && ((py < r.top && sc.scrollTop > 0) || (py >= r.bottom && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1))) return true;
+        if (/(auto|scroll)/.test(s.overflowX) && ((px < r.left && sc.scrollLeft > 0) || (px >= r.right && sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1))) return true;
+      }
+      return false;
+    };
     const misses = [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => {
       const px = x + dx!, py = y + dy!;
-      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) return false;
+      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight || offScroll(px, py)) return false;
       const hit = document.elementFromPoint(px, py);
       if (!hit || control.contains(hit)) return false;
       // An open popover over the probe covers it, and a summary's own popover sits beside it.

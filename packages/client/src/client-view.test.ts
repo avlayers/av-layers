@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
-import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, starReasonCode } from '@av/soaring';
+import { deriveSoaringViews, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, outsideCoverageLabel, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage } from './client-view';
 
 
@@ -420,21 +421,22 @@ it('clips point card climb to the subcloud LCL envelope while preserving terrain
   expect(wanaka.climbMps).toBeCloseTo(2.395 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
 });
 
-it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties and wind-aloft fallback (#702)', () => {
-  const build = fixtureBuild(), frame0 = build.manifest.frames[0]!;
-  const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
-  const terrainM = 500;
-  const profile = (levels: [aglM: number, kmh: number][]) => ({
-    status: 'valid' as const, modelTerrainM: terrainM, surfacePressureHpa: 950,
-    levels: levels.map(([aglM, kmh]) => ({
-      pressureHpa: 950 - aglM / 10, heightM: terrainM + aglM, temperatureC: 10, dewPointC: 2, uWindMps: kmh / 3.6, vWindMps: 0, omegaPaS: null
-    }))
+it('keeps supporting profile peaks inside the known low and climb bands (#702, #1022)', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const terrainM = 500, both = STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_LOW;
+  const observed = (surfaceKmh: number, levels: [aglM: number, kmh: number][], topAglM = 1000, capAglM = topAglM) => ({
+    profile: {
+      status: 'valid' as const, modelTerrainM: terrainM, surfacePressureHpa: 950,
+      levels: levels.map(([aglM, kmh]) => ({
+        pressureHpa: 950 - aglM / 10, heightM: terrainM + aglM, temperatureC: 10, dewPointC: 2, uWindMps: kmh / 3.6, vWindMps: 0, omegaPaS: null
+      }))
+    },
+    derived: { ...deriveSoaringViews({ wind10mU: surfaceKmh / 3.6, wind10mV: 0 }), effectiveCloudLimitM: terrainM + capAglM, mixedLayerLclM: null },
+    ...starHour('hazard', 'wind-low', 0, {
+      'usable-lift-agl': topAglM, 'usable-lift-msl': terrainM + topAglM, 'thermal-top-msl': terrainM + topAglM
+    }, both)
   });
-  const card = (surfaceKmh: number, levels: Parameters<typeof profile>[0], topAglM?: number, capAglM?: number) => pointCardValues({
-    ...frame0, profile: profile(levels),
-    layers: { 'wind-10m-u': cell(surfaceKmh / 3.6), 'wind-10m-v': cell(0), ...(topAglM && { 'thermal-top-msl': cell(terrainM + topAglM) }) },
-    ...(capAglM && { derived: { effectiveCloudLimitM: terrainM + capAglM } as never })
-  });
+  const card = (...inputs: Parameters<typeof observed>) => pointCardValues(observed(...inputs), build);
   const peak = (kmh: number, aglM: number) => ({ mps: expect.closeTo(kmh / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM });
 
   const shear = card(7, [[300, 54], [750, 11], [1800, 72]], 1800);
@@ -452,31 +454,59 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
   expect(tied.lowBandWind).toEqual(peak(50, 500));
   expect(tied.aloftBandWind).toEqual(peak(46, 750));
   expect(card(45, [[300, 45], [600, 20]]).lowBandWind).toEqual(peak(45, 10));
-  const separate = card(10, [[500, 50], [1000, 25], [1500, 46]], 1800);
+  const separate = card(10, [[500, 50], [1000, 25], [1500, 46]], 1500);
   expect(separate.lowBandWind).toEqual(peak(50, 500));
   expect(separate.aloftBandWind).toEqual(peak(46, 1500));
 
-  // A wind-aloft hazard falls back to the lowest level above 500 m reaching 36 km/h.
-  const windHole = { ...frame0, profile: profile([[500, 48], [1000, 15], [1500, 42], [2500, 90]]) };
-  const hazard = pointCardValues({ ...windHole, layers: {
-    'star-rating': cell(null, 'hazard'),
-    'star-rating-reason': cell(starReasonCode({ status: 'hazard', stars: 0, factor: 'wind-aloft', flags: 0, checks: 0 }))
-  } }, build);
-  expect(hazard.aloftBandWind).toEqual(peak(42, 1500));
-  expect(pointCardValues({ ...windHole, layers: {} }, build).aloftBandWind).toEqual(peak(15, 1000));
-
-  // Interpolate from the surface past near-ground levels at or below 20 m.
+  // The low band is anchored to the same cell as the profile even with a different point sample.
+  const sampled = observed(7, [[300, 12], [500, 14], [750, 46], [1000, 42]]);
+  const point = pointCardValues({ ...sampled, layers: { ...sampled.layers, ...starHour('hazard', 'wind-aloft', 0, {
+    'wind-10m-u': 20, 'wind-10m-v': 0
+  }, both).layers } }, build);
+  expect(point).toMatchObject({ windMps: 20, lowBandWind: null, aloftBandWind: peak(46, 750) });
   expect(card(12, [[15, 0], [600, 60]]).lowBandWind).toEqual(peak(52, 500));
+  expect(card(10, [[347, 37], [500, 35]], 87).lowBandWind).toEqual(peak(37, 347));
 
-  // Absent or unavailable profile omits band peaks.
-  const noProfile = pointCardValues({ ...frame0, layers: { 'wind-10m-u': cell(7 / 3.6), 'wind-10m-v': cell(0) } });
-  expect(noProfile.lowBandWind).toBeUndefined();
-  expect(noProfile.aloftBandWind).toBeUndefined();
-  const unavailableProfile = pointCardValues({
-    ...frame0, layers: {}, profile: { status: 'unavailable', modelTerrainM: null, surfacePressureHpa: null, levels: [] }
-  });
-  expect(unavailableProfile.lowBandWind).toBeUndefined();
-  expect(unavailableProfile.aloftBandWind).toBeUndefined();
+  // WRF-NZ, 22 Dec 2026 00 UTC, 44.75 S 169.75 E. Strong crest flow lies above the 565 m climb.
+  const shallow = observed(10, [[500, 29], [565, 32], [1000, 54], [1500, 80]], 565);
+  const frame = { ...shallow, layers: { ...shallow.layers, ...starHour('hazard', 'wind-aloft', 0, {}, STAR_CHECK_WIND_ALOFT).layers } };
+  const warned = pointCardValues(frame, build);
+  expect(warned.stars?.hazards).toEqual([{ id: 'wind-aloft' }]);
+  expect(warned.aloftBandWind).toBeNull();
+  expect(warned.aloft?.mps).toBeGreaterThan(10);
+  // A profile reading requiring unknown relief or a higher neighbour stays unattributed.
+  expect(card(10, [[500, 15], [1000, 42], [1500, 90]]).aloftBandWind).toBeNull();
+  expect(card(10, [[500, 48], [1000, 15], [1500, 42], [2500, 90]], 0).aloftBandWind).toBeNull();
+  expect(card(10, [[500, 22], [1000, 46], [1500, 60]], 1500, 750).aloftBandWind).toBeNull();
+  // Mismatched point and model terrain. Either height reference can put the peak above the shown climb.
+  const differing = observed(7, [[500, 14], [750, 55], [1000, 60]]);
+  for (const id of ['usable-lift-msl', 'usable-lift-agl']) {
+    const layers = { ...differing.layers, [id]: { ...differing.layers[id]!, value: id === 'usable-lift-msl' ? terrainM + 600 : 600 } };
+    expect(pointCardValues({ ...differing, layers }, build).aloftBandWind).toBeNull();
+  }
+  // A missing band, profile gap or unknown ceiling cannot support a peak.
+  const missing = starHour('hazard', 'wind-low', 0, {}, both | STAR_CHECK_WIND_PROFILE_MISSING);
+  expect(pointCardValues({ ...sampled, layers: { ...sampled.layers, ...missing.layers } }, build).aloftBandWind).toBeUndefined();
+  const gap = observed(7, [[300, 12], [500, 14], [750, 46], [1000, 60]]);
+  Object.assign(gap.profile.levels[2]!, { uWindMps: null });
+  expect(pointCardValues(gap, build).aloftBandWind).toBeNull();
+  expect(pointCardValues({ ...sampled, layers: starHour('hazard', 'wind-aloft').layers }, build).aloftBandWind).toBeNull();
+  expect(pointCardValues(starHour('hazard', 'wind-aloft'), build).aloftBandWind).toBeUndefined();
+
+  const cap = (kmh: number) => pointCardValues({
+    ...sampled, layers: { ...sampled.layers, ...starHour(2, 'wind-aloft').layers },
+    profile: observed(7, [[500, 14], [750, kmh], [1000, 15]]).profile
+  }, build);
+  expect(cap(15).aloftBandWind).toBeNull();
+  expect(cap(26).aloftBandWind).toEqual(peak(26, 750));
+
+  // Softened ½★ wind-aloft caution requires >= 36 km/h corroborating peak inside the climb (withholds 18 km/h breeze below a windy ridge).
+  const cautionPeak = (kmh: number) => pointCardValues({
+    ...sampled, layers: { ...sampled.layers, ...starHour(0.5, 'wind-aloft', 0, {}, STAR_CHECK_WIND_ALOFT).layers },
+    profile: observed(7, [[500, 14], [750, kmh], [1000, 15]]).profile
+  }, build);
+  expect(cautionPeak(18).aloftBandWind).toBeNull();
+  expect(cautionPeak(38).aloftBandWind).toEqual(peak(38, 750));
 });
 
 it('flags sheared thermals on dry climbing hours and keeps displayed gust >= sustained wind', () => {
@@ -559,4 +589,36 @@ it('interpolates wind at MSL and AGL from 10 m anchor across valleys and blocks 
   };
   expect(sampleFrameWindAtMsl(gappedFrame, 700, 600)).toBeNull();
   expect(sampleFrameWindAtMsl(gappedFrame, 1110, 600)?.mps).toBeCloseTo(15, 5);
+});
+
+it('surfaces 30–35.9 km/h band peaks on ½★–1★ wind-caution hours while suppressing < 36 km/h peaks on 0★ hours (#1022)', () => {
+  const b = fixtureBuild();
+  const frame0 = b.manifest.frames[0]!;
+  const cell = (value: number | null, status: 'valid' | 'no-usable-lift' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const level = (heightM: number, uWindMps: number) => ({
+    pressureHpa: 900, heightM, temperatureC: 10, dewPointC: 2, uWindMps, vWindMps: 0, omegaPaS: null
+  });
+  const halfStarWindLow = starReasonCode({ status: 'valid', stars: 0.7, factor: 'wind-low', flags: 0, checks: 0 })!;
+  const zeroStarWindLow = starReasonCode({ status: 'valid', stars: 0, factor: 'no-thermals', flags: 0, checks: 1 })!;
+  const profile = { status: 'valid' as const, modelTerrainM: 500, surfacePressureHpa: 955, levels: [level(800, 33 / 3.6), level(1500, 20 / 3.6)] };
+
+  const derived = { ...deriveSoaringViews({ wind10mU: 3, wind10mV: 0 }), effectiveCloudLimitM: null, mixedLayerLclM: null };
+
+  // 0.5★ shown (0.7★ stored) capped by 33 km/h low-band wind surfaces lowBandWind for hazardCue.
+  const halfCard = pointCardValues({
+    ...frame0,
+    layers: { 'usable-lift-msl': cell(1700), 'usable-lift-agl': cell(1200), 'thermal-top-msl': cell(1700), 'thermal-velocity': cell(1.8), 'star-rating': cell(0.5), 'star-rating-reason': cell(halfStarWindLow) },
+    profile, derived
+  }, b);
+  expect(halfCard.stars?.cautions).toEqual(['wind-low']);
+  expect(halfCard.lowBandWind?.mps).toBeCloseTo(33 / 3.6, 5);
+
+  // 0★ hour requires >= 36 km/h to surface a band peak.
+  const zeroCard = pointCardValues({
+    ...frame0,
+    layers: { 'usable-lift-msl': cell(null, 'no-usable-lift'), 'usable-lift-agl': cell(null, 'no-usable-lift'), 'star-rating': cell(0), 'star-rating-reason': cell(zeroStarWindLow) },
+    profile, derived
+  }, b);
+  expect(zeroCard.stars?.cautions).toEqual(['wind-low']);
+  expect(zeroCard.lowBandWind).toBeNull();
 });

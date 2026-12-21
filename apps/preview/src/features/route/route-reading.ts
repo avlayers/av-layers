@@ -643,12 +643,14 @@ export function verdict(
     const risk = sampleConditions.some((kind, i) => kind === 'unstable' && values[i]?.advisories.includes('storm-risk'));
     return { kind: 'unstable', advisory: risk ? 'storm-risk' : 'unstable' };
   }
-  if (span.advisory > 0) {
-    let rank = WEATHER_ADVISORY_ORDER.length;
-    for (let i = 0; i < sampleConditions.length && rank; i++) {
-      if (sampleConditions[i] === 'advisory') rank = Math.min(rank, WEATHER_ADVISORY_ORDER.indexOf(weatherAdvisory(values[i])!));
-    }
-    return { kind: 'advisory', factor: WEATHER_ADVISORY_ORDER[rank] ?? 'rain' };
+  let advisoryRank = WEATHER_ADVISORY_ORDER.length;
+  samples.forEach((sample, i) => {
+    if (!Number.isFinite(sample.etaMs) || sampleConditions[i] === 'none') return;
+    const adv = weatherAdvisory(values[i]);
+    if (adv !== null) advisoryRank = Math.min(advisoryRank, WEATHER_ADVISORY_ORDER.indexOf(adv));
+  });
+  if (advisoryRank < WEATHER_ADVISORY_ORDER.length) {
+    return { kind: 'advisory', factor: WEATHER_ADVISORY_ORDER[advisoryRank] ?? 'rain' };
   }
   if (missingM > 0 || hazardSpans?.length) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };

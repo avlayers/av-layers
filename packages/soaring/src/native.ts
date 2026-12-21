@@ -230,6 +230,7 @@ export function nativeColumnWindReach(input: NativeDiagnosticInput, fromM: numbe
   for (let i = 0; i < levelCount; i++) {
     const { heightM, uMps, vMps } = input.levels[i];
     if (!finite(heightM)) return null;
+    if (heightM <= input.terrainM + P.minimumLevelAglM) continue;
     if (heightM <= fromM) continue;
     if (heightM <= z || !finite(uMps) || !finite(vMps)) return null;
     if (uMps * uMps + vMps * vMps >= t2) {

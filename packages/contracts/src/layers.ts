@@ -78,7 +78,12 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 18 keeps the low-cloud check off
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 19 bounds near-terrain wind at
+ * `min(ridge + ridgeClearanceM, max(usableTop, ridge + ridgeFlightMarginM))` (excluding the 1000 m crest above it),
+ * removes neighbour `wind-aloft` propagation into no-lift columns, turns sub-50 km/h gale and 40–49.9 km/h gust
+ * exceedances into valid cautions (`STAR_CHECK_WIND_*` with `minimumStars` cap), and softens 50–59.9 km/h low/ridge
+ * wind above a `Ri_b >= inversionMinRib` capping inversion or clear-band wind first reaching `lowWindHazardKmh` at
+ * least `clearSoftMinAglM` above both terrain and `ridgeM`. Version 18 keeps the low-cloud check off
  * cumulus bases by trimming the deck ceiling to 150 m below `surfaceLclM` on soarable cumulus days (`top !== null`,
  * `cuPot >= 0`) when `surfaceLclM` is at least 500 m above the height reference and at least 150 m above `ridgeM`. Version 17 triggers the storm hazard on dry
  * RRFS lightning (`lightningThreat >= dryLtngMinimum` within `lightningRadiusM` and CAPE `>= dryCapeJkg` within
@@ -109,7 +114,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 18;
+const STAR_RATING_METHOD_VERSION = 19;
 /** Version 2 adds level 1 (`PRECIP_DRY_LIGHTNING`) for dry RRFS lightning with CAPE nearby; version 1 emitted only 0, 2 or 3. */
 const STORM_LEVEL_METHOD_VERSION = 2;
 /**

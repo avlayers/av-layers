@@ -28,7 +28,7 @@ export async function windField(source: WindSource, build: PinnedBuild, frame: s
       if (status === 'valid' && u !== null && v !== null) {
         east[i] = u;
         north[i] = v;
-        maxSquared = Math.max(maxSquared, east[i]! ** 2 + north[i]! ** 2);
+        maxSquared = Math.max(maxSquared, u * u + v * v);
       }
       i++;
     }

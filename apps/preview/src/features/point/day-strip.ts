@@ -1,4 +1,4 @@
-import { assessHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
+import { assessHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type CautionId, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
 import { hourMarks } from './hazard-items';
 import type { PointHour } from './point-session';
@@ -8,11 +8,11 @@ const STRIP_FIRST_HOUR = 6;
 export const STRIP_HOURS = 16;
 const TICK_HOURS = [9, 12, 15, 18] as const;
 
-function inStarWindow(hour: Pick<PointHour, 'stars' | 'unchecked'>): boolean {
-  return !hour.unchecked && typeof hour.stars === 'number' && hour.stars >= 3;
+function inStarWindow(hour: Pick<PointHour, 'stars' | 'unchecked' | 'caution'>): boolean {
+  return !hour.unchecked && !hour.caution && typeof hour.stars === 'number' && hour.stars >= 3;
 }
 
-interface StripCell { readonly id: string | null; readonly stars: PointHourStars; readonly unchecked?: boolean }
+interface StripCell { readonly id: string | null; readonly stars: PointHourStars; readonly unchecked?: boolean; readonly caution?: CautionId }
 interface StripTick { readonly at: number; readonly label: string }
 interface DayStrip {
   readonly cells: readonly StripCell[];
@@ -47,7 +47,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
   for (const hour of hours) {
     const local = localTimeFromMs(hour.validMs, timeZone), index = local && local.day === day ? local.hour - STRIP_FIRST_HOUR : -1;
     if (index >= 0 && index < STRIP_HOURS && cells[index]!.id === null) {
-      cells[index] = { id: hour.id, stars: hour.stars, ...(hour.unchecked && { unchecked: true }) };
+      cells[index] = { id: hour.id, stars: hour.stars, ...(hour.unchecked && { unchecked: true }), ...(hour.caution && { caution: hour.caution }) };
       cellMinutes[index] = local!.minute;
       steps[index] = Math.max(1, Math.round((hour.stepMs ?? 3_600_000) / 3_600_000));
     }
@@ -88,7 +88,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
 /** Maps a point series's loaded frames into `PointHour` summaries for day strips and day summaries. */
 export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly PointHour[] {
   return series.frames.map((frame): PointHour => {
-    const assessed = assessHour(frame, build), { warning, unchecked, storm } = hourMarks(assessed);
+    const assessed = assessHour(frame, build), { warning, unchecked, caution, storm } = hourMarks(assessed);
     return {
       id: frame.id,
       validMs: Date.parse(frame.validTime),
@@ -96,6 +96,7 @@ export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly
       stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
       unchecked,
       ...(warning ? { warning: true } : {}),
+      ...(caution ? { caution } : {}),
       ...(storm ? { storm: true } : {})
     };
   });

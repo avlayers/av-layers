@@ -52,7 +52,7 @@ describe('star rating pass', () => {
     const buffers = [vi.spyOn(globalThis, 'Float32Array'), vi.spyOn(globalThis, 'Uint8Array'), vi.spyOn(globalThis, 'Int8Array')];
     try {
       const pass = starRatingPass(frame, { ...PARAMETERISED, convectionResolving: true });
-      for (let i = 0; i < ready; i++) pass.record(i, { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0, reachM: NaN });
+      for (let i = 0; i < ready; i++) pass.record(i, { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0 });
       pass.finish(() => {});
       const bytes = buffers.reduce((sum, spy) => sum + spy.mock.results.reduce((n, result) => n + result.value.byteLength, 0), 0);
       const reserve = ready === 12 ? active + grid.width * grid.height + 8 * grid.height : 0;
@@ -151,32 +151,201 @@ describe('star rating pass', () => {
     expect(cells[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
   });
 
-  it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {
+  it('does not propagate neighbour wind-aloft hazards into a calm no-lift column (#1022)', () => {
     const { frame, derive } = row();
     const u = (levels: number[], cell?: number) => levels.forEach((value, k) => {
       const field = frame.auxLevels!.uWindMps![k]!.values;
       if (cell === undefined) field.fill(value); else field[cell] = value;
     });
-    // Cell 3 has no lift and a cool, shallow parcel, so its own hazard band ends low; its gale starts above it.
+    // Cell 3 has no lift and light low-level wind; neighbours have a 16 m/s gale aloft.
     frame.sensibleHeatFluxWm2[3] = -20; frame.latentHeatFluxWm2[3] = 0; frame.temp2mK[3] = 285;
     u([3, 16, 16]);
     const cells = derive();
     expect(cells[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
-    expect(cells[3]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
-    // Lighter wind over the cell than the gale: it keeps its 0 stars.
-    u([3, 6, 6], 3);
-    expect(derive()[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
-    // Windy neighbours without the wind-aloft hazard leave the cell as it is.
-    u([3, 10, 16]); u([3, 16, 16], 3);
-    const calm = derive();
-    expect(calm[2]!.reason.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
-    expect(calm[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+  });
+
+  it('softens sledder-below-inversion and deep-climb top-of-lift wind aloft while keeping hard hazards inside inversions and >= 60 km/h (#1022)', () => {
+    const runProfile = (opts: {
+      terrainM?: number; sfcTempC: number; heatFlux: number; heights: number[]; temps: number[]; winds: number[]; vWinds?: number[];
+      ridgeM: number; floorM: number;
+    }) => {
+      const { frame, derive } = row(), n = frame.activeIndices.length;
+      const z0 = opts.terrainM ?? 100;
+      const values = (v: number) => new Float32Array(n).fill(v);
+      const aux = (v: number): AuxField => ({ values: values(v), missing: new Uint8Array(n) });
+      frame.terrainM.fill(z0);
+      frame.surfacePressurePa.fill(101325 * Math.exp(-z0 / 8400));
+      frame.temp2mK.fill(opts.sfcTempC + 273.15);
+      frame.sensibleHeatFluxWm2.fill(opts.heatFlux);
+      frame.latentHeatFluxWm2.fill(0);
+      frame.hgtM = opts.heights.map(values);
+      frame.tempK = opts.temps.map(t => values(t + 273.15));
+      frame.pressureLevelsHpa = opts.heights.map(h => 1013.25 * Math.exp(-h / 8400));
+      frame.missing.hgt = opts.heights.map(() => new Uint8Array(n));
+      frame.missing.temp = opts.heights.map(() => new Uint8Array(n));
+      frame.auxSurface!.u10mMps = aux(3);
+      frame.auxSurface!.v10mMps = aux(0);
+      frame.auxLevels = { rhPercent: opts.heights.map(() => aux(40)), uWindMps: opts.winds.map(aux), vWindMps: (opts.vWinds ?? opts.heights.map(() => 0)).map(aux) };
+      const ref: TerrainReference = { ridgeM: values(opts.ridgeM), floorM: values(opts.floorM) };
+      return derive(PARAMETERISED, ref)[0]!;
+    };
+    // Daniels / Shenandoah winter subsidence inversion (2026-12-22T17:00Z): ground 410 m, ridge 794 m, TOL ~840 m, +4.6 C inversion 844–1533 m.
+    // Near-terrain ceiling stops at ridge + 300 m (1094 m, <= 30.5 km/h), excluding the 14.5 m/s (52.2 km/h) flow at 1533 m completely.
+    const danielsSubsidence = runProfile({
+      terrainM: 410, sfcTempC: 10.5, heatFlux: 160,
+      heights: [628, 844, 1066, 1295, 1533],
+      temps:   [6.5, 2.6, 5.2,  6.4,  7.2],
+      winds:   [2.6, 4.7, 8.1,  11.1, 14.5],
+      ridgeM: 794, floorM: 182
+    });
+    expect(danielsSubsidence).toMatchObject({ status: STATUS_VALID, stars: 0.5, reason: { factor: 'height', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Daniels warm-frontal overrunning gale (2026-12-23T17:00Z): calm valley cold pool (3 m/s), 41.4 km/h on launch (813 m),
+    // 48.2 km/h at 910 m, and 58.0 km/h at 1042 m (ridge + 248 m, inside ridge + 300 m) -> stays a hard wind-aloft hazard.
+    const danielsWarmFront = runProfile({
+      terrainM: 410, sfcTempC: 5.0, heatFlux: 0,
+      heights: [628, 813,  910,  1042, 1276],
+      temps:   [4.0, 5.5,  7.0,  8.5,  7.5],
+      winds:   [3.0, 11.5, 13.4, 16.1, 20.1],
+      ridgeM: 794, floorM: 182
+    });
+    expect(danielsWarmFront).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Blue Ridge plateau inversion: ground 800 m, ridge 1020 m, +4 C lid at 1050 m (250 m AGL >= ridgeM) with calm air (<= 25 km/h)
+    // below the lid and 15 m/s (54 km/h) at 1250 m (Ri_b(base->jet) = 0.35 >= 0.25) -> softened to valid + wind cautions.
+    const blueRidgePlateau = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [9.0, 11.5, 10.0, 7.5],
+      winds:   [4.0, 6.5,  15.0, 15.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(blueRidgePlateau).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Neutral dry-adiabatic (-9.8 K/km, dθ = 0) residual/EML layer above a strong +4 C lid at 1050 m (Ri_b(base->upper) = 0.29 >= 0.25) -> softened to valid + wind cautions.
+    const neutralAboveLid = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [8.0, 12.0, 10.04, 6.61],
+      winds:   [4.0, 6.5,  15.0,  15.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(neutralAboveLid).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Shallow thermal terminating inside a single broad inversion bracket [900, 1600] truncated at ceilingM = 1520 -> lidZ advances to usableTopM and softens 50.7 km/h wind at 1520 m.
+    const bracketContainedThermal = runProfile({
+      terrainM: 800, sfcTempC: 14.0, heatFlux: 180,
+      heights: [900, 1600, 1900],
+      temps:   [10.0, 17.0, 15.0],
+      winds:   [3.0,  15.5, 15.5],
+      ridgeM: 1220, floorM: 800
+    });
+    expect(bracketContainedThermal).toMatchObject({ status: STATUS_VALID, stars: 0.5, reason: { checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Shear-layer Kelvin-Helmholtz breakdown above the lid: weak +1.1 C lid eroded to 6.2 C at the 15.8 m/s (56.9 km/h) jet (Ri_b(base->jet) = 0.12 < 0.25) -> stays hard hazard.
+    const shearUnstableAboveLid = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [8.1, 9.2,  6.2,  4.0],
+      winds:   [4.5, 4.5,  15.8, 15.8],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(shearUnstableAboveLid).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low' } });
+    // Directional v-wind reversal across a thin +1 C lid (u = +10, v = -8 -> +12, |ΔV| = 20 m/s, Ri_b < 0.25) -> stays hard hazard.
+    const directionalShearLid = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [950, 1050, 1250, 1600],
+      temps:   [7.5, 8.6,  8.8,  7.0],
+      winds:   [6.0, 6.0,  10.0, 10.0],
+      vWinds:  [-5.0, -5.0, 11.5, 11.5],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(directionalShearLid).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low' } });
+    // Valley skin inversion (0–60 m AGL +5 C) followed by near-isothermal creep (+0.05 C / 300 m) across ridgeM -> rejected, stays hard hazard.
+    const skinInversionCarryOver = runProfile({
+      terrainM: 800, sfcTempC: 2, heatFlux: 0,
+      heights: [860, 1050, 1250, 1600],
+      temps:   [7.0, 7.04, 7.08, 6.0],
+      winds:   [4.0, 6.0,  15.0, 15.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(skinInversionCarryOver).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low' } });
+    // White Horse sledder: ordinary 13 m/s (46.8 km/h < 50 km/h) ridge wind -> valid 0★ + wind-aloft caution.
+    const whiteHorse = runProfile({
+      sfcTempC: 10, heatFlux: 0,
+      heights: [250, 350, 650, 950, 1200, 1700],
+      temps:   [9.5, 9.0, 12.0, 10.5, 9.0, 6.0],
+      winds:   [4,   5,   6,    13,   13,  13],
+      ridgeM: 1100, floorM: 100
+    });
+    expect(whiteHorse).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Overrunning warm-frontal jet above a shallow valley cold pool (lid 650 m < ridge 1100 m) with 15 m/s (54 km/h) hitting the ridge -> stays hard hazard.
+    const valleyOverrunningJet = runProfile({
+      sfcTempC: 10, heatFlux: 0,
+      heights: [250, 350, 650, 950, 1200, 1700],
+      temps:   [9.5, 9.0, 12.0, 10.5, 9.0, 6.0],
+      winds:   [4,   5,   6,    15,   15,  15],
+      ridgeM: 1100, floorM: 100
+    });
+    expect(valleyOverrunningJet).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Wind reaching >= 36 km/h (11.1 m/s = 39.9 km/h at 1020 m) below the required ridge lid with 15 m/s (54 km/h) above -> stays hard hazard.
+    const windyBelowLid = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [7.0, 11.0, 9.5,  7.0],
+      winds:   [8.0, 12.0, 15.0, 15.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(windyBelowLid).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Thermal punching above the plateau inversion lid into 15 m/s (54 km/h) -> inversion softening disabled, stays hard hazard.
+    const punchingInversion = runProfile({
+      terrainM: 800, sfcTempC: 20, heatFlux: 260,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [15.0, 16.1, 13.0, 9.5],
+      winds:   [4.0, 6.5,  15.0, 15.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(punchingInversion).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Extreme wind (>= 60 km/h, 17 m/s = 61.2 km/h) above the plateau inversion -> stays hard hazard even when decoupled.
+    const extremeAboveInversion = runProfile({
+      terrainM: 800, sfcTempC: 8, heatFlux: 0,
+      heights: [920, 1050, 1250, 1600],
+      temps:   [7.0, 11.0, 9.5,  7.0],
+      winds:   [4.0, 6.5,  17.0, 17.0],
+      ridgeM: 1020, floorM: 420
+    });
+    expect(extremeAboveInversion).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: 1 | STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Exposed ridge with no inversion and 15 m/s (54 km/h) -> stays hard hazard.
+    const exposedRidge = runProfile({
+      sfcTempC: 10, heatFlux: 0,
+      heights: [250, 350, 650, 950, 1200, 1700],
+      temps:   [9.0, 8.2, 6.0,  3.8,  2.0, -1.5],
+      winds:   [4,   5,   6,    15,   15,  15],
+      ridgeM: 1100, floorM: 100
+    });
+    expect(exposedRidge).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    // Deep 2,100 m TOL climb (Crown Terrace style): calm to 1,700 m AGL, 15 m/s (54 km/h) at 1,900–2,200 m AGL -> softened ½★ warning.
+    const deepHeights = [300, 700, 1200, 1700, 2000, 2300, 2600];
+    const deepTemps = deepHeights.map(h => 30 - 9.8 * (Math.min(h, 2200) - 100) / 1000 - 1);
+    const crownTerrace = runProfile({
+      sfcTempC: 30, heatFlux: 220,
+      heights: deepHeights, temps: deepTemps,
+      winds: [4, 5, 6, 7, 15, 15, 15],
+      ridgeM: 700, floorM: 100
+    });
+    expect(crownTerrace.status).toBe(STATUS_VALID);
+    expect(crownTerrace.stars).toBe(0.5);
+    expect(crownTerrace.reason.checks & STAR_CHECK_WIND_ALOFT).toBe(STAR_CHECK_WIND_ALOFT);
+    // Same deep climb with 17 m/s (61.2 km/h >= 60) at 1,900 m AGL -> stays hard hazard.
+    const extremeDeep = runProfile({
+      sfcTempC: 30, heatFlux: 220,
+      heights: deepHeights, temps: deepTemps,
+      winds: [4, 5, 6, 7, 17, 17, 17],
+      ridgeM: 700, floorM: 100
+    });
+    expect(extremeDeep).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
   });
 
   it('reads a wind band the profile does not reach as missing data', () => {
     const { frame, derive } = row();
-    // A 1200 m ridge in cell 1 lifts its neighbours' ridge clearance to 1700 m, above the 1600 m profile top.
-    frame.terrainM[1] = 1200; frame.surfacePressurePa[1] = 88000;
+    // A 1700 m ridge in cell 1 lifts its neighbours' near-terrain ceiling above the 1600 m profile top.
+    frame.terrainM[1] = 1700; frame.surfacePressurePa[1] = 83000;
     const cells = derive();
     // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
     for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
@@ -209,7 +378,7 @@ describe('star rating pass', () => {
     const truncatedGale = make(heights, [4, 4, 16, null, null, null]);
     expect(truncatedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Control: missing 1,500 m AGL wind in an extended near-ridge band with light 4 m/s winds below stays valid (<= 3★) with wind-profile missing.
-    const ridge: TerrainReference = { ridgeM: new Float32Array(6).fill(1300), floorM: new Float32Array(6).fill(100) };
+    const ridge: TerrainReference = { ridgeM: new Float32Array(6).fill(1700), floorM: new Float32Array(6).fill(100) };
     const control = make(heights, [4, 4, 4, 4, null, 4], 1100, ridge);
     expect(control.status).toBe(STATUS_VALID);
     expect(control.stars).toBeLessThanOrEqual(3);

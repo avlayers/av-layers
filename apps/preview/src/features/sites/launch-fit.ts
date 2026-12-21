@@ -37,7 +37,8 @@ export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;
 const ALL_GOOD = 0xaaaa;
 /** A raw published launch gust (km/h) from the star rating's second `gust` anchor is at best cross, from its third off. */
-const [, [GUST_CROSS_KMH], [GUST_OFF]] = STAR_GUST_ANCHORS;
+const [, [GUST_CROSS], [GUST_OFF]] = STAR_GUST_ANCHORS;
+export const GUST_CROSS_KMH = GUST_CROSS;
 /** The launch gust (km/h) that puts a launch off; the point card's dial turns hazard from it too. */
 export const GUST_OFF_KMH = GUST_OFF;
 

@@ -83,6 +83,10 @@ it('tracks star < v8 wind checks as device code separate from API descriptors', 
     builds: 2, device: true, models: ['gfs'], lastWriter: 'w2', until: '2026-12-22T00:00:00.000Z',
     code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION'
   });
+  expect(rows['star < v19 cautions and 44 km/h gust hazard']).toMatchObject({
+    builds: 2, device: true, models: ['gfs'], lastWriter: 'w2', until: '2026-12-22T00:00:00.000Z',
+    code: 'packages/client/src/client-assessment.ts v19Cautions'
+  });
 });
 
 it('dates device code by the later of expiry and offline packs', () => {

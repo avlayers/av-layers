@@ -6,6 +6,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import type { PointFrame } from '@av/client';
+import { reasonCode } from '~tests/hour-fixture';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
@@ -68,6 +69,41 @@ describe('point', () => {
     // Outlook hours skip the launch gust check, so none reads clear.
     const afternoon = outlook.hours!.find(hour => (hour.local_time ?? '') >= '12:00');
     expect(afternoon).toMatchObject({ outlook: true, checked: expect.not.stringMatching(/^clear$/), missing_checks: expect.arrayContaining(['launch-gust']) });
+  });
+
+  it('keeps an aloft warning above local lift separate from the 750 m wind (#1022)', async () => {
+    const edit = ({ layers, profile, validTime }: PointFrame) => {
+      const deep = new Date(validTime).getUTCHours() === 6;
+      if (layers['usable-lift-msl']) {
+        layers['usable-lift-msl'].value = deep ? 2500 : 2000;
+        layers['usable-lift-agl']!.value = deep ? 1000 : 500;
+      }
+      if (!profile) return;
+      Object.assign(layers['star-rating']!, { status: 'hazard', value: null });
+      layers['star-rating-reason']!.value = reasonCode('wind-aloft', 0, 4);
+      Object.assign(profile.levels[1]!, { uWindMps: 20, vWindMps: 0 });
+    };
+    const answer = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
+    const day = answer.days[0];
+    if (day?.kind !== 'map') throw new Error('no map day');
+    const [shallow, deep] = day.hours!;
+    expect(shallow).toMatchObject({ checked: 'warning', hazards: ['wind-aloft'], wind_750m_above_model_ground: { mps: 15.8 } });
+    expect(shallow).not.toHaveProperty('wind_climb_band_peak');
+    expect(deep).toMatchObject({ checked: 'warning', hazards: ['wind-aloft'], wind_climb_band_peak: { mps: 20, above_model_ground_m: 900 } });
+
+    // Softened valid caution hour surfaces cautions + caution_hours without marking checked === 'warning'.
+    const cautionEdit = ({ layers, profile, validTime }: PointFrame) => {
+      if (new Date(validTime).getUTCHours() !== 6 || !profile) return;
+      Object.assign(layers['star-rating']!, { status: 'valid', value: 0.5 });
+      layers['star-rating-reason']!.value = reasonCode('wind-aloft', 0, 4);
+      Object.assign(profile.levels[1]!, { uWindMps: 12, vWindMps: 0 });
+    };
+    const softened = await pointForecast(client([], build, cautionEdit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
+    const softenedDay = softened.days[0];
+    if (softenedDay?.kind !== 'map') throw new Error('no map day');
+    const softenedHour = softenedDay.hours!.find(h => h.local_time === '07:00')!;
+    expect(softenedHour).toMatchObject({ stars: 0.5, limit: 'wind-aloft', hazards: [], cautions: ['wind-aloft'] });
+    expect(softenedDay.summary).toMatchObject({ caution_hours: { 'wind-aloft': ['07:00'] } });
   });
 
   it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {

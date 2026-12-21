@@ -108,8 +108,6 @@
     /* Full screen: the top bar and right column step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
-  /* A wide screen's card floats beside its point. */
-  @media (min-width: 761px) { .point-summary { border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
     /* Centred and as wide as the chart at its own shape, inside the sheet (shell.css: the window less 220 px, and its padding). */
     .point-card[data-wg-fit] {
@@ -155,6 +153,7 @@
   .point-action-icons > .point-action { justify-content: center; padding: 0; -webkit-touch-callout: none; }
   .point-action-icons > .point-action::before { inset: -2px -2px -9px; }
   @media (min-width: 761px) {
+    .point-summary { border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
     .point-summary-body { gap: 4px; container-type: inline-size; }
     .point-summary .point-actions > .point-action { padding: 0 4px; font-size: min(0.75rem, 4cqi); }
   }

@@ -16,6 +16,8 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 8 },
   { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 13 },
+  { id: 'star < v19 cautions and 44 km/h gust hazard', code: 'packages/client/src/client-assessment.ts v19Cautions', device: true,
+    uses: b => b.star !== undefined && Number(b.star.slice(1)) < 19 },
   { id: 'clearance v2 fallback', code: 'published-variant.ts legacyClearance', device: false, uses: b => b.legacyClearance },
   { id: 'earlier cloud support caveat', code: 'published-variant.ts LEGACY_CLOUD_SUPPORT', device: false, uses: b => b.legacyCloudSupport },
   { id: 'storm-level v1 descriptors', code: 'published-variant.ts legacyStormLevel, contracts legacyStormLevelMethod', device: false, uses: b => b.legacyStormLevel === 'v1' },

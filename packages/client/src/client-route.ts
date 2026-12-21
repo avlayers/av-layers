@@ -78,8 +78,9 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   // The rating shares one missing-input bit for gust, rain and CAPE. A pack cannot disambiguate it.
   const unresolved = hour.hazardInputs === 'missing';
   const missing = (state: 'missing' | 'unread' | 'value') => state === 'missing' || (state === 'unread' && hour.hazardInputs === 'unknown');
+  const gustTrailing = build?.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum';
   const trailingChecksIncomplete = unresolved
-    || (build?.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum' && missing(hour.gust.state))
+    || (gustTrailing && missing(hour.gust.state))
     || (build?.manifest.descriptors.layers['precip-rate']?.timeSupport === 'interval-mean' && missing(hour.rain.state));
   const hazardChecksIncomplete = hazard !== 'hazard-data-missing' && !completeHourChecks(hour);
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
@@ -87,13 +88,15 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const precipMmHr = read('precip-rate');
   const nativeGrid = build?.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
   const rainCapMmHr = nativeGrid && gridSpacingM(nativeGrid) <= 4_500 ? 0.3 : 0.5;
+  const cautionCap = (hour.status !== 'valid' && gustTrailing ? hour.cautions?.find(id => id !== 'gusts') : undefined)
+    ?? hour.cautions?.[0] ?? null;
   const weatherCap: RouteWeatherCap | null =
-    hour.status !== 'valid' ? null
+    hour.status !== 'valid' ? cautionCap
       : (hour.factor === 'rain' && hour.stars !== null && hour.stars <= 2)
         || hour.advisories.includes('wet')
         || (precipMmHr !== null && precipMmHr >= rainCapMmHr) ? 'rain'
       : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= 2 ? hour.factor
-      : null;
+      : cautionCap;
   return {
     covered: msl?.status === 'valid' || noLift, noLift, night: hour.factor === 'night',
     liftMslM, liftAglM,

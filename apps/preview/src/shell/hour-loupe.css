@@ -37,9 +37,11 @@
     background: var(--av-surface-subtle);
     border: 1px solid var(--av-border-subtle);
   }
-  .hour-loupe-meta {
+  .hour-loupe-meta, .hour-loupe-dir {
     display: flex;
     flex-direction: column;
+  }
+  .hour-loupe-meta {
     gap: 1px;
     padding-right: 8px;
     border-right: 1px solid var(--av-border-subtle);
@@ -49,13 +51,18 @@
     font-weight: 800;
     line-height: 1.1;
   }
+  .hour-loupe-sub, .hour-loupe-unit {
+    font-size: var(--av-type-1);
+    font-weight: 700;
+    color: var(--av-text-muted);
+  }
   .hour-loupe-sub {
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: var(--av-type-1);
-    font-weight: 700;
-    color: var(--av-text-muted);
+  }
+  .hour-loupe-sub[data-caution] {
+    color: var(--av-text-warn);
   }
   .hour-loupe-sub[data-hazard] {
     color: var(--av-hazard);
@@ -67,8 +74,6 @@
     gap: 5px;
   }
   .hour-loupe-dir {
-    display: flex;
-    flex-direction: column;
     align-items: center;
     font-size: .625rem;
     font-weight: 800;
@@ -105,9 +110,6 @@
   .hour-loupe-unit {
     align-self: flex-end;
     padding-bottom: 2px;
-    font-size: var(--av-type-1);
-    font-weight: 700;
-    color: var(--av-text-muted);
   }
   @keyframes loupe-rise {
     from { opacity: 0; transform: translate(-50%, 6px) scale(0.96); }

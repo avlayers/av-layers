@@ -12,11 +12,12 @@ import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackDays, route
 import { routePackHazardValues, routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('uses sampled rain even without a packed gust and keeps sub-threshold gusts clear', () => {
-  const hazard = (layers: Record<string, number>) => routeSampleValues(starHour(5, 'climb', 0, layers)).hazard;
-  for (const rain of [1, 1.35]) expect(hazard({ 'precip-rate': rain })).toBe('rain');
-  for (const gust of [44, 44.28]) expect(hazard({ 'wind-gust-10m': gust / 3.6 })).toBe('gusts');
-  expect(hazard({ 'precip-rate': 0.99 })).toBeNull();
-  expect(hazard({ 'wind-gust-10m': 43.9 / 3.6 })).toBeNull();
+  const sample = (layers: Record<string, number>) => routeSampleValues(starHour(5, 'climb', 0, layers));
+  for (const rain of [1, 1.35]) expect(sample({ 'precip-rate': rain }).hazard).toBe('rain');
+  for (const gust of [50, 50.4]) expect(sample({ 'wind-gust-10m': gust / 3.6 }).hazard).toBe('gusts');
+  expect(sample({ 'precip-rate': 0.99 }).hazard).toBeNull();
+  expect(sample({ 'wind-gust-10m': 49.9 / 3.6 })).toMatchObject({ hazard: null, weatherCap: 'gusts' });
+  expect(sample({ 'wind-gust-10m': 35.9 / 3.6 })).toMatchObject({ hazard: null, weatherCap: null });
 });
 
 it('reads a route sample: lift, net climb, cloud base only under cumulus, BL wind and the hazard', () => {
@@ -621,8 +622,19 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
   expect(fromRating(gust37Hourly)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
 
   const gust45 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 45 / 3.6 }, instantModel), 0, 0);
-  expect(gust45).toMatchObject({ status: 'hazard', factor: 'gusts' });
-  expect(fromRating(gust45)).toMatchObject({ hazard: 'gusts', weatherCap: null });
+  expect(gust45).toMatchObject({ status: 'valid', stars: 0.5, factor: 'gusts' });
+  expect(fromRating(gust45)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
+
+  const gust50 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 50 / 3.6 }, instantModel), 0, 0);
+  expect(gust50).toMatchObject({ status: 'hazard', factor: 'gusts' });
+  expect(fromRating(gust50)).toMatchObject({ hazard: 'gusts', weatherCap: null });
+
+  // 0-lift valley crossing with softened wind-aloft check surfaces weatherCap even when factor === 'no-thermals'.
+  const valleyWind = starReasonCode({ status: 'valid', stars: 0, factor: 'no-thermals', flags: 0, checks: STAR_CHECK_WIND_ALOFT })!;
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': { value: null, status: 'no-usable-lift', support: 0, interpolated: false, surfaceId: 'gfs-native' },
+    'star-rating': cell(0), 'star-rating-reason': cell(valleyWind)
+  } } as never, build)).toMatchObject({ noLift: true, hazard: null, weatherCap: 'wind-aloft' });
 
   const rain11 = finishStarRating(rateStarColumn(baseInput, instantModel), 1.1, 0);
   expect(rain11).toMatchObject({ status: 'hazard', factor: 'rain' });
@@ -659,10 +671,10 @@ it('flags hazardChecksIncomplete when gust or CAPE checks are omitted or missing
   expect(full.hazard).toBeNull();
   expect(full.hazardChecksIncomplete).toBeUndefined();
 
-  // Point-flagged 45 km/h gust is a direct hazard; omitting wind-gust-10m / cape-jkg marks hazardChecksIncomplete rather than clear.
+  // Point-flagged 50 km/h gust is a direct hazard; 45 km/h is a caution cap; omitting wind-gust-10m / cape-jkg marks hazardChecksIncomplete rather than clear.
   const pointGust = routeSampleValues({ layers: {
     'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
-    'wind-gust-10m': cell(45 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
+    'wind-gust-10m': cell(50 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
   } } as never, build);
   expect(pointGust.hazard).toBe('gusts');
   expect(pointGust.hazardChecksIncomplete).toBeUndefined();

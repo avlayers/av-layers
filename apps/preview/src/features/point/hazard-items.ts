@@ -37,9 +37,14 @@ export function hazardItems(hour: Pick<HourAssessment, 'status' | 'limit' | 'haz
 }
 export const hazardGlyphs = (hour: Pick<HourAssessment, 'status' | 'limit' | 'hazards' | 'advisories'>): GlyphId[] => hazardItems(hour).map(item => item.glyph);
 
-/** An hour's marks on the card, the Clock and Glide: a hazard to fly in, a storm the card shows, or short of a full check. */
-export function hourMarks(hour: HourAssessment) {
-  const check = checkedHour(hour);
+/** Sub-hazard wind and gust cautions (`assessHour.cautions`) rendered as tinted caution badges on non-hazard hours. */
+export const cautionItems = (hour: Pick<HourAssessment, 'cautions'>): Item[] =>
+  (hour.cautions ?? []).map(id => ({ glyph: HAZARD_GLYPH[id], word: HAZARD_WORD[id] }));
+
+/** An hour's marks on the card, the Clock and Glide: a hazard to fly in, a wind/gust caution, a storm the card shows, or short of a full check. */
+export function hourMarks(hour: HourAssessment): { warning: boolean; unchecked: boolean; caution?: HourAssessment['cautions'] extends readonly (infer C)[] | undefined ? C : never; storm: boolean } {
+  const check = checkedHour(hour), caution = hour.status !== 'hazard' ? hour.cautions?.[0] : undefined;
   return { warning: check === 'warning', unchecked: check !== 'clear',
+    ...(caution ? { caution } : {}),
     storm: hour.status !== 'hazard' && (hour.advisories.includes('storm-risk') || hazardGlyphs(hour).includes('storm')) };
 }

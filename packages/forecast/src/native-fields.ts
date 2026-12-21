@@ -5,7 +5,7 @@ import {
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
 import {
-  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, nativeColumnWindReach, NATIVE_DIAGNOSTIC_PARAMETERS, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, nativeColumnWindReach, NATIVE_DIAGNOSTIC_PARAMETERS, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR, STAR_WIND_SOFTENING_PARAMETERS as SOFT,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -29,7 +29,7 @@ const read = (values: Float32Array, missing: Uint8Array, i: number): number => m
 
 type NativeLevel = NativeDiagnosticLevel & { pressureHpa: number; omegaPaS: number | null };
 
-function columnReader(frame: NormalizedFrame, includeLevels = true) {
+export function columnReader(frame: NormalizedFrame, includeLevels = true) {
   const maxLevels = frame.hgtM.length;
   const levels: NativeLevel[] = Array.from({ length: maxLevels }, () => ({
     heightM: NaN, temperatureC: NaN, pressureHpa: NaN, dewPointC: null,
@@ -71,7 +71,104 @@ function columnReader(frame: NormalizedFrame, includeLevels = true) {
 const speed = (u: number | null | undefined, v: number | null | undefined): number | null =>
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const maxSpeed = (a: number | null, b: number | null): number | null => a === null ? b : b === null || a >= b ? a : b;
-const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
+const LOW_WIND_DEPTH_M = 500;
+const DRY_LAPSE_K_PER_M = 0.0098, GRAVITY_MPS2 = 9.80665;
+const CREST_HEIGHT_M = 1000;
+
+interface InversionVertex {
+  readonly z: number;
+  readonly t: number;
+  readonly u: number;
+  readonly v: number;
+  readonly w: number;
+}
+
+function bulkRichardson(base: Pick<InversionVertex, 'z' | 't' | 'u' | 'v'>, top: Pick<InversionVertex, 'z' | 't' | 'u' | 'v'>): number {
+  const dz = top.z - base.z;
+  if (!(dz > 0)) return 0;
+  const dTheta = (top.t - base.t) + DRY_LAPSE_K_PER_M * dz;
+  const dv2 = (top.u - base.u) ** 2 + (top.v - base.v) ** 2;
+  return (GRAVITY_MPS2 / (K + base.t)) * (dTheta * dz) / Math.max(1e-4, dv2);
+}
+
+/**
+ * Max wind (m/s) from ground through a confirmed dynamically stable capping inversion lid (`ΔT >= inversionMinRiseC`,
+ * active positive temperature gradient at the lid, lid at least `inversionMinLidAglM` above ground, at or above `minLidM`,
+ * strictly below `ceilingM`, bulk Richardson number `Ri_b >= inversionMinRib` across both `[base, lid]` and `[base, upper]`
+ * for every level in `(lid, ceilingM]`, and usable lift at or below the lid); null when unconfirmed or incomplete.
+ */
+function cappingInversionWindMps(
+  input: NativeDiagnosticInput,
+  count: number,
+  ceilingM: number,
+  minLidM: number,
+  usableTopM: number | null,
+): number | null {
+  const ground = input.terrainM, sfcT = input.surfaceTemperatureC;
+  const u10 = input.wind10mU, v10 = input.wind10mV, w10 = speed(u10, v10);
+  if (!Number.isFinite(ground) || !Number.isFinite(sfcT) || !Number.isFinite(ceilingM) || w10 === null) return null;
+  const requiredLidM = Math.max(ground + SOFT.inversionMinLidAglM, minLidM, usableTopM ?? -Infinity);
+  if (ceilingM <= requiredLidM) return null;
+  const pts: InversionVertex[] = [{ z: ground, t: sfcT, u: u10!, v: v10!, w: w10 }];
+  let prev = pts[0]!, reachedCeiling = false;
+  for (let j = 0; j < count; j++) {
+    const level = input.levels[j]!;
+    if (!Number.isFinite(level.heightM) || !Number.isFinite(level.temperatureC)) return null;
+    if (level.heightM <= ground) continue;
+    if (level.heightM <= prev.z) return null;
+    const w = speed(level.uMps, level.vMps);
+    if (w === null) return null;
+    if (level.heightM >= ceilingM) {
+      const f = (ceilingM - prev.z) / (level.heightM - prev.z);
+      const u = prev.u + f * (level.uMps! - prev.u), v = prev.v + f * (level.vMps! - prev.v);
+      pts.push({ z: ceilingM, t: prev.t + f * (level.temperatureC - prev.t), u, v, w: Math.hypot(u, v) });
+      reachedCeiling = true;
+      break;
+    }
+    prev = { z: level.heightM, t: level.temperatureC, u: level.uMps!, v: level.vMps!, w };
+    pts.push(prev);
+  }
+  if (!reachedCeiling) return null;
+
+  let base: InversionVertex | null = null, maxBelow = pts[0]!.w;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1]!, b = pts[k]!;
+    const grad = (b.t - a.t) / (b.z - a.z);
+    if (grad >= SOFT.inversionMinGradientCPerM) {
+      if (base === null) base = a;
+      const targetT = base.t + SOFT.inversionMinRiseC;
+      if (b.t >= targetT) {
+        const lidTFrac = a.t >= targetT ? 0 : (targetT - a.t) / (b.t - a.t);
+        const lidZ = Math.max(a.z + lidTFrac * (b.z - a.z), requiredLidM);
+        const candidates = b.z > lidZ && b.z < ceilingM ? [lidZ, b.z] : [lidZ];
+        for (const cZ of candidates) {
+          if (cZ > b.z || cZ >= ceilingM || (usableTopM !== null && usableTopM > cZ)) continue;
+          const zFrac = (cZ - a.z) / (b.z - a.z);
+          const lid = {
+            z: cZ,
+            t: a.t + zFrac * (b.t - a.t),
+            u: a.u + zFrac * (b.u - a.u),
+            v: a.v + zFrac * (b.v - a.v)
+          };
+          if (bulkRichardson(base, lid) < SOFT.inversionMinRib) continue;
+          let shearStable = true;
+          for (let m = k; m < pts.length; m++) {
+            const upper = pts[m]!;
+            if (upper.z > cZ && bulkRichardson(base, upper) < SOFT.inversionMinRib) {
+              shearStable = false;
+              break;
+            }
+          }
+          if (shearStable) return Math.max(maxBelow, Math.hypot(lid.u, lid.v));
+        }
+      }
+    } else {
+      base = null;
+    }
+    maxBelow = Math.max(maxBelow, b.w);
+  }
+  return null;
+}
 
 /** Interpolated wind speed at `height` from its immediate valid adjacent levels (and 10 m at ground), without bridging gaps or extrapolating. */
 function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: number): number | null {
@@ -96,7 +193,7 @@ function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: n
 }
 
 /** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
-function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
+export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
   const boundary = (height: number) => {
@@ -115,13 +212,13 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
       low = maxSpeed(low, speed(level.uMps, level.vMps));
     }
   }
-  // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
-  // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
-  const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
+  // Above 500 m: near-terrain wind up to min(ridge + 500 m, max(usable top, ridge + ridgeFlightMarginM)), and clear-air wind up to usable top.
+  const ridgeM = Number.isFinite(terrain.ridgeM) ? (Number.isFinite(ground) ? Math.max(terrain.ridgeM, ground) : terrain.ridgeM) : ground;
   const clearance = Math.max(lowTop.height, ridgeM + STAR.ridgeClearanceM);
-  const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
   const usable = starLiftTopM(view);
+  const nearFloor = ridgeM + SOFT.ridgeFlightMarginM;
+  const nearCeiling = Math.min(clearance, Math.max(usable ?? nearFloor, nearFloor));
   // Speed along a linear wind vector peaks at a segment end. Share the boundary between adjacent bands.
   const strongest = (from: ReturnType<typeof boundary>, to: number | null) => {
     if (to === null || !(to > from.height)) return { speed: 0, complete: true, end: from };
@@ -135,9 +232,10 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     }
     return { speed: best, complete: from.complete && end.complete, end };
   };
-  const near = strongest(lowTop, clearance);
-  const clear = strongest(near.end, usable);
-  const clearHazard = hazardTop === usable ? clear : strongest(near.end, hazardTop);
+  const near = strongest(lowTop, nearCeiling);
+  const clearBase = nearCeiling === clearance ? near.end : boundary(clearance);
+  const clear = usable !== null && usable > clearance ? strongest(clearBase, usable) : { speed: 0, complete: true, end: clearBase };
+  const crestIncluded = Number.isFinite(ground) && ground + CREST_HEIGHT_M <= nearCeiling;
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
@@ -145,11 +243,12 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
-    crestWindMps: bracketWindSpeed(input, ground + CREST_HEIGHT_M, count), lowWindMps: low,
+    crestWindMps: crestIncluded ? bracketWindSpeed(input, ground + CREST_HEIGHT_M, count) : 0, lowWindMps: low,
     nearWindMps: near.speed,
-    // No usable or hazard top (no thermals, or an unknown parcel depth): the band is empty.
-    clearWindMps: clear.speed, clearHazardWindMps: clearHazard.speed,
-    windProfileMissing: !lowTop.complete || !near.complete || !clear.complete || !clearHazard.complete,
+    // Both cap and hazard stop at the usable top (never above TOL).
+    clearWindMps: clear.speed, clearHazardWindMps: clear.speed,
+    windProfileMissing: !lowTop.complete || !near.complete || !clear.complete,
+    subInversionWindMps: cappingInversionWindMps(input, count, Math.max(lowTop.height, nearCeiling), ridgeM, usable),
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct'), cloudCoverTotalPercent: aux('cloud-cover-total', 'cloudTotalPct')
   };

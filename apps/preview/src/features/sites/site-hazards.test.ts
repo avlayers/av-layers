@@ -19,20 +19,33 @@ const result = (hour = frame()) => ({ points: [{ index: 0, sample: { frames: [ho
 afterEach(() => vi.useRealTimers());
 
 it.each([
-  [44, 0, 'hazard'], [44.28, 0, 'hazard'], [0, 1, 'hazard'], [0, 1.35, 'hazard'], [43.9, 0.99, 'clear']
-] as const)('checks a 5-star launch at %f km/h and %f mm/h', async (gust, rain, expected) => {
+  [50, 0, 'hazard', false], [50.4, 0, 'hazard', false], [0, 1, 'hazard', false], [0, 1.35, 'hazard', false],
+  [44, 0, 'clear', true], [35.9, 0.99, 'clear', false]
+] as const)('checks a 5-star launch at %f km/h and %f mm/h', async (gust, rain, expected, expectedCaution) => {
   vi.useFakeTimers();
   const hour = frame('f1', { 'wind-gust-10m': { status: 'valid', value: gust / 3.6 }, 'precip-rate': { status: 'valid', value: rain } });
   const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
   hazards.update(build, 'f1', [site]);
   await vi.advanceTimersByTimeAsync(600);
   expect(hazards.mark(site)).toBe(expected);
+  expect(hazards.caution(site)).toBe(expectedCaution);
+  hazards.cancel();
+});
+
+it('retains the 44 km/h hard gust hazard on a v18 build', async () => {
+  vi.useFakeTimers();
+  const v18 = starBuild('native-star-rating-v18');
+  const hour = frame('f1', { 'wind-gust-10m': { status: 'valid', value: 44 / 3.6 } });
+  const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
+  hazards.update(v18, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe('hazard');
   hazards.cancel();
 });
 
 it('overlays a same-hour hazard, keeps direction separate and marks missing inputs unevaluated', async () => {
   vi.useFakeTimers();
-  const samples = vi.fn().mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 13 } })))
+  const samples = vi.fn().mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 14 } })))
     .mockResolvedValueOnce(result(frame('f2', { 'cape-jkg': { status: 'unavailable', value: null } })))
     .mockResolvedValueOnce(result(frame('f3', { 'star-rating': { status: 'hazard', value: null } })));
   const hazards = new SiteHazards({ samples } as never, vi.fn());
@@ -271,7 +284,7 @@ it('accumulates evaluated launches across pans and retries transient failures af
   const second = { lat: 46.2, lon: 7.2 };
   const samples = vi.fn()
     .mockRejectedValueOnce(new Error('budget busy'))
-    .mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 13 } })))
+    .mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 14 } })))
     .mockResolvedValueOnce(result(frame('f1')));
   const hazards = new SiteHazards({ samples } as never, vi.fn(), () => now);
   hazards.update(build, 'f1', [site]);
@@ -321,7 +334,7 @@ it('reads the raw launch gust of instantaneous, 1h-max, and 3h-max products, and
     { name: '1h-max', build: buildFor('max1h', 'interval-maximum'), hours: 1 },
     { name: '3h-max', build: buildFor('max3h', 'interval-maximum'), hours: 3 },
   ] as const;
-  const cases = [[43.9, 'clear'], [44.0, 'hazard']] as const;
+  const cases = [[49.9, 'clear'], [50.0, 'hazard']] as const;
 
   let seq = 0;
   for (const product of products) {

@@ -4,12 +4,12 @@ import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
 import { judgeHours, launchHours, markHours, paintHours } from './glide-hours';
-import { hourMarks } from '../point/hazard-items';
+import { cautionItems, hourMarks } from '../point/hazard-items';
 import type { GlideTerrain } from './glide-terrain';
 import { inspectGlide } from './glide-view';
 import { solveGlide } from './glide-model';
 
-vi.mock('../point/hazard-items', () => ({ hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }, { glyph: 'storm', word: 'Storm nearby' }], hourMarks: vi.fn() }));
+vi.mock('../point/hazard-items', () => ({ cautionItems: vi.fn(() => []), hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }, { glyph: 'storm', word: 'Storm nearby' }], hourMarks: vi.fn() }));
 vi.mock('@av/client', async original => ({ ...await original<typeof import('@av/client')>(), assessHour: vi.fn(() => ({})) }));
 
 it.each(['network', 'worker start', 'worker error'])('restores a blank hour from the selected pin after a %s failure', async failure => {
@@ -168,36 +168,50 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
   const win = new Window();
   vi.stubGlobal('document', win.document);
   vi.stubGlobal('MutationObserver', win.MutationObserver);
-  const ids = ['a', 'b', 'c', 'd'];
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
   const root = document.createElement('div');
   root.innerHTML = `<div class="ck-cells">${ids.map((_, i) => `<i class="ck-cell" data-index="${i}"></i>`).join('')}</div>`;
   const build = { manifest: { frames: ids.map(id => ({ id })) } } as unknown as PinnedBuild;
-  for (const marks of [{ warning: true, unchecked: true }, { storm: true }, { unchecked: true }, {}]) {
+  for (const marks of [{ warning: true, unchecked: true }, { storm: true }, { unchecked: true }, {}, {}, { unchecked: true }]) {
     vi.mocked(hourMarks).mockReturnValueOnce({ warning: false, storm: false, unchecked: false, ...marks });
   }
+  vi.mocked(cautionItems)
+    .mockReturnValueOnce([]).mockReturnValueOnce([]).mockReturnValueOnce([]).mockReturnValueOnce([])
+    .mockReturnValueOnce([{ glyph: 'gust', word: 'Gusts' }])
+    .mockReturnValueOnce([{ glyph: 'wind-aloft', word: 'Wind aloft' }]);
   const series = { layers: [], frames: ids.map(id => ({ id })) } as never;
   const hours = launchHours(() => ({ load: vi.fn(), dispose: vi.fn() }) as unknown as WindDataSource, build, { lat: 0, lon: 0 });
   const judged = signal<ReturnType<typeof judgeHours> | null>(judgeHours(series, build));
   const cell = (id: string) => root.querySelector<HTMLElement>(`[data-index="${ids.indexOf(id)}"]`)!;
   const stop = paintHours(root, hours, judged, signal(100), signal('metric'));
   try {
-    // No pin: only the launch's own hazards show.
+    // No pin: launch hazards show on cells, caution hours expose mark === 'caution' for GlidePanel, and unchecked+caution preserves '?' (no glyph) + ' · Unchecked'.
     expect(cell('a').hasAttribute('data-hazard')).toBe(true);
     expect(cell('a').title).toBe('Gusts');
     expect(judged.value?.get('a')?.glyph).toBe('gust');
     expect(judged.value?.get('b')?.glyph).toBe('storm');
+    expect(judged.value?.get('e')).toEqual({ mark: 'caution', glyph: 'gust', word: 'Gusts' });
+    expect(judged.value?.get('f')).toEqual({ mark: 'unchecked', word: 'Wind aloft · Unchecked' });
     expect(cell('b').hasAttribute('data-storm')).toBe(true);
     expect(cell('b').title).toBe('Storm nearby');
     for (const id of ['c', 'd']) expect([...cell(id).attributes].map(a => a.name)).toEqual(['class', 'data-index']);
-    // A pin colours the other hours, dimmed where the launch's hour is unchecked.
+    expect(cell('e').hasAttribute('data-caution')).toBe(false);
+    // A pin colours the other hours, dimmed where the launch's hour is unchecked, and marks caution hours with data-caution.
     for (const id of ids) hours.arrivals.set(id, 200);
     hours.changed.value++;
     expect(cell('a').style.getPropertyValue('--glide-hour')).toBe('');
     expect(cell('b').style.getPropertyValue('--glide-hour')).toBe('');
     expect(cell('c').hasAttribute('data-unchecked')).toBe(true);
     expect(cell('d').hasAttribute('data-unchecked')).toBe(false);
+    expect(cell('d').hasAttribute('data-caution')).toBe(false);
     expect(cell('d').style.getPropertyValue('--glide-hour')).not.toBe('');
     expect(cell('d').title).toBe('200 m AGL');
+    expect(cell('e').hasAttribute('data-caution')).toBe(true);
+    expect(cell('e').style.getPropertyValue('--glide-hour')).not.toBe('');
+    expect(cell('e').title).toBe('200 m AGL · Gusts');
+    expect(cell('f').hasAttribute('data-unchecked')).toBe(true);
+    expect(cell('f').hasAttribute('data-caution')).toBe(true);
+    expect(cell('f').title).toBe('200 m AGL · Wind aloft · Unchecked');
     // A failed or pending read leaves every hour unchecked.
     judged.value = null;
     expect(cell('a').hasAttribute('data-hazard')).toBe(false);

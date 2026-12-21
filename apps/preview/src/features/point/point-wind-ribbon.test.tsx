@@ -10,6 +10,7 @@ import { HourLoupe } from '../../shell/hour-loupe';
 import { App } from '../../shell/app';
 import { createPreviewStore } from '../../stores/app-store';
 import { PointCard } from './point-card';
+import { buildAmbientHorizonSeries, buildPointWindRibbonSeries, resolvePointWindRibbonView } from './point-wind-model';
 import { PointWindRibbon } from './point-wind-ribbon';
 
 function makeHourlyWorld(reverseTop = false) {
@@ -549,5 +550,37 @@ describe('PointCard + PointWindRibbon', () => {
     pullDown();
     expect(w.commands.togglePointWind).toHaveBeenCalledExactlyOnceWith(false);
     expect(w.commands.closePoint).not.toHaveBeenCalled();
+  });
+
+  it('preserves >= 60 km/h skyHazard, 31 km/h yellow gust swatch, and non-lee spoken text on the selected 750 m AGL hour (#1022)', () => {
+    const w = makeHourlyWorld();
+    const series = w.store.view.point.value.series!, build = w.store.view.point.value.seriesBuild!;
+    const f16 = series.frames.find(f => f.id === 'f016')!;
+    f16.layers['wind-gust-10m'] = { value: 31 / 3.6, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+    f16.profile!.levels[1] = { ...f16.profile!.levels[1]!, uWindMps: 0, vWindMps: -17.5 };
+    const base = buildPointWindRibbonSeries({
+      series, build, dayKey: '2026-07-15', timeZone: 'America/Denver',
+      windHeight: 750, reference: 'agl', units: 'metric', site: { altitude: 400, wind: 0b00000001 }
+    })!;
+    const view = resolvePointWindRibbonView(base, {
+      selectedFrameId: 'f016', selectedMs: Date.parse(f16.validTime)
+    })!;
+    const sel = view.cells[view.selectedIndex]!;
+    expect(sel.skyLee).toBe(false);
+    expect(sel.skyHazard).toBe(true);
+    expect(sel.skySwatch?.bg).toBe('var(--av-hazard-fill)');
+    expect(sel.gustSwatch?.bg).toBe('#fde047');
+
+    const horizon = buildAmbientHorizonSeries({
+      series, build, dayKey: '2026-07-15', timeZone: 'America/Denver', site: { altitude: 400, wind: 0b00000001 }
+    })!;
+    expect(horizon.gustStops[2]?.color).toBe('#eab308');
+
+    w.store.writer.intent({ units: 'metric', windHeight: 750, reference: 'agl' });
+    w.store.writer.point({ series });
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    const spoken = host.querySelector('.pw-track[role="slider"]')?.getAttribute('aria-valuetext') ?? '';
+    expect(spoken).toContain('strong wind aloft');
+    expect(spoken).not.toContain(', lee');
   });
 });

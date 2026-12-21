@@ -6,11 +6,11 @@ export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColu
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
 export { deriveSoaringViews, shearedLift, usableLiftTopM, windFromComponents } from './views.js';
 export {
-  decodeStarReason, dryLightningBolt, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt, windHole, windHoleTop,
+  decodeStarReason, dryLightningBolt, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt,
   STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET
 } from './star-rating.js';
 export type { StarColumn, StarFactor, StarModel, StarRating, StarRatingInput } from './star-rating.js';
 export type { SoaringViews } from './views.js';
-export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS, STORM_BOLT_PARAMETERS } from './parameters.js';
+export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS, STAR_WIND_SOFTENING_PARAMETERS, STORM_BOLT_PARAMETERS } from './parameters.js';
 export { aloftW, boundaryLayerW, terrainForcedW, unexplainedW } from './convergence.js';
 export type { VerticalMotionLevel } from './convergence.js';

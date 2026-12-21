@@ -102,9 +102,11 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   mountainReliefRampM: 200,
   galeKmh: 45,
   mountainGaleReductionKmh: 9,
-  /** Hazard for wind in the climb more than `ridgeClearanceM` above the terrain reference: 45 flat, 40 at full relief. */
+  /** Caution for wind in the climb more than `ridgeClearanceM` above the terrain reference: 45 flat, 40 at full relief. */
   clearGaleKmh: 45,
   mountainClearGaleReductionKmh: 5,
+  /** Upper-level wind at or above this speed stays a hard hazard even high in a deep climb or above an inversion. */
+  extremeAloftKmh: 60,
   ridgeClearanceM: 500,
   /** Usable top this far above the ridge clearance eases wind clear of mountain ridges fully. */
   ridgeClearFullM: 1500,
@@ -117,8 +119,8 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   terrainReferenceHighPercentile: 0.9,
   terrainReferenceLowPercentile: 0.1,
   terrainReferenceMinimumShare: 0.25,
-  lowWindHazardKmh: 45,
-  gustHazardKmh: 44,
+  lowWindHazardKmh: 50,
+  gustHazardKmh: 50,
   columnGaleKmh: 38,
   convectiveGustKmhPerMps: 4.3,
   maximumConvectiveGustKmh: 8,
@@ -145,8 +147,17 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   stormDilationRadiusM: 15000,
   stormRingRadiusM: 30000,
   stormRingStars: 1,
-  windHoleRadiusM: 12000,
   mixedLayerCapeFactor: 1.5
+} as const);
+
+/** Near-ridge flight margin, capping-inversion stability gates, and deep-climb reach floor (quoted in the v19 star-rating caveat). */
+export const STAR_WIND_SOFTENING_PARAMETERS = /* @__PURE__ */ Object.freeze({
+  ridgeFlightMarginM: 300,
+  clearSoftMinAglM: 1000,
+  inversionMinLidAglM: 200,
+  inversionMinRiseC: 1,
+  inversionMinRib: 0.25,
+  inversionMinGradientCPerM: 0.002
 } as const);
 
 /**

@@ -42,6 +42,8 @@
 
   .launch-day-btn[data-unchecked] .launch-day-stars,
   .launch-peak-btn[data-unchecked] { opacity: 0.58; }
+  :where(.launch-day-btn:not([aria-pressed="true"]))[data-caution] .launch-day-stars,
+  .launch-peak-btn[data-caution] { color: var(--av-text-warn); opacity: 1; }
 
   /* Fit the summary in the space left by the time dock and browser bars. */
   .launch-page { container-type: size; }

@@ -34,7 +34,7 @@ Per-model CAPE and gust source bindings:
 
 Weather fields retain their own missingness masks at night. See
 [daylight gating](science.md#input-fields) for lift and
-[star ratings](science.md#hazards-night-and-bit-encoding) for night hazards.
+[star ratings](science.md#hazards-cautions-night-and-bit-encoding) for night hazards.
 
 ### Sample statuses
 

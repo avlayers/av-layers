@@ -5,7 +5,7 @@
  */
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type Grid, type ProductDefinition } from '@av/contracts';
-import { dryLightningBolt, finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { dryLightningBolt, finishStarRating, rainHazard, stormBolt, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -33,7 +33,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 const READY = 1;
 /** Even a dense frame can need the boundary masks and row minima when a column is missing. */
 export function starRatingWorkingBytes(active: number, { width, height }: Pick<Grid, 'width' | 'height'>): number {
-  const columns = active * (7 * 4 + 8);
+  const columns = active * (6 * 4 + 8);
   return columns + active + width * height + 2 * height * Float32Array.BYTES_PER_ELEMENT;
 }
 
@@ -44,7 +44,7 @@ export interface StarTerrain { ridgeM: number; reliefM: number }
 export function starRatingPass(frame: NormalizedFrame, model: StarModel, reference?: TerrainReference) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const { ordinal, mx, my } = neighbourhood(grid, activeIndices);
-  const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN), reach = new Float32Array(n).fill(NaN);
+  const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN);
   const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), checks = new Uint8Array(n), state = new Uint8Array(n);
   const at = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
@@ -71,14 +71,16 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     relief[i] = hi > lo ? hi - lo : 0;
     ridge[i] = hi > -Infinity ? hi : own;
   }
-  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0, reachM: NaN };
+  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0, hardChecks: 0 };
   const load = (i: number): StarColumn => {
-    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!; column.checks = checks[i]!; column.reachM = reach[i]!;
+    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!;
+    column.checks = checks[i]!; column.hardChecks = state[i]! >> 1;
     return column;
   };
 
   function record(i: number, rated: StarColumn): void {
-    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; checks[i] = rated.checks; reach[i] = rated.reachM; state[i] = READY;
+    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; checks[i] = rated.checks;
+    state[i] = READY | (((rated.hardChecks ?? rated.checks) & 7) << 1);
   }
 
   /** Visits cells within `radiusM` of cell `i` (and its 8 adjacent cells when `adjacent`). */
@@ -123,7 +125,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     const bolt = new Uint8Array(n);
     const lightning = frame.auxSurface?.lightningThreat;
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY) continue;
+      if (!(state[i]! & READY)) continue;
       const r = rainN[i]!;
       if (r >= B.rainMmPerHour) {
         let most = -Infinity;
@@ -143,7 +145,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     // adds nothing its edge does not.
     const isSource = new Uint8Array(n), near = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY) continue;
+      if (!(state[i]! & READY)) continue;
       const hazard = rainHazard(load(i), rainAt(i));
       if (hazard === 'storm' || hazard === 'showers') isSource[i] = 1;
     }
@@ -155,23 +157,9 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       around(i, ringM, true, j => { if (near[j]! < 1) near[j] = 1; });
       around(i, P.stormDilationRadiusM, false, j => { near[j] = 2; });
     }
-    // A column without lift whose wind turns to a gale below where its wind-aloft neighbours climb takes their hazard.
-    // Reads only rated neighbours, which never change here, so the order does not matter.
-    // A frame without wind-aloft tops skips the search, and so does a column whose wind is not a gale below the highest.
-    const top = (j: number) => state[j] === READY ? windHoleTop(bits[j]!, checks[j]!, reach[j]!) : NaN;
-    let frameTop = -Infinity;
-    for (let i = 0; i < n; i++) { const t = top(i); if (t > frameTop) frameTop = t; }
-    for (let i = 0; i < n; i++) {
-      if (state[i] !== READY || !(reach[i]! <= frameTop) || (bits[i]! & 3) === 3 /* rated */) continue;
-      let highest = -Infinity;
-      around(i, P.windHoleRadiusM, true, j => { const t = top(j); if (t > highest) highest = t; });
-      const column = load(i);
-      windHole(column, highest);
-      windHazard[i] = column.windHazard; checks[i] = column.checks;
-    }
     // Flag cells whose 15 km hazard neighbourhood clips a grid edge or an interior missing donor.
     let readyCount = 0;
-    for (let i = 0; i < n; i++) if (state[i] === READY) readyCount++;
+    for (let i = 0; i < n; i++) if (state[i]! & READY) readyCount++;
     const fullGrid = n === width * height && readyCount === n;
     const dilationR2 = P.stormDilationRadiusM ** 2;
     let incomplete: Uint8Array | null = null;
@@ -181,7 +169,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       const rowMinSx = new Float32Array(height).fill(Infinity), rowMinSy = new Float32Array(height).fill(Infinity);
       let minSy = Infinity;
       for (let i = 0; i < n; i++) {
-        if (state[i] !== READY) continue;
+        if (!(state[i]! & READY)) continue;
         const index = activeIndices[i]!, y = Math.floor(index / width);
         notReady[index] = 0;
         const sx = mx[i]!, sy = my[i]!;
@@ -216,7 +204,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
               const rx = Math.min(maxDx, Math.floor(Math.sqrt(rem2) / sxMin + 1e-9));
               for (let dx = -rx; dx <= rx; dx++) {
                 const j = at(ex + dx, ty);
-                if (j < 0 || incomplete[j] || state[j] !== READY) continue;
+                if (j < 0 || incomplete[j] || !(state[j]! & READY)) continue;
                 const sx = mx[j]!, sy = my[j]!;
                 if (sx > 0 && sy > 0 && (dx * sx) ** 2 + (dy * sy) ** 2 <= dilationR2) incomplete[j] = 1;
               }
@@ -226,7 +214,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       }
     }
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY) continue;
+      if (!(state[i]! & READY)) continue;
       const index = activeIndices[i]!, x = index % width, y = Math.floor(index / width);
       const sx = mx[i]!, sy = my[i]!;
       let boundaryIncomplete = false;

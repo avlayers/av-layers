@@ -106,6 +106,10 @@ describe('route-hazards (#863)', () => {
     expect((await check(clear, clear, at('climb', STAR_CHECK_WIND_PROFILE_MISSING))).shown.kind).toBe('unchecked');
     // Only the gust/rain interval of 14:00 is occupied. Its instantaneous wind profile is irrelevant.
     expect((await check(clear, at('climb', STAR_CHECK_WIND_PROFILE_MISSING))).chip.condition).toBe('good');
+    // Stripping trailing bilinear rain at a snapshot departure preserves a softened ½★ wind-aloft caution as 'advisory' rather than green 'good'.
+    const bilinearRainOnSoftWind = routeSampleValues(starHour(0.5, 'wind-aloft', STAR_FLAG_WET, { ...clearLayers, 'precip-rate': 1.4 }, 4), build);
+    const strippedRain = await check(bilinearRainOnSoftWind, clear);
+    if (minute === 5) expect(strippedRain).toMatchObject({ chip: { condition: 'advisory', hazard: false }, columns: [null] });
   });
 
   it('keeps the departure unrated when a headwind hides a missing crossed interval', async () => {

@@ -120,8 +120,9 @@ it('keeps the gale at 500 m with and without a redundant level above it', () => 
     expect(input.clearWindMps! * 3.6).toBeCloseTo(40.4);
     expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(40.4);
     expect(input.windProfileMissing).toBe(false);
-    expect(status).toBe(STATUS_NO_LIFT);
+    expect(status).toBe(STATUS_VALID);
     expect(reason.factor).toBe('wind-aloft');
+    expect(reason.checks & soaring.STAR_CHECK_WIND_ALOFT).toBe(soaring.STAR_CHECK_WIND_ALOFT);
   }
 });
 
@@ -161,9 +162,11 @@ it('rates the strongest level wind inside the climb, not only the summaries arou
   expect(calm.top).toBeGreaterThan(2000);
   expect(jet.top).toBe(calm.top);
   expect(jet.stars).toBeLessThan(calm.stars - 2);
-  // 11 m/s at 1,600 m: a near-terrain gale under a 1,200 m ridge (clearance 1,700 m), clear wind under the 40 km/h
-  // mountain hazard over a 1,000 m ridge (clearance 1,500 m).
-  expect([rate(11), rate(11, 1100), rate(11, 900)].map(cell => cell.status)).toEqual([STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID]);
+  // 11 m/s (39.6 km/h) at 1,500 m AGL: a near-terrain ½★ gale caution under a 1,200 m ridge (clearance 1,700 m), clear wind
+  // under the 40 km/h mountain caution over a 1,000 m ridge (clearance 1,500 m); 14 m/s (50.4 km/h) under the ridge or only
+  // 600 m above a 1,000 m ridge stays hard, while crossing 50 km/h >= 1,000 m above a 550 m ridge softens to ½★.
+  expect([rate(11), rate(11, 1100), rate(11, 900)].map(cell => Boolean(cell.reason.checks & soaring.STAR_CHECK_WIND_ALOFT))).toEqual([false, true, false]);
+  expect([rate(14), rate(14, 1100), rate(14, 900), rate(14, 450)].map(cell => cell.status)).toEqual([STATUS_VALID, STATUS_NO_LIFT, STATUS_NO_LIFT, STATUS_VALID]);
 });
 
 it('keeps positive thermal velocity below the map sink threshold', () => {

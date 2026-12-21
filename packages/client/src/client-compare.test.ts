@@ -300,13 +300,13 @@ it('resolves parent-forcing lineage for nested WRF models (#488)', () => {
   expect(forcingLineage(row('gfs', '2026-12-14T00:00:00Z'))).toBeNull();
 });
 
-it('excludes a 5-star donor when the sampled gust or rain reaches the hazard threshold', () => {
+it('excludes a 5-star donor when the sampled gust triggers a caution/hazard or rain reaches the hazard threshold', () => {
   const source = build('gfs', fullCompareLayers);
   const clean = (kmh: number, rain: number) => isCleanPeak({ assessment: assessHour(starHour(5, 'climb', 0, {
     'wind-gust-10m': kmh / 3.6, 'precip-rate': rain, 'cape-jkg': 0, 'storm-level': 0
   }), source) });
-  expect(clean(43.9, 0.99)).toBe(true);
-  for (const gust of [44, 44.28]) expect(clean(gust, 0)).toBe(false);
+  expect(clean(35.9, 0.99)).toBe(true);
+  for (const gust of [36, 44, 50, 50.4]) expect(clean(gust, 0)).toBe(false);
   for (const rain of [1, 1.35]) expect(clean(0, rain)).toBe(false);
 });
 
@@ -396,6 +396,35 @@ it('keeps raw climbs on unassessed and incompletely checked rows while gating st
   // Only the completely assessed, non-hazard row wins strongestClimb and strongestHourClimb.
   expect(strongestClimb(rows, '2026-12-01')).toBe(peakNetClimbMps(2.5));
   expect(strongestHourClimb(rows, '2026-12-01T12:00:00Z')).toBe(peakNetClimbMps(2.5));
+});
+
+it('prefers clean unflagged daylight hours over higher-climb gust/wind caution hours for Daily Peak (#1022)', async () => {
+  const frames = hourly('2026-12-01T11:00:00Z', 2);
+  const assessedLayers = [...all, 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
+  const client = api({
+    catalog: [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90] }],
+    builds: { gfs: build('gfs', assessedLayers, frames, 'native-star-rating-v19') }
+  });
+  client.sample.mockImplementation(async (_b, req) => ({
+    frames: ((req.frames ?? []) as string[]).map(id => {
+      const f = frames.find(item => item.id === id)!;
+      const sample = id === frames[0]!.id
+        ? starHour(3.5, 'climb', 0, {
+          'usable-lift-msl': 2100, 'usable-lift-agl': 1300, 'thermal-velocity': 2.6,
+          'bl-mean-wind-u': 3, 'bl-mean-wind-v': 0, 'wind-gust-10m': 18 / 3.6, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0
+        })
+        : starHour(0.5, 'gusts', 0, {
+          'usable-lift-msl': 2400, 'usable-lift-agl': 1600, 'thermal-velocity': 3.4,
+          'bl-mean-wind-u': 8, 'bl-mean-wind-v': 0, 'wind-gust-10m': 46 / 3.6, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0
+        });
+      return { ...sample, ...f };
+    }) as never
+  }));
+  const [gfs] = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+  if (gfs?.state !== 'ready') throw new Error('not ready');
+  expect(gfs.days['2026-12-01']?.climbAt).toBe('2026-12-01T11:00:00.000Z');
+  expect(gfs.days['2026-12-01']?.climbMps).toBe(peakNetClimbMps(2.6));
+  expect(gfs.days['2026-12-01']?.assessment?.cautions).toEqual([]);
 });
 
 it('requests all 12 COMPARE_LAYERS in 1 /sample call per model for a 2-day 18-hour window (#690)', async () => {
@@ -631,5 +660,30 @@ describe('day peak hazard separation (#935)', () => {
     expect(isPeakHazard(peak)).toBe(true);
     expect(isCleanPeak(peak)).toBe(true);
     expect(strongestClimb(rows, '2026-12-01')).toBeCloseTo(2.6, 3);
+  });
+
+  it('retains midday caution climbing peaks when morning daylight hours have 0★ no-usable-lift (#1022)', async () => {
+    const v19 = build('gfs', fullCompareLayers, frames, 'native-star-rating-v19');
+    const client = api({ builds: { gfs: v19, 'icon-eu': new Error('404') } });
+    const cautionReason = starReasonCode({ status: 'valid', stars: 0.5, factor: 'gusts', flags: 0, checks: 2 })!;
+    assessedSamples(client, (_model, id): Record<string, ReturnType<typeof value>> => id === 'f011'
+      ? {
+          'usable-lift-msl': value(null, 'no-usable-lift'), 'usable-lift-agl': value(null, 'no-usable-lift'),
+          'thermal-velocity': value(0), 'star-rating': value(0), 'star-rating-reason': value(reason('no-thermals')),
+          'wind-gust-10m': value(4)
+        }
+      : {
+          'thermal-velocity': value(thermalVelocityForNetClimb(1.9)),
+          'star-rating': value(0.5), 'star-rating-reason': value(cautionReason),
+          'wind-gust-10m': value(46 / 3.6)
+        });
+    const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+    const gfs = rows.find(row => row.model === 'gfs')!;
+    if (gfs.state !== 'ready') throw new Error('not ready');
+    const peak = gfs.days['2026-12-01']!;
+    expect(peak.climbMps).toBeCloseTo(1.9, 3);
+    expect(peak.liftTopMslM).toBe(2500);
+    expect(peak.assessment).toMatchObject({ status: 'valid', stars: 0.5, cautions: ['gusts'] });
+    expect(isCleanPeak(peak)).toBe(false);
   });
 });

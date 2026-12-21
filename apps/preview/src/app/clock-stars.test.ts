@@ -115,14 +115,36 @@ it('keeps unchecked scores visible', () => {
   t.controller.abort();
 });
 
-it('passes the open point\'s storm-risk hours on, and none for a point without them', () => {
-  const t = setup({ hours: [{ id: 'h1', validMs: 0, stars: 2, storm: true }, { id: 'h2', validMs: 3_600_000, stars: 3 }] });
+it('passes the open point\'s storm-risk and wind/gust caution hours on, and reads centre cautions in one bounded request (#1022)', async () => {
+  const t = setup({ hours: [{ id: 'h1', validMs: 0, stars: 0.5, storm: true, caution: 'wind-aloft' }, { id: 'h2', validMs: 3_600_000, stars: 3 }] });
   t.stars.refresh();
   expect([...last(t.apply)!.storms!]).toEqual(['h1']);
+  expect([...last(t.apply)!.cautions!]).toEqual([['h1', 'wind-aloft']]);
   t.state.hours = [{ id: 'h1', validMs: 0, stars: 2 }];
   t.stars.refresh();
   expect(last(t.apply)?.storms?.size).toBe(0);
+  expect(last(t.apply)?.cautions).toBeUndefined();
   t.controller.abort();
+
+  const rrfs = {
+    manifest: {
+      buildId: 'r1', layers: ['star-rating', 'star-rating-reason'], frames: [{ id: 'h1' }, { id: 'h2' }],
+      descriptors: { maxSampleValues: 256, layers: { 'star-rating': { methodId: 'native-star-rating-model-levels-v19' } } }
+    }
+  } as unknown as PinnedBuild;
+  const centre = setup({ build: rrfs });
+  centre.fieldSeries.mockResolvedValueOnce({
+    frames: [
+      { id: 'h1', layers: { 'star-rating': { status: 'valid', value: 0.5 }, 'star-rating-reason': { status: 'valid', value: 6 + (4 << 8) } } },
+      { id: 'h2', layers: { 'star-rating': { status: 'valid', value: 3 }, 'star-rating-reason': { status: 'valid', value: 3 } } }
+    ]
+  } as never);
+  centre.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(centre.fieldSeries).toHaveBeenCalledTimes(1);
+  expect(centre.fieldSeries.mock.calls[0]![1]).toMatchObject({ layers: ['star-rating', 'star-rating-reason'] });
+  expect([...last(centre.apply)!.cautions!]).toEqual([['h1', 'wind-aloft']]);
+  centre.controller.abort();
 });
 
 it('uses the open point instead of the centre, and reads the centre when the point closes', async () => {

@@ -704,7 +704,10 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
   }
 
   const gust45 = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 45 / 3.6 }, instantModel), 0, 0), 2000, 0));
-  expect(gust45.v).toEqual({ kind: 'hazard', factor: 'gusts' });
+  expect(gust45.v).toEqual({ kind: 'advisory', factor: 'gusts' });
+
+  const gust50 = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 50 / 3.6 }, instantModel), 0, 0), 2000, 0));
+  expect(gust50.v).toEqual({ kind: 'hazard', factor: 'gusts' });
 
   const rain11 = renderCase(toSample(finishStarRating(rateStarColumn(baseColumn, instantModel), 1.1, 0), 2000, 1.1));
   expect(rain11.v).toEqual({ kind: 'hazard', factor: 'rain' });
