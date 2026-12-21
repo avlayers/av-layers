@@ -63,7 +63,8 @@ pnpm --filter @av/preview build
 - **Point card and Windgram**. Click the map or a launch for the wind rose,
   gust, ceiling, climb, stars and hazards. Tap the rose for the day's wind.
   Open Windgram, Sounding or Meteogram from the card and Models from `⋯`.
-  A named launch links to its forecast page.
+  A named launch links to its forecast page. There, tap the rose for wind,
+  gust and peak net at the selected hour and the next two steps that day.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
   Tap, hover or focus it for net climb, even with the Ridge field off.
   The Windgram pre-renders at idle behind the card. On touch, a center reticle reads

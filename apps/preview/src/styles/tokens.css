@@ -77,7 +77,7 @@
   --av-fast: 180ms;
   --av-mid: 260ms;
   --av-edge: 16px;
-  --av-clock-height: calc(126px + env(safe-area-inset-bottom));
+  --av-clock-height: calc(131px + env(safe-area-inset-bottom));
   /*
    * Stacking over the map, lowest first: chrome (top bar, right column, dock, route and download sheets), the point
    * card, toasts, then chrome holding an open popover or sheet, whose body sits at `pop` inside it. So an open
@@ -152,7 +152,7 @@
 
 /* A wide screen's Clock is two rows (shell.css). */
 @media (min-width: 761px) {
-  :root, #app { --av-clock-height: calc(90px + env(safe-area-inset-bottom)); }
+  :root, #app { --av-clock-height: calc(95px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-contrast: more) {

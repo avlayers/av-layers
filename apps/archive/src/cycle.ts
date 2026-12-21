@@ -33,7 +33,7 @@ import {
 } from './extract.js';
 import { archiveBuildGrid, gridArchiveKey } from './grids.js';
 import { loadLaunchCoordinates } from './launches.js';
-import { drainLedger, type DrainLedgerResult } from './ledger.js';
+import { drainLedger, expiresSoon, type DrainLedgerResult } from './ledger.js';
 import { extractBuildProfiles } from './profiles.js';
 import {
   canonicalCoordE5,
@@ -846,15 +846,32 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     deferredByModel.set(model, (deferredByModel.get(model) ?? 0) + 1);
   };
 
+  const pendingGrids = new Set<string>();
   for (const cand of candidateRefs) {
     signal?.throwIfAborted();
-    if (now() - startedAt >= maxDurationMs) {
-      markDeferred(cand.model);
+    const { model, buildId, expiresAt } = cand;
+    const deferred = now() - startedAt >= maxDurationMs;
+    const key = `${model}/${buildId}`;
+    const liveManifestKey = `builds/${key}/manifest.json`;
+    let needGrid = archiveRegionalGrids && isRegionalWrfModel(model);
+    // A checkpoint confirms points only. Deferred point archives still need a grid check.
+    if (needGrid && (!deferred || cand.status === 'archived')) {
+      const retained = expiresAt !== undefined && Date.parse(expiresAt) > startedAt;
+      pendingGrids.add(key);
+      try {
+        needGrid = !await archiveStore.head(gridArchiveKey(environment, model, buildId), signal);
+        if (!needGrid) pendingGrids.delete(key);
+        else if (deferred && !retained && !await liveStore.head(liveManifestKey, signal)) pendingGrids.delete(key);
+      } catch (error) {
+        failures.push(`grid(${key}): ${error instanceof Error ? error.message : String(error)}`);
+        needGrid = false;
+      }
+    }
+    if (deferred) {
+      markDeferred(model);
       continue;
     }
 
-    const { model, buildId } = cand;
-    const needGrid = archiveRegionalGrids && isRegionalWrfModel(model);
     const needPoints = extractPoints && rosterSnapshot !== null;
     const needProfiles = extractProfiles && rosterSnapshot !== null;
     if (!needGrid && !needPoints && !needProfiles) continue;
@@ -862,9 +879,11 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     let manifest: ManifestV5;
     let sourceManifestSha256: string;
     try {
-      const liveManifestKey = `builds/${model}/${buildId}/manifest.json`;
       const liveManObj = await liveStore.get(liveManifestKey, undefined, MAX_MANIFEST_BYTES, signal);
-      if (!liveManObj) continue; // Expired from live serving bucket.
+      if (!liveManObj) {
+        pendingGrids.delete(key); // Expired from live serving bucket.
+        continue;
+      }
       sourceManifestSha256 = sha256Hex(liveManObj.bytes);
       manifest = manifestV5Schema.parse(parseBoundedJson(liveManObj.bytes, MAX_MANIFEST_JSON_TOKENS));
     } catch (error) {
@@ -877,19 +896,9 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     // 3a. Regional WRF full-grid capture (`av-wrf#44`), isolated from point/profile errors.
     if (needGrid) {
       try {
-        const gKey = gridArchiveKey(environment, model, buildId);
-        if (!(await archiveStore.head(gKey, signal))) {
-          await archiveBuildGrid({
-            liveStore,
-            archiveStore,
-            environment,
-            model,
-            buildId,
-            now: () => new Date(now()),
-            signal
-          });
-          gridsArchived.push({ model, buildId });
-        }
+        await archiveBuildGrid({ liveStore, archiveStore, environment, model, buildId, now: () => new Date(now()), signal });
+        pendingGrids.delete(key);
+        gridsArchived.push({ model, buildId });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         failures.push(`grid(${model}/${buildId}): ${msg}`);
@@ -1108,11 +1117,13 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
 
     if (drained) {
       for (const b of drained.builds) {
-        if (b.status === 'archived' || extractedPointKeys.has(`${model}/${b.buildId}`)) {
+        const key = `${model}/${b.buildId}`;
+        const pendingGrid = pendingGrids.has(key);
+        if (!pendingGrid && (b.status === 'archived' || extractedPointKeys.has(key))) {
           archivedCount++;
-        } else if (b.status === 'recoverable') {
+        } else if (pendingGrid || b.status === 'recoverable') {
           recoverableCount++;
-          if (b.expiringSoon) expiringSoonCount++;
+          if (b.expiringSoon || (pendingGrid && expiresSoon(b.expiresAt, startedAt))) expiringSoonCount++;
         } else {
           permanentlyLostCount++;
           if (b.newlyPermanentlyLost) newlyPermanentlyLostCount++;

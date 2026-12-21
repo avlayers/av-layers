@@ -10,7 +10,8 @@ import { putImmutableVerified, type ArchiveReadStore, type ArchiveWriteStore } f
 
 const SEGMENT_LIMIT = 256 * 1024;
 const CONFIRMATION_LIMIT = 8 * 1024;
-const EXPIRY_WARN_MS = 12 * 3_600_000;
+export const expiresSoon = (expiresAt: string | undefined, now: number): boolean =>
+  !!expiresAt && Date.parse(expiresAt) - now < 12 * 3_600_000;
 
 export const ledgerSegmentSchema = z.strictObject({
   version: z.literal(1),
@@ -263,7 +264,7 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
       if (previous !== status) { build[1] = status; changed = true; }
       const expiresAt = retained.get(buildId);
       builds.push({ buildId, status, ...(expiresAt && { expiresAt }),
-        expiringSoon: status === 'recoverable' && !!expiresAt && Date.parse(expiresAt) - now < EXPIRY_WARN_MS,
+        expiringSoon: status === 'recoverable' && expiresSoon(expiresAt, now),
         ...(status === 'permanently_lost' && { newlyPermanentlyLost: losses.has(buildId) }) });
     }
     let checkpointSkipped: 'size-limit' | undefined;

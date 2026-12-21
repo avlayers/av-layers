@@ -54,6 +54,7 @@ async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<stri
     await mkdir(join(root, directory), { recursive: true });
   }
   await writeFile(join(root, 'packages/contracts/src/layers.ts'), `export const liftInterpolation = '${interpolation}';\n`);
+  await writeFile(join(root, 'packages/contracts/src/scalar-policy.ts'), 'export const bound = 0;\n');
   await writeFile(join(root, MODEL_CONFIG_PATH), '{}\n');
   await writeFile(join(root, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'), '{}\n');
   await writeFile(join(root, 'pnpm-lock.yaml'), 'lock\n');
@@ -74,6 +75,14 @@ it('changes the render recipe for a lift interpolation source change while scien
   expect(stepIdentity.components.science).toBe(linearIdentity.components.science);
   expect(stepIdentity.recipe.hash).not.toBe(linearIdentity.recipe.hash);
   expect(stepIdentity.scienceHash).toBe(linearIdentity.scienceHash);
+});
+
+it('binds the direct scalar policy to science identity', async () => {
+  const root = await sourceFixture('step'), coverageHash = 'a'.repeat(64);
+  const before = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  await writeFile(join(root, 'packages/contracts/src/scalar-policy.ts'), 'export const bound = 1;\n');
+  const after = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  expect(after.scienceHash).not.toBe(before.scienceHash);
 });
 
 it('keeps client commits out of the content recipe and pins the full workspace lockfile', async () => {

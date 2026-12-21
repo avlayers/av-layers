@@ -409,15 +409,15 @@
   .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
   /* As tall as its chips from the first paint (`--av-clock-height`), so the stack above never moves when the days arrive. */
   .ck-week {
-    position: relative; display: flex; gap: 4px; min-height: calc(40px + env(safe-area-inset-bottom)); touch-action: none;
-    padding: 6px max(var(--av-edge), env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
+    position: relative; display: flex; gap: 4px; min-height: calc(45px + env(safe-area-inset-bottom)); touch-action: none;
+    padding: 8px max(var(--av-edge), env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
   }
   .ck-chip {
     position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
     border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
   }
   /* Each day's target starts at the week bar's top edge, never in the tape above; a press anywhere on the bar takes the day by x. */
-  .ck-chip::before { content: ""; position: absolute; inset: -6px -2px -10px; }
+  .ck-chip::before { content: ""; position: absolute; inset: -8px -2px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
   .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
   /* The seam to the global model: its name, no lane. */
@@ -426,7 +426,7 @@
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
   .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
-  .ck-bracket { position: absolute; top: 3px; height: 12px; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
+  .ck-bracket { position: absolute; top: 5px; height: 12px; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
   /* A wide screen's Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
   @media (min-width: 761px) {
     .ck { --ck-needle: 33%; display: grid; grid-template-columns: 208px minmax(0, 1fr); }

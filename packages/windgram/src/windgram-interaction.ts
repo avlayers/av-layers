@@ -453,6 +453,12 @@ export function mountWindgramInspector(
   host.addEventListener('pointerleave', onLeave, { signal });
   // A scroll under a still mouse moves the hours: the chip waits for the next move.
   host.addEventListener('scroll', () => hoverCue(null), { signal, passive: true });
+  // Pointer releases already select the day. Assistive activation can send a click alone.
+  host.addEventListener('click', event => {
+    if (event.detail !== 0) return;
+    const day = dayBannerKey(event.target);
+    if (day) options.onSelectDay?.(day);
+  }, { signal });
   host.addEventListener('dblclick', onDblClick, { signal });
   host.addEventListener('wheel', onWheel, { passive: false, signal });
   host.addEventListener('keydown', onKey, { signal });

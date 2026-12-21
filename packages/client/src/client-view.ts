@@ -90,8 +90,14 @@ function liftSupport(cell: FrameSampleLayer | undefined): number {
   return cell?.status === 'valid' || cell?.status === 'no-usable-lift' ? cell.support : 0;
 }
 
-function cloudRegime(support: number): string | null {
+function cloudRegime(support: number): 'Cu' | 'OD' | null {
   return support & SUPPORT_OVERDEVELOPED ? 'OD' : support & SUPPORT_CUMULUS ? 'Cu' : null;
+}
+
+/** Native thermal flags survive even when another factor limits the stars. */
+export function nativeCloud(frame: FrameSample) {
+  const support = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
+  return { regime: cloudRegime(support), capped: !!(support & SUPPORT_CLOUD_CAPPED) };
 }
 
 export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units: UnitSystem): string {
@@ -476,8 +482,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const windFactor = units === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
   const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
-  const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
-  const regime = cloudRegime(nativeSupport);
+  const { regime, capped } = nativeCloud(frame);
   const thermalText = formatClimbRate(thermal, units);
   const summary = [
     ...(frame.layers['star-rating'] && frame.layers['star-rating'].status !== 'outside-domain' ? [starText(assessHour(frame, build))] : []),
@@ -485,7 +490,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
     `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
-    regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : []),
+    regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(capped ? ['Native cloud capped'] : []),
     ...[convergenceText(frame, units, build)].filter(text => text !== null)
   ].join(' · ');
   return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };

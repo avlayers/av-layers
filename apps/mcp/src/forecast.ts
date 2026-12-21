@@ -1,5 +1,5 @@
 import {
-  ApiClient, checkedHour, classifyForecastDays, dayStars, daytime, expectedDaylight, lateRun, localMs, nextDay, pointCardValues, pointHourStars,
+  ApiClient, checkedHour, classifyForecastDays, dayStars, daytime, expectedDaylight, lateRun, localMs, nativeCloud, nextDay, pointCardValues, pointHourStars,
   resolveAutoBuild, runCycle, siteDay, wholeStars, zoneClock, type PinnedBuild, type PointFrame
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -59,6 +59,8 @@ const value = (frame: PointFrame, layer: LayerId): number | null => {
   return cell?.status === 'valid' && typeof cell.value === 'number' && Number.isFinite(cell.value) ? cell.value : null;
 };
 const round = (n: number | null | undefined, digits = 0): number | null => n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** digits) / 10 ** digits;
+const reading = <K extends string>(key: K, n: number | null): Partial<Record<K, number>> =>
+  n === null ? {} : { [key]: n } as Record<K, number>;
 const degrees = (deg: number | null | undefined): number | null => deg == null ? null : Math.round(deg) % 360;
 
 /**
@@ -66,7 +68,7 @@ const degrees = (deg: number | null | undefined): number | null => deg == null ?
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
 function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number) {
-  const card = pointCardValues(frame, build), stars = card.stars;
+  const card = pointCardValues(frame, build), stars = card.stars, cloud = nativeCloud(frame);
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
@@ -99,7 +101,14 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
     ...(card.sheared ? { sheared: true } : {}),
     rain_mm_h: round(value(frame, 'precip-rate'), 1),
     rain_window_h: card.precipWindowH ?? null,
-    cloud_total_pct: round(value(frame, 'cloud-cover-total'))
+    cloud_total_pct: round(value(frame, 'cloud-cover-total')),
+    ...reading('cloud_low_pct', value(frame, 'cloud-cover-low')),
+    ...reading('cloud_mid_pct', value(frame, 'cloud-cover-mid')),
+    ...reading('cloud_high_pct', value(frame, 'cloud-cover-high')),
+    ...(cloud.regime ? { cloud_regime: cloud.regime } : {}),
+    ...(cloud.capped ? { cloud_capped: true } : {}),
+    ...reading('cape_jkg', value(frame, 'cape-jkg')),
+    ...reading('bl_convergence_mps', value(frame, 'bl-convergence'))
   };
 }
 type Hour = ReturnType<typeof hourOf>;
@@ -107,7 +116,7 @@ type Hour = ReturnType<typeof hourOf>;
 /** A day in one line per fact, to compare places before reading hours. Hours already past are left out. */
 function summary(listed: readonly Hour[]) {
   const hours = listed.filter(hour => !hour.past);
-  const max = (pick: (hour: Hour) => number | null) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v !== null && (best === null || v > best) ? v : best; }, null);
+  const max = (pick: (hour: Hour) => number | null | undefined) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v != null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
   const times = (keep: (hour: Hour) => boolean) => hours.filter(keep).flatMap(hour => hour.local_time ?? []);
   // Each id with its hours, left out when none fired, like an empty list.
@@ -120,6 +129,15 @@ function summary(listed: readonly Hour[]) {
     unchecked_hours: times(hour => hour.checked === 'unknown'),
     warning_hours: times(hour => hour.checked === 'warning'),
     low_cloud_hours: times(hour => hour.low_cloud === true),
+    cu_hours: times(hour => hour.cloud_regime === 'Cu'),
+    od_hours: times(hour => hour.cloud_regime === 'OD'),
+    cloud_capped_hours: times(hour => hour.cloud_capped === true),
+    ...reading('max_cloud_total_pct', max(hour => hour.cloud_total_pct)),
+    ...reading('max_cloud_low_pct', max(hour => hour.cloud_low_pct)),
+    ...reading('max_cloud_mid_pct', max(hour => hour.cloud_mid_pct)),
+    ...reading('max_cloud_high_pct', max(hour => hour.cloud_high_pct)),
+    ...reading('max_cape_jkg', max(hour => hour.cape_jkg)),
+    ...reading('max_bl_convergence_mps', max(hour => hour.bl_convergence_mps)),
     ...byId('hazard_hours', hour => hour.hazards),
     ...byId('advisory_hours', hour => hour.advisories),
     max_storm_level: max(hour => hour.storm_level ?? null),
@@ -318,6 +336,10 @@ const GLOSSARY = {
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
   hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (44 km/h or more), wind-low (in the lowest 500 m, from 45 km/h on flat ground down to 36 among mountains), wind-aloft (higher in the climb or at ridge height, from 45 km/h down to 36 at ridge height and 40 higher in the climb among mountains, or 38 through the whole column). wind_low_band_peak and wind_climb_band_peak give the wind behind a wind-low or wind-aloft hazard or limit. Any one makes the hour a warning; wind below these fires nothing, so judge wind and gust against the pilot\'s limits.',
   advisories: 'unstable (lively air), storm-risk (deep convection possible here this hour; always pass it on), wet (light rain).',
+  cloud_regime: 'Cu means cumulus, OD means overdevelopment and takes precedence. cu_hours and od_hours list their local times. cloud_capped and cloud_capped_hours independently flag cloud limiting thermal growth. Missing flags give no evidence of clear sky.',
+  cloud_total_pct: 'Total cloud cover rounded to whole percent. cloud_low_pct, cloud_mid_pct and cloud_high_pct give cover by band. Bands can overlap. The low_cloud warning is separate.',
+  cape_jkg: 'Convective available potential energy in J/kg.',
+  bl_convergence_mps: 'Boundary-layer vertical motion from convergence in m/s, positive up and negative down. The daily max is the highest signed value. All max fields use available hours still ahead or in progress. Missing readings are unknown. Measured zeros are retained.',
   low_cloud: 'A low cloud deck over the model\'s ground; it may be valley stratus below a high launch, or cloud on the hill.',
   limit: 'The factor that capped the hour\'s stars: night; no-thermals; cloud-too-low (cloudbase too low to soar); climb (weak); height (low top of lift); strong-thermals (rough for students); wind-aloft; gusts; storms (deep convection); spreading-out (cumulus spreading into overcast); rain; low-cloud; hazard-data-missing; storm-nearby; storm; showers; wind-low.',
   missing_checks: 'gust, rain, cape, storm, reason, wind-profile: inputs that were missing; rating: the hour has no star rating; storm-neighbourhood: the search for storms and showers around the point was cut short at the model\'s edge; launch-gust: an outlook hour has no gust check.',
@@ -330,7 +352,7 @@ const GLOSSARY = {
   no_lift: 'No usable thermals this hour (present only when true).',
   sheared: 'Thermals are weak for the wind shear in the lifting layer and get torn up (present only when true).',
   runs: 'Each run\'s model, grid, cycle_utc and age_hours (for a nested regional model, of the global run feeding it), late (older than the model usually is, counted from its own cycle), next_run_cycle_utc (the next run appears hours later, a day later for nested regional runs) and model_ground_m.',
-  kinds: 'map: hourly map day. not_covered: the asked model\'s domain does not hold the place. outlook: past every hourly map, 3-hourly global-model points with stars and storm checks only. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour.',
+  kinds: 'map: hourly map day. not_covered: the asked model\'s domain does not hold the place. outlook: past every hourly map, 3-hourly global-model points with no launch gust check. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour.',
   column: 'requested_utc is the time asked; valid_utc and local_time the model hour answered, up to 3 hours earlier. levels are pressure levels with height_msl_m: read the one at the launch\'s elevation, not the first. Levels start above the model\'s ground, so a launch below basis.model_ground_m has none: say its wind is uncertain. profile_status other than valid means some levels are missing.',
   not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing. model-agreement and run-change: other models and earlier runs. true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer. airspace: airspace limits.',
   partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'

@@ -4,8 +4,10 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import type { PointFrame } from '@av/client';
 import { fixtureLatest } from '~tests/forecast-fixture';
-import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
 import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
@@ -16,12 +18,13 @@ import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts
 const place = { lat: 46.5, lon: 10 };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
 
-function client(calls: string[] = []) {
+function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void) {
   return new ApiClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
-    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: build.manifest.cycle }] }
-      : url.pathname.endsWith('/latest') ? fixtureLatest(build.manifest) : fixturePointFetch(build, url.href);
+    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: run.manifest.cycle }] }
+      : url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href);
+    if (edit && /\/(sample|profile)$/.test(url.pathname)) (body as { frames: PointFrame[] }).frames.forEach(edit);
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   } });
 }
@@ -66,6 +69,63 @@ describe('point', () => {
     expect(afternoon).toMatchObject({ outlook: true, checked: expect.not.stringMatching(/^clear$/), missing_checks: expect.arrayContaining(['launch-gust']) });
   });
 
+  it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {
+    const edit = ({ layers, validTime }: PointFrame) => {
+      const hour = new Date(validTime).getUTCHours() + 1;
+      if (hour === 7 && layers['wind-gust-10m']) layers['wind-gust-10m'].value = 16;
+      if (layers['thermal-velocity']) layers['thermal-velocity'].support = hour <= 8 ? SUPPORT_CUMULUS : 0;
+      if (layers['thermal-top-msl']) layers['thermal-top-msl'].support = hour <= 7 ? SUPPORT_OVERDEVELOPED : hour === 8 ? SUPPORT_CLOUD_CAPPED : 0;
+      if (!layers['cape-jkg']) return;
+      layers['cape-jkg'].value = hour === 6 ? 3000 : hour === 8 ? 950 : 0;
+      layers['bl-convergence']!.value = hour === 6 ? 0.8 : hour === 7 ? -0.03 : -0.2;
+      layers['cloud-cover-mid']!.value = hour === 8 ? 0.12 : 25;
+      layers['cloud-cover-high']!.value = 70;
+    };
+    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 7 };
+    const later = { ...options, now: () => Date.parse('2026-10-30T06:00:00Z') };
+    const calls: string[] = [], dayCalls: string[] = [];
+    const full = await pointForecast(client(calls, build, edit), request, later);
+    const daily = await pointForecast(client(dayCalls, build, edit), { ...request, detail: 'day' }, later);
+    expect(calls.toSorted()).toEqual(dayCalls.toSorted());
+    expect(calls.map(path => path.split('/').at(-1)).sort()).toEqual(['latest', 'profile', 'profile', 'profile', 'sample', 'sample']);
+    const first = full.days[0];
+    if (first?.kind !== 'map') throw new Error('missing map day');
+    const [past, od, cu] = first.hours!;
+    expect(past).toMatchObject({ past: true, cloud_regime: 'OD', cape_jkg: 3000 });
+    expect(od).toMatchObject({ limit: 'gusts', checked: 'warning', cloud_regime: 'OD', cloud_low_pct: 0, cloud_mid_pct: 25, cloud_high_pct: 70, cape_jkg: 0, bl_convergence_mps: -0.03 });
+    expect(od).not.toHaveProperty('cloud_capped');
+    expect(cu).toMatchObject({ cloud_regime: 'Cu', cloud_capped: true, cloud_mid_pct: 0.12, cape_jkg: 950 });
+    expect(first.summary).toMatchObject({ od_hours: ['07:00'], cu_hours: ['08:00'], cloud_capped_hours: ['08:00'], low_cloud_hours: [],
+      max_cloud_low_pct: 0, max_cloud_mid_pct: 25, max_cloud_high_pct: 70, max_cape_jkg: 950, max_bl_convergence_mps: -0.03 });
+    expect(daily.days[0]).toMatchObject({ summary: first.summary });
+    expect(daily.days[0]).not.toHaveProperty('hours');
+  });
+
+  it('leaves unsupported bands and convergence absent, including a run without profiles', async () => {
+    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 3 };
+    const missing = ({ layers }: PointFrame) => {
+      for (const id of ['cloud-cover-mid', 'cloud-cover-high', 'bl-convergence', 'cape-jkg']) {
+        if (layers[id]) Object.assign(layers[id], { status: 'unavailable', value: null });
+      }
+      if (layers['thermal-top-msl']) Object.assign(layers['thermal-top-msl'], { status: 'unavailable', value: null, support: SUPPORT_OVERDEVELOPED });
+    };
+    for (const api of [client([], build, missing), client([], retainedPointBuild())]) {
+      const answer = await pointForecast(api, request, options);
+      expect(answer.days[0]).toMatchObject({ kind: 'map', hours: expect.arrayContaining([expect.objectContaining({ local_time: '06:00' })]) });
+      expect(answer.days.some(day => day.kind === 'outlook')).toBe(true);
+      for (const day of answer.days) {
+        if (!('hours' in day)) continue;
+        expect(day.summary.od_hours).toEqual([]);
+        for (const field of ['max_cloud_mid_pct', 'max_cloud_high_pct', 'max_cape_jkg', 'max_bl_convergence_mps']) expect(day.summary).not.toHaveProperty(field);
+        for (const hour of day.hours!) {
+          for (const field of ['cloud_mid_pct', 'cloud_high_pct', 'cloud_regime', 'cloud_capped', 'cape_jkg', 'bl_convergence_mps']) expect(hour).not.toHaveProperty(field);
+          expect(hour.checked).not.toBe('clear');
+          if (hour.outlook) expect(hour.missing_checks).toContain('launch-gust');
+        }
+      }
+    }
+  });
+
   it('marks days before today past and days after the run out of horizon', async () => {
     const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-29', days: 1 }, options);
     expect(answer.days).toEqual([{ date: '2026-10-29', weekday: 'Thursday', kind: 'past' }]);
@@ -106,6 +166,8 @@ describe('catalog', () => {
   it('names the models covering a place and Auto\'s pick there now', async () => {
     const answer = await catalogAnswer(client(), place, options);
     expect(answer).toMatchObject({ auto_pick_now: 'gfs' });
+    expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), cloud_total_pct: expect.stringContaining('cloud_mid_pct'),
+      cape_jkg: expect.stringContaining('J/kg'), bl_convergence_mps: expect.stringContaining('negative down') });
     expect(answer.models.find(row => row.model === 'gfs')).toMatchObject({ covers_place: true });
     expect(answer.models.find(row => row.model === 'icon')).toMatchObject({ covers_place: false });
   });
