@@ -1,4 +1,4 @@
-import { formatAltitude, formatNumber, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatAltitude, formatNumber, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
@@ -8,14 +8,13 @@ import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { directorySites, prepareSearch } from '../sites/site-search';
 import { catalogSlugIndex, formatSpotSlug, type SiteSlugIndex } from '../sites/site-slug';
 import { DisplaySettingsPopover } from './display-settings';
-import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch } from './launch-route';
+import { appendLaunchParams } from './launch-link';
+import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
 
 interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
   readonly savedPlaces: readonly SavedPlace[];
-  readonly initialCountry: string | null;
-  readonly initialRegion?: string | null;
-  readonly initialQuery: string;
+  readonly route: LaunchRoute;
   readonly theme: MapTheme;
   readonly wgTheme: WindgramTheme;
   readonly units: UnitSystem;
@@ -35,8 +34,9 @@ function countryLabel(code: string): string {
   try { return REGION_NAMES?.of(code) ?? code; } catch { return code; }
 }
 
-function mapHomeHref(theme: MapTheme): string {
+function mapHomeHref(route: LaunchRoute, theme: MapTheme): string {
   const params = new URLSearchParams();
+  appendLaunchParams(params, { ...route, span: null, wgTheme: null });
   params.set('theme', theme);
   return `/?${params.toString()}`;
 }
@@ -44,9 +44,7 @@ function mapHomeHref(theme: MapTheme): string {
 export function LaunchDirectory({
   catalog,
   savedPlaces,
-  initialCountry,
-  initialRegion = null,
-  initialQuery,
+  route,
   theme,
   wgTheme,
   units,
@@ -55,6 +53,7 @@ export function LaunchDirectory({
   onUnitsChange,
   onNavigate
 }: LaunchDirectoryProps) {
+  const { country: initialCountry, region: initialRegion, query: initialQuery } = route;
   const [loaded, setLoaded] = useState(catalog.worldLoaded);
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -103,16 +102,12 @@ export function LaunchDirectory({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Debounced URL sync for `?q=`, `?country=` and `?region=`
+  const linkOpts = { ...route, model: route.model ?? AUTO_MODEL_ID, theme, wgTheme };
+  const directoryUrl = launchDirectoryUrl({ ...linkOpts, country, region: selectedRegion, query });
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const nextUrl = launchDirectoryUrl({ country, region: selectedRegion, query, theme, wgTheme });
-      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-        try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* rate-limited */ }
-      }
-    }, 250);
+    const timer = window.setTimeout(() => syncBrowserPath(directoryUrl), 250);
     return () => window.clearTimeout(timer);
-  }, [country, selectedRegion, query, theme, wgTheme]);
+  }, [directoryUrl]);
 
   const savedKeySet = useMemo(() => new Set(savedPlaces.map(spotKey)), [savedPlaces]);
   const slugIndex: SiteSlugIndex | null = useMemo(() => (loaded ? catalogSlugIndex(catalog) : null), [catalog, loaded]);
@@ -236,14 +231,10 @@ export function LaunchDirectory({
     setPageState({ scope: pageScope, limit: visibleLimit + pageSize });
   };
 
-  const linkOpts = { theme, wgTheme } as const;
   const openLaunch = (event: MouseEvent, url: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
-    const nextDirUrl = launchDirectoryUrl({ country, region: selectedRegion, query, theme, wgTheme });
-    if (`${window.location.pathname}${window.location.search}` !== nextDirUrl) {
-      try { window.history.replaceState(window.history.state, '', nextDirUrl); } catch { /* rate-limited */ }
-    }
+    syncBrowserPath(directoryUrl);
     onNavigate(url);
   };
 
@@ -255,7 +246,7 @@ export function LaunchDirectory({
   const renderCard = (site: Site, showLocation: boolean) => {
     const slug = site.name ? slugIndex?.slugFor(site) ?? site : site;
     const href = launchPageUrl(slug, linkOpts);
-    const mapHref = mapUrlForLaunch(site, { model: 'auto', reference: 'agl', theme });
+    const mapHref = route.mapUnavailable ? undefined : mapUrlForLaunch(site, linkOpts);
     const title = site.english || site.name || formatSpotSlug(site);
     const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
@@ -279,7 +270,8 @@ export function LaunchDirectory({
             </span>
           ) : null}
         </a>
-        <a class="launch-card-map" href={mapHref} aria-label={`Map ${title}`} title="Open on map">
+        <a class="launch-card-map" href={mapHref} aria-label={`Map ${title}`}
+          aria-disabled={route.mapUnavailable || undefined} title={route.mapUnavailable ? 'Map unavailable' : 'Open on map'}>
           <Glyph id="map" width={13} height={13} />
           <span>Map</span>
         </a>
@@ -310,7 +302,8 @@ export function LaunchDirectory({
               onWgThemeChange={onWgThemeChange}
               onUnitsChange={onUnitsChange}
             />
-            <a class="launch-btn launch-map-btn" href={mapHomeHref(theme)} title="Open map">
+            <a class="launch-btn launch-map-btn" href={route.mapUnavailable ? undefined : mapHomeHref(route, theme)}
+              aria-disabled={route.mapUnavailable || undefined} title={route.mapUnavailable ? 'Map unavailable' : 'Open map'}>
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
             </a>

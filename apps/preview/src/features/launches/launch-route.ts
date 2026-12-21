@@ -22,6 +22,8 @@ export interface LaunchRoute {
   readonly run: string | null;
   readonly reference: AltitudeReference;
   readonly validTime: string | null;
+  /** The directory has no forecast manifest to check this hour against. */
+  readonly mapUnavailable?: boolean;
   readonly span: PointViewMode | null;
   readonly theme: MapTheme | null;
   readonly wgTheme: WindgramTheme | null;
@@ -29,6 +31,12 @@ export interface LaunchRoute {
 }
 
 const LAUNCHES_PREFIX = /^\/launches(?:\/(.+?))?\/?$/;
+
+export function syncBrowserPath(nextUrl: string): void {
+  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+    try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* Safari rate limit */ }
+  }
+}
 
 export function parseLaunchRoute(pathname: string, search: string, offline = false): LaunchRoute {
   const params = new URLSearchParams(search);
@@ -45,6 +53,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
   const rawUnits = params.get('units');
   const model = queryModel(params, offline);
   const run = model && model !== AUTO_MODEL_ID ? queryRun(params) : null;
+  const validTime = normalizeValidTime(params.get('t'));
   return {
     kind: slug ? 'launch' : 'directory',
     slug,
@@ -55,7 +64,8 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
     model,
     run,
     reference: params.get('ref') === 'msl' ? 'msl' : 'agl',
-    validTime: normalizeValidTime(params.get('t')),
+    validTime,
+    mapUnavailable: !slug && !!validTime && params.get('map') === 'off',
     span: rawSpan === '1d' || rawSpan === '3d' ? rawSpan : null,
     theme: parseMapTheme(params.get('theme')),
     wgTheme: parseChartTheme(params.get('wg')),
@@ -73,20 +83,19 @@ export function launchPageUrl(slugOrPoint: string | GeoPoint, options: LaunchLin
   return `/launches/${safeSlug}${query ? `?${query}` : ''}`;
 }
 
-/** Builds `/launches` with optional country, search query and display parameters. */
-export function launchDirectoryUrl(options: {
+/** Builds `/launches` with filters and the forecast being compared. */
+export function launchDirectoryUrl(options: LaunchLinkOptions & {
   readonly country?: string | null;
   readonly region?: string | null;
   readonly query?: string;
-  readonly theme?: MapTheme | null;
-  readonly wgTheme?: WindgramTheme | null;
-  readonly units?: UnitSystem | null;
+  readonly mapUnavailable?: boolean;
 } = {}): string {
   const params = new URLSearchParams();
   if (options.country) params.set('country', options.country.toUpperCase());
   if (options.region?.trim()) params.set('region', options.region.trim());
   if (options.query?.trim()) params.set('q', options.query.trim());
   appendLaunchParams(params, options);
+  if (options.mapUnavailable && params.has('t')) params.set('map', 'off');
   const query = params.toString();
   return `/launches${query ? `?${query}` : ''}`;
 }

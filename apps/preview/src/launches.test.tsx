@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
 import type { PinnedBuild, PointSeries } from '@av/client';
-import { fixtureBuild } from '~tests/forecast-fixture';
+import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import type { StorageLike } from './platform/storage';
 import { resolveUnits } from './platform/units';
@@ -24,9 +24,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
-  class MockApiClient {
-    catalog = mocks.catalog;
-    latest = mocks.latest;
+  class MockForecastClient {
+    constructor() { Object.assign(this, mockDiscovery(mocks.catalog, mocks.latest)); }
     run = mocks.run;
   }
   class MockPointSeriesController {
@@ -48,7 +47,7 @@ vi.mock('@av/client', async importOriginal => {
   }
   return {
     ...actual,
-    ApiClient: MockApiClient,
+    ForecastClient: MockForecastClient,
     PointSeriesController: MockPointSeriesController,
     resolveAutoBuild: mocks.resolveAutoBuild
   };
@@ -97,7 +96,7 @@ function makeBuild(): PinnedBuild {
     model: 'gfs',
     buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001',
     createdAt: new Date(BASE_TIME_MS - 3_600_000).toISOString(),
-    expiresAt: new Date(BASE_TIME_MS + 6 * 3_600_000).toISOString()
+    expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString()
   });
 }
 
@@ -275,6 +274,33 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     }
     await vi.waitFor(() => expect(app.querySelector('h1')?.textContent).toBe(mode === 'changed' ? 'Launch not found' : 'Col de la Forclaz'));
     expect(shards()).toBe(total);
+  });
+
+  it('keeps a pinned comparison and filters when returning before the URL debounce', async () => {
+    const build = makeBuild(), run = build.manifest.buildId;
+    const [first, second] = build.manifest.frames;
+    mocks.run.mockResolvedValue(build);
+    const app = await bootAt(`https://windmark.test/launches?country=FR&q=Forclaz&model=gfs&run=${run}&t=${first!.validTime}&units=metric&span=1d`, blockStorage);
+    const link = (selector: string) => app.querySelector<HTMLAnchorElement>(selector)!;
+    await vi.waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
+    link('.launch-card-link').click();
+    await vi.waitFor(() => expect(mocks.deckMount).toHaveBeenCalled());
+    expect(mocks.run).toHaveBeenCalledOnce();
+    mocks.deckMount.mock.lastCall![3].onFrame(second!.id);
+    app.querySelector<HTMLButtonElement>('[aria-label="Altitude reference"] button:last-child')!.click();
+    await flush();
+    const back = vi.spyOn(win!.history, 'back');
+    link('.launch-back').click();
+    expect(back).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
+    expect(app.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('Forclaz');
+    expect(new URLSearchParams(win!.location.search).get('t')).toBe(second!.validTime);
+    for (const selector of ['.launch-map-btn', '.launch-card-map', '.launch-card-link']) {
+      const params = new URL(link(selector).href).searchParams;
+      expect(Object.fromEntries(params)).toMatchObject({ model: 'gfs', run, t: second!.validTime, ref: 'msl', units: 'metric' });
+      expect(params.has('q')).toBe(false);
+    }
+    expect(new URL(link('.launch-card-link').href).searchParams.get('span')).toBe('1d');
   });
 
   it('renders /launches directory and toggles theme/units in-session when the localStorage getter throws', async () => {

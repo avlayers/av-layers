@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import * as siteSearch from '../sites/site-search';
 import { LaunchDirectory } from './launch-directory';
+import { parseLaunchRoute } from './launch-route';
 
 function makeSites(count: number, country: string, regions: readonly string[], startId = 0): Site[] {
   const sites: Site[] = [];
@@ -78,9 +79,8 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
       <LaunchDirectory
         catalog={catalog}
         savedPlaces={[]}
-        initialCountry={opts.initialCountry ?? 'FR'}
-        initialRegion={opts.initialRegion ?? null}
-        initialQuery={opts.initialQuery ?? ''}
+        route={{ ...parseLaunchRoute('/launches', win.location.search), country: opts.initialCountry ?? 'FR',
+          region: opts.initialRegion ?? null, query: opts.initialQuery ?? '' }}
         theme="chart"
         wgTheme="paper"
         units="metric"
@@ -92,6 +92,17 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
       host
     );
   }
+
+  it('keeps an unmapped hour for a new site and withholds map links on the way', async () => {
+    win.history.replaceState(null, '', '?model=gfs&run=pinned&t=2026-12-26T06:00Z&map=off');
+    mountDirectory(makeCatalog(makeSites(1, 'FR', ['Savoie'])));
+    await flush();
+    expect(host.querySelectorAll('a[aria-disabled="true"]:not([href])')).toHaveLength(2);
+    expect(new URLSearchParams(win.location.search).get('map')).toBe('off');
+    const target = new URL(host.querySelector<HTMLAnchorElement>('.launch-card-link')!.href);
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({ model: 'gfs', run: 'pinned', t: '2026-12-26T06:00:00.000Z' });
+    expect(target.searchParams.has('map')).toBe(false);
+  });
 
   it('bounds initial render for a 1,500-launch country while showing full totals and all region pills', async () => {
     const regions = ['Auvergne', 'Isere', 'Savoie', 'Haute-Savoie', 'Drome', 'Hautes-Alpes'];
