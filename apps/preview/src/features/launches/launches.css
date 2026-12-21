@@ -217,8 +217,10 @@
     font-size: 0.81rem;
   }
 
+  .launches-hero > .launches-group,
+  .launches-region-bar { margin-top: 12px; }
+
   .launches-region-bar {
-    margin-top: 12px;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;

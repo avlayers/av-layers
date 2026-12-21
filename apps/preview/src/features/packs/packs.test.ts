@@ -507,14 +507,20 @@ it('dedupes cached map assets and returns incremental delta with headroom from p
   expect(first.map).toBeGreaterThan(0);
   expect(first.weather).toBe(0);
   expect(first.headroom).toBe(0);
+  expect(first.points).toEqual([]);
+  expect(first.builds).toEqual([]);
 
   // Caching the shared site index reduces the incremental map estimate without any extra network calls.
   const callsBefore = fetchImpl.mock.calls.length;
   const { SITE_TILES } = await import('../sites/site-tiles');
   assetUrls.set(`https://app.test/sites/${SITE_TILES.version}/index.json`, new Response('{}'));
-  const second = await packs.estimate(bounds, controller.signal);
+  const saved = { launches: [launch], recent: [launch, other, { lat: 47, lon: 6.9 }], route: null };
+  const second = await packs.estimate(bounds, controller.signal, saved);
   expect(second.map).toBeLessThan(first.map);
   expect(fetchImpl.mock.calls.length).toBe(callsBefore);
+  expect(second.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 45.9, lon: 6.9 }]);
+  await packs.add({ id: 'alps', name: 'Alps', bounds }, saved);
+  expect(packs.state.value.packs.find(pack => pack.id === 'alps')?.points).toEqual(second.points);
   packs.dispose();
 });
 

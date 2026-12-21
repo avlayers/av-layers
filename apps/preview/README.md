@@ -25,9 +25,10 @@ pnpm --filter @av/preview build
   per-launch forecast page (Windgram, Meteogram, Sounding, Models, nearby
   launches, and day/hour bar). [Launch links](src/features/launches/launch-link.ts)
   carry the forecast time and display settings. A run pin requires a concrete
-  model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed. [launch-worker.ts](launch-worker.ts) injects titles, canonical
-  URLs, and Open Graph tags; [public/_routes.json](public/_routes.json) keeps
-  static assets direct.
+  model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed.
+  [launch-worker.ts](launch-worker.ts) names the selected hour in launch time
+  in public Open Graph previews. The canonical URL stays with the launch.
+  [public/_routes.json](public/_routes.json) keeps static assets direct.
 - **`/windgram-fixtures.html`** renders synthetic and recorded forecasts.
   Try `?height=full&units=imperial` or change the theme in the gallery.
 
@@ -70,7 +71,9 @@ pnpm --filter @av/preview build
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
   long-press/right-click to append, double-click/Delete to remove, draw in one
   stroke, and undo (`Ctrl+Z`/`Cmd+Z`). XC samples the forecast at arrival.
-  Air applies the wind triangle and Ground takes the entered ground average.
+  Air applies the [wind triangle](src/features/route/route-reading.ts). When
+  the planner predicts no forward progress, later turnpoints show **—** for
+  arrival. Ground uses the entered ground average.
   A turnpoint’s **Forecast here** opens the nearest available arrival hour or
   shows **Map time** when arrival is unknown. [Wave](src/features/route/wave-transect.tsx)
   uses one map hour across the route. [Scenarios](src/features/route/route-sensitivity.ts)

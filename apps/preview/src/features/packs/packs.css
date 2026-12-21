@@ -22,11 +22,30 @@
   }
   .packs-tool::-webkit-details-marker { display: none; }
   .packs-tool[data-tone="warn"] { color: var(--av-text-warn); }
-  .packs-menu[open] > .packs-tool { background: var(--av-accent); color: var(--av-accent-on); }
+  .packs-sheet [open] > .packs-tool { background: var(--av-accent); color: var(--av-accent-on); }
   @media (hover: hover) { .packs-tool:hover { background: var(--av-surface-hover); } }
   .packs-saved { cursor: default; color: var(--av-text-muted); }
   .packs-count { font-variant-numeric: tabular-nums; }
   .packs-size { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 4px; min-width: 64px; font-size: 0.88rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .packs-size:has(.packs-plan) { container-type: inline-size; }
+  .packs-plan > summary { flex-direction: column; gap: 5px; }
+  .packs-plan > summary > span:not(.packs-compact), .packs-bytes { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .packs-plan .packs-pop { padding: 12px; font-weight: 500; overflow-wrap: anywhere; }
+  .packs-plan strong:not(:first-child) { margin-top: 6px; }
+  .packs-plan .packs-pop > div { display: flex; justify-content: space-between; }
+  .packs-plan .packs-compact { display: none; }
+  @media (max-width: 400px) {
+    .packs-size { justify-content: center; }
+    .packs-sheet { gap: 2px; }
+    .packs-sheet .packs-close { margin-left: 0; }
+    .packs-sheet .packs-download { min-width: 88px; padding: 0 6px; }
+    .packs-plan > summary { padding: 0; }
+    .packs-bytes { font-size: 0.69rem; }
+  }
+  @container (width < 7.5rem) {
+    .packs-plan > summary > span:not(.packs-compact) { display: none; }
+    .packs-plan .packs-compact { display: inline-flex; align-items: center; gap: 2px; }
+  }
   .packs-state:has(+ .packs-state) { min-width: 0; }
   .packs-state + .packs-state { min-width: 44px; }
   .packs-part { flex: none; opacity: var(--av-disabled); }
@@ -105,7 +124,7 @@
   }
   /* Over the sheet while the device holds packs in a tab Safari may clear; the open list takes its place. */
   .packs-keep { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); }
-  .packs-sheet:has(.packs-menu[open]) > .packs-keep { display: none; }
+  .packs-sheet:has([open]) > .packs-keep { display: none; }
   .packs-sheet progress { appearance: none; border: 0; border-radius: 2px; background: var(--av-surface-subtle); overflow: hidden; }
   .packs-sheet progress::-webkit-progress-bar { background: var(--av-surface-subtle); }
   .packs-sheet progress::-webkit-progress-value { background: var(--av-accent); }

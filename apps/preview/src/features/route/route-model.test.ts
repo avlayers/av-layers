@@ -183,9 +183,9 @@ describe('ground speed and ETAs', () => {
     expect(flightMs([0, 40_000], 30_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(140 * 60_000, 6);
     expect(flightMs([0, 40_000], 40_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(160 * 60_000, 6);
     // A null-speed span stops progress past its start while keeping distances up to its start finite.
-    const stalled = [{ startM: 0, endM: 20_000, speedMps: 10 }, { startM: 20_000, endM: 40_000, speedMps: null }];
-    expect(flightMs([0, 40_000], 20_000, 10, undefined, stalled)).toBe(2_000_000);
-    expect(flightMs([0, 40_000], 20_001, 10, undefined, stalled)).toBe(Infinity);
+    const blocked = [{ startM: 0, endM: 20_000, speedMps: 10 }, { startM: 20_000, endM: 40_000, speedMps: null }];
+    expect(flightMs([0, 40_000], 20_000, 10, undefined, blocked)).toBe(2_000_000);
+    expect(flightMs([0, 40_000], 20_001, 10, undefined, blocked)).toBe(Infinity);
     // Gaps between explicit spans fall back to still-air speedMps.
     expect(flightMs([0, 3000], 3000, 10, undefined, [{ startM: 1000, endM: 2000, speedMps: 5 }])).toBe(400_000);
     // planSamples uses speedSpans for intermediate sample ETAs and frame selection.
@@ -203,9 +203,9 @@ describe('ground speed and ETAs', () => {
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }];
     const frames = Array.from({ length: 6 }, (_, h) => ({ id: `f${h}`, validMs: h * 3_600_000 }));
     const samples = planSamples(points, { startMs: 0, speedMps: 10, minSpacingM: 1000, perFrame: 32, frames, legSpeedMps: [10, null] });
-    const stalled = samples.filter(sample => sample.atM > 11_200);
-    expect(stalled.length).toBeGreaterThan(0);
-    expect(stalled.every(sample => sample.frame === null && sample.etaMs === Infinity)).toBe(true);
+    const blocked = samples.filter(sample => sample.atM > 11_200);
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked.every(sample => sample.frame === null && sample.etaMs === Infinity)).toBe(true);
     expect(samples.filter(sample => sample.atM < 11_100).every(sample => sample.frame !== null && Number.isFinite(sample.etaMs))).toBe(true);
   });
 
@@ -347,7 +347,7 @@ describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () =
     }
   });
 
-  it('resolves etaAt and distanceAt across reached causal speedSpans before a mid-leg stallAtM', () => {
+  it('resolves etaAt and distanceAt up to a mid-leg wind cutoff', () => {
     const samples = [
       { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: 1_000_000, frame: 'f0' },
       { atM: 40_000, lat: 0, lon: 0.36, leg: 0, etaMs: 5_000_000, frame: 'f1' },

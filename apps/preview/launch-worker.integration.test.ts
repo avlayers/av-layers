@@ -1,3 +1,4 @@
+import { resolveSiteTimeZone } from '@av/client/timezone';
 import { readFile } from 'node:fs/promises';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createSiteSlugIndex } from './src/features/sites/site-slug';
@@ -7,15 +8,16 @@ const sites = createSiteSlugIndex([
   { lat: 1, lon: 2, name: 'North <&> "$1"', region: 'PNW', country: 'US' },
   { lat: 1, lon: 3, name: 'North <&> "$1"', region: 'PNW', country: 'US' },
   { lat: 1, lon: 4, name: 'South', country: 'NZ' },
-  { lat: 46.23, lon: 7.36, name: 'Sitten', english: 'Sion', region: 'Wallis', regionEnglish: 'Valais', country: 'CH' }
+  { lat: 46.23, lon: 7.36, name: 'Sitten', english: 'Sion', region: 'Wallis', regionEnglish: 'Valais', country: 'CH' },
+  { lat: 34.227, lon: -118.058, name: 'Mt. Wilson', country: 'US' }
 ]);
-const [north, other, south, sion] = [...sites.bySlug.keys()];
+const [north, other, south, sion, wilson] = [...sites.bySlug.keys()];
 const request = (slug: string, init?: RequestInit) => worker.fetch(new Request(`https://preview.test/launches/${slug}`, init));
 
 beforeEach(async () => {
   const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
   const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
-    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ')]]));
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
   vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'" });
 });
 
@@ -42,8 +44,36 @@ it('serves distinct launch HTML from the first response with stable canonical an
   expect(await request(south!, { method: 'HEAD' }).text()).toBe('');
 });
 
+it('previews a shared hour in launch time with a distinct social URL and validator', async () => {
+  const base = `https://www.windmark.app/launches/${wilson}`;
+  const link = `${wilson}?model=gfs&run=private-run&t=2026-12-22T21%3A00%3A00.000Z&lat=12.345`;
+  const response = request(link), page = await response.text();
+  expect(page).toContain('property="og:title" content="Mt. Wilson · Tue, 22 Dec 2026, 13:00 GMT-8 · AV Layers"');
+  expect(page).toContain(`property="og:url" content="${base}?t=2026-12-22T21%3A00%3A00.000Z"`);
+  expect(page).toContain(`rel="canonical" href="${base}"`);
+  expect(page).not.toMatch(/private-run|12\.345/);
+  const headers = { 'If-None-Match': response.headers.get('etag')! };
+  expect(request(wilson!, { headers }).status).toBe(200);
+  expect(request(wilson + '?t=2026-12-22T13:00:00-08:00', { headers }).status).toBe(304);
+  expect(request(link, { headers, method: 'HEAD' }).status).toBe(304);
+  const later = request(wilson + '?t=2026-12-22T22:00:00Z', { headers });
+  expect(later.status).toBe(200);
+  expect(await later.text()).toContain('14:00 GMT-8');
+});
+
+it('distinguishes the repeated autumn hour and keeps ambiguous or malformed times out of previews', async () => {
+  for (const [utc, offset] of [['08', '-7'], ['09', '-8']]) {
+    const page = await request(`${wilson}?t=2026-11-01T${utc}:30Z`).text();
+    expect(page).toContain(`01:30 GMT${offset}`);
+  }
+  const untimed = await request(wilson!).text();
+  for (const t of ['123', '2026-02-30T12:00Z', '2026-12-22T24:00Z', '2026-12-22', '2026-12-22T21:00', '2026-12-22T21:00Z%22', '2026-12-22T21:00Z&t=2026-12-22T22:00Z']) {
+    expect(await request(`${wilson}?t=${t}`).text()).toBe(untimed);
+  }
+});
+
 it('excludes coordinates and malformed or missing sites from previews', async () => {
-  const response = request('%4045.18%2C8.32?model=auto');
+  const response = request('%4045.18%2C8.32?model=auto&t=2026-12-22T21:00Z');
   expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toContain('no-store');
   const html = await response.text();
@@ -54,9 +84,10 @@ it('excludes coordinates and malformed or missing sites from previews', async ()
   }
   expect(html).not.toMatch(/45\.18|8\.32|og:|canonical/);
   for (const slug of ['missing', '%zz', 'a%2Fb', '@99,100', 'constructor']) {
-    const res = request(slug);
+    const res = request(slug + '?t=2026-12-22T21:00Z');
     expect(res.status).toBe(404);
     const body = await res.text();
+    expect(body).not.toContain('og:');
     expect(body).toContain('href="/launches"');
     expect(body).toContain('<noscript><a href="/launches">Launches</a></noscript>');
   }

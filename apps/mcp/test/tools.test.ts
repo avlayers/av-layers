@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
+import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
-import { LedgerUnavailableError } from '../src/gate.ts';
+import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
+import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
 import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
@@ -149,8 +152,89 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'point']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'point', 'resolve']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+  });
+
+  describe('resolve', () => {
+    const path = `/sites/${SITE_TILES.version}/index.json`;
+    const index = readFileSync(new URL(`../../preview/public${path}`, import.meta.url), 'utf8');
+    const lookup = (args: object) => rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'resolve', arguments: args } });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('meters cold and warm calls alike and keeps town and launch coordinates distinct', async () => {
+      const get = vi.fn(async () => new Response(index));
+      vi.stubGlobal('fetch', get);
+      const calls: string[] = [], settle = vi.fn(async () => {});
+      const gate = spendGate({ appOrigin: options.appOrigin, caller: 'pilot', caps: { month: 1000, day: 500, ipShare: 1 },
+        ledger: { reserve: async () => ({ hold: 'call' }), settle }, waitUntil: () => {} });
+      const metered = createMcpHandler(() => createServer({ ...options, gate: work => gate(() => work(client(calls))) }));
+      const { result } = await read(await metered.fetch(lookup({ name: 'Queenstown', country: 'nz' })));
+      expect(result.structuredContent).toMatchObject({ candidates: [
+        { name: 'Queenstown', kind: 'town', region: 'Otago', country: 'NZ', lat: -45.02267, lon: 168.72508 },
+        { name: 'Queenstown - Crown Terrace', kind: 'launch', region: 'Otago', country: 'NZ', lat: -44.9806, lon: 168.861 }
+      ], truncated: false, similar: false, attribution: expect.stringMatching(/ParaglidingEarth.*CC BY-SA 3.0.*OpenStreetMap.*ODbL.*Natural Earth/) });
+      const empty = (await read(await metered.fetch(lookup({ name: 'NeverNeverLandZZ' })))).result;
+      expect(empty.structuredContent).toMatchObject({ candidates: [], truncated: false, similar: false });
+      expect(JSON.parse(empty.content[0].text)).toEqual(empty.structuredContent);
+      expect(get).toHaveBeenCalledExactlyOnceWith(options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'error' });
+      expect(calls).toEqual([]);
+      expect(settle).toHaveBeenCalledTimes(2);
+      expect(settle).toHaveBeenCalledWith('pilot', 1, 'call', expect.any(Number));
+    });
+
+    it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(index)));
+      const find = async (name: string, country?: string) => (await read(await handler().fetch(lookup({ name, country })))).result.structuredContent;
+      const broad = await find('Mont');
+      expect(broad.truncated).toBe(true);
+      expect(broad.candidates).toHaveLength(8);
+      expect(await find('Mont', 'MX')).toMatchObject({ candidates: [{ name: 'Monterrey', kind: 'town' }, { name: 'Montemorelos', kind: 'town' }], truncated: false });
+      expect((await find('Mont', 'NZ')).candidates.map((site: { country: string }) => site.country)).toEqual(Array(8).fill('NZ'));
+      expect((await find('Zurich')).candidates[0]).toMatchObject({ name: 'Zürich', kind: 'town', country: 'CH' });
+      expect((await find('Karpaz golden beach')).candidates[0]).toEqual({ name: 'karpaz golden beach', kind: 'launch', lat: 35.644, lon: 34.56 });
+      expect(await find('Coront Peak')).toMatchObject({ candidates: [{ name: 'Coronet Peak' }], similar: true });
+    });
+
+    it('rejects invalid inputs and respects refusals before fetching', async () => {
+      const get = vi.fn();
+      vi.stubGlobal('fetch', get);
+      for (const args of [{}, { name: '  ' }, { name: 'a'.repeat(129) }, { name: 'Sion', country: 'Swiss' }, { name: 'Sion', url: 'https://other.test' }]) {
+        const { result } = await read(await handler().fetch(lookup(args)));
+        expect(result.isError).toBe(true);
+      }
+      const { result } = await read(await handler(true).fetch(lookup({ name: 'Sion' })));
+      expect(result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it('isolates failures, rejects stale index bytes and retries the next cold call', async () => {
+      const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://rollback.test', gate: async work => ({ value: await work(client()) }) }));
+      const get = vi.fn(async () => new Response(index))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.redirect('https://other.test'))
+        .mockResolvedValueOnce(new Response('{'))
+        .mockResolvedValueOnce(new Response(index.replace('Queenstown', 'Wrongstown')))
+        .mockResolvedValueOnce(new Response(' '.repeat(1024 * 1024 + 1)));
+      vi.stubGlobal('fetch', get);
+      for (let i = 0; i < 5; i++) {
+        const { result } = await read(await server.fetch(lookup({ name: 'Queenstown' })));
+        expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('catalogue is unavailable') }] });
+      }
+      const forecast = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', days: 1 } } })));
+      expect(forecast.result.structuredContent.days[0].kind).toBe('map');
+      const { result } = await read(await server.fetch(lookup({ name: 'Queenstown' })));
+      expect(result.structuredContent.candidates).toHaveLength(2);
+      expect(get).toHaveBeenCalledTimes(6);
+    });
+
+    it('cancels a stalled body on caller abort', async () => {
+      const controller = new AbortController(), cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ pull() { controller.abort(); }, cancel });
+      vi.stubGlobal('fetch', async () => new Response(body));
+      await expect(resolveName('https://abort.test', { name: 'Hill' }, controller.signal)).rejects.toThrow(SiteIndexUnavailable);
+      expect(cancel).toHaveBeenCalledOnce();
+    });
   });
 
   it('answers a call with structured content, and a spent allowance as a tool error', async () => {

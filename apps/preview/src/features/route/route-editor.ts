@@ -7,6 +7,7 @@ import type { UnitSystem } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
 import { invMercY, lonNear, mercY } from '../map/mercator';
+import { googleMapsLink } from '../point/elsewhere';
 import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
@@ -154,8 +155,10 @@ export class RouteEditor implements MapChannel {
     bubble.className = 'route-bubble';
     bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
+    const goal = this.points.length > 1 && this.selectedIndex === this.points.length - 1 ? this.points[this.selectedIndex] : null;
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
       + (this.options.onGlide ? `<button type="button" data-act="glide" aria-label="Glide leg" title="Glide leg">${glyphHtml('launch', { width: 20, height: 20 })}</button>` : '')
+      + (goal ? `<a href="${googleMapsLink(goal).url}" target="_blank" rel="noopener noreferrer" aria-label="Google Maps" title="Google Maps">Maps ${glyphHtml('external', { width: 12, height: 12 })}</a>` : '')
       + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
     bubble.addEventListener('click', event => {
@@ -176,11 +179,16 @@ export class RouteEditor implements MapChannel {
   private readonly placeBubble = (): void => {
     const point = this.selectedIndex === null ? null : this.points[this.selectedIndex];
     if (!this.bubble || !point) return;
-    // Above the point, or below it near the top; kept inside the map's sides.
-    const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth, below = at.y < 72;
-    const margin = this.bubble.offsetWidth / 2 + 4;
+    // Leave the map rails and the model picker clear, including above the short phone sheet.
+    const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth;
+    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < this.options.map.getContainer().clientHeight;
+    this.bubble.style.visibility = visible ? '' : 'hidden';
+    if (!visible) return;
+    const margin = Math.min(width / 2, this.bubble.offsetWidth / 2 + 62);
     const x = Math.min(width - margin, Math.max(margin, at.x));
-    this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(below ? at.y + 22 : at.y - 22)}px) translate(-50%, ${below ? '0' : '-100%'})`;
+    const below = at.y < 62 + this.bubble.offsetHeight + 22;
+    const y = below ? Math.max(62, at.y + 22) : at.y - 22;
+    this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`;
   };
 
   private readonly repaint = (): void => this.render();

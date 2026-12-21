@@ -23,18 +23,26 @@ where applicable and a `_meta` envelope.
 
 ## Tools
 
-[server.ts](src/server.ts) registers the tools; [forecast.ts](src/forecast.ts)
-builds their answers from [`@av/client`](../../packages/client/README.md), the
-same code the app runs. Every tool is read-only.
+[server.ts](src/server.ts) registers the read-only tools. [Forecasts](src/forecast.ts)
+and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/client/README.md).
 
 | Tool | Answers |
 |---|---|
 | `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
+| `resolve` | A launch or town `name`, optionally filtered by two-letter `country`, to candidates with coordinates, available region and country, and attribution |
 | `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
 | `column` | The sounding at a place and hour |
 
-Use the launch coordinates. The tools read heights above sea level or model
-ground. The app handles place search and fine terrain. `point` defaults to
+Ask the pilot to choose among matches or confirm a similar spelling. A
+`truncated` list needs a narrower name or country. Empty `candidates` means no
+match. Keep the attribution. Use launch coordinates for launch forecasts.
+
+Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
+from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
+mismatched releases during deploy or rollback make only `resolve` unavailable.
+The next lookup retries. A cold or warm lookup costs one unit.
+
+The tools read heights above sea level or model ground. `point` defaults to
 three local days with hours. Ask for `detail: "day"` for summaries alone.
 Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
 Three-hourly outlook points lack the launch gust check and can only return

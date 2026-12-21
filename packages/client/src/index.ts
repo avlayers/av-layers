@@ -1,5 +1,6 @@
 export * from './client-types.ts';
 export * from './client-api.ts';
+export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
 export { hasNativeProfiles, pointLiftExpectation } from './client-point.ts';

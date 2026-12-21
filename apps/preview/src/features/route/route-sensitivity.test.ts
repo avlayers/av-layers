@@ -87,7 +87,7 @@ describe('route sensitivity & ground-average speed', () => {
     expect(delayed).toMatchObject({ available: true, focusAtM: 0, focusFrame: frame });
   });
 
-  it.each([true, false])('keeps a reached warning ahead of a later stall (storm %s)', storm => {
+  it.each([true, false])('keeps a reached warning ahead of a later blocked leg (storm %s)', storm => {
     const forecast = new RouteForecast({ routePack: vi.fn() });
     const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
     vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
@@ -95,7 +95,7 @@ describe('route sensitivity & ground-average speed', () => {
         hazard: storm && s.atM < 10_000 ? 'storm' : null } : null
     }));
     const [, delayed] = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
-    expect(delayed).toMatchObject({ available: true, stalled: true, focusFrame: storm ? 'f1' : null });
+    expect(delayed).toMatchObject({ available: true, blocked: true, focusFrame: storm ? 'f1' : null });
   });
 
   it('returns unavailable (muted —) when a shifted scenario crosses an unloaded pack boundary, without fetching', () => {
@@ -143,7 +143,7 @@ describe('route sensitivity & ground-average speed', () => {
     const startMs = Date.parse('2026-12-08T12:00:00Z');
     const frames: RouteFrame[] = Array.from({ length: 6 }, (_, i) => ({ id: `f${i}`, validMs: startMs + i * HOUR }));
     const speedMps = 25 / 3.6; // 25 km/h
-    // Strong 30 km/h headwind (from east = 90°): would stall 25 km/h airspeed, but Ground mode must not subtract wind again.
+    // A 30 km/h headwind exceeds the 25 km/h airspeed. Ground mode already includes wind.
     const strongHeadwind = {
       ...routeSampleValues({ layers: {} }),
       covered: true, hazard: null, liftMslM: 2200, liftAglM: 1700, climbMps: 2, wStarMps: 2.5,
@@ -156,10 +156,10 @@ describe('route sensitivity & ground-average speed', () => {
     const again = vi.fn(async (moved: readonly RouteSample[]) => moved.map(() => strongHeadwind));
 
     const air = await integrateRoute(points, { startMs, speedMps, frames, speedMode: 'air' }, { samples: stillSamples, values: stillValues }, again);
-    expect(air.legSpeedMps[0]).toBeNull(); // stalled in air mode
+    expect(air.legSpeedMps[0]).toBeNull(); // blocked in air mode
 
     const ground = await integrateRoute(points, { startMs, speedMps, frames, speedMode: 'ground' }, { samples: stillSamples, values: stillValues }, again);
-    expect(ground.stallAtM).toBeNull();
+    expect(ground.blockedAtM).toBeNull();
     expect(ground.legSpeedMps[0]).toBeCloseTo(speedMps, 4);
     // Leg wind vectors are still collected from the forecast.
     expect(ground.legs[0]!.along).toBeCloseTo(-30 / 3.6, 2);

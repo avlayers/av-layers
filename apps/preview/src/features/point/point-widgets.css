@@ -124,7 +124,7 @@
   .ceiling-levels th, .ceiling-levels td:last-child { color: var(--av-text-muted); font-weight: 600; }
   .ceiling-levels .glyph { margin-right: 6px; vertical-align: middle; }
   .ceiling-levels tbody tr + tr { border-top: 1px solid var(--av-border-subtle); }
-  .ceiling-button [data-below-launch] { color: var(--av-text-error); }
+  [data-below-launch] { color: var(--av-text-error); }
   .point-edge {
     display: inline-flex;
     align-items: center;

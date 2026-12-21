@@ -435,10 +435,12 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
 
   // Sync the pack (tiles, route packs, and pointA) into local storage, then re-estimate.
   const pack = await createPack(db, { id: 'est-alps', name: 'Alps', bounds: BOUNDS, points: [pointA] }, NOW);
-  await syncPack(deps(network({ buildId: A, routePacks: true }).fetchImpl, caches), pack.id, live);
+  const synced = await syncPack(deps(network({ buildId: A, routePacks: true }).fetchImpl, caches), pack.id, live);
+  expect(fresh.builds).toHaveLength(1);
+  expect(synced.builds[0]).toMatchObject({ ...fresh.builds[0], held: true });
 
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
-  expect(afterSync).toEqual({ tiles: 0, route: 0, points: 0, weather: 0, headroom: 0 });
+  expect(afterSync).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, weather: 0, headroom: 0 });
 
   // Adding an uncached point reports only the incremental point delta and its headroom.
   const withNewPoint = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointB] }, live);

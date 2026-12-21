@@ -3,6 +3,7 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
@@ -624,6 +625,97 @@ describe('LaunchPage build expiry', () => {
     expect(alert()?.textContent).toContain('Run not ready');
     expect(host.querySelector('section.launch-summary')).not.toBeNull();
     expect(mapLink().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  async function updateRun({ model = 'gfs', missing = false }: { model?: ModelId; missing?: boolean } = {}) {
+    const first = makeBuild(run00, BASE_TIME_MS + 15_000);
+    const next = fixtureBuild({ model, buildId: run06, cycle: '2026-10-30T06:00:00.000Z' });
+    const frame = first.manifest.frames[3]!;
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: next.manifest.cycle, latestBuildId: run06 }]);
+    mocks.seriesLoad.mockImplementation(async (build, _id, { onProgress }) => {
+      const before = build === first;
+      const frames = build.manifest.frames.map((f: PointFrame) => ({
+        ...starHour(3, 'climb', 0, {
+          'wind-10m-u': 0, 'wind-10m-v': -4, 'wind-gust-10m': before ? missing ? null : 8.3 : 9.1,
+          'usable-lift-msl': before ? 2215 : 2245, 'usable-lift-agl': before ? 1015 : 1045,
+          'thermal-velocity': thermalVelocityForNetClimb(before ? 3.1 : 3.2)
+        }), ...f
+      }));
+      onProgress({ frames, layers: [] }, frames.length, false);
+    });
+    if (model === 'gfs') {
+      mocks.run.mockResolvedValueOnce(first);
+      mocks.latest.mockResolvedValueOnce(next);
+    } else {
+      mocks.resolveAutoBuild.mockResolvedValueOnce({ build: first, frame })
+        .mockResolvedValueOnce({ build: next, frame: next.manifest.frames[3] });
+    }
+    mountPage({ route: makeRoute({ model: model === 'gfs' ? 'gfs' : 'auto', run: model === 'gfs' ? run00 : null, validTime: frame.validTime, reference: 'msl' }) });
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    return next;
+  }
+
+  it('pairs the previous and current hour on Update, follows the reference and clears on an hour change', async () => {
+    const next = await updateRun();
+    const previous = () => host.querySelector('.launch-previous')?.textContent;
+    expect(previous()).toContain('Previous');
+    expect(previous()).toContain('00Z');
+    expect(previous()).toContain('N 14 G30 km/h');
+    expect(previous()).toContain('2,215 m MSL');
+    expect(previous()).toContain('3.1 m/s');
+    expect(host.querySelector('.launch-previous button')).toBeNull();
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('2,245 m MSL');
+    expect(mocks.run).toHaveBeenCalledOnce();
+    expect(mocks.latest).toHaveBeenCalledOnce();
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(2);
+    host.querySelector<HTMLButtonElement>('[aria-label="Altitude reference"] button')!.click();
+    await flushEffects();
+    expect(previous()).toContain('955 m ↑ Launch');
+    mocks.deckMount.mock.lastCall![3].onFrame(next.manifest.frames[4]!.id);
+    await flushEffects();
+    expect(previous()).toBeUndefined();
+  });
+
+  it('compares the same hour after retrying a failed Update', async () => {
+    mocks.latest.mockRejectedValueOnce(new TypeError('offline'));
+    await updateRun();
+    const alert = host.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('GFS unavailable');
+    expect(host.querySelector('.launch-previous')).toBeNull();
+    alert.querySelector('button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-previous')?.textContent).toContain('G30');
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+    expect(mocks.latest).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps missing previous gusts absent and retires the row at the earlier expiry', async () => {
+    await updateRun({ missing: true });
+    const previous = host.querySelector('.launch-previous');
+    expect(previous?.textContent).toContain('N 14 km/h');
+    expect(previous?.textContent).not.toContain('G33');
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(host.querySelector('.launch-previous')).toBeNull();
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+  });
+
+  it('clears the comparison if the previous run is withdrawn on resume', async () => {
+    await updateRun();
+    expect(host.querySelector('.launch-previous')).not.toBeNull();
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, latestBuildId: run06, rolledBackFrom: [run00] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(host.querySelector('.launch-previous')).toBeNull();
+    expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+  });
+
+  it('omits a comparison when Auto switches models on Update', async () => {
+    await updateRun({ model: 'icon' });
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('ICON');
+    expect(host.querySelector('.launch-previous')).toBeNull();
   });
 
   it('notices an Auto replacement on the five-minute poll and stops polling after unmount', async () => {
