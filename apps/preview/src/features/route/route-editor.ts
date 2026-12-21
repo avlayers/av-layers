@@ -181,6 +181,9 @@ export class RouteEditor implements MapChannel {
     if (!this.bubble || !point) return;
     // Leave the map rails and the model picker clear, including above the short phone sheet.
     const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth;
+    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < this.options.map.getContainer().clientHeight;
+    this.bubble.style.visibility = visible ? '' : 'hidden';
+    if (!visible) return;
     const margin = Math.min(width / 2, this.bubble.offsetWidth / 2 + 62);
     const x = Math.min(width - margin, Math.max(margin, at.x));
     const below = at.y < 62 + this.bubble.offsetHeight + 22;

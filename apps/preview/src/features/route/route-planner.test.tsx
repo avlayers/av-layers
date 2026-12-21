@@ -88,7 +88,9 @@ function mockMap(container: HTMLElement) {
 
 it('links only the selected finish to Maps and follows a moved pin', () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
-  const ctx = routeContext(store, { ...mockMap(root), getCenter: () => ({ lng: 8 }) });
+  Object.defineProperties(root, { clientWidth: { value: 390 }, clientHeight: { value: 844 } });
+  const map = { ...mockMap(root), getCenter: () => ({ lng: 8 }), on: vi.fn() };
+  const ctx = routeContext(store, map);
   const openPoint = vi.fn();
   const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
     root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint, closePoint: vi.fn(), opened: vi.fn()
@@ -106,6 +108,15 @@ it('links only the selected finish to Maps and follows a moved pin', () => {
     expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C12.00000');
     expect(link()?.target).toBe('_blank');
     expect(link()?.rel).toBe('noopener noreferrer');
+    const move = map.on.mock.calls.find(([event]) => event === 'move')![1];
+    const project = vi.spyOn(map, 'project');
+    for (const [x, y] of [[120, -1], [-1, 450], [400, 450], [120, 850]] as const) {
+      project.mockReturnValueOnce({ x, y });
+      move();
+      expect(link()?.parentElement?.style.visibility).toBe('hidden');
+    }
+    move();
+    expect(link()?.parentElement?.style.visibility).toBe('');
     touch('pointerdown', 120); touch('pointermove', 130); touch('pointerup', 130);
     expect(link()?.href).toBe('https://www.google.com/maps/search/?api=1&query=45.00000%2C13.00000');
     expect(openPoint).not.toHaveBeenCalled();
