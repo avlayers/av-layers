@@ -468,7 +468,7 @@ export function LaunchPage({
       setSeriesError(null);
       void controller.load({ model: nextModel, run: route.run, requestedTime: route.validTime, reset: timeChanged });
     }
-  }, [controller, resetForecast, route, spotLat, spotLon]);
+  }, [controller, resetForecast, route.model, route.reference, route.run, route.slug, route.span, route.validTime, spotLat, spotLon]);
 
   // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
   useEffect(() => {

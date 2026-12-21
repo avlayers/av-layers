@@ -318,12 +318,18 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
   });
 
-  it('updates the linked units after a new choice at launch', async () => {
-    const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&units=imperial', () => {});
+  it('updates the linked units at launch without resetting the selected reference and span', async () => {
+    const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&units=metric', blockStorage);
     await vi.waitFor(() => expect(app.textContent).toContain('Col de la Forclaz'));
-    const buttons = [...app.querySelectorAll<HTMLButtonElement>('[aria-label="Units"] button')];
-    buttons.find(btn => btn.textContent === 'km')!.click();
-    await vi.waitFor(() => expect(app.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.href).toContain('units=metric'));
+    const pick = (group: string, label: string) => [...app.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)].find(btn => btn.textContent === label)!;
+    pick('Altitude reference', 'MSL').click();
+    pick('Forecast span', '1d').click();
+    await flush();
+    pick('Units', 'mi').click();
+    const map = () => app.querySelector<HTMLAnchorElement>('a.launch-map-btn')!.href;
+    await vi.waitFor(() => expect(map()).toContain('units=imperial'));
+    expect(map()).toContain('ref=msl');
+    expect(pick('Forecast span', '1d').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('restores stored/default theme, chart style, and units on popstate back to URLs without overrides', async () => {
