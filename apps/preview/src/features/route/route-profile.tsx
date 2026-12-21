@@ -10,7 +10,7 @@ import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedMode, type Spe
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
-import { crux, groundNear, type GroundLine, type LegWind } from './route-reading';
+import { crux, groundNear, unforecastM, type GroundLine, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile extends GroundLine {
@@ -48,6 +48,12 @@ export interface RouteProfile extends GroundLine {
   readonly pending?: ReadonlySet<number>;
   /** Wind at several heights along the route, once read. */
   readonly winds?: readonly RouteWind[];
+}
+
+/** Withhold arrival times when a forecast failed or most of the route lacks wind. */
+export function arrivalCoverage(profile: RouteProfile | null, failed: boolean, length = profile?.cumulative.at(-1) ?? 0) {
+  const unforecast = profile && !profile.pending && !failed ? profile.unforecastM ?? unforecastM(profile.samples, profile.values, length) : 0;
+  return { unforecast, unknownEnd: failed || unforecast > length / 2 };
 }
 
 export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {

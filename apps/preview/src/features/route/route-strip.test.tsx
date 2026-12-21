@@ -834,7 +834,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
 
     // Sensitivity strip lives inside #route-profile, never in .route-summary.
     expect(host.querySelector('.route-summary .route-sensitivity')).toBeNull();
-    expect(host.querySelector('#route-profile .route-sensitivity')).not.toBeNull();
+    expect(host.querySelector('#route-profile .route-sens-row > .route-pop-label')?.textContent).toBe('Preview');
 
     // First-run highlights + Add tool.
     expect(host.querySelector('[aria-label="Add turnpoints"]')?.hasAttribute('data-highlight')).toBe(true);
@@ -858,11 +858,13 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     expect(actions.scrub).toHaveBeenLastCalledWith(25_000, delay30.focusFrame);
     const preview = host.querySelector('.route-sensitivity > .route-sens-preview')!;
     expect(preview).not.toBeNull();
-    expect(preview.textContent).toContain('+30m');
+    expect(preview.textContent).toContain('Preview +30m');
+    expect(actions.stepStart).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.route-pop > button .route-times')?.textContent).toBe('Start 12:00 UTC');
     expect(preview.textContent).toContain('Leg 1');
     expect(preview.textContent).toContain('−22');
     expect(preview.textContent).not.toContain('on leg');
-    expect(preview.textContent).toContain('14:47');
+    expect(preview.textContent).toContain('12:30 → 14:47');
 
     // Async wind/parent updates (new profile object with same samples ref) preserve active preview.
     drawStrip({ profile: { ...profile, winds: [] } });
@@ -877,13 +879,13 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     drawStrip({ sheet: 'half' });
     const slowerBtn = host.querySelector<HTMLButtonElement>('[data-scenario="slower"]')!;
     act(() => { slowerBtn.click(); });
-    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('—');
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('12:00 → —');
     drawStrip({
       sheet: 'half',
       sensitivity: [{ ...delay30, stepHours: 3 }, scenarios[1]!, scenarios[2]!]
     });
     act(() => { host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!.click(); });
-    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('≈15h');
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('12:30 → ≈15h');
 
     // Changing profile.samples (route edit / departure / Air|Ground switch) clears preview and map cursor.
     drawStrip({ sheet: 'half', profile: { ...profile, samples: [] } });

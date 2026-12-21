@@ -38,14 +38,17 @@ function windText(wind: Wind, units: UnitSystem) {
   const direction = flow.directionDeg !== null && displayedWindSpeed(flow.speedMps!, units) ? compassPoint(flow.directionDeg, 16) + ' ' : '';
   return direction + speed(flow.speedMps!, units);
 }
-const areaText = (m2: number, units: UnitSystem) => units === 'imperial' ? (m2 / 1609.344 ** 2).toFixed(1) + ' mi²' : (m2 / 1e6).toFixed(1) + ' km²';
+function areaText(m2: number, units: UnitSystem) {
+  const imperial = units === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
+  return (area > 0 && area < 0.05 ? '<0.1' : area.toFixed(1)) + (imperial ? ' mi²' : ' km²');
+}
 
 function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>) {
   if (!area) return null;
   return <div class="glide-key">
     <div class="glide-row">
       <b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b>
-      <span>{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
+      <span>{area.missingWind && <b>Wind gap · </b>}{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
     </div>
     <div class="glide-ramp">
       <div style={{ '--glide-gradient': gradient }}>

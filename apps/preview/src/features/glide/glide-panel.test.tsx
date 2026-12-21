@@ -102,6 +102,19 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     expect(host.querySelector('.glide-head strong')!.textContent).toBe('810 m MSL');
     expect(host.querySelector('.glide-key .glide-limit')?.textContent).toContain('15.0 km');
 
+    for (const units of ['metric', 'imperial'] as const) {
+      const unit = units === 'metric' ? 'km²' : 'mi²';
+      const area = { ...baseArea, areaM2: 1600, missingWind: true };
+      render(<GlidePanel {...baseProps({ area, units })} />, host);
+      const legend = host.querySelector('.glide-key')!;
+      expect(legend.textContent).toContain('Wind gap');
+      expect(legend.textContent).toContain(`<0.1 ${unit}`);
+      render(<GlidePanel {...baseProps({ area: { ...baseArea, areaM2: 0 }, units })} />, host);
+      expect(legend.textContent).not.toContain('Wind gap');
+      expect(legend.textContent).toContain(`0.0 ${unit}`);
+      expect(legend.textContent).not.toContain('<');
+    }
+
     // Reachable pinned arrival: renders profile inside .glide-section
     render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true })} />, host);
     expect(host.querySelector('.glide-reading .glide-section:not([data-empty]) .glide-profile')).not.toBeNull();
