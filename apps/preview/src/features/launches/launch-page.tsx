@@ -653,7 +653,6 @@ export function LaunchPage({
   useEffect(() => {
     const compare = createModelComparison({
       api: discover,
-      withdrawn,
       now,
       point: () => live.current.point,
       builds: () => live.current.build && !live.current.expired ? [live.current.build] : [],
@@ -667,7 +666,7 @@ export function LaunchPage({
       compare.close();
       compareRef.current = null;
     };
-  }, [discover, now, selectModel, withdrawn]);
+  }, [discover, now, selectModel]);
 
   useEffect(() => {
     if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;

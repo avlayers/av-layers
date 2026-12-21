@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { assessHour, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
+import { assessHour, ForecastClient, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
 import { starHour } from '~tests/hour-fixture';
 
 const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
@@ -12,6 +12,7 @@ const { createModelComparison } = await import('./model-compare');
 
 afterEach(() => { vi.useRealTimers(); calls.length = 0; });
 
+const client = () => new ForecastClient({ baseUrl: 'https://forecast.test' });
 const MIN = 60_000, DAY = '2026-12-13';
 const buildWithStarMethod = (methodId: string): PinnedBuild => ({
   manifest: { descriptors: { layers: { 'star-rating': { methodId } } } }
@@ -75,7 +76,7 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
@@ -105,25 +106,29 @@ it('hides a withdrawn comparison even when a late sample arrives', () => {
   const window = new Window();
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
-  const withdrawn = new Map<string, string>();
+  const api = client(), gfs = ready('gfs', 2, 600 * MIN, cleanAssessment());
+  const listen = api.rollbacks.onWithdrawal.bind(api.rollbacks);
+  const subscribe = vi.spyOn(api.rollbacks, 'onWithdrawal').mockImplementation(fn => vi.fn(listen(fn)));
   const comparison = createModelComparison({
-    api: {} as never, withdrawn, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+    api, point: () => ({ lat: 46, lon: 7 }), builds: () => gfs.state === 'ready' ? [gfs.build] : [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
   const publish = () => calls[0]!.onRows!([
-    ready('icon', 3, 10 * MIN, cleanAssessment()), ready('gfs', 2, 600 * MIN, cleanAssessment()), ready('rrfs', 1, 600 * MIN, cleanAssessment())
+    ready('icon-eu', 3, 10 * MIN, cleanAssessment()), gfs, ready('icon', 1, 600 * MIN, cleanAssessment())
   ]);
   const best = () => host.querySelector('[data-best]')?.closest('tr')?.dataset.model;
   publish();
-  expect(best()).toBe('icon');
-  withdrawn.set('icon', 'restored');
-  comparison.refresh();
+  expect(best()).toBe('icon-eu');
+  api.rollbacks.observe({ model: 'icon-eu', latestBuildId: 'restored', rolledBackFrom: ['icon-eu', 'gfs'] }, 0);
   expect(best()).toBe('gfs');
+  comparison.refresh();
+  expect(subscribe).toHaveBeenCalledOnce();
   publish();
-  expect(host.querySelector('tr[data-model="icon"]')?.getAttribute('data-state')).toBe('unavailable');
+  expect(host.querySelector('tr[data-model="icon-eu"]')?.getAttribute('data-state')).toBe('unavailable');
   expect(best()).toBe('gfs');
   expect(calls).toHaveLength(1);
   comparison.close();
+  expect(subscribe.mock.results[0]!.value).toHaveBeenCalledOnce();
 });
 
 it('never assigns data-best to a thunderstorm peak and renders a hazard indicator beside it', () => {
@@ -132,7 +137,7 @@ it('never assigns data-best to a thunderstorm peak and renders a hazard indicato
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
   const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
@@ -168,7 +173,7 @@ it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0
   const host = window.document.createElement('div') as unknown as HTMLElement;
   let selectedIso: string | null = '2026-12-13T13:00:00Z'; // 14:00 CET (Europe/Zurich, UTC+1) -> inside 09–18 local
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => selectedIso
   });
   comparison.show(host, [DAY], 'Europe/Zurich');
@@ -237,7 +242,7 @@ it('groups and annotates nested WRF rows with parent forcing lineage (#488)', ()
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 40.2, lon: 44.5 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 40.2, lon: 44.5 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
@@ -277,7 +282,7 @@ it('displays raw climbs on unassessed and incomplete rows but only highlights a 
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
   const clean = cleanAssessment();
@@ -313,7 +318,7 @@ it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, ni
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: -44.7, lon: 169.15 }), builds: () => [], units: () => 'metric', currentModel: () => 'icon', selectModel: () => {}
+    api: client(), point: () => ({ lat: -44.7, lon: 169.15 }), builds: () => [], units: () => 'metric', currentModel: () => 'icon', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
   const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
@@ -382,7 +387,7 @@ it('stays quiet when models agree cleanly (#612)', () => {
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const iso = '2026-12-13T13:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -403,7 +408,7 @@ it('leads with Hazard split (1½★–Haz), deduplicates parent/child forcing fa
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const iso = '2026-12-13T00:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: -44.7, lon: 169.16 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: -44.7, lon: 169.16 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -439,7 +444,7 @@ it('shows Split with gust, direction, and min-top spreads (Δ >= 300 m) across f
   const host = window.document.createElement('div') as unknown as HTMLElement;
   let units: 'metric' | 'imperial' = 'metric';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
     currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
@@ -471,7 +476,7 @@ it('excludes calm winds (< 9 km/h) from direction spread (#612)', () => {
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
@@ -500,7 +505,7 @@ it('surfaces incomplete exact-hour coverage and Partial wind checks when any row
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const iso = '2026-12-13T13:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -546,7 +551,7 @@ it('handles noLift vs lift disagreement, threshold-straddling gusts, ready-only 
   const iso = '2026-12-13T13:00:00.000Z';
   let units: 'metric' | 'imperial' = 'metric';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -626,7 +631,7 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const noonIso = '2026-12-13T12:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => noonIso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -673,7 +678,7 @@ it('subtracts gustWindowExcessKmh before testing gust split while displaying raw
   const host = window.document.createElement('div') as unknown as HTMLElement;
   const iso = '2026-12-13T12:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
   });
   comparison.show(host, [DAY], 'UTC');
@@ -725,7 +730,7 @@ it('omits the disagreement summary when the selected day is not among the shown 
   const selectedIso = '2026-12-15T12:00:00.000Z';
   const day0Iso = '2026-12-13T12:00:00.000Z';
   const comparison = createModelComparison({
-    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    api: client(), point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
     currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => selectedIso
   });
   comparison.show(host, [DAY], 'UTC');

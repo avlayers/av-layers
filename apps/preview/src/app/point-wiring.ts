@@ -45,7 +45,7 @@ interface PointWiringOptions {
   readonly setHorizon: (horizon: PointHorizon) => Promise<void> | void;
   readonly destroyed: () => boolean;
   /** Reads other models for the Models view; without it the point card has no Models view. */
-  readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
+  readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample' | 'rollbacks'>;
   readonly selectModel: (model: ModelId) => void;
   /** The launch or saved place at this point, with whether it is saved. */
   readonly siteAt: (point: Coords, session: number) => { readonly site: Site | null; readonly saved: boolean };

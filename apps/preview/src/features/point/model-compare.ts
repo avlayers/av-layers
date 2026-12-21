@@ -13,11 +13,10 @@ import { glyphElement } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
 
 interface ModelComparisonOptions {
-  readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
+  readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample' | 'rollbacks'>;
   readonly point: () => GeoPoint | null;
   /** Builds already pinned, reused instead of fetched. */
   readonly builds: () => readonly PinnedBuild[];
-  readonly withdrawn?: ReadonlyMap<string, unknown>;
   readonly units: () => UnitSystem;
   /** The model the map shows; its name is plain text, since selecting it changes nothing. */
   readonly currentModel: () => ModelId | null;
@@ -194,6 +193,8 @@ function orderWithLineage(rows: readonly ModelDaysRow[]): VisibleRow[] {
  * the map to that model. Nested WRF rows are grouped and annotated with their forcing parent.
  */
 export function createModelComparison(options: ModelComparisonOptions): ModelComparison {
+  const { rollbacks } = options.api;
+  let stopWithdrawals: (() => void) | undefined;
   let controller: AbortController | null = null;
   let request: { key: string; days: readonly string[]; timeZone: string; atMs: number } | null = null;
   let rows: readonly ModelDaysRow[] = [];
@@ -256,7 +257,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   };
 
   const live = (now: number): readonly ModelDaysRow[] => rows.map(row => row.state === 'ready'
-    && (!(row.build.expiresAtMs > now) || options.withdrawn?.has(row.build.manifest.buildId))
+    && (!(row.build.expiresAtMs > now) || rollbacks.isWithdrawn(row.model, row.build.manifest.buildId))
     ? { model: row.model, label: row.label, spacingM: row.spacingM, state: 'unavailable' } : row);
 
   /** Redraws at the earliest future expiry of a shown run. */
@@ -278,7 +279,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${options.withdrawn ? [...options.withdrawn.keys()] : ''}`;
+    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.
@@ -410,6 +411,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         body!.replaceChildren(element('p', 'Pick a point', 'model-compare-note'));
         return;
       }
+      stopWithdrawals ??= rollbacks.onWithdrawal(() => render());
       const current = options.builds();
       const selectedMs = Date.parse(options.selectedValidTime?.() ?? '');
       const extra = Number.isFinite(selectedMs) && days.some(day => {
@@ -424,7 +426,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       controller?.abort();
       const active = controller = new AbortController(), kept = stale ? live(now).filter(row => row.state === 'ready') : [];
       request = { key, days, timeZone, atMs: now }; rows = stale ? rows : [];
-      for (const [model, build] of loaded) if (!(build.expiresAtMs > now)) loaded.delete(model);
+      for (const [model, build] of loaded) if (!(build.expiresAtMs > now) || rollbacks.isWithdrawn(model, build.manifest.buildId)) loaded.delete(model);
       compareModelDays(options.api, {
         point, days, timeZone, selectedMs, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
         onRows: next => {
@@ -437,6 +439,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       }).catch(() => { /* Cancelled: a newer request or a close owns the view. */ });
     },
     close() {
+      stopWithdrawals?.(); stopWithdrawals = undefined;
       clearTimeout(expiry);
       controller?.abort();
       controller = null; request = null; rows = []; modeChoice = null; disclosureOpen = false;

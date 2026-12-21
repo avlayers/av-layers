@@ -117,7 +117,7 @@ export interface ForecastController {
   dismissRunFallback(): void;
   setPolling(enabled: boolean): void;
   dispose(): void;
-  readonly discover: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'>;
+  readonly discover: Pick<ForecastClient, 'catalog' | 'latest' | 'sample' | 'rollbacks'>;
   readonly catalogModels: readonly CatalogModelEntry[];
   readonly withdrawn: ReadonlyMap<string, string | undefined>;
 }
@@ -214,7 +214,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     return pending;
   }
 
-  const discover: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'> = {
+  const discover: ForecastController['discover'] = {
+    rollbacks: api.rollbacks,
     catalog: () => { const r = sharedCatalog ?? readCatalog(false); catalogInUse = true; return r; },
     latest: (m, o) => api.latest(m, o),
     sample: (b, o) => api.sample(b, o)
