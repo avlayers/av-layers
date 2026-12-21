@@ -153,7 +153,7 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       logForecastEvent(authority, started, { event: 'forecast-published', phase, buildId, publication: 'committed', ...timings }, committedAt);
       // Record commit first; cancellation, serving or maintenance failure must never masquerade as failed publication.
       // Serving verification runs first so housekeeping can neither block nor delay the live check of the new build.
-      let servingError: unknown, maintenanceError: unknown;
+      let servingError: unknown, maintenanceError: unknown, servingVerified = false;
       const cancelled = (status: string) => ({ status, publication: 'committed', reason: 'cancelled-after-commit' });
       phase = 'serving';
       const servingPath = join(dirname(path), 'serving.json');
@@ -170,9 +170,11 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
             if (outcome.receiptError) console.warn(JSON.stringify({ event: 'activation-confirm-warning', model: manifest.model, buildId: manifest.buildId, error: outcome.receiptError }));
             if (outcome.status === 'failed' || outcome.status === 'slow') throw outcome.probeError ?? new Error(`Activation confirmation ${outcome.status}`);
             await writeFile(servingPath, JSON.stringify({ status: outcome.status, publication: 'committed', epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq, smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+            servingVerified = outcome.status === 'verified';
           } else {
             await verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal });
             await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+            servingVerified = true;
           }
         } catch (error) {
           // Cancellation or the run deadline cut the check short; that is not evidence the build serves badly.
@@ -202,7 +204,13 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
         const maintenanceStarted = clock.now();
         try {
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'running', publication: 'committed', summary: null, authority }, null, 2));
-          const deletedObjects = await cleanup(storage, manifest.model, authority, clock.now(), report => { summary = report; }, signal);
+          const deletedObjects = await cleanup(storage, manifest.model, authority, clock.now(), report => { summary = report; }, signal)
+            .catch((error: unknown) => {
+              if (servingVerified && !signal.aborted && isTransientStorageError(error)) {
+                console.log(`::error title=Forecast cleanup failed::Published ${manifest.buildId} and verified serving. Retry Forecast maintenance (${authority.environment}, ${manifest.model}, cleanup).`);
+              }
+              throw error;
+            });
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'complete', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, deletedObjects, summary: summary ?? null, authority }, null, 2));
         } catch (error) {
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'failed', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, error: String(error), summary: summary ?? null, authority }, null, 2)).catch(() => {});

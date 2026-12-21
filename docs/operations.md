@@ -247,7 +247,9 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 
 - **Cleanup**: deletes unreferenced build prefixes whose newest object is >= 2
   days old (`cleanup-<env>-<model>` + `forecast-storage-<env>-<model>` locks so
-  cleanup never races active uploads). Storage errors preserve the pointer; a
+  cleanup never races active uploads). When a forecast job reports **Forecast
+  cleanup failed** after verified serving, rerun only this action for the
+  reported environment and model. Storage errors preserve the pointer; a
   missing latest manifest requires publication or verified rollback before
   cleanup.
 
