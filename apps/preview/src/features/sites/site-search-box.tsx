@@ -125,7 +125,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}${group === favourites ? ', ' + windLabel : ''}` : group.title}>
                 <p class="site-search-title" aria-hidden="true">
                   {group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}
-                  {group === favourites ? <span class="site-search-wind">{windLabel}</span> : null}
+                  {group === favourites ? <b><br />{windLabel}</b> : null}
                 </p>
                 {group.hits.map(hit => {
                   const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null, shown = warning ? undefined : MARKS[markOf(hit)];
@@ -141,7 +141,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                       </span>
                       <span class="site-result-away">
                         {group === favourites ? <b>{formatSurfaceWind(marks!.wind!(hit), units)}</b> : null}
-                        {formatAway(hit, units)}
+                        <small>{formatAway(hit, units)}</small>
                       </span>
                     </button>
                   );
