@@ -1,5 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isArchiveTriggerArtifact, readDispatchReceipts } from './dispatch-receipts.js';
@@ -8,6 +8,8 @@ import {
   archiveTargetsFromArtifacts,
   listArchiveTriggerArtifacts
 } from './archive-dispatch.js';
+
+const temp = useTempDirs();
 
 describe('archive-dispatch', () => {
   it('routes staging and production published builds and confirmed/unconfirmed rollbacks to their own environment', () => {
@@ -56,21 +58,17 @@ describe('archive-dispatch', () => {
   });
 
   it('reads single publication and rollback receipts in the same download directory', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'archive-dispatch-'));
-    try {
-      await writeFile(join(dir, 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
-      await writeFile(join(dir, 'maintenance.json'), JSON.stringify({
-        action: 'rollback', model: 'rrfs', authority: { environment: 'staging', model: 'rrfs', runId: '77' }, activation: { epoch: 2 }
-      }));
-      const read = (...names: string[]) => readDispatchReceipts(dir, JSON.stringify(names), 16 * 1024);
-      const rollback = 'maintenance-rollback-77';
-      expect(archiveTargetsFromArtifacts(await read(rollback)).include).toEqual([{ environment: 'staging', models: 'rrfs' }]);
-      const entries = await read('forecast-published-gfs', rollback);
-      expect(archiveTargetsFromArtifacts(entries)).toEqual({
-        include: [{ environment: 'staging', models: 'gfs,rrfs' }]
-      });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const dir = await temp.dir();
+    await writeFile(join(dir, 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
+    await writeFile(join(dir, 'maintenance.json'), JSON.stringify({
+      action: 'rollback', model: 'rrfs', authority: { environment: 'staging', model: 'rrfs', runId: '77' }, activation: { epoch: 2 }
+    }));
+    const read = (...names: string[]) => readDispatchReceipts(dir, JSON.stringify(names), 16 * 1024);
+    const rollback = 'maintenance-rollback-77';
+    expect(archiveTargetsFromArtifacts(await read(rollback)).include).toEqual([{ environment: 'staging', models: 'rrfs' }]);
+    const entries = await read('forecast-published-gfs', rollback);
+    expect(archiveTargetsFromArtifacts(entries)).toEqual({
+      include: [{ environment: 'staging', models: 'gfs,rrfs' }]
+    });
   });
 });

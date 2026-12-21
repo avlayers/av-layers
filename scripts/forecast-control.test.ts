@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES } from '@av/contracts';
 import { expect, it, vi } from 'vitest';
@@ -26,12 +26,10 @@ class ControlStorage extends MemoryStorage {
 const testPlan = (groups: number[][]) => ({ model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
   createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 3_600_000).toISOString(), groups }) as BuildPlan;
 
-async function inTemp(prefix: string, run: (root: string) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), prefix));
-  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
-}
+const temp = useTempDirs();
 
-it('finalizes only verified receipts for the immutable plan and reuses a completed shard', () => inTemp('av-forecast-control-', async root => {
+it('finalizes only verified receipts for the immutable plan and reuses a completed shard', async () => {
+  const root = await temp.dir();
   const store = new ControlStorage(), signal = new AbortController().signal, plan = testPlan([[1], [2]]);
   const source = join(root, 'source'), destination = join(root, 'destination');
   const payloads = ['{"shard":0}', '{"shard":1}'];
@@ -63,7 +61,7 @@ it('finalizes only verified receipts for the immutable plan and reuses a complet
   for (const shard of [0, 1]) expect(await readFile(join(destination, 'shards', String(shard), 'receipt.json'), 'utf8')).toBe(payloads[shard]);
   await writeFile(join(destination, 'plan.json'), '{}');
   await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('differs from the workflow plan');
-}));
+});
 
 function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
   const prefix = `builds/${plan.model}/${plan.buildId}`;
@@ -84,7 +82,8 @@ async function payloadFixture() {
   return { store, plan, objects, receipt, signal, seed };
 }
 
-it('restores complete payload files from a reusable receipt only for full-artifact retries', () => inTemp('av-forecast-payload-', async root => {
+it('restores complete payload files from a reusable receipt only for full-artifact retries', async () => {
+  const root = await temp.dir();
   const { store, plan, objects, signal, seed } = await payloadFixture();
   const build = vi.fn<() => Promise<string>>(), ordinary = join(root, 'ordinary.json'), full = join(root, 'full.json');
   await seed();
@@ -100,9 +99,10 @@ it('restores complete payload files from a reusable receipt only for full-artifa
     expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.bytes(object.key)!));
     expect(get).toHaveBeenNthCalledWith(index + 2, object.key, undefined, object.bytes, signal, undefined, object);
   }
-}));
+});
 
-it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloads with %s receipt metadata', mode => inTemp('av-forecast-wind-retry-', async root => {
+it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloads with %s receipt metadata', async mode => {
+  const root = await temp.dir();
   const { store, plan, receipt, signal, seed } = await payloadFixture();
   const prefix = `builds/${plan.model}/${plan.buildId}/map-data`;
   const numeric = await Promise.all(['f001.json', 'f001/wind/0.idx', 'f001/wind/0.bin'].map((path, i) =>
@@ -123,7 +123,7 @@ it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloa
     await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
   }
   expect(build).not.toHaveBeenCalled();
-}));
+});
 
 it.each([
   ['plan', 'receipt identity mismatch', 1],
@@ -137,7 +137,8 @@ it.each([
   ['etag', 'payload integrity mismatch', 2],
   ['length', 'payload integrity mismatch', 2]
 ] as const)(
-  'rejects %s before writing the final retry receipt', (failure, expected, reads) => inTemp('av-forecast-payload-invalid-', async root => {
+  'rejects %s before writing the final retry receipt', async (failure, expected, reads) => {
+    const root = await temp.dir();
     const { store, plan, objects, receipt, signal, seed } = await payloadFixture(), object = objects[0]!;
     const destination = join(root, 'receipt.json');
     if (failure === 'plan') receipt.planHash = '0'.repeat(64);
@@ -160,4 +161,4 @@ it.each([
     await expect(completeForecastControlShard(store, plan, 0, destination, vi.fn(), signal, root)).rejects.toThrow(expected);
     expect(get).toHaveBeenCalledTimes(reads);
     await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
-  }));
+  });

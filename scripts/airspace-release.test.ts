@@ -1,12 +1,12 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   archiveAssetName,
   buildAirspaceManifest,
@@ -27,20 +27,7 @@ const execFile = promisify(execFileCallback);
 
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
-const tempDirs: string[] = [];
-
-async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'airspace-release-test-'));
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await rm(dir, { recursive: true, force: true });
-  }
-});
+const temp = useTempDirs();
 
 interface FixtureRelease {
   readonly tag: string;
@@ -92,7 +79,7 @@ async function buildFixtureClient(specs: readonly FixtureRelease[]): Promise<{
   readonly client: ReleaseClient;
   readonly downloaded: string[];
 }> {
-  const storeDir = await makeTempDir();
+  const storeDir = await temp.dir();
   const releases: GitHubRelease[] = [];
   const assetsByKey = new Map<string, string>();
   const downloaded: string[] = [];
@@ -258,7 +245,7 @@ describe('selectAirspaceReleases', () => {
 
 describe('fetchAirspaceReleases', () => {
   it('verifies and stages the two newest releases while dropping older ones', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-11-30-1', publishedAt: '2026-11-30T05:00:00Z', format: 1, date: '2026-11-30', sourceRevision: SHA_A, tileKeys: [1] },
       { tag: 'airspace-2026-12-07-2', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [10, 20] },
@@ -283,7 +270,7 @@ describe('fetchAirspaceReleases', () => {
   });
 
   it('fails closed on archive SHA-256 digest mismatch without staging partial files', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-12-14-3', publishedAt: '2026-12-14T05:00:00Z', format: 1, date: '2026-12-14', sourceRevision: SHA_A, tileKeys: [1, 2], tamperArchive: true }
     ]);
@@ -300,7 +287,7 @@ describe('fetchAirspaceReleases', () => {
   });
 
   it('fails closed on format bump when manifest format differs from expected format', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-12-07-1', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [1] },
       {
@@ -331,7 +318,7 @@ describe('fetchAirspaceReleases', () => {
   });
 
   it('selects only new-format releases after a format bump', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-12-07-1', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [1] },
       { tag: 'airspace-2026-12-14-2', publishedAt: '2026-12-14T05:00:00Z', format: 2, date: '2026-12-14', sourceRevision: SHA_B, tileKeys: [1, 2] }
@@ -348,13 +335,13 @@ describe('fetchAirspaceReleases', () => {
     expect(result.primaryTag).toBe('airspace-2026-12-14-2');
     expect(result.stagedTags).toEqual(['airspace-2026-12-14-2']);
     expect(existsSync(join(destRoot, 'airspace-2026-12-07-1'))).toBe(false);
-    const mixed = await fetchAirspaceReleases({ repo: 'avlayers/av-layers', client, destRoot: await makeTempDir() });
+    const mixed = await fetchAirspaceReleases({ repo: 'avlayers/av-layers', client, destRoot: await temp.dir() });
     expect(mixed.stagedTags).toEqual(['airspace-2026-12-14-2', 'airspace-2026-12-07-1']);
     expect(mixed.stagedTags.map(tag => mixed.manifests[tag]?.format)).toEqual([2, 1]);
   });
 
   it('fails closed when extracted tiles.json count disagrees with manifest.tileCount', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-12-14-1', publishedAt: '2026-12-14T05:00:00Z', format: 1, date: '2026-12-14', sourceRevision: SHA_A, tileKeys: [1, 2, 3] }
     ]);
@@ -382,7 +369,7 @@ describe('fetchAirspaceReleases', () => {
   });
 
   it('skips an unverified legacy second release while staging the verified newest release, and warns when stale', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client, downloaded } = await buildFixtureClient([
       { tag: 'airspace-2026-11-10-1', publishedAt: '2026-11-10T05:00:00Z', format: 1, date: '2026-11-10', sourceRevision: SHA_A, tileKeys: [1], omitManifest: true },
       { tag: 'airspace-2026-11-15-2', publishedAt: '2026-11-15T05:00:00Z', format: 1, date: '2026-11-15', sourceRevision: SHA_B, tileKeys: [1, 2] }
@@ -408,7 +395,7 @@ describe('fetchAirspaceReleases', () => {
 
   it('passes equipment canary when primary v2 tiles expose e: 5 and e: 6 and fails closed when either is missing', async () => {
     const tile = tileKey(64, 45);
-    const okDest = await makeTempDir();
+    const okDest = await temp.dir();
     const { client: okClient } = await buildFixtureClient([
       { tag: 'airspace-2026-12-13-2', publishedAt: '2026-12-13T05:00:00Z', format: 1, date: '2026-12-13', sourceRevision: SHA_A, tileKeys: [tile] },
       { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], equipmentTags: [5, 6] }
@@ -427,7 +414,7 @@ describe('fetchAirspaceReleases', () => {
       [[5], /failed equipment canary: missing e: 6 \(RMZ\)/],
       [[6], /failed equipment canary: missing e: 5 \(TMZ\)/]
     ] as const) {
-      const badDest = await makeTempDir();
+      const badDest = await temp.dir();
       const { client: badClient } = await buildFixtureClient([
         { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], equipmentTags }
       ]);
@@ -443,7 +430,7 @@ describe('fetchAirspaceReleases', () => {
 
   it('fails closed without staging when a primary v2 tile is missing or corrupt', async () => {
     const tile = tileKey(64, 45);
-    const missingDest = await makeTempDir();
+    const missingDest = await temp.dir();
     const { client: missingClient } = await buildFixtureClient([
       { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: null }
     ]);
@@ -455,7 +442,7 @@ describe('fetchAirspaceReleases', () => {
     })).rejects.toThrow(/is missing tile 7\/64\/45\.pbf/);
     expect(existsSync(join(missingDest, 'airspace-2026-12-17-15'))).toBe(false);
 
-    const corruptDest = await makeTempDir();
+    const corruptDest = await temp.dir();
     const { client: corruptClient } = await buildFixtureClient([
       { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: Buffer.from([0xff, 0xff, 0xff, 0xff]) }
     ]);
@@ -471,7 +458,7 @@ describe('fetchAirspaceReleases', () => {
 
 describe('fetchAirspaceReleases fallback', () => {
   it('serves the previous release with a warning when the newest fails verification', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-11-30-1', publishedAt: '2026-11-30T05:00:00Z', format: 1, date: '2026-11-30', sourceRevision: SHA_A, tileKeys: [1] },
       { tag: 'airspace-2026-12-07-2', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [10, 20] },
@@ -487,7 +474,7 @@ describe('fetchAirspaceReleases fallback', () => {
   });
 
   it('replaces a secondary that fails download with the next older release', async () => {
-    const destRoot = await makeTempDir();
+    const destRoot = await temp.dir();
     const { client } = await buildFixtureClient([
       { tag: 'airspace-2026-11-30-1', publishedAt: '2026-11-30T05:00:00Z', format: 1, date: '2026-11-30', sourceRevision: SHA_A, tileKeys: [1] },
       { tag: 'airspace-2026-12-07-2', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [10, 20] },

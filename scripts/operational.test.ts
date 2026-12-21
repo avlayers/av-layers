@@ -1,13 +1,14 @@
 // Workflow invariants actionlint cannot see: ordering, locks, credential isolation, the resume path and the env each operation reads.
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { DEFAULT_MODEL } from '@av/contracts/models';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
+
+const temp = useTempDirs();
 
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected object');
@@ -17,8 +18,10 @@ const list = (value: unknown): unknown[] => {
   if (!Array.isArray(value)) throw new Error('expected array');
   return value;
 };
-const workflow = (name: string): Record<string, unknown> =>
-  record(parseYaml(readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), 'utf8')));
+const dir = new URL('../.github/workflows/', import.meta.url);
+const files = readdirSync(dir).filter(name => name.endsWith('.yml'));
+const workflows = new Map(files.map(name => [name, record(parseYaml(readFileSync(new URL(name, dir), 'utf8')))]));
+const workflow = (name: string) => workflows.get(name)!;
 const steps = (job: unknown) => list(record(job).steps).map(record);
 
 describe('project runtime', () => {
@@ -68,9 +71,10 @@ describe('declarative workflows', () => {
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    const smoke = steps(ci.smoke).map(step => String(step.run));
-    expect(smoke.some(run => run.includes('pnpm smoke:packs'))).toBe(true);
-    expect(smoke.some(run => run.includes('pnpm smoke:resume'))).toBe(true);
+    const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');
+    for (const command of ['smoke:packs', 'smoke:resume --wind', 'bench:scrub --fixture --profile full']) {
+      expect(runs).toContain('pnpm ' + command);
+    }
   });
 
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
@@ -81,8 +85,7 @@ describe('declarative workflows', () => {
   });
 
   it('pins every uv --with package to one version', () => {
-    const dir = new URL('../.github/workflows/', import.meta.url);
-    const text = readdirSync(dir).filter(name => name.endsWith('.yml')).map(name => readFileSync(new URL(name, dir), 'utf8')).join('\n');
+    const text = files.map(name => readFileSync(new URL(name, dir), 'utf8')).join('\n');
     const specs = [...text.matchAll(/\buv run\b.*$/gm)].flatMap(([line]) => [...line.matchAll(/--with (\S+)/g)].map(match => match[1]!));
     expect(specs.length).toBeGreaterThan(0);
     for (const spec of specs) expect(spec).toMatch(/^[\w.-]+==[\w.]+$/);
@@ -106,110 +109,15 @@ describe('declarative workflows', () => {
     const modelWorkflow = workflow('forecast-model.yml'), maintenanceWorkflow = workflow('maintenance.yml');
     const maintainJob = record(record(maintenanceWorkflow.jobs).maintain);
     expect(workflow('forecast.yml').concurrency).toBeUndefined();
-    // The next test simulates these groups; a queued run here never cancels a running one.
-    for (const queue of [lock, modelWorkflow.concurrency, maintenanceWorkflow.concurrency, maintainJob.concurrency]) expect(record(queue)['cancel-in-progress']).toBe(false);
+    // Forecast and cleanup have separate queues, sharing only the storage lock. Rollback and report run independently.
+    const queue = (group: string) => ({ group, 'cancel-in-progress': false });
+    expect(lock).toEqual(queue('forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}'));
+    expect(modelWorkflow.concurrency).toEqual(queue('forecast-storage-${{ inputs.environment }}-${{ inputs.model }}'));
+    expect(maintenanceWorkflow.concurrency).toEqual(queue("${{ inputs.action }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}"));
+    expect(maintainJob.concurrency).toEqual(queue("${{ inputs.action == 'cleanup' && format('forecast-storage-{0}-{1}', inputs.environment || 'production', inputs.model) || format('{0}-run-{1}-{2}', inputs.action, inputs.environment || 'production', inputs.model) }}"));
     // Forecast workflow always enables numeric wind map-data now that lift rasters are retired.
     expect(record(caller.with)['wind-data']).toBe(true);
     expect(record(modelWorkflow.env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
-  });
-
-  it('prevents manual cleanup from displacing a queued fresher forecast while serializing R2 writes and preserving isolated rollback/report locks', () => {
-    const evaluateGroup = (template: string, ctx: { environment: string; model: string; action?: 'rollback' | 'cleanup' | 'report' }): string => {
-      const env = ctx.environment || 'production';
-      if (template === 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}') return `forecast-${env}-${ctx.model}`;
-      if (template === 'forecast-storage-${{ inputs.environment }}-${{ inputs.model }}') return `forecast-storage-${env}-${ctx.model}`;
-      if (template === "${{ inputs.action }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}") return `${ctx.action}-${env}-${ctx.model}`;
-      if (template === "${{ inputs.action == 'cleanup' && format('forecast-storage-{0}-{1}', inputs.environment || 'production', inputs.model) || format('{0}-run-{1}-{2}', inputs.action, inputs.environment || 'production', inputs.model) }}") {
-        return ctx.action === 'cleanup' ? `forecast-storage-${env}-${ctx.model}` : `${ctx.action}-run-${env}-${ctx.model}`;
-      }
-      throw new Error(`Unexpected concurrency group template: ${template}`);
-    };
-    const forecastOuterTpl = String(record(record(record(workflow('forecast.yml').jobs).forecast).concurrency).group);
-    const forecastInnerTpl = String(record(workflow('forecast-model.yml').concurrency).group);
-    const maintOuterTpl = String(record(workflow('maintenance.yml').concurrency).group);
-    const maintInnerTpl = String(record(record(record(workflow('maintenance.yml').jobs).maintain).concurrency).group);
-
-    // GitHub Actions concurrency model (cancel-in-progress: false): 1 running + 1 pending slot per group; a second pending run evicts the first.
-    const groups = new Map<string, { running: string | null; pending: string | null }>();
-    const evicted: Array<{ group: string; run: string; by: string }> = [];
-    const slot = (group: string) => {
-      let state = groups.get(group);
-      if (!state) { state = { running: null, pending: null }; groups.set(group, state); }
-      return state;
-    };
-    const acquire = (group: string, run: string): 'running' | 'pending' => {
-      const state = slot(group);
-      if (!state.running) { state.running = run; return 'running'; }
-      if (state.pending) evicted.push({ group, run: state.pending, by: run });
-      state.pending = run;
-      return 'pending';
-    };
-    const release = (group: string, run: string): string | null => {
-      const state = slot(group);
-      expect(state.running).toBe(run);
-      state.running = state.pending;
-      state.pending = null;
-      return state.running;
-    };
-
-    const target = { environment: 'production', model: 'gfs' };
-    const forecastOuter = evaluateGroup(forecastOuterTpl, target);
-    const forecastInner = evaluateGroup(forecastInnerTpl, target);
-    const cleanupOuter = evaluateGroup(maintOuterTpl, { ...target, action: 'cleanup' });
-    const cleanupInner = evaluateGroup(maintInnerTpl, { ...target, action: 'cleanup' });
-    expect(cleanupOuter).not.toBe(forecastOuter);
-    expect(cleanupInner).toBe(forecastInner);
-
-    // 1. Running build acquires outer forecast queue and inner storage lock (covering shard uploads and publish()).
-    expect(acquire(forecastOuter, 'forecast-00z')).toBe('running');
-    expect(acquire(forecastInner, 'forecast-00z')).toBe('running');
-
-    // 2. Fresher cycle queues in forecast-<env>-<model> without entering forecast-model.yml yet.
-    expect(acquire(forecastOuter, 'forecast-06z')).toBe('pending');
-
-    // 3. Manual cleanup enters cleanup-<env>-<model> and waits on forecast-storage-<env>-<model>; forecast-06z is not evicted.
-    expect(acquire(cleanupOuter, 'cleanup-1')).toBe('running');
-    expect(acquire(cleanupInner, 'cleanup-1')).toBe('pending');
-    expect(evicted).toEqual([]);
-    expect(slot(forecastOuter)).toEqual({ running: 'forecast-00z', pending: 'forecast-06z' });
-    expect(slot(forecastInner)).toEqual({ running: 'forecast-00z', pending: 'cleanup-1' });
-
-    // 4. A second manual cleanup queues behind cleanup-1 on cleanup-<env>-<model> and never touches forecast or storage slots.
-    expect(acquire(cleanupOuter, 'cleanup-2')).toBe('pending');
-    expect(evicted).toEqual([]);
-
-    // 5. #493: rollback and report run immediately in isolated groups that never collide with forecast, cleanup, or their own workflow locks.
-    for (const action of ['rollback', 'report'] as const) {
-      const outer = evaluateGroup(maintOuterTpl, { ...target, action });
-      const inner = evaluateGroup(maintInnerTpl, { ...target, action });
-      expect(outer).not.toBe(inner);
-      expect([forecastOuter, forecastInner, cleanupOuter]).not.toContain(outer);
-      expect([forecastOuter, forecastInner, cleanupOuter]).not.toContain(inner);
-      expect(acquire(outer, `${action}-1`)).toBe('running');
-      expect(acquire(inner, `${action}-1`)).toBe('running');
-      release(inner, `${action}-1`);
-      release(outer, `${action}-1`);
-    }
-
-    // 6. forecast-00z finishes: cleanup-1 acquires storage exclusively while forecast-06z enters forecast-model.yml and waits on storage.
-    expect(release(forecastInner, 'forecast-00z')).toBe('cleanup-1');
-    expect(release(forecastOuter, 'forecast-00z')).toBe('forecast-06z');
-    expect(acquire(forecastInner, 'forecast-06z')).toBe('pending');
-    expect(slot(forecastInner)).toEqual({ running: 'cleanup-1', pending: 'forecast-06z' });
-    expect(evicted).toEqual([]);
-
-    // 7. cleanup-1 finishes: forecast-06z acquires storage exclusively while cleanup-2 promotes on cleanup-<env>-<model> and waits on storage.
-    expect(release(cleanupInner, 'cleanup-1')).toBe('forecast-06z');
-    expect(release(cleanupOuter, 'cleanup-1')).toBe('cleanup-2');
-    expect(acquire(cleanupInner, 'cleanup-2')).toBe('pending');
-    expect(slot(forecastInner)).toEqual({ running: 'forecast-06z', pending: 'cleanup-2' });
-
-    // 8. forecast-06z finishes: cleanup-2 runs and completes with zero evictions across all runs.
-    expect(release(forecastInner, 'forecast-06z')).toBe('cleanup-2');
-    expect(release(forecastOuter, 'forecast-06z')).toBeNull();
-    expect(release(cleanupInner, 'cleanup-2')).toBeNull();
-    expect(release(cleanupOuter, 'cleanup-2')).toBeNull();
-    expect(evicted).toEqual([]);
   });
 
   it('scopes publication credentials to the selected environment and to the steps that use them', () => {
@@ -228,10 +136,8 @@ describe('declarative workflows', () => {
   });
 
   it('keeps secrets out of workflow and job env, so checkout and dependency installation never see them', () => {
-    const names = readdirSync(fileURLToPath(new URL('../.github/workflows/', import.meta.url))).filter(name => name.endsWith('.yml'));
-    expect(names.length).toBeGreaterThan(5);
-    for (const name of names) {
-      const file = workflow(name), scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
+    for (const [name, file] of workflows) {
+      const scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
       for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
     }
   });
@@ -272,7 +178,7 @@ describe('declarative workflows', () => {
     expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
   });
 
-  it('runs plan, shards and publish at the served commit when it is on main and its forecast YAML matches HEAD', () => {
+  it('runs plan, shards and publish at the served commit when it is on main and its forecast YAML matches HEAD', async () => {
     const jobs = record(workflow('forecast-model.yml').jobs), prepare = record(jobs.prepare);
     const resolve = steps(prepare)[0]!, checkout = (job: unknown) => record(steps(job).find(step => String(step.uses).startsWith('actions/checkout@'))!.with).ref;
     expect(resolve).toMatchObject({ id: 'revision', env: { GH_TOKEN: '${{ github.token }}', PIN: '${{ inputs.ref }}' } });
@@ -283,7 +189,7 @@ describe('declarative workflows', () => {
     expect(checkout(jobs['build-publish'])).toBe("${{ inputs['resume-run-id'] && github.sha || needs.prepare.outputs.revision }}");
     expect(record(record(record(workflow('forecast.yml').jobs).forecast).with).ref).toBe("${{ inputs.ref || '' }}");
 
-    const served = 'b'.repeat(40), head = 'a'.repeat(40), bin = mkdtempSync(join(tmpdir(), 'forecast-revision-'));
+    const served = 'b'.repeat(40), head = 'a'.repeat(40), bin = await temp.dir();
     // Fakes: curl returns FAKE_HEALTHZ (FAKE_HEALTHZ_AFTER once `sleep` ran); gh answers GITHUB_SHA's passed push deploys with
     // FAKE_PASSED, deploy runs in flight with FAKE_RUNNING (0 once `sleep` ran), compare with FAKE_STATUS and contents with
     // FAKE_BLOB, or `head-blob` at GITHUB_SHA.

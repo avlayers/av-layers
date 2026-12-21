@@ -1,11 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
+
+const temp = useTempDirs();
 
 type Extra = Partial<{ source: string; source_id: string; country_code: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
@@ -294,7 +296,7 @@ it('reads a written O by the region a launch is in', () => {
 });
 
 it('reuses a terrain cache made with the same settings and drops one made with others', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'site-terrain-')), path = join(dir, 'cache.json'), ground = { altitudeM: 900, wind: 2 };
+  const dir = await temp.dir(), path = join(dir, 'cache.json'), ground = { altitudeM: 900, wind: 2 };
   const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
   try {
     await launchTerrain([], path);
