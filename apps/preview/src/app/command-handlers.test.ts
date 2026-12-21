@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
+import { zoneDateKey } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { ChannelView } from '../channels/channel';
 import { createHistoryController } from '../features/navigation/history-controller';
@@ -317,6 +318,18 @@ it('opens the next model on the hour Auto shows when no hour was asked (#985)', 
   test.store.writer.intent({ requestedTime: null });
   await test.commands.selectModel('auto');
   expect(asked).toEqual([shown.validTime, frames[0]!.validTime, null]);
+});
+
+it('keeps the instant when a New Zealand visitor searches for an Armenian town', () => {
+  const test = setupFieldSwitch(), frame = test.ctx.build()!.manifest.frames[4]!;
+  test.store.writer.forecast({ selectedFrame: frame.id, timeZone: 'Pacific/Auckland' });
+  test.store.writer.intent({ model: 'auto', requestedTime: null });
+  test.commands.openSite({ name: 'Yerevan', lat: 40.18, lon: 44.51, place: true });
+  expect(test.mapJumpTo).toHaveBeenCalledWith({ center: [44.51, 40.18], zoom: 11 });
+  const selected = test.store.view.intent.value.requestedTime;
+  expect(selected).toBe(frame.validTime);
+  expect(zoneDateKey(Date.parse(selected!), 'Pacific/Auckland')).toBe('2026-10-31');
+  expect(zoneDateKey(Date.parse(selected!), 'Asia/Yerevan')).toBe('2026-10-30');
 });
 
 it('openSite frames broad places without opening PointCard, while coordinates jump and open PointCard (respecting packsOpen)', async () => {

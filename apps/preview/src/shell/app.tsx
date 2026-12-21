@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { effect } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
+import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
@@ -288,7 +289,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
  * right, peek at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. The controllers find their hosts by the ids given here.
  */
-export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+export function App({ store, commands, Example }: { store: PreviewStore; commands: PreviewCommands; Example?: FirstVisitArea['Example'] }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const close = useCallback(() => setSheet(null), []);
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
@@ -319,7 +320,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
       {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onClose={close} /> : null}
       {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
       {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
-      <Toasts store={store} commands={commands} />
+      <Toasts store={store} commands={commands}>{Example && <Example store={store} />}</Toasts>
       <Freshness store={store} />
       <div id="route-host" />
       <div id="packs-host" />

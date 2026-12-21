@@ -80,7 +80,7 @@ async function start(root: HTMLElement): Promise<void> {
     routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });
   activeApp = app;
-  render(<App store={app.store} commands={app.commands} />, root);
+  render(<App {...app} />, root);
   app.start(root);
   if (params.has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 }

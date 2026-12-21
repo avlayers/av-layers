@@ -343,7 +343,7 @@ describe('location controller', () => {
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const denied = createHarness(first.storage, 'denied');
-    denied.controller.prime();
+    denied.controller.prime(false);
     await vi.runAllTimersAsync();
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
 
@@ -351,7 +351,7 @@ describe('location controller', () => {
     fresh.controller.locate();
     fresh.precise().success(fix(6, 45, 30));
     const stale = createHarness(fresh.storage, 'granted');
-    stale.controller.prime();
+    stale.controller.prime(true);
     await vi.runAllTimersAsync();
     expect(stale.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
   });
@@ -388,12 +388,15 @@ describe('location controller', () => {
 
   it('primes the store only when location is already allowed, and a tap meanwhile joins that request', async () => {
     const asking = createHarness(memoryStorage(), 'prompt');
-    asking.controller.prime();
+    asking.controller.prime(true);
     await vi.runAllTimersAsync();
     expect(asking.calls).toHaveLength(0);
 
     const h = createHarness(memoryStorage(), 'granted');
-    h.controller.prime();
+    h.controller.prime(false);
+    await vi.runAllTimersAsync();
+    expect(h.calls).toHaveLength(0);
+    h.controller.prime(true);
     await vi.runAllTimersAsync();
     expect(h.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
     h.controller.locate();

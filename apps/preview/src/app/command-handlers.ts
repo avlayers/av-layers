@@ -460,9 +460,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = { lat: site.lat, lon: site.lon };
       // Broad places/towns and the download view only frame the map: no forecast opens over them.
       const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
+      if (!downloading) pinShownHour(ctx);
       if (openCard) {
         const keepWind = Boolean(ctx.store.view.point.value.windOpen);
-        pinShownHour(ctx);
         live.point.close();
         state.pendingSite = at;
         state.pendingPointView = keepWind ? { mode: 'card', windOpen: true } : null;

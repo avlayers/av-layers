@@ -1,0 +1,7 @@
+@layer features {
+  .toasts .example-area {
+    display: flex; pointer-events: auto; gap: 6px; width: max-content; max-width: 100%; height: auto;
+    min-height: var(--av-hit); padding: 4px 8px; border-radius: 22px;
+  }
+  @media (min-width: 761px) { .example-area { margin-top: 52px; } }
+}
