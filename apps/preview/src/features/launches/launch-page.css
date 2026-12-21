@@ -1,5 +1,7 @@
 /* The forecast page at large text or zoom (#1064), loaded with the page. */
 @layer features {
+  .launch-previous { row-gap: 4px; margin-top: 16px; }
+
   .launch-day-btn[data-unchecked] .launch-day-stars,
   .launch-peak-btn[data-unchecked] { opacity: 0.58; }
 

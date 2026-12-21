@@ -36,6 +36,13 @@ function positionTip(trigger: Element | null, body: Element | null): void {
   body.style.setProperty('--tip-y', `${Math.round(y - o.top)}px`);
 }
 
+interface TipGlossary {
+  readonly TERMS: Partial<Record<TermKey, TermEntry>>;
+  readonly LAYER_TERM?: GlossaryMod['LAYER_TERM'];
+}
+
+const loadTips = import.meta.env.LAUNCHES ? () => import('../content/launch-terms') : loadGlossary;
+
 interface TermTipProps {
   readonly term: TermKey | LayerTermId;
   /** Visible text or element inside the summary trigger. */
@@ -51,9 +58,9 @@ interface TermTipProps {
  * Uses `<details class="pop">` so `dismiss-stack.ts` handles Escape, outside tap, and sibling closing.
  */
 export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps) {
-  const [mod, setMod] = useState<GlossaryMod | null>(() => cached);
+  const [mod, setMod] = useState<TipGlossary | null>(() => cached);
   const [failed, setFailed] = useState(false);
-  const key = (mod && term in mod.LAYER_TERM ? mod.LAYER_TERM[term as LayerTermId] : term) as TermKey;
+  const key = (mod?.LAYER_TERM && term in mod.LAYER_TERM ? mod.LAYER_TERM[term as LayerTermId] : term) as TermKey;
   const entry: TermEntry | undefined = mod?.TERMS[key];
   const label = entry?.label ?? ariaLabel;
   const onToggle = (event: Event) => {
@@ -69,7 +76,7 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
     details.addEventListener('toggle', () => { if (!details.open) window.removeEventListener('scroll', onScroll, true); }, { once: true });
     const place = () => requestAnimationFrame(() => { if (details.open && details.isConnected) positionTip(trigger, body); });
     if (!entry && label) positionTip(trigger, body);
-    void loadGlossary().then(loaded => {
+    void loadTips().then(loaded => {
       if (!details.open || !details.isConnected) return;
       setFailed(false);
       setMod(loaded);

@@ -112,7 +112,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   ground?: number | null;
   /** The ground is the model's (`PointView.elevationModel`): heights over it are not offered. */
   approx?: boolean;
-  select(reference: 'agl' | 'msl'): void;
+  select: ((reference: 'agl' | 'msl') => void) | null;
 }) {
   const msl = approx || reference === 'msl';
   const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
@@ -122,11 +122,12 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
   const model = values?.modelGroundM;
   const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
+  const reading = () => <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>;
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       approx ? <span>{signedAltitude(height ?? null, units)} <span class="point-ref">MSL</span></span> :
-      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
-        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
+      select === null ? reading() : <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        {reading()}
       </button>}
     {mismatch && <Terrain id={id} units={units} launch={launch} ground={ground} model={model} />}
   </>;
