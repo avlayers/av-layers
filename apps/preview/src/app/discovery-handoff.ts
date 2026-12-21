@@ -6,13 +6,13 @@ import type { Services } from './services';
 
 /**
  * The first discovery requests, started before the map bundle loads; the forecast session consumes them.
- * `latest` is the build of the model Auto showed at a restored view, fetched beside the catalog.
+ * `latest` is metadata for the restored view's model or a new camera's first candidates.
  */
 export interface DiscoveryHandoff {
   model: ModelId | 'auto';
   result: Promise<PinnedBuild | CatalogModelEntry[]>;
   run?: string;
-  latest?: { model: ModelId; result: Promise<PinnedBuild> };
+  latest?: Map<ModelId, Promise<PinnedBuild>>;
   /** Overlap the first Auto coverage probe with its frame descriptor. */
   prepare?: (build: PinnedBuild, frame: string, signal: AbortSignal) => Promise<void>;
   controller: AbortController;
@@ -26,14 +26,14 @@ export function startDiscovery(services: Services, model: ModelId | 'auto', auto
   const controller = new AbortController(), signal = controller.signal;
   const auto = model === AUTO_MODEL_ID;
   const result: Promise<PinnedBuild | CatalogModelEntry[]> = auto ? services.api.catalog({ signal }) : run ? services.api.run(model, run, { signal }) : services.api.latest(model, { signal });
-  const latest = auto && autoHint ? { model: autoHint, result: services.api.latest(autoHint, { signal }) } : undefined;
+  const latest = auto && autoHint ? services.api.latest(autoHint, { signal }) : undefined;
   // Unconsumed handoffs are aborted; the rejection must not surface as unhandled.
-  result.catch(() => undefined); latest?.result.catch(() => undefined);
+  result.catch(() => undefined); latest?.catch(() => undefined);
   if (!auto && !constrainedNetwork()) void (result as Promise<PinnedBuild>).then(build => {
     const frame = committedFrame(build, time, Date.now()).id;
     if (frame) return prefetchWindFrame(services.mapSource, build, frame, signal);
   }, () => undefined);
-  const handoff: DiscoveryHandoff = { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
+  const handoff: DiscoveryHandoff = { model, result, ...(!auto && run ? { run } : {}), ...(latest && autoHint ? { latest: new Map([[autoHint, latest]]) } : {}), controller };
   if (auto && !constrainedNetwork()) handoff.prepare = (build, frame, probe) => prefetchWindFrame(services.mapSource, build, frame, probe);
   return handoff;
 }
