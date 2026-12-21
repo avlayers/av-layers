@@ -1,5 +1,5 @@
 import { zstdCompressSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalGridJson,
   CELL_BYTES,
@@ -207,6 +207,55 @@ function seedSyntheticLiveModelBuild(
 }
 
 describe('end-to-end runArchiveCycle orchestrator', () => {
+  it('keeps missing regional grids in the live backlog until committed, even across a deferred retry', async () => {
+    const live = createMemoryArchiveStore(), archive = createMemoryArchiveStore();
+    const model = 'wrf-va-1km', buildId = '20261214T120000Z-11111111-1111-4111-8111-111111111111';
+    seedSyntheticLiveModelBuild(live, model, buildId, '2026-12-14T12:00:00.000Z', '2026-12-15T12:00:00.000Z',
+      { lon0: -79, lat0: 39.2, dx: 0.4, dy: -0.4 });
+    const options = { environment: 'production', models: [model], liveStore: live, archiveStore: archive,
+      includeLaunches: false, now: () => Date.parse('2026-12-15T09:00:00Z') } as const;
+    const failed = await runArchiveCycle({ ...options, archiveStore: { ...archive, async put(key, ...args) {
+      if (key.startsWith('grids/')) throw new Error('grid write interrupted');
+      return archive.put(key, ...args);
+    } } });
+    expect(failed.failures).toEqual([expect.stringContaining('grid write interrupted')]);
+    expect(failed.pointsExtracted).toHaveLength(1);
+    const deferred = await runArchiveCycle({ ...options, maxDurationMs: 0 });
+    expect(deferred.deferredBuilds).toBe(1);
+    for (const summary of [failed, deferred]) {
+      expect(summary.models[model]).toMatchObject({ archivedBuilds: 0, recoverableBuilds: 1, expiringSoonBuilds: 1 });
+      expect(summary).toMatchObject({ recoverableBuilds: 1, expiringSoonBuilds: 1 });
+    }
+    const disabled = await runArchiveCycle({ ...options, archiveRegionalGrids: false });
+    expect(disabled.models[model]?.archivedBuilds).toBe(1);
+    live.raw.delete(`catalog/${model}/latest.json`);
+    const rolledOff = await runArchiveCycle({ ...options, maxDurationMs: 0 });
+    expect(rolledOff.models[model]).toMatchObject({ archivedBuilds: 0, recoverableBuilds: 1, expiringSoonBuilds: 0 });
+    const unavailable = async () => { throw new Error('metadata unavailable'); };
+    const blockedGrids = { ...archive, head: (key: string) => key.startsWith('grids/') ? unavailable() : archive.head(key) };
+    for (const cycle of [
+      { archiveStore: blockedGrids },
+      { maxDurationMs: 0, archiveStore: blockedGrids },
+      { maxDurationMs: 0, liveStore: { ...live, head: unavailable } }
+    ]) {
+      const uncertain = await runArchiveCycle({ ...options, ...cycle });
+      expect(uncertain.models[model]).toMatchObject({ archivedBuilds: 0, recoverableBuilds: 1 });
+      expect(uncertain.failures).toContainEqual(expect.stringContaining('metadata unavailable'));
+    }
+    const recovered = await runArchiveCycle(options);
+    expect(recovered.gridsArchived).toEqual([{ model, buildId }]);
+    expect(recovered.pointsExtracted).toHaveLength(0);
+    const complete = await runArchiveCycle({ ...options, maxDurationMs: 0 });
+    for (const summary of [recovered, complete]) {
+      expect(summary.models[model]).toMatchObject({ archivedBuilds: 1, recoverableBuilds: 0, expiringSoonBuilds: 0 });
+      expect(summary).toMatchObject({ recoverableBuilds: 0, expiringSoonBuilds: 0 });
+    }
+    const head = vi.spyOn(archive, 'head');
+    const historic = await runArchiveCycle({ ...options, now: () => Date.parse('2026-12-30T00:00:00Z') });
+    expect(historic.models[model]?.archivedBuilds).toBe(1);
+    expect(head.mock.calls.some(([key]) => key.startsWith('grids/'))).toBe(false);
+  });
+
   it('drains ledgers, persists self-describing roster, archives regional WRF grids, extracts points by urgency, and compacts UTC days', async () => {
     const live = createMemoryArchiveStore();
     const archive = createMemoryArchiveStore();
