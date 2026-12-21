@@ -127,6 +127,10 @@ async function resolvePointHorizonBuild(
   return bestLate?.s ?? fallback?.s ?? null;
 }
 
+function hasMapFrame(build: PinnedBuild | null, frameId: string | null) {
+  return !!build && !!frameId && renderedFrames(build.manifest).some(frame => frame.id === frameId);
+}
+
 /** Both surfaces can return data at the other's mask edge. */
 function outsideDomain(series: PointSeries) {
   return series.frames.length > 0 && series.frames.every(frame => {
@@ -315,7 +319,7 @@ export function LaunchPage({
   const prepareBuild = (candidate: ForecastBuildCandidate, signal: AbortSignal): Promise<'ok' | 'outside' | { readonly error: string | null }> => {
     const pt = live.current.point, buildId = candidate.build.manifest.buildId;
     if (!pt || !candidate.frameId) return Promise.resolve({ error: null });
-    const horizon = renderedFrames(candidate.build.manifest).some(f => f.id === candidate.frameId) ? 'day' : 'forecast';
+    const horizon = hasMapFrame(candidate.build, candidate.frameId) ? 'day' : 'forecast';
     const ctrl = new PointSeriesController(api);
     ctrl.open(candidate.build, pt);
     return new Promise(resolve => {
@@ -851,7 +855,7 @@ export function LaunchPage({
 
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
-  const mapHref = mapUrlForLaunch(site, pageUrlOptions);
+  const mapBlock = expired ? unavailable : requestedTime && !hasMapFrame(build, frameId) ? 'Map unavailable' : null;
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
     if (copyBlock) return;
@@ -957,11 +961,10 @@ export function LaunchPage({
             />
             <a
               class="launch-btn launch-map-btn"
-              href={expired ? undefined : mapHref}
-              aria-disabled={expired ? 'true' : undefined}
-              tabIndex={expired ? -1 : undefined}
-              title={expired ? unavailable : 'Open on map'}
-              onClick={expired ? event => event.preventDefault() : undefined}
+              href={mapBlock ? undefined : mapUrlForLaunch(site, pageUrlOptions)}
+              aria-disabled={mapBlock ? 'true' : undefined}
+              tabIndex={mapBlock ? -1 : undefined}
+              title={mapBlock ?? 'Open on map'}
             >
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
