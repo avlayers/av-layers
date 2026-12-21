@@ -28,6 +28,9 @@
   }
   .airspace-strip { justify-content: space-between; text-align: center; overflow-wrap: anywhere; font-size: 0.8rem; border-top: 1px solid var(--av-border-subtle); }
   .airspace-strip button { width: var(--av-hit); height: var(--av-hit); font-size: 1.5rem; }
+  .as-picker { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--av-hit); }
+  .as-picker:focus-within { outline: 2px solid var(--av-focus); }
+  .as-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   @media (max-width: 760px) {
     .airspace-inspector {
       inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));

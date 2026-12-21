@@ -2,47 +2,47 @@
 export const TERMS = {
   tol: {
     label: 'TOL (Top of lift)',
-    plain: 'The highest altitude thermals are expected to carry you before the air stops rising.',
+    plain: 'Highest altitude reachable in thermals',
     group: 'Lift & sky'
   },
   'peak-net': {
     label: 'Peak net / Dry climb',
-    plain: 'Strongest expected climb rate in a thermal after subtracting a typical glider sink rate.',
+    plain: 'Strongest thermal climb after glider sink',
     group: 'Lift & sky'
   },
   'cloud-base': {
     label: 'Cloud base',
-    plain: 'Altitude where rising thermal air cools enough to form flat-bottomed cumulus clouds.',
+    plain: 'Height where rising air cools enough for cloud to form',
     group: 'Lift & sky'
   },
   sheared: {
     label: 'Sheared',
-    plain: 'Wind speed or direction changes sharply with height, breaking thermals up and making climbs bumpy.',
+    plain: 'Wind changes with height and breaks up thermals',
     group: 'Lift & sky'
   },
   windgram: {
     label: 'Windgram',
-    plain: 'Hour-by-hour chart of wind, thermals, and cloud layers stacked from ground to sky.',
+    plain: 'Hourly wind, lift and cloud by height',
     group: 'Charts, models & route'
   },
   sounding: {
     label: 'Sounding (Skew-T)',
-    plain: 'Vertical temperature and moisture profile showing how unstable the air is and where clouds form.',
+    plain: 'Temperature and moisture by height. Shows stability and cloud layers',
     group: 'Charts, models & route'
   },
   meteogram: {
     label: 'Meteogram',
-    plain: 'Time chart of surface wind, gusts, cloud cover, and rain across the forecast days.',
+    plain: 'Surface wind, gusts, cloud and rain by hour',
     group: 'Charts, models & route'
   },
   'model-ground': {
     label: 'Model ground',
-    plain: 'The weather model’s smoothed terrain height; real peaks and valleys can be higher or lower.',
+    plain: 'Smoothed terrain height used by the forecast',
     group: 'Charts, models & route'
   },
   'grid-edge': {
     label: 'Grid edge',
-    plain: 'Within 15 km of a regional model border, so nearby hazards outside it may be missed.',
+    plain: 'Within 15 km of the model edge. Hazards beyond it may be missed',
     group: 'Charts, models & route'
   }
 } as const;

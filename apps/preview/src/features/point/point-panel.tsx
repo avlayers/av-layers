@@ -26,6 +26,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <div class="point-head-drag" aria-hidden="true" onClick={commands.collapsePoint} />
       <button type="button" id="point-card-back" class="point-card-back point-close"
         aria-label="Back to point card" title="Back to point card" onClick={commands.collapsePoint}>
         <Glyph id="back" width={14} height={14} />
@@ -47,7 +48,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
           approx={modelGround(point, true)}
           units={intent.units} reference={intent.reference} select={commands.selectReference} />
       </div>}
-      <details id="point-settings" class="point-settings pop point-info-tip">
+      <details id="point-settings" class="point-settings pop">
         <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
           <span class="point-info-coords">{point.location}</span>
           {modelRun ? <span class="point-info-model">{modelRun}</span> : null}

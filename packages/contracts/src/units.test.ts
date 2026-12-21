@@ -1,8 +1,15 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import {
-  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
+
+it('distinguishes dry from a trace smaller than the displayed unit', () => {
+  expect([0, 0.04, 0.1].map(mm => formatPrecipitation(mm, 'metric'))).toEqual(['0.0', '<0.1', '0.1']);
+  expect([0, 0.125, 0.13].map(mm => formatPrecipitation(mm, 'imperial'))).toEqual(['0.00', '<0.01', '0.01']);
+  expect(formatPrecipitation(0.04, 'metric-fpm')).toBe('<0.1');
+  expect(formatPrecipitation(0.04, 'imperial-mps')).toBe('<0.01');
+});
 
 it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {
   expect([-210, -40, 0, 40, 140, 300].map(m => shownClearanceM(m, 'metric'))).toEqual([-250, -50, 0, 0, 100, 300]);

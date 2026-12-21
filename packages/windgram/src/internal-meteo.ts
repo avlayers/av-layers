@@ -22,6 +22,8 @@ export interface HourSampling {
 
 export interface PublishedForecastHour {
   readonly validAt: string;
+  /** Scheduled placeholder retaining its position until a point frame arrives. */
+  readonly unsampled?: boolean;
   readonly modelTerrainM: number | null;
   readonly fineTerrainM?: number | null;
   /** Model surface pressure, hPa. */

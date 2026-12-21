@@ -23,6 +23,14 @@ const METRES_PER_MILE = 1609.344;
 export const KPH_PER_MPS = 3.6;
 export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
+export const MM_PER_INCH = 25.4;
+
+/** A precipitation amount or rate, without units. Keep a positive trace distinct from zero. */
+export function formatPrecipitation(mm: number, system: UnitSystem): string {
+  const imperial = baseUnits(system) === 'imperial';
+  const text = imperial ? (mm / MM_PER_INCH).toFixed(2) : mm.toFixed(1);
+  return mm > 0 && Number(text) === 0 ? imperial ? '<0.01' : '<0.1' : text;
+}
 
 /**
  * A ground clearance as shown, in metres: rounded down to 50 m or 100 ft, so the figure never overstates the room.

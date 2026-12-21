@@ -145,6 +145,7 @@ function chartHour(
 
   return {
     validAt,
+    ...(!frame && { unsampled: true }),
     modelTerrainM,
     fineTerrainM,
     surfacePressureHpa: profile?.surfacePressureHpa ?? null,

@@ -17,6 +17,7 @@ import { zoneClock } from './overlay-status';
 import { layersOf } from '../features/sites/site-hazards';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
+import { easePointIntoClearView } from '../features/point/point-camera';
 import { lonNear } from '../features/map/mercator';
 import { moveToSpot, spotCameraTarget } from '../features/map/spot-camera';
 import { online } from '../platform/network';
@@ -225,6 +226,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       writer.notices({ hint: text, hintTone: tone });
       if (hintTimer !== null) clearTimeout(hintTimer);
       hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '', hintTone: 'info' }); }, 3000);
+    },
+    revealPoint() {
+      const at = ctx.store.view.point.value.at;
+      if (at && live.map) easePointIntoClearView(live.map, document, at, true);
     },
     copyPointCoords() {
       const at = live.point?.feature.current?.point;

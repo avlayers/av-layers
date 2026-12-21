@@ -11,6 +11,7 @@ const COMPACT_VIEWPORTS = [
 const LARGE_TEXT_VIEWPORTS = [
   { width: 360, height: 512 },
   { width: 317, height: 508 },
+  { width: 310, height: 500 },
   { width: 206, height: 330 }
 ] as const;
 const TOP_CONTROLS = ['#route-button', '.model-selected', '#site-search-open', '.locate', '#settings-open'] as const;
@@ -263,6 +264,20 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
 
+    if (viewport.width === 320) {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page.locator('.point-more summary').tap();
+      const menu = page.locator('.point-more-body');
+      await menu.waitFor({ state: 'visible', timeout: timeoutMs });
+      for (const size of [{ width: 568, height: 320 }, viewport]) {
+        await page.setViewportSize(size);
+        await settleFrames(page);
+        const bounds = await menu.evaluate(el => el.getBoundingClientRect().toJSON() as ViewportRect);
+        assertRectWithinViewport(bounds, { innerWidth: size.width, innerHeight: size.height }, 'More after rotation');
+      }
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden', timeout: timeoutMs });
+    }
     const grip = page.locator('.sh-place > .sh-grip');
     await grip.tap();
     const info = page.locator('#point-info-trigger');
@@ -405,6 +420,18 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
     await page.waitForTimeout(500);
     const place = await coveredTopControls(page, viewport.width < 300 ? TOP_CONTROLS.slice(0, 2) : TOP_CONTROLS);
     assert(place.length === 0, `${tag} place open: ${place.join(', ')}`);
+    if (viewport.width >= 300) {
+      // Reserve the space a real warning button occupies even on a quiet fixture hour.
+      await page.locator('.point-verdict').evaluate(el => { el.style.minHeight = '44px'; });
+      await settleFrames(page);
+      const covered = await coveredTopControls(page, TOP_CONTROLS);
+      assert(!covered.length, `${tag} with a warning: ${covered.join(', ')}`);
+      const wind = await page.locator('.sh-wind-switch').evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      assert(wind, `${tag} wind switch covered`);
+    }
     if (viewport.width < 300) for (const height of [280, 320]) {
       await page.setViewportSize({ width: 180, height });
       await settleFrames(page);
@@ -427,7 +454,7 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
 }
 
 /**
- * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and short and large-text ones (360x512, 317x508 and 206x330) reusing the caller's
+ * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and short and large-text ones (360x512, 317x508, 310x500 and 206x330) reusing the caller's
  * browser and local fixture server.
  */
 export async function runCompactViewportSmoke(

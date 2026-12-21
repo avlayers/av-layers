@@ -18,8 +18,8 @@ export function loadGlossary(): Promise<GlossaryMod> {
     .catch(err => { loading = null; throw err; });
 }
 
-/** Positions `.term-tip-body` relative to its containing block (handles `transform`/`backdrop-filter` ancestors) and flips above when near the bottom edge. */
-function positionTip(trigger: Element | null, body: Element | null): void {
+/** Positions a popover relative to its containing block (handles `transform`/`backdrop-filter` ancestors) and flips above when near the bottom edge. */
+export function positionTip(trigger: Element | null, body: Element | null): void {
   if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) return;
   body.style.setProperty('--tip-x', '0px');
   body.style.setProperty('--tip-y', '0px');

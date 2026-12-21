@@ -61,7 +61,6 @@
   }
 
   .launch-sticky-name,
-  .launch-card-name,
   .launch-card-loc {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -180,7 +179,7 @@
     background: transparent;
     color: var(--av-text);
     font: inherit;
-    font-size: 0.88rem;
+    font-size: 1rem;
     outline: none;
   }
 
@@ -219,35 +218,6 @@
 
   .launches-hero > .launches-group,
   .launches-region-bar { margin-top: 12px; }
-
-  .launches-region-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .launches-region-pill {
-    min-width: var(--av-hit);
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 4px 10px;
-    border: 1px solid var(--av-border);
-    border-radius: var(--av-radius-pill);
-    background: var(--av-surface-subtle);
-    color: var(--av-text);
-    font: inherit;
-    font-size: 0.75rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .launches-region-count {
-    font-size: 0.69rem;
-    opacity: 0.75;
-    font-variant-numeric: tabular-nums;
-  }
 
   .launches-group {
     display: flex;
@@ -316,6 +286,7 @@
   }
 
   .launch-card-name {
+    overflow-wrap: anywhere;
     font-size: 0.88rem;
     font-weight: 600;
   }
@@ -443,7 +414,6 @@
     padding: 5px 9px;
   }
 
-  .launches-region-pill:hover,
   .launch-icon-btn:hover,
   .launch-chip:hover,
   .launch-day-btn:hover,
@@ -453,7 +423,6 @@
     background: var(--av-surface-hover);
   }
 
-  .launches-region-pill[aria-pressed="true"],
   .launch-map-btn,
   .launch-seg-btn[aria-pressed="true"],
   .launch-day-btn[aria-pressed="true"] {
@@ -672,6 +641,8 @@
     justify-content: center;
   }
 
+  .launch-forecast .point-cue { inset-inline: 0; }
+
   .launch-time-dock .point-cue {
     bottom: 100%;
     top: auto;
@@ -745,7 +716,7 @@
     z-index: 1;
   }
 
-  .launch-kpi:not(:only-child):has(.launch-kpi-val :is(button, summary)) .launch-kpi-label .term-tip-trigger::before {
+  .launch-kpi:not(:only-child):has(.ceiling-button, .ceiling-terrain) .launch-kpi-label .term-tip-trigger::before {
     bottom: -1px;
   }
 
@@ -773,6 +744,7 @@
 
   .launch-dock-now {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     flex: none;
@@ -806,6 +778,8 @@
     font-size: 0.75rem;
     white-space: nowrap;
   }
+
+  .launch-day-date { display: inline-flex; justify-content: center; align-items: center; gap: 5px; }
 
   .launch-day-dot {
     width: 8px;
@@ -1037,11 +1011,6 @@
       padding: 8px 10px 10px;
     }
 
-    .launch-dock-top {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
     .launch-lower-grid {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -1061,13 +1030,17 @@
     .launch-kpi-grid .ceiling-levels { right: 0; margin-inline: auto; }
   }
 
-  @media (max-height: 560px) and (orientation: landscape) {
-    .launch-page .ceiling-levels :is(th, td) { padding-block: 1px; }
+  @media (max-width: 520px) {
+    .launch-dock-top { flex-direction: column; align-items: stretch; }
+  }
+
+  @media (max-width: 400px) {
+    .launch-time-dock { padding: 5px 8px; margin-bottom: 4px; gap: 2px; }
+    .launch-dock-top { gap: 2px; }
   }
 
   @media (max-width: 520px) {
-    .launch-sticky-sep,
-    .launch-sticky-name {
+    .launch-sticky-sep {
       display: none;
     }
   }

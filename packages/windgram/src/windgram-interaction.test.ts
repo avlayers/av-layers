@@ -14,6 +14,21 @@ import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 
 
 describe('Windgram interaction', () => {
+  it('leaves modified arrows to the browser', () => {
+    const fix = fixture([14, 16, 18]), view = dayView(fix.forecast(merged(fix)));
+    const { host } = svgHost(view), onSelectHour = vi.fn();
+    const chart = mountWindgram(host, { view, idPrefix: 'arrows', selectedValidAt: view.hours[1]!.validAt, onSelectHour });
+    for (const mod of ['altKey', 'ctrlKey', 'metaKey']) {
+      const event = new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true, [mod]: true });
+      host.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onSelectHour).not.toHaveBeenCalled();
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(onSelectHour).toHaveBeenCalledWith(view.hours[0]!.validAt);
+    chart.dispose();
+  });
+
   it('activates a day once by click alone, pointer or keyboard until disposed', () => {
     const fix = fixture([14, 16, 38, 40, 62, 64]);
     const site = fix.forecast(merged(fix));

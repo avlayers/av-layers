@@ -171,6 +171,28 @@ describe('wave transect physics helpers', () => {
 });
 
 describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
+  it('waits for connectivity before reading Wave and keeps a completed section offline', async () => {
+    const read = vi.spyOn(transects, 'fetchTransect').mockResolvedValue(waveTransectFixture(true));
+    const { host, draw } = mountWaveStrip();
+    try {
+      window.dispatchEvent(new Event('offline'));
+      draw('half');
+      expect(host.querySelector('.wave-empty')?.textContent).toBe('Offline');
+      expect(read).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+      window.dispatchEvent(new Event('offline'));
+      draw('half');
+      expect(host.querySelector('svg.wave-svg')).not.toBeNull();
+      draw('half', 'h002');
+      expect(host.querySelector('.wave-empty')?.textContent).toBe('Offline');
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      window.dispatchEvent(new Event('online'));
+      read.mockRestore();
+    }
+  });
+
   it('renders diverging w, 2 K isentropes, cloud decks, and hatched rotor only when waveCapable', async () => {
     const host = mount();
     const wavePayload = waveTransectFixture(true);

@@ -27,6 +27,7 @@
     display: grid; place-items: center; padding: 0; border: 0; color: var(--av-text); cursor: pointer;
   }
   .rail-button, .map-zoom {
+    position: relative;
     border-radius: 14px;
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
   }
@@ -49,12 +50,9 @@
   .right-rail:has([open], .site-search-panel) { z-index: var(--av-z-open); }
 
   /* Desktop-only +/− map zoom control; touch devices pinch. */
-  .map-zoom { display: flex; flex-direction: column; }
+  .map-zoom { display: grid; overflow: hidden; }
   .map-zoom-btn { height: 32px; background: none; }
-  .map-zoom-btn:first-child { border-radius: 14px 14px 0 0; border-bottom: 1px solid var(--av-border-subtle); }
-  .map-zoom-btn:last-child { border-radius: 0 0 14px 14px; }
-  .map-zoom-btn:first-child::before { bottom: 0; }
-  .map-zoom-btn:last-child::before { top: 0; }
+  .map-zoom-btn + .map-zoom-btn { border-top: 1px solid var(--av-border-subtle); }
   @media (max-width: 760px), (hover: none) and (pointer: coarse) { .map-zoom { display: none; } }
 
   /* Help at the foot of the column. Touch-only screens have no keys. */

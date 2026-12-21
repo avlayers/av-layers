@@ -230,6 +230,11 @@ async function flushEffects(turns = 4): Promise<void> {
   }
 }
 
+async function useAutoDiscovery() {
+  const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+  mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+}
+
 let win: Window;
 let host: HTMLDivElement;
 const clipboardWrite = vi.fn(async (_url: string) => {});
@@ -459,8 +464,7 @@ describe('LaunchPage build expiry', () => {
   const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
 
   it.each(['outside', 'fine', 'native', 'offline', 'catalog error', 'publication error', 'latest error'] as const)('distinguishes %s coverage during Auto discovery', async result => {
-    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
-    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    await useAutoDiscovery();
     const site = { name: 'Baimachang', lat: 25.9018, lon: 99.9092 };
     const build = fixtureBuild({ layers: ['usable-lift-agl', 'usable-lift-msl', 'star-rating'] });
     const validTime = build.manifest.frames[3]!.validTime;
@@ -509,8 +513,7 @@ describe('LaunchPage build expiry', () => {
   });
 
   it.each(['visibilitychange', 'pagehide'])('keeps discovery alive on %s during Auto', async event => {
-    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
-    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    await useAutoDiscovery();
     const pending = deferred<{ model: string; available: boolean }[]>();
     mocks.catalog.mockImplementationOnce(({ signal }) => {
       signal.addEventListener('abort', () => pending.reject(signal.reason));
@@ -731,8 +734,7 @@ describe('LaunchPage build expiry', () => {
       else expect(previous()).toBeUndefined();
       if (i === 4) {
         expect(host.querySelector('.launch-previous [aria-label="Lee"]')?.textContent).toBe('LEE');
-        expect(host.querySelector('.launch-previous [aria-label="Wind aloft"][data-hazard]')).not.toBeNull();
-        expect(host.querySelector('.launch-previous [aria-label="Incomplete checks"]')).not.toBeNull();
+        expect(host.querySelector('.launch-previous [data-hazard][aria-label="Wind aloft · Incomplete checks"] .point-incomplete')).not.toBeNull();
       }
       pick(next.manifest.frames[3]!.id);
       await flushEffects();
@@ -1468,7 +1470,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
         ariaLabel: 'Ground wind unavailable',
         starsText: '3½★',
         verdictHazard: false,
-        verdictLabel: null
+        verdictLabel: 'Incomplete checks'
       }
     },
     {
@@ -1539,7 +1541,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       const hours = frames.map((frame, i) => {
         const hour = starHour(i === 1 ? 1 : 'hazard', 'wind-aloft', 0, {
           'usable-lift-msl': 1342, 'usable-lift-agl': 842, 'surface-lcl-msl': 949, 'thermal-velocity': 2,
-          'wind-10m-u': 0, 'wind-10m-v': -3, 'wind-gust-10m': 6
+          'wind-10m-u': 0, 'wind-10m-v': -3, 'wind-gust-10m': 6, 'storm-level': 0, 'cape-jkg': 0, 'precip-rate': 0
         });
         if (i === 0) hour.layers['thermal-velocity']!.support = SUPPORT_CUMULUS;
         return { ...hour, ...frame, profile: { status: 'valid', modelTerrainM: 500, surfacePressureHpa: 950, levels: [
@@ -1678,7 +1680,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expectRun(icon, null);
     expectWind(host, icon);
     const recovered = readSurface(host);
-    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
+    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: 'Incomplete checks' });
     expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
     expectWind(cardHost, icon);
     expect(readSurface(cardHost)).toEqual(recovered);
@@ -1883,7 +1885,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
       { model: 'icon-eu', available: true },
       { model: 'gfs', available: true }
     ]);
-    mocks.resolveAutoBuild.mockResolvedValue(null);
+    await useAutoDiscovery();
     mocks.latest.mockImplementation((model: ModelId) => {
       if (model === 'icon-eu') return Promise.resolve(iconEuBuild);
       if (model === 'gfs') return Promise.resolve(gfsBuild);
@@ -1923,7 +1925,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
       { model: 'icon-eu', available: true },
       { model: 'gfs', available: true }
     ]);
-    mocks.resolveAutoBuild.mockResolvedValue(null);
+    await useAutoDiscovery();
     mocks.latest.mockImplementation((model: ModelId) => (
       model === 'icon-eu' ? Promise.resolve(iconEuBuild) : Promise.resolve(gfsBuild)
     ));
@@ -2087,7 +2089,12 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
     openHorizon(makeRoute({ run: 'old', validTime: instant(120) }));
     await flushEffects(7);
-    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
+    const fallback = host.querySelector('.launch-meta .launch-fallback')!;
+    expect(fallback.textContent).toBe('Linked run expired');
+    expect(fallback.hasAttribute('title')).toBe(false);
+    host.querySelector<HTMLButtonElement>('.launch-fallback button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-fallback')).toBeNull();
     expect(offered().textContent).toContain('-48 h');
     expect(unavailableMap()).not.toBeNull();
     expect(link('.launch-nearby-chip').searchParams.has('run')).toBe(false);
@@ -2385,6 +2392,34 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     expect(opts?.onFrame).toBeTypeOf('function');
     return opts!.onFrame;
   }
+
+  it.each(['denied', 'missing'])('offers the selected link and restores focus when clipboard access is %s', async reason => {
+    const build = makeBuild(), validTime = build.manifest.frames[1]!.validTime;
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime }) });
+    await flushEffects(6);
+    if (reason === 'missing') Object.defineProperty(win.navigator, 'clipboard', { value: undefined, configurable: true });
+    else clipboardWrite.mockRejectedValueOnce(new Error('Denied'));
+    copyButton().click();
+    await flushMicrotasks();
+    const input = host.querySelector<HTMLInputElement>('.launch-copy input')!;
+    expect(host.querySelector('.launch-copy')?.textContent).toContain("Couldn't copy");
+    expect(new URL(input.value).searchParams.get('t')).toBe(validTime);
+    expect(document.activeElement).toBe(input);
+    copyButton().focus();
+    copyButton().click();
+    await flushMicrotasks();
+    if (reason === 'denied') {
+      expect(host.querySelector('[aria-label="Link copied"]')).toBeTruthy();
+      expect(host.querySelector('.launch-copy')).toBeNull();
+      return;
+    }
+    expect(document.activeElement).toBe(input);
+    host.querySelector<HTMLButtonElement>('.launch-copy button')!.click();
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(copyButton());
+    expect(host.querySelector('.launch-copy')).toBeNull();
+  });
 
   it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
     const build = makeBuild();

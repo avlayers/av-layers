@@ -1,5 +1,6 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
+import { baseUnits, formatPrecipitation } from '@av/contracts/units';
 import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
@@ -191,9 +192,12 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           <div class="mini-scale-label"><TermTip term="precip-window">{precip.label}</TermTip></div>
           <div class="mini-scale-row">
             {rainStops.map(stop => {
-              const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
-                ? `8+ mm/h (${Math.round(8 * precip.windowH)}+ mm / ${Math.round(precip.windowH)}h)`
-                : stop.label;
+              let label = stop.label;
+              if (label === '8+ mm/h') {
+                const amount = (mm: number) => baseUnits(props.units) === 'imperial' ? `${formatPrecipitation(mm, props.units)}+ in` : `${mm}+ mm`;
+                label = `${amount(8)}/h`;
+                if (precip.windowH != null && precip.windowH > 1) label += ` (${amount(8 * precip.windowH)} / ${precip.windowH}h)`;
+              }
               return (
                 <span key={stop.label} class="mini-chip">
                   <i style={{ '--swatch-bg': stop.color }} />

@@ -1,5 +1,5 @@
 import { checkedHour, formatAltitude, hasNativeProfiles, pointCardValues, shortTimeZoneNameAt, type PinnedBuild, type UnitSystem } from '@av/client';
-import { baseUnits, compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, windSpeedUnitLabel } from '@av/contracts/units';
 import { Glyph } from '../../ui/glyphs';
 import { modelRunLabel } from '../controls/topbar-model';
 import { googleMapsLink } from '../point/elsewhere';
@@ -75,7 +75,7 @@ function Weather({ api, build, id, point, units }: Pick<DriverProps, 'api' | 'po
   const wind = windMps === null ? '—' : displayedWindSpeed(windMps, units);
   const gust = gustMps === null ? '—' : displayedGustSpeed(gustMps, units);
   const mm = frame.layers['precip-rate']?.status === 'valid' ? frame.layers['precip-rate'].value : null;
-  const rain = mm === null ? '—' : baseUnits(units) === 'imperial' ? `${(mm / 25.4).toFixed(2)} in/h` : `${mm.toFixed(1)} mm/h`;
+  const rain = mm === null ? '—' : `${formatPrecipitation(mm, units)} ${baseUnits(units) === 'imperial' ? 'in' : 'mm'}/h`;
   const support = precipWindowH == null ? '' : precipWindowH ? `${precipWindowH}h mean` : 'instant';
   const checked = stars && checkedHour(stars);
   return (

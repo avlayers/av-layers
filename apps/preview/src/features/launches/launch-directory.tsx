@@ -6,11 +6,17 @@ import { Glyph } from '../../ui/glyphs';
 import { modelDisplayName } from '../navigation/query-model';
 import { spotKey, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
-import { directorySites, prepareSearch } from '../sites/site-search';
+import { directorySites, fold, prepareSearch } from '../sites/site-search';
 import { catalogSlugIndex, formatSpotSlug, type SiteSlugIndex } from '../sites/site-slug';
 import { DisplaySettingsPopover } from './display-settings';
 import { appendLaunchParams } from './launch-link';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
+
+export interface DirectoryReturn {
+  readonly query: string;
+  readonly privateName: string;
+  readonly selection?: { scope: string; limit: number; row: string; scroll: number };
+}
 
 interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
@@ -23,10 +29,14 @@ interface LaunchDirectoryProps {
   readonly onThemeChange: (theme: MapTheme) => void;
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
   readonly onUnitsChange: (units: UnitSystem) => void;
-  readonly onNavigate: (url: string) => void;
+  readonly resume?: DirectoryReturn | null;
+  readonly onFilter?: (query: string, privateName: string, scope: string) => void;
+  readonly onNavigate: (url: string, origin: DirectoryReturn) => void;
 }
 
 const PAGE_SIZE = 60, SEARCH_PAGE_SIZE = 24;
+// A pin may be named with symbols alone.
+const savedKey = (text: string) => fold(text) || text.trim();
 
 const REGION_NAMES = (() => {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
@@ -54,9 +64,12 @@ export function LaunchDirectory({
   onThemeChange,
   onWgThemeChange,
   onUnitsChange,
+  resume,
+  onFilter,
   onNavigate
 }: LaunchDirectoryProps) {
-  const { country: initialCountry, region: initialRegion, query: initialQuery } = route;
+  const { country: initialCountry, region: initialRegion } = route;
+  const initialQuery = resume?.query ?? route.query;
   const [loaded, setLoaded] = useState(catalog.worldLoaded);
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -91,12 +104,12 @@ export function LaunchDirectory({
     return () => { active = false; };
   }, [catalog, loadAttempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setCountry(initialCountry ?? 'US');
     setSelectedRegion(initialRegion);
   }, [initialCountry, initialRegion]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setQuery(initialQuery);
   }, [initialQuery]);
 
@@ -114,7 +127,16 @@ export function LaunchDirectory({
   }, []);
 
   const linkOpts = { ...route, model: route.model ?? AUTO_MODEL_ID, theme, wgTheme };
-  const directoryUrl = launchDirectoryUrl({ ...linkOpts, country, region: selectedRegion, query });
+  const part = savedKey(query);
+  const savedMatches = useMemo(() => part ? savedPlaces.filter(place => savedKey(place.name).includes(part)) : savedPlaces, [part, savedPlaces]);
+  // Retain the whole private name after unstar. A typed prefix may also start a public search.
+  const previous = useRef(resume?.privateName ?? '');
+  const contains = (name: string) => part.includes(savedKey(name)) || query.includes(name);
+  const prior = previous.current;
+  const privateName = part && (savedMatches[0]?.name ?? savedPlaces.find(place => contains(place.name))?.name
+    ?? (prior && (savedKey(prior).includes(part) || contains(prior)) ? prior : ''));
+  useLayoutEffect(() => { previous.current = privateName; }, [privateName]);
+  const directoryUrl = launchDirectoryUrl({ ...linkOpts, country, region: selectedRegion, query: privateName ? '' : query });
   useEffect(() => {
     const timer = window.setTimeout(() => syncBrowserPath(directoryUrl), 250);
     return () => window.clearTimeout(timer);
@@ -165,14 +187,16 @@ export function LaunchDirectory({
     const trimmed = query.trim();
     if (!trimmed || !loaded) return null;
     const local: Site[] = [], worldwide: Site[] = [];
+    const saved = new Set(savedMatches.map(spotKey));
     for (const site of directorySites(allSites, allPlaces, trimmed, activeCountry, countryLabel)) {
+      if (saved.size && saved.has(spotKey(site))) continue;
       (site.country === activeCountry ? local : worldwide).push(site);
     }
     return [
       { region: countryLabel(activeCountry), sites: local },
       { region: worldwide[0]?.name === '' ? 'Coordinates' : 'Worldwide', sites: worldwide }
     ].filter(group => group.sites.length);
-  }, [activeCountry, allPlaces, allSites, loaded, query]);
+  }, [activeCountry, allPlaces, allSites, loaded, query, savedMatches]);
 
   const regionGroups = useMemo(() => {
     if (searchResults || !loaded) return [];
@@ -199,7 +223,9 @@ export function LaunchDirectory({
 
   const pageSize = query.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE;
   const pageScope = `${activeCountry}\0${selectedRegion ?? ''}\0${query.trim()}`;
-  const [pageState, setPageState] = useState({ scope: pageScope, limit: pageSize });
+  useLayoutEffect(() => { onFilter?.(query, privateName, pageScope); }, [onFilter, query, privateName, pageScope]);
+  const selection = resume?.selection?.scope === pageScope ? resume.selection : undefined;
+  const [pageState, setPageState] = useState({ scope: pageScope, limit: selection?.limit ?? pageSize });
   const visibleLimit = pageState.scope === pageScope ? pageState.limit : pageSize;
 
   useEffect(() => {
@@ -237,16 +263,27 @@ export function LaunchDirectory({
     }
   }, [pageScope, renderedCount]);
 
+  const origin = useRef(selection);
+  useLayoutEffect(() => {
+    if (!origin.current || (!loaded && !failed)) return;
+    const { row, scroll } = origin.current;
+    origin.current = undefined;
+    const link = mainRef.current?.querySelector<HTMLAnchorElement>(`[data-row="${row}"]`);
+    if (!link) return;
+    link.focus({ preventScroll: true });
+    window.scrollTo(0, scroll);
+  }, [failed, loaded]);
+
   const onShowMore = () => {
     pendingFocusRef.current = { scope: pageScope, index: renderedCount };
     setPageState({ scope: pageScope, limit: visibleLimit + pageSize });
   };
 
-  const openLaunch = (event: MouseEvent, url: string) => {
+  const openLaunch = (event: MouseEvent, url: string, row: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     syncBrowserPath(directoryUrl);
-    onNavigate(url);
+    onNavigate(url, { query, privateName, selection: { scope: pageScope, limit: visibleLimit, row, scroll: window.scrollY } });
   };
 
   const onCountryChange = (next: string) => {
@@ -260,7 +297,8 @@ export function LaunchDirectory({
   const stamp = (tz: string) => typeof validMs === 'number' && <time dateTime={route.validTime!}>
     {formatZoneTime(validMs, tz, 'local')} {shortTimeZoneNameAt(validMs, tz)}
   </time>;
-  const renderCard = (site: Site, showLocation: boolean) => {
+  const renderCard = (site: Site, showLocation: boolean, savedName?: string) => {
+    const row = (savedName ? 'saved-' : '') + spotKey(site);
     const slug = site.name ? slugIndex?.slugFor(site) ?? site : site;
     const href = launchPageUrl(slug, linkOpts);
     const mapHref = route.mapUnavailable ? undefined : mapUrlForLaunch(site, linkOpts);
@@ -271,9 +309,9 @@ export function LaunchDirectory({
     const local = route.validTime && zone(site);
     return (
       <article key={`${site.lat},${site.lon}`} class="launch-card">
-        <a class="launch-card-link" href={href} onClick={event => openLaunch(event, href)}>
+        <a class="launch-card-link" href={href} data-row={row} onClick={event => openLaunch(event, href, row)}>
           <span class="launch-card-top">
-            <span class="launch-card-name">{title}</span>
+            <span class="launch-card-name">{savedName && savedName !== title ? `${savedName} · ${title}` : title}</span>
             {isSaved ? <Glyph id="star" width={12} height={12} class="launch-card-star" /> : null}
           </span>
           {local && local !== primaryZone && <span class="launch-card-meta">{stamp(local)}</span>}
@@ -382,44 +420,29 @@ export function LaunchDirectory({
             ) : null}
           </div>
 
-          {savedPlaces.length > 0 && !searchResults ? (
+          {savedMatches.length > 0 ? (
             <section class="launches-group" aria-label="Saved places">
               <h2 class="launches-group-title">
                 <span>{sessionOnly ? UNSAVED_PLACES : 'Saved'}</span>
-                <span class="launches-count">{savedPlaces.length}</span>
+                <span class="launches-count">{savedMatches.length}</span>
               </h2>
               <div class="launches-grid">
-                {savedPlaces.map(place => {
+                {savedMatches.map(place => {
                   const enriched = loaded ? catalog.at(place) : null;
-                  return renderCard(enriched ?? place, true);
+                  return renderCard(enriched ?? place, true, place.name);
                 })}
               </div>
             </section>
           ) : null}
 
           {!searchResults && regionGroups.length > 1 ? (
-            <div class="launches-region-bar" role="group" aria-label="Filter by region">
-              <button
-                type="button"
-                class="launches-region-pill"
-                aria-pressed={selectedRegion === null ? 'true' : 'false'}
-                onClick={() => setSelectedRegion(null)}
-              >
-                <span>All</span>
-              </button>
-              {regionGroups.map(group => (
-                <button
-                  key={group.region}
-                  type="button"
-                  class="launches-region-pill"
-                  aria-pressed={selectedRegion === group.region ? 'true' : 'false'}
-                  onClick={() => setSelectedRegion(prev => (prev === group.region ? null : group.region))}
-                >
-                  <span>{group.region}</span>
-                  <span class="launches-region-count">{group.sites.length}</span>
-                </button>
+            <select class="launches-select launches-region-bar" aria-label="Region" value={selectedRegion ?? ''}
+              onChange={event => setSelectedRegion(event.currentTarget.value || null)}>
+              <option value="">All regions</option>
+              {regionGroups.map(({ region, sites }) => (
+                <option key={region} value={region}>{`${region} (${sites.length})`}</option>
               ))}
-            </div>
+            </select>
           ) : null}
         </section>
 
@@ -430,7 +453,7 @@ export function LaunchDirectory({
           </div>
         ) : !loaded ? (
           <p class="launches-status" role="status">Loading launches…</p>
-        ) : searchResults && !searchResults.length ? (
+        ) : searchResults && !searchResults.length && !savedMatches.length ? (
           <p class="launches-status">No matching launches</p>
         ) : (
           <>

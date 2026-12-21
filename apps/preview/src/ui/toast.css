@@ -12,7 +12,7 @@
   .toast[data-tone="error"] { --tone: var(--av-error); box-shadow: inset 3px 0 0 var(--av-error), var(--av-shadow-popover); }
   .toast-glyph { color: var(--tone); }
   .toast[data-tone="busy"] > .toast-glyph { animation: toast-spin 0.9s linear infinite; }
-  .toast button, .toast a { margin-left: 6px; padding: 3px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent-inverse); color: var(--av-surface-inverse); font: inherit; font-weight: var(--av-weight-strong); cursor: pointer; text-decoration: none; display: inline-block; }
+  .toast button, .toast a, .site-search-retry { margin-left: 6px; padding: 3px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent-inverse); color: var(--av-surface-inverse); font: inherit; font-weight: var(--av-weight-strong); cursor: pointer; text-decoration: none; display: inline-block; }
   @keyframes toast-in { from { opacity: 0; transform: translateY(-4px); } }
   @keyframes toast-spin { to { transform: rotate(360deg); } }
 }

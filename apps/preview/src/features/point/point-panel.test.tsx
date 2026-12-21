@@ -45,6 +45,8 @@ describe('PointPanel', () => {
       expect(backBtn?.getAttribute('aria-label')).toBe('Back to point card');
       backBtn?.click();
       expect(collapsePoint).toHaveBeenCalledOnce();
+      host.querySelector<HTMLElement>('.point-head-drag')!.click();
+      expect(collapsePoint).toHaveBeenCalledTimes(2);
       expect(closePoint).not.toHaveBeenCalled();
 
       host.querySelector<HTMLButtonElement>('#point-card-close')?.click();
