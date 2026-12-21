@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { effect } from '@preact/signals';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
@@ -274,7 +274,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
     return () => { stop(); clearTimeout(timer); };
   }, [store, load]);
   const waiting = wanted && !sheets;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!waiting) return;
     let live = true;
     void load().catch(() => { if (live) onFail(); });

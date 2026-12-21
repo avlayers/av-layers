@@ -98,7 +98,7 @@ it('reports each failed tap and waits for all failed stylesheets on retry', asyn
   }
 });
 
-it('says nothing about a load that fails after its sheet was closed', async () => {
+it.each([0, 100])('ignores load failure %i ms after closing Help', async delay => {
   vi.useFakeTimers();
   try {
     const gate = deferred<never>();
@@ -109,7 +109,7 @@ it('says nothing about a load that fails after its sheet was closed', async () =
     expect(load).toHaveBeenCalledOnce();
     expect(button('help-open').getAttribute('aria-busy')).toBe('true');
     button('help-open').click();
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(delay);
     expect(button('help-open').hasAttribute('aria-busy')).toBe(false);
     gate.reject(new Error('offline'));
     await vi.advanceTimersByTimeAsync(100);
