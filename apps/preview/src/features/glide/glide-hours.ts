@@ -11,7 +11,7 @@ import { arrivalColour, formatClearance } from './glide-scale';
 import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
-import { hazardItems, hourMarks } from '../point/hazard-items';
+import { hourMarks } from '../point/hazard-items';
 
 type Priority = 'foreground' | 'background';
 
@@ -51,9 +51,7 @@ export interface HourJudgement { mark: 'hazard' | 'storm' | 'unchecked' | null; 
 
 export function judgeHours(series: PointSeries, build: PinnedBuild) {
   return new Map(series.frames.map(frame => {
-    const assessed = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(assessed);
-    const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
-    const item = warning ? hazardItems(assessed)[0] : storm ? hazardItems(assessed).find(item => item.glyph === 'storm') ?? { glyph: 'storm' as const, word: 'Storm risk' } : undefined;
+    const { mark, item } = hourMarks(assessHour(frame, build));
     return [frame.id, { mark, ...item } satisfies HourJudgement];
   }));
 }

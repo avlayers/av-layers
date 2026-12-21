@@ -1,5 +1,5 @@
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, climbUnits, type UnitSystem, cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
@@ -10,7 +10,7 @@ import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
-export type UnitSystem = 'metric' | 'imperial';
+export type { UnitSystem } from '@av/contracts/units';
 export { pointSeriesSelection } from './client-point.ts';
 
 const numberFormats = new Map<number, Intl.NumberFormat>();
@@ -35,13 +35,13 @@ export function formatNumber(value: number, digits = 0): string {
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
-  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
+  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(baseUnits(unitSystem) === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${baseUnits(unitSystem) === 'imperial' ? 'ft' : 'm'}`;
 }
 
 /** A climb rate in m/s, or ft/min rounded to 5 in imperial; '—' without one. */
 export function formatClimbRate(mps: number | null, unitSystem: UnitSystem, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  return unitSystem === 'imperial'
+  return climbUnits(unitSystem) === 'imperial'
     ? `${formatNumber(Math.round(mps / FEET_PER_MINUTE_TO_MPS / 5) * 5)} ft/min`
     : `${formatNumber(mps, digits)} m/s`;
 }
@@ -475,7 +475,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
   const w10 = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), bl = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const windFactor = units === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
+  const windFactor = baseUnits(units) === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
   const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
   const { regime, capped } = nativeCloud(frame);

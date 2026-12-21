@@ -7,7 +7,7 @@ import { startHours } from './route-hours';
 import { cumulativeM, type RouteFrame, type RouteSample } from './route-model';
 import type { RouteProfile } from './route-profile';
 import { groundArrivalRangeMs, integrateRoute, verdict as routeVerdict } from './route-reading';
-import { evaluateSensitivity } from './route-sensitivity';
+import { AIR_SPEEDS, compareAir, evaluateSensitivity } from './route-sensitivity';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -65,6 +65,26 @@ describe('route sensitivity & ground-average speed', () => {
     expect(d60!.available && d60.startMs).toBe(profile.startMs + 60 * MINUTE);
     expect(slower!.available && slower.startMs).toBe(profile.startMs);
     expect(slower!.available && d30!.available && slower.arrivalMs > profile.startMs + 1.1 * HOUR).toBe(true);
+  });
+
+  it('pairs each Air speed with its own +30 preview, retaining a blocked launch warning and missing packs', () => {
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const profile = makeProfile();
+    const read = { readIfLoaded: (_: unknown, s: RouteSample) => ({
+      hit: true as const, value: { ...delayedStorm(s)!, windMps: s.frame === 'f0' ? 31 / 3.6 : 0, hazard: s.atM === 0 ? 'gusts' as const : null }
+    }) };
+    const rows = compareAir(read, departureBuild, profile, frames);
+    expect(AIR_SPEEDS).toEqual([30, 40, 55]);
+    expect(rows[0]!.plan).toMatchObject({ blocked: true, arrivalMs: Infinity, verdict: { kind: 'hazard', factor: 'gusts' }, limitingLeg: 0 });
+    expect(rows[1]!.plan).toMatchObject({ blocked: false, startMs: profile.startMs });
+    const [medium, fast] = rows.slice(1).map(row => row.plan.available && row.plan.arrivalMs);
+    expect(medium).toBeGreaterThan(fast as number);
+    for (const [i, kmh] of AIR_SPEEDS.entries()) {
+      const [delayed] = evaluateSensitivity(read, departureBuild, { ...profile, speedMps: kmh / 3.6 }, frames);
+      expect(delayed).toEqual({ id: 'delay30', ...rows[i]!.later });
+    }
+    const empty = compareAir({ readIfLoaded: () => ({ hit: false }) }, departureBuild, profile, frames);
+    expect(empty.every(row => !row.plan.available && !row.later.available)).toBe(true);
   });
 
   it('uses the frame that opened a storm span at a half-hour boundary', () => {
@@ -237,6 +257,7 @@ describe('route sensitivity & ground-average speed', () => {
     const hazardHit = forecast.readIfLoaded(departureBuild, seedSample, undefined, routePackHazardValues);
     expect(hazardHit.hit).toBe(true);
     const result = evaluateSensitivity(forecast, departureBuild, profile, frames);
+    expect(compareAir(forecast, departureBuild, profile, frames).every(row => row.plan.available && row.later.available)).toBe(true);
     expect(routePack).toHaveBeenCalledTimes(callsAfterLoad);
     expect(result.every(s => s.available)).toBe(true);
   });
@@ -306,6 +327,14 @@ describe('route sensitivity & ground-average speed', () => {
     expect(d30.available && d30.verdict).toEqual({ kind: 'parent-hazard', model: 'RRFS', factor: 'storm' });
     expect(d60.available && d60.verdict).toEqual({ kind: 'parent-hazard', model: 'RRFS', factor: 'storm' });
     expect(slower.available && slower.verdict.kind).toBe('ceiling');
+
+    // Only the finish on leg two reported a parent storm. A new speed crosses both legs in that hour.
+    const dogleg = [points[0]!, { lat: 40.37, lon: 44.71 }, points[1]!];
+    const alternate = compareAir(forecast, departureBuild, {
+      ...baseProfile, points: dogleg, cumulative: cumulativeM(dogleg), parent: [clearParent, stormParent],
+      samples: [baseProfile.samples[0]!, { ...baseProfile.samples[1]!, leg: 1 }]
+    }, frames);
+    expect(alternate[2]!.later).toMatchObject({ verdict: { kind: 'parent-hazard', factor: 'storm' }, limitingLeg: null });
 
     // A hazard-data-missing parent warning must not cap scenarios.
     const missingParent = {

@@ -1,6 +1,6 @@
 import { formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
-import { peakNetClimbMps } from '@av/contracts/units';
+import { baseUnits, peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { fieldButton } from '../../layers/channels';
@@ -97,7 +97,7 @@ const CLOUD_WORDS = ['', 'maybe', '', 'spreads out'] as const;
 
 /** Cloud base: `blue`, or the base to 100 (`≈` when coarse), then the tier's and the hilltop mark's chips. */
 function cloudReadout(readout: NumericReadout, units: UnitSystem): string {
-  const step = units === 'imperial' ? 100 * 0.3048 : 100;
+  const step = baseUnits(units) === 'imperial' ? 100 * 0.3048 : 100;
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
   const chips = [CLOUD_WORDS[readout.cloudTier!], readout.hills ? 'base near hilltops' : ''].filter(Boolean);
   return `<span>${text}</span>${chips.map(chip => `<span class="readout-chip">${chip}</span>`).join('')}`;

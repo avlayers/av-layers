@@ -16,11 +16,11 @@ export async function heldFrames(storage: CacheStorage, api: string, build: Pack
   return body?.manifest.frames ?? [];
 }
 
-export async function inventory(pack: Pack, packs: readonly Pack[], valid: string | null, now: number, api: string) {
+export async function inventory(pack: Pack, valid: string | null, now: number, api: string) {
   const db = await openPackStore();
   try {
     const instant = valid ? Date.parse(valid) : null;
-    const runs = await Promise.all(servedRuns(pack, packs, now).map(async build => {
+    const runs = await Promise.all(servedRuns(pack, await readPacks(db), now).map(async build => {
       const frames = await heldFrames(caches, api, build);
       const frame = frames.find(item => Date.parse(item.validTime) === instant)?.id;
       return { ...build, frame };
@@ -52,13 +52,13 @@ export async function nearestHeld(at: PackPoint, model: string, buildId: string,
   try {
     const packs = await readPacks(db);
     if (servedBuilds(packs, now).get(model) !== buildId) return null;
-    const unique = new Map<string, PackPoint>();
+    const unique = new Map<string, { point: PackPoint; points: readonly PackPoint[] }>();
     for (const pack of packs) {
       if (!pack.builds.some(run => run.buildId === buildId && run.held && keptUntil(run) > now)) continue;
-      for (const point of pack.points ?? []) unique.set(pointKey(point), point);
+      if (pack.points) for (const point of pack.points) unique.set(pointKey(point), { point, points: pack.points });
     }
     unique.delete(pointKey(at));
-    const candidates = [...unique.values()].map(point => ({ point, metres: distanceM(point, at) }));
+    const candidates = [...unique.values()].map(item => ({ ...item, metres: distanceM(item.point, at) }));
     for (const item of candidates.sort((a, b) => a.metres - b.metres)) {
       if (await pointStatus(db, buildId, item.point, frame) === 'Ready') return { ...item, name: packs.find(pack => pack.id === launchPack(item.point))?.name ?? pointKey(item.point) };
     }

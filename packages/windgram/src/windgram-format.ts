@@ -3,7 +3,7 @@
 export type { UnitSystem } from '@av/client';
 import { formatNumber, type UnitSystem } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
-import { compassPoint, displayedGustSpeed, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
+import { baseUnits, climbUnits, compassPoint, displayedGustSpeed, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
 const METRES_PER_FOOT = 0.3048;
@@ -41,11 +41,12 @@ const quantityDefinitions = {
 } as const;
 
 type QuantityKind = keyof typeof quantityDefinitions;
-export const unitLabel = (kind: QuantityKind, system: UnitSystem): string => quantityDefinitions[kind][system][2];
+const definition = (kind: QuantityKind, system: UnitSystem) => quantityDefinitions[kind][kind === 'lift' ? climbUnits(system) : baseUnits(system)];
+export const unitLabel = (kind: QuantityKind, system: UnitSystem): string => definition(kind, system)[2];
 
 export function convertQuantity(value: number | null | undefined, kind: QuantityKind, system: UnitSystem): number | null {
   if (value == null || !Number.isFinite(value)) return null;
-  const [scale, offset] = quantityDefinitions[kind][system];
+  const [scale, offset] = definition(kind, system);
   return value * scale + offset;
 }
 
@@ -67,7 +68,7 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
   const room = Math.max(2, Math.floor(plotHeight / ELEVATION_LABEL_GAP));
   const raw = (top - floor) / room;
   const step = ELEVATION_STEPS.find(candidate => candidate >= raw) ?? ELEVATION_STEPS[ELEVATION_STEPS.length - 1];
-  const scale = quantityDefinitions.elevation[system][0];
+  const scale = quantityDefinitions.elevation[baseUnits(system)][0];
   const first = Math.ceil(floor / step) * step;
   const last = Math.floor(top / step) * step;
   const ticks: number[] = [];
@@ -80,12 +81,12 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
 
 /** An outlook hour's climb: on 0.5 m/s or 100 ft/min, never -0. */
 export function outlookClimbMps(mps: number, system: UnitSystem): number {
-  const perStep = system === 'metric' ? 2 : FPM_PER_MPS / 100;
+  const perStep = climbUnits(system) === 'metric' ? 2 : FPM_PER_MPS / 100;
   return Math.round(mps * perStep) / perStep + 0;
 }
 
 /** An outlook hour's height step: 250 m, or 1,000 ft. */
-export const outlookStepM = (system: UnitSystem) => system === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
+export const outlookStepM = (system: UnitSystem) => baseUnits(system) === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
 
 /** An outlook hour's height: on 250 m or 1,000 ft; `floor` keeps a clearance from growing. */
 export function outlookHeightM(metres: number, system: UnitSystem, floor = false): number {
@@ -96,15 +97,15 @@ export function outlookHeightM(metres: number, system: UnitSystem, floor = false
 /** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
 export function formatClimbRate(mps: number, system: UnitSystem): string {
   const sign = mps < 0 ? '-' : '+';
-  const value = system === 'imperial' ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
-  const digits = system === 'imperial' ? 0 : 1;
+  const value = climbUnits(system) === 'imperial' ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
+  const digits = climbUnits(system) === 'imperial' ? 0 : 1;
   return `${value > 0 ? sign : ''}${formatNumber(value, digits)} ${unitLabel('lift', system)}`;
 }
 
 export function formatQuantity(value: number | null | undefined, kind: QuantityKind, digits: number | undefined, system: UnitSystem): string {
   const converted = convertQuantity(value, kind, system);
   if (converted === null) return '—';
-  const precision = digits ?? quantityDefinitions[kind][system][3];
+  const precision = digits ?? definition(kind, system)[3];
   return `${formatNumber(converted, precision)} ${unitLabel(kind, system)}`;
 }
 
@@ -127,7 +128,7 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
 
 /** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
 export function compactLift(value: number, system: UnitSystem): string {
-  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
+  const rounded = climbUnits(system) === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
   return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
 }
 

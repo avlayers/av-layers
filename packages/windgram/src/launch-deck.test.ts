@@ -19,6 +19,21 @@ function createHosts() {
 }
 
 describe('mountLaunchDeck', () => {
+  it('selects the same local time directly and offers an overnight tail before changing the hour', () => {
+    const { build, sample, profile } = fixture([14, 15, 38, 49]);
+    const onFrame = vi.fn(), onDayGap = vi.fn();
+    const deck = mountLaunchDeck(createHosts(), { frames: merged({ sample, profile }) }, build, {
+      point, frameId: 'f014', timeZone: 'UTC', unitSystem: 'metric', theme: 'paper', viewMode: '3d', onFrame, onDayGap
+    });
+    deck.selectDay(build.manifest.frames[2]!.validTime.slice(0, 10));
+    expect(onFrame).toHaveBeenCalledWith('f038');
+    expect(onDayGap).not.toHaveBeenCalled();
+    deck.selectDay(build.manifest.frames[3]!.validTime.slice(0, 10));
+    expect(onFrame).toHaveBeenCalledOnce();
+    expect(onDayGap).toHaveBeenCalledWith('f049');
+    deck.dispose();
+  });
+
   it('changes only the Windgram height on a stitched launch page', () => {
     const hosts = createHosts();
     const { build, sample, profile } = fixture([14, 20, 38, 39, 62, 68]);

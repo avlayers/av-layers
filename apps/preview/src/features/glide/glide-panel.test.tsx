@@ -119,7 +119,7 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     const onForecast = vi.fn();
     render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, onForecast })} />, host);
     expect(host.querySelector('.glide-reading .glide-section:not([data-empty]) .glide-profile')).not.toBeNull();
-    expect(host.querySelector('.glide-reading')!.textContent).not.toContain('250 m');
+    expect(host.querySelector('.glide-value')!.textContent).toContain('250 m AGL');
     host.querySelector<HTMLButtonElement>('[aria-label="Arrival forecast"]')!.click();
     expect(onForecast).toHaveBeenCalledWith(reachableHit.at);
 
@@ -156,6 +156,70 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     expect(slot).not.toBeNull();
     expect(slot?.getAttribute('aria-hidden')).toBe('true');
     expect(slot?.getAttribute('role')).toBeNull();
+  } finally {
+    render(null, host);
+    await win.happyDOM.close();
+  }
+});
+
+it('shows the low clearance and distance with the arrival, and probes that pass', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div'), onProbe = vi.fn();
+  const hit = { ...reachableHit, flight: { ...reachableHit.flight!, path: [
+    { xy: [6, 46], distance: 0, altitude: 810, ground: 800 },
+    { xy: [6.002, 46], distance: 100, altitude: 805, ground: 760 },
+    { xy: [6.003, 46], distance: 200, altitude: 800, ground: 782 },
+    { xy: [6.02, 46], distance: 3200, altitude: 650, ground: 400 }
+  ] } };
+  try {
+    render(<GlidePanel {...baseProps({ area: baseArea, hit, onProbe })} />, host);
+    const low = host.querySelector<HTMLButtonElement>('.glide-low')!;
+    expect(low.textContent).toContain('0.2 km');
+    expect(low.textContent).toContain('18 m AGL');
+    expect(host.querySelector('.glide-value')!.textContent).toContain('250 m AGL');
+    low.click();
+    await Promise.resolve();
+    expect(onProbe).toHaveBeenLastCalledWith({ lat: 46, lon: 6.003 }, '18 m AGL');
+    host.querySelector<HTMLButtonElement>('[aria-label="Exit profile"]')!.click();
+    await Promise.resolve();
+    expect(host.querySelector('.glide-low')).not.toBeNull();
+  } finally {
+    render(null, host);
+    await win.happyDOM.close();
+  }
+});
+
+it('recalls only the saved wing, adding its pin only at that summit with no explicit destination', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('localStorage', win.localStorage);
+  const host = document.createElement('div'), onChange = vi.fn();
+  const arrival = reachableHit.at;
+  const click = async (label: string) => {
+    [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(label))!.click();
+    await Promise.resolve();
+  };
+  try {
+    render(<GlidePanel {...baseProps({ settings: { ...baseSettings, ratio: 7, speedKmh: 42, extraM: 800 }, pinned: true, arrival })} />, host);
+    await click('Wing');
+    await click('Save + pin');
+    render(null, host);
+    const props = baseProps({ onChange });
+    for (const override of [{}, { at: arrival }, { pinned: true, arrival: { lat: 47, lon: 5 } }, { returning: true }]) {
+      render(<GlidePanel {...props} {...override} />, host);
+      expect(host.textContent).toContain('Wing · 8:1');
+      expect(onChange).not.toHaveBeenCalled();
+      const target = Object.keys(override).length ? undefined : arrival;
+      expect(host.textContent?.includes('Pin ')).toBe(!!target);
+      await click('Recall');
+      expect(onChange).toHaveBeenCalledWith({ ...baseSettings, ratio: 7, speedKmh: 42 }, target);
+      onChange.mockClear();
+      render(null, host);
+    }
+    win.localStorage.setItem('av.wing.v1', '7.2 90');
+    render(<GlidePanel {...props} />, host);
+    expect(host.textContent).not.toContain('Recall');
   } finally {
     render(null, host);
     await win.happyDOM.close();

@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
@@ -116,7 +117,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       }
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
       case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
-      case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
+      case 'U': commands.setUnits(baseUnits(cur.units) === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;
       default: return false;
     }

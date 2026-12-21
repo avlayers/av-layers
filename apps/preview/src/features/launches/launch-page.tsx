@@ -39,8 +39,10 @@ import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
-import { expiryMs, modelDisplayName, type ForecastBuildCandidate } from '../forecast/forecast-controller';
+import { expiryMs, type ForecastBuildCandidate } from '../forecast/forecast-controller';
 import { useForecastController } from '../forecast/use-forecast-controller';
+import { modelDisplayName } from '../navigation/query-model';
+import { useSurfaceSample } from '../point/use-surface-sample';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
@@ -52,8 +54,9 @@ import { createModelComparison, type ModelComparison } from '../point/model-comp
 import { useSelectedStrip } from '../point/use-selected-strip';
 import { pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
+import { HAZARD_WORD } from '../point/hazard-items';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, bandWindCue, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
@@ -195,13 +198,12 @@ interface SeriesSnapshot {
   readonly loading: boolean;
 }
 
-interface PreviousHour {
+interface PreviousRun {
   readonly point: GeoPoint;
   readonly buildId: string;
   readonly cycle: string;
   readonly expiresAt: number;
-  readonly validMs: number;
-  readonly values: PointCardValues;
+  readonly hours: ReadonlyMap<number, PointCardValues>;
   readonly replacement: PinnedBuild;
 }
 
@@ -215,6 +217,36 @@ function summaryWind(values: PointCardValues | null, units: UnitSystem) {
   };
 }
 
+function checkedVerdict(values: PointCardValues | null, site: Site, rated = true) {
+  const { off, lee } = roseFit(values, site), stars = values?.stars;
+  return <>
+    {off && <span class="point-hazard" data-hazard="" role="img" aria-label={lee ? 'Lee' : 'Wind off'}>{lee ? 'LEE' : '!'}</span>}
+    <Verdict stars={stars && !rated ? { ...stars, stars: null } : stars} />
+    {(!rated || !stars || checkedHour(stars) === 'unknown' || stars.boundaryIncomplete) && <span role="img" aria-label="Incomplete checks">?</span>}
+  </>;
+}
+
+function NearbyWind({ api, build, id, site, units }: {
+  api: ForecastClient; build: PinnedBuild; id: string; site: Site; units: UnitSystem;
+}) {
+  const frame = useSurfaceSample(api, build, id, site);
+  if (!frame) return frame === null ? '–' : '…';
+  const values = pointCardValues(frame, build);
+  const wind = summaryWind(values, units);
+  return <span>{wind.readout} {wind.window} {checkedVerdict(values, site, !!site.wind && !site.windEstimated)}</span>;
+}
+
+function windLimits(values: PointCardValues | null, units: UnitSystem) {
+  const stars = values?.stars;
+  return stars && (['wind-aloft', 'wind-low'] as const).map(id => {
+    const cue = bandWindCue(id, stars, values, units);
+    return cue && <span key={id} class="launch-wind-limit" data-hazard={cue.hazard ? '' : undefined}>
+      <span><Glyph id={cue.hazard ? 'warn' : id} width={14} height={14} /> {HAZARD_WORD[id]}</span>
+      <strong>{cue.detail ?? '–'}</strong>
+    </span>;
+  });
+}
+
 function WindHours({ build, series, frameId, site, units, timeZone }: {
   build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: UnitSystem; timeZone: string;
 }) {
@@ -223,28 +255,28 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
   if (start < 0) return null;
   const ground = windGround(series, build, site.altitude);
   const day = zoneDateKey(Date.parse(frames[start]!.validTime), timeZone);
+  const rows = frames.slice(start, start + 3).flatMap(frame => {
+    const ms = Date.parse(frame.validTime);
+    if (zoneDateKey(ms, timeZone) !== day) return [];
+    const sample = series.frames.find(f => f.id === frame.id);
+    const values = sample ? pointCardValues(sample, build, { aloft: crestWind(sample, ground) }) : null;
+    return [{ id: frame.id, ms, zone: shortTimeZoneNameAt(ms, timeZone), values, wind: summaryWind(values, units) }];
+  });
+  const first = rows[0]!;
+  const zone = rows.every(row => row.zone === first.zone) && first.zone;
+  const gust = rows.every(row => row.wind.window === first.wind.window) && first.wind.window;
   return (
     <table class="launch-wind-hours" id="point-wind-ribbon" aria-label="Day wind">
-      <thead><tr><th>{formatShortDayLabel(day)}</th><th>10 m wind</th><th>Peak net</th><th class="sr-only">Warnings</th></tr></thead>
+      <thead><tr><th>{zone || 'Hour'}</th><th>10 m wind{gust && ` · ${gust}`}</th><th>Peak net</th><th class="sr-only">Warnings</th></tr></thead>
       <tbody>
-        {frames.slice(start, start + 3).map(frame => {
-          const ms = Date.parse(frame.validTime);
-          if (zoneDateKey(ms, timeZone) !== day) return null;
-          const sample = series.frames.find(f => f.id === frame.id);
-          const values = sample ? pointCardValues(sample, build, { aloft: crestWind(sample, ground) }) : null;
-          const wind = summaryWind(values, units);
-          const stars = values?.stars, fit = roseFit(values, site);
-          return <tr key={frame.id}>
-            <th scope="row">{cardHour(ms, timeZone)} <small>{shortTimeZoneNameAt(ms, timeZone)}</small></th>
-            <td>{wind.readout} <small>{wind.window}</small></td>
+        {rows.map(({ id, ms, values, wind, zone: local }) => (
+          <tr key={id}>
+            <th scope="row">{cardHour(ms, timeZone)} {!zone && <small>{local}</small>}</th>
+            <td>{wind.readout} {!gust && <small>{wind.window}</small>}</td>
             <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
-            <td>
-              <Verdict stars={stars} />
-              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
-              {!stars || checkedHour(stars) === 'unknown' || stars.boundaryIncomplete ? <span role="img" aria-label="Incomplete checks">?</span> : null}
-            </td>
-          </tr>;
-        })}
+            <td>{checkedVerdict(values, site)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -279,7 +311,7 @@ export function LaunchPage({
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
-  const [previous, setPrevious] = useState<PreviousHour | null>(null);
+  const [previous, setPrevious] = useState<PreviousRun | null>(null);
   const [seriesState, setSeriesState] = useState<SeriesSnapshot | null>(null);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
@@ -289,6 +321,7 @@ export function LaunchPage({
   const [copied, setCopied] = useState(false);
   const [parentClearKey, setParentClearKey] = useState('');
   const [windOpen, setWindOpen] = useState(false);
+  const [dayGap, setDayGap] = useState<{ from: string; to: string } | null>(null);
 
   const content = useRef<HTMLElement>(null);
   function onNavigate(url: string) {
@@ -410,11 +443,14 @@ export function LaunchPage({
     });
   };
 
+  const target = useMemo(() => ({
+    model: route.model ?? AUTO_MODEL_ID, run: route.run, requestedTime: route.validTime
+  }), [route.model, route.run, route.validTime]);
   const { controller, state: forecastState } = useForecastController({
     api,
     now,
     enabled: !!site,
-    initial: { model: route.model ?? AUTO_MODEL_ID, run: route.run, requestedTime: route.validTime },
+    initial: target,
     point: () => live.current.point,
     defaultTime: nowMs => (live.current.point ? firstVisitTime(live.current.point.lat, live.current.point.lon, live.current.timeZone, nowMs) : null),
     fallbackAuto: resolvePointHorizonBuild,
@@ -452,16 +488,17 @@ export function LaunchPage({
   Object.assign(live.current, { build, frameId, expired, requestedTime });
   const spotLat = route.spot?.lat ?? null;
   const spotLon = route.spot?.lon ?? null;
-  const routeSyncedRef = useRef({
-    slug: route.slug, spotLat, spotLon,
-    model: route.model ?? AUTO_MODEL_ID, run: route.run, validTime: route.validTime
-  });
+  const routeSyncedRef = useRef({ slug: route.slug, spotLat, spotLon, target });
 
   const interactiveBuild = useRef(build);
   interactiveBuild.current = expired || isSwitching || !series ? null : build;
   const selectFrame = useMemo(() => (id: string) => {
-    if (build && build === interactiveBuild.current) controller.selectFrame(id);
+    if (build && build === interactiveBuild.current) {
+      setDayGap(null);
+      controller.selectFrame(id);
+    }
   }, [build, controller]);
+  useLayoutEffect(() => setDayGap(null), [build, expired, isSwitching]);
 
   const selectModel = useMemo(() => (model: ModelId, replacing?: string) => {
     const s = live.current.seriesState;
@@ -504,24 +541,21 @@ export function LaunchPage({
 
   // One UTC per view, including Back/Forward on the same launch and run.
   useLayoutEffect(() => {
-    const nextModel = route.model ?? AUTO_MODEL_ID;
     const prev = routeSyncedRef.current;
-    const siteChanged = prev.slug !== route.slug || prev.spotLat !== spotLat || prev.spotLon !== spotLon;
-    const timeChanged = prev.validTime !== route.validTime;
-    const modelOrRunChanged = prev.model !== nextModel || prev.run !== route.run;
-    routeSyncedRef.current = { slug: route.slug, spotLat, spotLon, model: nextModel, run: route.run, validTime: route.validTime };
+    routeSyncedRef.current = { slug: route.slug, spotLat, spotLon, target };
     setReference(route.reference);
     setSpan(route.span ?? '3d');
-    if (siteChanged) return;
+    if (prev.slug !== route.slug || prev.spotLat !== spotLat || prev.spotLon !== spotLon) return;
+    const timeChanged = prev.target.requestedTime !== target.requestedTime;
     if (timeChanged) {
       resetForecast();
-      controller.reset({ model: nextModel, run: route.run, requestedTime: route.validTime });
+      controller.reset(target);
     }
-    if ((timeChanged || modelOrRunChanged) && live.current.point) {
+    if ((timeChanged || prev.target.model !== target.model || prev.target.run !== target.run) && live.current.point) {
       setSeriesError(null);
-      void controller.load({ model: nextModel, run: route.run, requestedTime: route.validTime, reset: timeChanged });
+      void controller.load({ ...target, reset: timeChanged });
     }
-  }, [controller, resetForecast, route.model, route.reference, route.run, route.slug, route.span, route.validTime, spotLat, spotLon]);
+  }, [controller, resetForecast, route.reference, route.slug, route.span, spotLat, spotLon, target]);
 
   // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
   useEffect(() => {
@@ -542,7 +576,7 @@ export function LaunchPage({
   useEffect(() => {
     let active = true;
     resetForecast();
-    controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
+    controller.reset(routeSyncedRef.current.target);
     setSiteState('loading');
     setWindOpen(false);
     setSite(null);
@@ -644,8 +678,7 @@ export function LaunchPage({
   useEffect(() => {
     if (siteLat === null || siteLon === null) return;
     disposeSeries(true);
-    const { model, run, validTime } = routeSyncedRef.current;
-    void controller.load({ model, run, requestedTime: validTime, reset: true });
+    void controller.load({ ...routeSyncedRef.current.target, reset: true });
   }, [controller, disposeSeries, siteLat, siteLon]);
 
   // Dispose active series stream when forecast expires or is withdrawn
@@ -678,6 +711,7 @@ export function LaunchPage({
       loading: seriesLoading,
       viewMode: span,
       onFrame: selectFrame,
+      onDayGap: (to: string) => { if (frameId && build === interactiveBuild.current) setDayGap({ from: frameId, to }); },
       onViewModeChange: setSpan,
       onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: setVisibleDays,
@@ -733,42 +767,50 @@ export function LaunchPage({
 
   // Derived point card summary values for the selected hour
   const selectedFrame = frameId ? series?.frames.find(f => f.id === frameId) : undefined;
-  const validIso = selectedFrame?.validTime ?? (frameId ? build?.manifest.frames.find(f => f.id === frameId)?.validTime : undefined) ?? null;
+  const slot = (id: string) => build?.manifest.frames.find(f => f.id === id);
+  const validIso = selectedFrame?.validTime ?? (frameId ? slot(frameId)?.validTime : null) ?? null;
   useEffect(() => {
     if (!validIso || expired) compareRef.current?.close();
     else compareRef.current?.refresh();
   }, [build, expired, units, validIso, api.rollbacks.revision]);
   const validMs = validIso ? Date.parse(validIso) : null;
+  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const cardValues: PointCardValues | null = useMemo(
-    () => selectedFrame && build ? pointCardValues(selectedFrame, build, {
+    () => !isSwitching && selectedFrame && build ? pointCardValues(selectedFrame, build, {
       aloft: crestWind(selectedFrame, windGround(series, build, site?.altitude))
     }) : null,
-    [build, selectedFrame, series, site?.altitude]
+    [build, isSwitching, selectedFrame, series, site?.altitude]
   );
   const updateRun = async (shown: PinnedBuild) => {
     const { buildId, model } = shown.manifest;
     const updated = await selectModel(committedModel, buildId);
-    if (!updated || !point || !cardValues || validMs === null) return;
+    if (!updated || !point || !series || !cardValues || validMs === null) return;
     const next = controller.getState();
     if (next.kind !== 'ready' || next.offer || next.build.manifest.model !== model) return;
-    setPrevious({ point, buildId, cycle: runCycle(shown.manifest), expiresAt: expiryMs(shown), validMs, values: cardValues, replacement: next.build });
+    const ground = windGround(series, shown, site?.altitude);
+    const hours = new Map<number, PointCardValues>();
+    for (const frame of series.frames) {
+      const ms = Date.parse(frame.validTime);
+      if (zoneDateKey(ms, timeZone) !== activeDayKey) continue;
+      hours.set(ms, ms === validMs ? cardValues : pointCardValues(frame, shown, { aloft: crestWind(frame, ground) }));
+    }
+    setPrevious({ point, buildId, cycle: runCycle(shown.manifest), expiresAt: expiryMs(shown), hours, replacement: next.build });
   };
 
-  const prior = previous && previous.replacement === build && !expired
-    && previous.point.lat === siteLat && previous.point.lon === siteLon && previous.validMs === validMs
+  const retained = previous && previous.replacement === build && !expired
+    && previous.point.lat === siteLat && previous.point.lon === siteLon
     && !withdrawn.has(previous.buildId) && previous.expiresAt > now() ? previous : null;
+  const prior = validMs !== null ? retained?.hours.get(validMs) : null;
   useEffect(() => {
     if (!previous) return;
-    if (!prior) { setPrevious(null); return; }
-    return watchBuildExpiry(prior.expiresAt, () => setPrevious(null), [window, document], now);
-  }, [now, previous, prior]);
+    if (!retained) { setPrevious(null); return; }
+    return watchBuildExpiry(retained.expiresAt, () => setPrevious(null), [window, document], now);
+  }, [now, previous, retained]);
   useLayoutEffect(() => {
-    if (prior) {
-      const main = content.current;
-      if (main?.querySelector('.launch-wind-hours')) main.scrollTop = 0;
-      else main?.querySelector('.launch-summary')?.scrollIntoView({ block: 'end' });
-    }
-  }, [prior]);
+    if (!retained || !content.current) return;
+    content.current.scrollTop = 0;
+    saveScroll(content.current);
+  }, [retained]);
 
   const pointHours: readonly PointHour[] = useMemo(
     () => (series && build ? pointHoursFor(series, build) : []),
@@ -786,64 +828,56 @@ export function LaunchPage({
     return map;
   }, [build, siteLat, siteLon, timeZone]);
   const availableDays = [...dates.keys()];
-  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
+  const offeredSlot = dayGap && frameId === dayGap.from ? slot(dayGap.to) : null;
+  const returnSlot = dayGap && frameId === dayGap.to ? slot(dayGap.from) : null;
   const dayStrip = useSelectedStrip('[aria-pressed="true"]', !expired && pointHours.length && activeDayKey ? `${activeId}/${activeDayKey}` : null);
   const daySummaries = useMemo(() => {
-    type Acc = {
-      cPeak: number | null; cId: string | null;
-      uPeak: number | null; uId: string | null;
-      hazard: boolean; n: number; exp: number;
-    };
-    const acc = new Map<string, Acc>();
-    const map = new Map<string, { peak: PointHour['stars']; bestId: string | null; unchecked: boolean; n: number; exp: number }>();
+    const map = new Map<string, { peak: PointHour['stars']; bestId?: string; unchecked: boolean; n: number; exp: number }>();
     if (!build) return map;
     for (const [day, date] of dates) {
-      acc.set(day, { cPeak: null, cId: null, uPeak: null, uId: null, hazard: false, n: 0, exp: expectedDaylight(date, build) });
+      map.set(day, { peak: null, unchecked: false, n: 0, exp: expectedDaylight(date, build) });
     }
-    for (const hour of pointHours) {
-      const day = zoneDateKey(hour.validMs, timeZone);
-      const cur = acc.get(day);
-      if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
-      cur.n++;
-      if (hour.warning || hour.stars === 'hazard') {
-        cur.hazard = true;
-      } else if (typeof hour.stars === 'number') {
-        if (!hour.unchecked) {
-          if (cur.cPeak === null || hour.stars > cur.cPeak) {
-            cur.cPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.cId = hour.id;
-          }
-        } else if (cur.uPeak === null || hour.stars > cur.uPeak) {
-          cur.uPeak = hour.stars;
-          if (hour.stars >= 0.5) cur.uId = hour.id;
-        }
+    for (const { id, validMs, stars, warning, unchecked = false } of pointHours) {
+      const day = zoneDateKey(validMs, timeZone), summary = map.get(day);
+      if (!summary || !dates.get(day)?.daylight(validMs)) continue;
+      summary.n++;
+      if (warning || stars === 'hazard') {
+        summary.peak ??= 'hazard';
+        continue;
       }
-    }
-    for (const [day, cur] of acc) {
-      const useChecked = cur.cId !== null || (cur.cPeak !== null && cur.uId === null);
-      const unchecked = !useChecked && cur.uPeak !== null;
-      const peak: PointHour['stars'] = useChecked ? cur.cPeak : cur.uPeak !== null ? cur.uPeak : cur.hazard ? 'hazard' : null;
-      const bestId = useChecked ? cur.cId : cur.uId;
-      map.set(day, { peak, bestId, unchecked, n: cur.n, exp: cur.exp });
+      if (typeof stars !== 'number') continue;
+      // Prefer a selectable hour, then a checked hour, then the higher rating.
+      const selectable = stars >= 0.5;
+      if (typeof summary.peak === 'number') {
+        if (selectable !== !!summary.bestId) {
+          if (!selectable) continue;
+        } else if (unchecked !== summary.unchecked ? unchecked : stars <= summary.peak) continue;
+      }
+      summary.peak = stars;
+      summary.unchecked = unchecked;
+      if (selectable) summary.bestId = id;
     }
     return map;
   }, [build, dates, pointHours, timeZone]);
   const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
-  const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && selectedFrame && site
+  const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && cardValues && site
     ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}/${api.rollbacks.revision}` : '';
   const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
   const daylightStamp = sun ? `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}` : null;
 
+  const [nearbyWind, setNearbyWind] = useState(false);
   // Nearest other named launches within 60 km for 1-click aspect switching
   const nearbyLaunches = useMemo(() => {
     if (siteLat === null || siteLon === null || !worldLoaded) return [];
     const slugIdx = catalogSlugIndex(catalog);
-    return nearestSites(catalog.named(), { lat: siteLat, lon: siteLon }, 6, 60_000, candidate => Math.abs(candidate.lat - siteLat) > 1e-4 || Math.abs(candidate.lon - siteLon) > 1e-4)
-      .slice(0, 5)
-      .map(hit => ({ hit, slug: slugIdx?.slugFor(hit) ?? hit }));
-  }, [catalog, siteLat, siteLon, worldLoaded]);
+    return nearestSites(catalog.named(), { lat: siteLat, lon: siteLon }, 5, 60_000, candidate => Math.abs(candidate.lat - siteLat) > 1e-4 || Math.abs(candidate.lon - siteLon) > 1e-4)
+      .map((hit, index) => ({
+        hit, slug: slugIdx?.slugFor(hit) ?? hit,
+        launch: nearbyWind && index < 3 ? catalog.launchAt(hit) ?? hit : null
+      }));
+  }, [catalog, nearbyWind, siteLat, siteLon, worldLoaded]);
 
   const boxAirspace = airspace.length && selectedFrame
     ? cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude)
@@ -893,6 +927,7 @@ export function LaunchPage({
   const navTo = (url: string) => (event: MouseEvent) => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(url); } };
   const mapBlock = expired ? unavailable : requestedTime && !hasMapFrame(build, frameId) ? 'Map unavailable' : null;
   const comparison = expired ? { ...pageUrlOptions, run: null } : pageUrlOptions;
+  const matching = nearbyWind && !expired && !isSwitching && !offer && !offeredSlot && selectedFrame ? build : null;
   const dirUrl = launchDirectoryUrl({ ...comparison, country: site?.country, mapUnavailable: !!mapBlock });
 
   if (siteState === 'loading') {
@@ -935,6 +970,7 @@ export function LaunchPage({
   }
 
   const displayName = site.english || site.name;
+  const saveLabel = isSaved ? 'Remove saved place' : 'Save place';
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const copyLink = () => {
     if (copyBlock) return;
@@ -948,15 +984,16 @@ export function LaunchPage({
   };
   const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
+  const ceilingTerm = cardValues?.cloudBase ? 'cloud-base' : 'tol';
   const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
-  const priorWind = prior && summaryWind(prior.values, units);
+  const priorWind = prior && summaryWind(prior, units);
   const canShowWind = !isSwitching && build && series && selectedFrame;
+  const expanded = windOpen && canShowWind;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
     sectors: site.wind,
-    sectorsEstimated: site.windEstimated,
-    suppressAssessment: isSwitching
+    sectorsEstimated: site.windEstimated
   });
   const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} cue={hour.stars && hazardCue(hour.stars, cardValues, units).text} />;
   const coveringModels = catalogModels
@@ -971,11 +1008,13 @@ export function LaunchPage({
   };
   const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / 60_000) : 0;
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
+  const selectedTime = validIso ?? requestedTime;
   const starSwatches = bandSwatches(theme);
   const outside = forecastState.kind === 'outside';
   const hasForecastError = forecastState.kind === 'error' || isSwitchError || seriesError !== null;
   const showSeries = !expired && Boolean(series);
-  const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || isForecastLoading);
+  const skeleton = (chart: string) => !showSeries && !hasForecastError && (!expired || isForecastLoading)
+    && <div class="launch-chart-skeleton" role="status">Loading {chart}…</div>;
   const staleAttr = isSwitching ? '' : undefined;
   const rawError = seriesError ?? (forecastState.kind === 'error' ? forecastState.message : switchError?.message);
   const errorMessage = rawError ?? (isSwitchError ? `${modelDisplayName(switchError.model)} unavailable` : 'Forecast unavailable');
@@ -1007,8 +1046,8 @@ export function LaunchPage({
               type="button"
               class="launch-icon-btn"
               aria-pressed={isSaved ? 'true' : 'false'}
-              aria-label={isSaved ? 'Remove saved place' : 'Save place'}
-              title={isSaved ? 'Remove saved place' : 'Save place'}
+              aria-label={saveLabel}
+              title={saveLabel}
               onClick={() => {
                 if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
                 setStarred(!isSaved);
@@ -1067,7 +1106,7 @@ export function LaunchPage({
                 </p>
               ) : null}
               <p class="launch-meta" data-stale={staleAttr}>
-                {build ? <span>{expired ? `${modelDisplayName(build.manifest.model)} · ${revoked ? 'Withdrawn' : 'Expired'}` : `${modelDisplayName(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
+                <span>{modelDisplayName(build?.manifest.model ?? displayedModel)}{build && ' · '}{build && (expired ? revoked ? 'Withdrawn' : 'Expired' : formatRunAge(runCycle(build.manifest), now()))}</span>
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
               </p>
             </div>
@@ -1106,59 +1145,61 @@ export function LaunchPage({
           </div>
 
           {!expired && !offer && !outside ? (
-            <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
+            <section class="launch-summary" aria-label="Selected hour" aria-busy={isForecastLoading || undefined} data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
                   <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
                     expanded={windOpen} onToggle={canShowWind ? () => setWindOpen(!windOpen) : null} />
                 </div>
                 <div class="launch-summary-metrics">
-                  <div class="launch-summary-hour">
-                    <span>{hourStamp}</span>
-                    {parentCheckKey ?
-                      <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
-                        onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}
-                    {verdict}
-                    {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}
-                    {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+                  <div class="launch-reading">
+                    <div class="launch-summary-hour">
+                      <span>{selectedTime ? stamp(selectedTime) : '–'}</span>
+                      {parentCheckKey ?
+                        <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
+                          onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}
+                      {verdict}
+                      {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}
+                      {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+                    </div>
+                    {windLimits(cardValues, units)}
                   </div>
-                  {windOpen && canShowWind ? (
-                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} units={units} timeZone={timeZone} />
-                  ) : (
-                    <div class="launch-kpi-grid">
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label">
-                          <span>Wind</span>
-                          {gustWindow ? <span class="launch-kpi-qual">{gustWindow}</span> : null}
-                        </span>
-                        <span class="launch-kpi-val">{windReadout}</span>
-                      </div>
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label"><TermTip term={cardValues?.cloudBase ? 'cloud-base' : 'tol'}>{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</TermTip></span>
-                        <div class="launch-kpi-val">
-                          <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                          <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
-                            ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
-                        </div>
-                      </div>
-                      <div class="launch-kpi">
-                        <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
-                        <div class="launch-kpi-val">
-                          <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
-                          {cardValues?.sheared && <ShearBadge />}
-                        </div>
+                  <div class="launch-kpi-grid">
+                    {!expanded && <div class="launch-kpi">
+                      <span class="launch-kpi-label">
+                        <span>Wind</span>
+                        {gustWindow ? <span class="launch-kpi-qual">{gustWindow}</span> : null}
+                      </span>
+                      <span class="launch-kpi-val">{windReadout}</span>
+                    </div>}
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label"><TermTip term={ceilingTerm}>{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</TermTip></span>
+                      <div class="launch-kpi-val">
+                        <Glyph id={ceilingTerm} width={12} height={12} />
+                        <Ceiling id="launch-terrain" signed values={cardValues} launch={site.altitude}
+                          ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
                       </div>
                     </div>
-                  )}
+                    {!expanded && <div class="launch-kpi">
+                      <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
+                      <div class="launch-kpi-val">
+                        <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                        {cardValues?.sheared && <ShearBadge />}
+                      </div>
+                    </div>}
+                  </div>
+                  {expanded && <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} units={units} timeZone={timeZone} />}
                 </div>
               </div>
-              {prior && priorWind && !isSwitching && cardValues ? (
+              {retained && prior && priorWind && cardValues ? (
                 <div class="launch-meta launch-previous" role="status">
-                  <strong>{windOpen && `${hourStamp} · `}Previous · {formatShortDayLabel(prior.cycle.slice(0, 10))} {prior.cycle.slice(11, 13)}Z</strong>
+                  <strong>{windOpen && `${hourStamp} · `}Previous · {formatShortDayLabel(retained.cycle.slice(0, 10))} {retained.cycle.slice(11, 13)}Z</strong>
+                  {checkedVerdict(prior, site)}
+                  {windLimits(prior, units)}
                   <span>10 m wind {priorWind.readout} {priorWind.window}</span>
-                  <span>{prior.values.cloudBase ? 'Cloud base' : 'Top of lift'} <Ceiling id="previous-terrain" values={prior.values}
+                  <span>{prior.cloudBase ? 'Cloud base' : 'Top of lift'} <Ceiling id="previous-terrain" signed values={prior}
                     launch={site.altitude} units={units} reference={reference} select={null} /></span>
-                  <span>Peak net {formatClimbRate(prior.values.climbMps, units).replace('—', '–')}</span>
+                  <span>Peak net {formatClimbRate(prior.climbMps, units).replace('—', '–')}</span>
                 </div>
               ) : null}
             </section>
@@ -1212,7 +1253,7 @@ export function LaunchPage({
               {keyPop('Windgram key', windgramKeyHost)}
             </div>
           </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
+          {skeleton('Windgram')}
           <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
@@ -1224,7 +1265,7 @@ export function LaunchPage({
               {keyPop('Meteogram key', meteogramKeyHost)}
             </div>
           </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
+          {skeleton('Meteogram')}
           <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
@@ -1238,7 +1279,7 @@ export function LaunchPage({
                 {keyPop('Sounding key', soundingKeyHost)}
               </div>
             </div>
-            {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
+            {skeleton('Sounding')}
             <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!showSeries} data-stale={staleAttr} />
             <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
           </section>
@@ -1262,10 +1303,14 @@ export function LaunchPage({
           <section class="launch-card-panel" aria-labelledby="launch-nearby-heading">
             <div class="launch-panel-head">
               <h2 id="launch-nearby-heading" class="launch-panel-title">Nearby launches</h2>
+              {cardValues && !expired && <button type="button" class="launch-chip" aria-pressed={nearbyWind}
+                onClick={() => setNearbyWind(!nearbyWind)}>Compare wind</button>}
+              {matching && <span class="launch-meta">SFC · {hourStamp} · {modelDisplayName(matching.manifest.model)}</span>}
             </div>
             <div class="launch-nearby-grid">
-              {nearbyLaunches.map(({ hit, slug }) => {
-                const href = launchPageUrl(slug, comparison);
+              {nearbyLaunches.map(({ hit, slug, launch }) => {
+                const sample = launch && matching;
+                const href = launchPageUrl(slug, sample ? { ...comparison, model: sample.manifest.model, run: sample.manifest.buildId, validTime: validIso } : comparison);
                 return (
                   <a
                     key={`${hit.lat},${hit.lon}`}
@@ -1273,7 +1318,10 @@ export function LaunchPage({
                     href={href}
                     onClick={navTo(href)}
                   >
-                    <span class="launch-nearby-name">{hit.english || hit.name}</span>
+                    <span class="launch-nearby-name">{hit.english || hit.name}
+                      {sample && frameId && <><br /><NearbyWind key={`${sample.manifest.buildId}/${frameId}`}
+                        api={api} site={launch} build={sample} id={frameId} units={units} /></>}
+                    </span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>
                   </a>
                 );
@@ -1289,7 +1337,8 @@ export function LaunchPage({
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
               {verdict}
-              {activeDayPeakId && activeDayPeakId !== frameId ? (
+              {returnSlot ? chip(`↩ ${cardHour(Date.parse(returnSlot.validTime), timeZone)}`, () => controller.selectFrame(returnSlot.id))
+              : activeDayPeakId && activeDayPeakId !== frameId ? (
                 <button type="button" class="launch-peak-btn" data-unchecked={activeDayPeakUnchecked ? '' : undefined}
                   title={activeDayPeakUnchecked ? 'Jump to unchecked peak' : 'Jump to peak hour'} onClick={() => selectFrame(activeDayPeakId)}>
                   Peak
@@ -1311,7 +1360,7 @@ export function LaunchPage({
                     data-unchecked={summary?.unchecked ? '' : undefined}
                     title={summary && summary.exp ? `${summary.n}/${summary.exp} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
-                    onClick={() => deckRef.current?.selectDay(day)}
+                    onClick={() => { setDayGap(null); deckRef.current?.selectDay(day); }}
                   >
                     {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
                     <span>{formatShortDayLabel(day)}</span>
@@ -1323,7 +1372,16 @@ export function LaunchPage({
             </div>
           </div>
           <div class="launch-dock-track">
-            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={selectFrame} />
+            {offeredSlot ? (
+              <div class="launch-day-gap" role="alert">
+                <span>{formatShortDayLabel(zoneDateKey(Date.parse(offeredSlot.validTime), timeZone))} {cardHour(validMs, timeZone)} unavailable</span>
+                {chip(`Use ${cardHour(Date.parse(offeredSlot.validTime), timeZone)}`, () => {
+                  if (!series?.frames.some(frame => frame.id === offeredSlot.id)) loadFullHorizon();
+                  controller.selectFrame(offeredSlot.id);
+                })}
+                <button type="button" class="launch-icon-btn" aria-label="Cancel" onClick={() => setDayGap(null)}><Glyph id="close" width={12} height={12} /></button>
+              </div>
+            ) : <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={selectFrame} />}
           </div>
         </aside>
       ) : null}

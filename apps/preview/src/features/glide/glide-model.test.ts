@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clearanceM, glidePath, sinkMs, solveGlide } from './glide-model';
+import { clearanceM } from './glide-clearance';
+import { glidePath, sinkMs, solveGlide } from './glide-model';
 
 const size = 9, start = 40;
 const settings = { size, stepM: 100, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };

@@ -1,3 +1,4 @@
+import { baseUnits, type WindSpeedSystem } from '@av/contracts/units';
 import type { FieldMosaic, MosaicBox, PinnedBuild, UnitSystem } from '@av/client';
 import { STATUS_MASK, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -17,7 +18,7 @@ const SOURCE = 'av-cloud-base-lines', HALO = 'av-cloud-base-halo', LINE = 'av-cl
 const EMPTY: LineCollection = { type: 'FeatureCollection', features: [] };
 const FOOT = 0.3048;
 /** Line levels in metres: every 500 m, or every 1,500 ft, labelled in the display unit. */
-const LEVELS: Readonly<Record<UnitSystem, readonly { metres: number; label: string }[]>> = {
+const LEVELS: Readonly<Record<WindSpeedSystem, readonly { metres: number; label: string }[]>> = {
   metric: Array.from({ length: 16 }, (_, i) => ({ metres: 500 * (i + 1), label: String(500 * (i + 1)) })),
   imperial: Array.from({ length: 17 }, (_, i) => ({ metres: 1500 * (i + 1) * FOOT, label: String(1500 * (i + 1)) }))
 };
@@ -43,7 +44,7 @@ export function cloudBaseLines(planes: CloudPlanes, mosaic: Pick<MosaicBox, 'str
     return point ? [point.lon, point.lat] : [Number.NaN, Number.NaN];
   };
   const features: Line[] = [];
-  for (const { metres, label } of LEVELS[units]) {
+  for (const { metres, label } of LEVELS[baseUnits(units)]) {
     if (metres <= low || metres > high) continue;
     for (const line of contourLines(base, width, height, metres, (x, y) => [x, y], { valid: drawn })) {
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;

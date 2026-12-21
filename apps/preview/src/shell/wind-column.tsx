@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../app/preview-commands';
 import { register } from '../app/dismiss-stack';
@@ -126,7 +127,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
       return;
     }
   };
-  const unit = units === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
+  const unit = baseUnits(units) === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;

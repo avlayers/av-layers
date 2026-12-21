@@ -1,5 +1,5 @@
 import { formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -43,14 +43,14 @@ function precipCueText(
   outlook: boolean | undefined,
   units: UnitSystem,
 ): string {
-  const rate = units === 'imperial' ? `${(mmPerHour / 25.4).toFixed(2)} in/h` : `${mmPerHour.toFixed(1)} mm/h`;
+  const rate = baseUnits(units) === 'imperial' ? `${(mmPerHour / 25.4).toFixed(2)} in/h` : `${mmPerHour.toFixed(1)} mm/h`;
   if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
   if (windowH === 0) return `Precip ${rate} (instant)`;
   if (windowH <= 0) return `Precip ${rate}`;
   const roundedH = Math.round(windowH * 10) / 10;
   const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
   const totalMm = mmPerHour * windowH;
-  const total = units === 'imperial' ? `${(totalMm / 25.4).toFixed(2)} in` : `${totalMm.toFixed(1)} mm`;
+  const total = baseUnits(units) === 'imperial' ? `${(totalMm / 25.4).toFixed(2)} in` : `${totalMm.toFixed(1)} mm`;
   const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
   return `Precip ${rate} (${kind}, ${total})`;
 }
@@ -69,7 +69,7 @@ function Terrain({ id, units, launch, ground, model }: {
   id: string; units: UnitSystem; launch?: number; ground: number; model?: number | null;
 }) {
   const base = launch ?? ground;
-  const imperial = units === 'imperial';
+  const imperial = baseUnits(units) === 'imperial';
   const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
   const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step', term?: 'model-ground') => {
     const delta = height(metres - base);
@@ -102,7 +102,7 @@ export const modelGround = (
   forecast?: boolean
 ): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && (point.series.siteTerrain?.status !== 'valid' || point.series.siteTerrain.elevationM !== point.elevationM)));
 
-export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
+export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, signed, select }: {
   id: string;
   values?: PointCardValues | null;
   units: UnitSystem;
@@ -112,17 +112,19 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   ground?: number | null;
   /** The ground is the model's (`PointView.elevationModel`): heights over it are not offered. */
   approx?: boolean;
+  signed?: boolean;
   select: ((reference: 'agl' | 'msl') => void) | null;
 }) {
   const msl = approx || reference === 'msl';
   const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
   const below = clearance !== null && clearance < 0;
+  const above = !pending && clearance !== null && clearance > 0;
   const fromLaunch = launch != null || pending;
   const height = msl ? values?.liftMslM : pending ? null : fromLaunch ? clearance : values?.liftAglM;
   const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
   const model = values?.modelGroundM;
   const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
-  const reading = () => <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>;
+  const reading = () => <span data-below-launch={below ? '' : undefined} title={over}>{signed && above && !msl ? '+' : ''}{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? above ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>;
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       approx ? <span>{signedAltitude(height ?? null, units)} <span class="point-ref">MSL</span></span> :
@@ -138,21 +140,29 @@ const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', ca
 const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh;
 const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
 
+/** Wind supporting the hour's hazard or star limit. A nearby donor can flag wind absent at the point. */
+export function bandWindCue(id: 'wind-low' | 'wind-aloft', stars: PointCardStars, values: PointCardValues | null, units: UnitSystem) {
+  const hazard = stars.hazards.some(h => h.id === id);
+  if (!hazard && stars.limit !== id) return null;
+  const reading = id === 'wind-low'
+    ? values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null)
+    : values?.aloftBandWind ?? (values?.aloft ? { ...values.aloft, aglM: 750 } : null);
+  if (!reading) return { hazard, detail: null };
+  const kmh = reading.mps * KPH_PER_MPS;
+  if (hazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6) return { hazard, detail: null };
+  const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
+  const from = reading.fromDeg != null ? ` ${compassPoint(reading.fromDeg)}` : '';
+  return { hazard, detail: `${level} ${speed(reading.mps, units)} ${windSpeedUnitLabel(units)}${from}` };
+}
+
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
 export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric') {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
-  const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
-  const addBandWind = (id: 'wind-low' | 'wind-aloft', reading: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number } | null) => {
-    const isHazard = stars.hazards.some(h => h.id === id);
-    if ((!isHazard && stars.limit !== id) || !reading) return;
-    const kmh = reading.mps * KPH_PER_MPS;
-    if (isHazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6) return;
-    const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
-    details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
-  };
-  addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
-  addBandWind('wind-aloft', values?.aloftBandWind ?? (values?.aloft ? { mps: values.aloft.mps, fromDeg: values.aloft.fromDeg, aglM: 750 } : null));
+  for (const id of ['wind-low', 'wind-aloft'] as const) {
+    const detail = bandWindCue(id, stars, values, units)?.detail;
+    if (detail) details.push(detail);
+  }
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
@@ -179,13 +189,16 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = verdictItems(stars);
   const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
+  const rating = !hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null;
+  const limit = cue && rating && stars.limit && !items.length;
   return (
     <>
-      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
-      {items.length ? cue ? (
+      {!limit && rating}
+      {items.length || limit ? cue ? (
         <details class="pop" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
-          <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
-          <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
+          {limit ? <summary class="point-rating">{rating}</summary> :
+            <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>}
+          <div class="point-cue pop-body" role="region" aria-label={limit ? 'Rating' : 'Hazard'}>{cue}</div>
         </details>
       ) : onToggleCue ? (
         <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
@@ -332,10 +345,9 @@ export function assessedHourPresentation(options: {
   readonly units: UnitSystem;
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
-  readonly suppressAssessment?: boolean;
 }) {
-  const { values, units, sectors, sectorsEstimated = false, suppressAssessment = false } = options;
-  const stars = suppressAssessment ? null : values?.stars ?? null;
+  const { values, units, sectors, sectorsEstimated = false } = options;
+  const stars = values?.stars ?? null;
   const status = stars?.status ?? null;
   const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
   const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;

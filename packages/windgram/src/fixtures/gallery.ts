@@ -1,3 +1,4 @@
+import { climbUnits } from '@av/contracts/units';
 // Windgram fixtures gallery: every scenario, then every real day, as a one-day chart under display variants chosen from the URL query.
 
 import type { UnitSystem } from '@av/client';
@@ -38,7 +39,7 @@ function selectedFacts(view: WindgramView, timeZone: string, units: UnitSystem):
   const time = new Date(hour.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
   const cuBase = convectiveCloudBaseM(hour);
   return [
-    `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
+    `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', climbUnits(units) === 'metric' ? 1 : 0, units)}`,
     cuBase === null ? 'no cumulus' : `Cu base ${msl(cuBase)}`,
     `CAPE ${Math.round((hour.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
     `10 m wind ${formatQuantity(hour.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatGust(surfaceGustMps(hour.surface.windGustMps, hour.surface.windSpeedMps), units)}`,

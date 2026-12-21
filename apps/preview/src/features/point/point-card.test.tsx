@@ -32,10 +32,10 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
   const connection = online as { value: boolean };
   connection.value = false;
   const pin = { lat: 45, lon: 7 }, nearby = { lat: 45.01, lon: 7 };
-  const nearestHeld = vi.fn(async () => ({ point: nearby, name: 'Ridge', metres: 1112 }));
-  vi.doMock('../packs/pack-panel', () => ({ nearestHeld }));
+  const clear = vi.fn(), mark = vi.fn(() => clear);
+  const nearestOffline = vi.fn(async () => ({ from: pin, to: { ...nearby, name: 'Ridge' }, metres: 1112, letter: 'A', mark }));
   const store = createPreviewStore(createStartup('', null).initial), openSite = vi.fn();
-  const commands = { pointElsewhere: () => null, openSite, togglePacks: vi.fn() };
+  const commands = { pointElsewhere: () => null, openSite, togglePacks: vi.fn(), nearestOffline };
   try {
     store.writer.forecast({ build: { manifest: { model: 'gfs', buildId: 'run', frames: [] } } as never, selectedFrame: 'f001' });
     store.writer.point({ open: true, at: pin, failed: true });
@@ -46,7 +46,8 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     expect(status.querySelector('button')!.textContent).not.toContain('unavailable');
     expect(status.querySelector('.point-summary-place')!.textContent).toBe('Ridge');
     expect(status.querySelector('button')!.getAttribute('aria-label')).toContain('Ridge · 1.1 km');
-    expect(nearestHeld).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001', expect.any(Number));
+    expect(nearestOffline).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001');
+    expect(mark).toHaveBeenCalledOnce();
     expect(openSite).not.toHaveBeenCalled();
     expect(host.querySelector('.point-summary-lines')).toBeNull();
     host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
@@ -58,6 +59,9 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     close();
     store.writer.point({ open: true, at: nearby, failed: false });
     render(<PointCard store={store} commands={commands as never} />, host);
+    expect(host.querySelector('[aria-label="Back"]')?.textContent).toContain('Requested pin · 1.1 km');
+    expect(host.querySelector('[aria-label="Back"]')?.textContent).toContain('A · Ridge');
+    expect(mark).toHaveBeenCalledTimes(2);
     host.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
     expect(openSite).toHaveBeenLastCalledWith({ ...pin, name: '' });
     store.writer.point({ at: pin, failed: true });
@@ -73,7 +77,7 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     expect(host.querySelector('[aria-label="Back"]')).toBeNull();
   } finally {
     connection.value = wasOnline;
-    vi.doUnmock('../packs/pack-panel');
+    expect(clear).toHaveBeenCalledTimes(mark.mock.calls.length);
   }
 });
 

@@ -1,7 +1,7 @@
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
 import { asStartField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
-import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, normalizePoint, readPointHour, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
 import { fixture } from './services';
@@ -14,10 +14,12 @@ import { pinShownHour, type PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
 import { zoneClock } from './overlay-status';
+import { layersOf } from '../features/sites/site-hazards';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
 import { moveToSpot, spotCameraTarget } from '../features/map/spot-camera';
+import { online } from '../platform/network';
 import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the Settings rows dead until its chunk loaded.
 import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
@@ -420,6 +422,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSavedSpot(other, site)));
       return [{ title: 'Favourites', hits: saved, favourites: true }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
     },
+    async compareSites(build, frame, points, signal) {
+      const { api } = ctx.services;
+      if (!online.peek()) return Promise.all(points.map(at => readPointHour(api, build, frame, at, signal)));
+      const wanted = [...layersOf(build), 'sfc-temp-c', 'cloud-cover-total', 'wind-10m-u', 'wind-10m-v',
+        'usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'thermal-velocity'] as const;
+      const layers = wanted.filter(layer => build.manifest.layers.includes(layer));
+      const sample = await api.samples(build, { points, frames: [frame], layers, signal, priority: 'background' });
+      return points.map((_, index) => sample.points.find(item => item.index === index)?.sample.frames.find(item => item.id === frame));
+    },
     searchMarks() {
       const marks = live.sitesLayer?.marksFor();
       return marks && Number.isFinite(marks.validMs) ? { ...marks, hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true) } : null;
@@ -491,6 +502,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.route?.toggle();
     },
     togglePacks() { live.packs?.toggle(); },
+    async nearestOffline(at, model, build, frame) {
+      const { nearestOffline } = await import('../features/packs/pack-panel');
+      return live.map && nearestOffline(live.map, at, model, build, frame, (point, radius) => live.sites?.nearest(point, radius) ?? null);
+    },
     retryPacks() { live.packs?.retry(); },
     closePoint() {
       state.pendingSite = null; state.pendingPointView = null; state.arriving = false;

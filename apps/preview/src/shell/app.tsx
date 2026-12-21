@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { effect } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { packsFailed, packsProgress } from '../app/pack-wiring';
+import { glideOpen } from '../app/exclusive-panels';
+import { packsFailed, packsOpen, packsProgress } from '../app/pack-wiring';
 import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
@@ -55,11 +56,15 @@ const WARM_MS = 1500;
  */
 function TopRight({ store, commands, help, loading, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, location = store.view.location.value;
+  const showPair = () => {
+    const point = store.view.point.value, notices = store.view.notices.value;
+    return !(point.open && (point.windOpen || point.expanded) || notices.newRun || notices.error || routeOpen.value || glideOpen.value || packsOpen.value);
+  };
   const alert = packsFailed.value && packsProgress.value === null;
   return (
     <aside id="right-rail" class="right-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
-      <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
+      <SiteSearch showPair={showPair} forecast={forecast} compare={commands.compareSites} units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}>
         <Glyph id="locate" width={21} height={21} />
       </button>

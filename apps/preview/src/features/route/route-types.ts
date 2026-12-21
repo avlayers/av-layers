@@ -1,3 +1,4 @@
+import type { GlideFlight } from '../glide/glide-view';
 import type { RouteWinds } from './route-winds';
 import type { ApiClient } from '@av/client';
 import type { Map } from 'maplibre-gl';
@@ -13,7 +14,7 @@ export interface RouteHost {
   /** Where the strip renders. */
   readonly root: HTMLElement;
   readonly store: PreviewStore;
-  readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'samples'>>;
+  readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'profile' | 'samples'>>;
   /** Wind at several heights along the route. */
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
@@ -30,7 +31,7 @@ export interface RouteHost {
   /** A fresh route for the map in view: from the launch nearest its middle where one is in view. */
   fresh(): Turnpoint[];
   /** The route changed: the URL follows. `edited` when the pilot changed this route; false when Clear or a recent route replaced it. */
-  changed(edited?: boolean): void;
+  changed(edited?: boolean, fit?: boolean): void;
   /** ✕ closed the planner. */
   closed(): void;
   /** Moves the app to frame `id` (the route's start hour). */
@@ -57,6 +58,7 @@ export interface RouteBriefing {
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
   readonly routeSpeedMode?: SpeedMode | null;
+  readonly routeDriver?: boolean;
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -93,7 +95,7 @@ export interface RouteWiring {
   /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
   suspend(push?: boolean): (() => void) | undefined;
   /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
-  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): Promise<void> | void;
+  restore(source: string | null | { flight: GlideFlight; height?: (at: At) => number; minArrival?: number }, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): Promise<void> | void;
 }
 
 /** What the route session needs beyond the app context. */

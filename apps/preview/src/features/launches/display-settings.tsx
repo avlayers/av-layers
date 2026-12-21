@@ -1,3 +1,4 @@
+import { climbUnits, withClimbUnits, baseUnits } from '@av/contracts/units';
 import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { AirspaceCredit } from '../airspace/airspace-credit';
@@ -34,8 +35,15 @@ export function DisplaySettingsPopover({
         <div class="launch-display-row">
           <span class="launch-display-label">Units</span>
           <div class="launch-seg" role="group" aria-label="Units">
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
+            <button type="button" class="launch-seg-btn" aria-pressed={baseUnits(units) === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
+            <button type="button" class="launch-seg-btn" aria-pressed={baseUnits(units) === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
+          </div>
+        </div>
+        <div class="launch-display-row">
+          <span class="launch-display-label">Climb</span>
+          <div class="launch-seg" role="group" aria-label="Climb">
+            <button type="button" class="launch-seg-btn" aria-pressed={climbUnits(units) === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange(withClimbUnits(units, 'metric'))}>m/s</button>
+            <button type="button" class="launch-seg-btn" aria-pressed={climbUnits(units) === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange(withClimbUnits(units, 'imperial'))}>ft/min</button>
           </div>
         </div>
         <label class="launch-display-row">

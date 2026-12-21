@@ -1,5 +1,6 @@
 import { AUTO_MODEL_ID } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import type { ModelId } from '@av/contracts/publication';
 
 // URL parameters the entry chunk reads. Kept apart from `previewQuery` so the entry leaves the
 // layer and theme registries to the app chunk.
@@ -15,6 +16,10 @@ export function finiteParam(value: string | null): number | null {
 export function queryModel(params: URLSearchParams, offline: boolean): string | null {
   const model = params.get('model');
   return model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null;
+}
+
+export function modelDisplayName(id: ModelId): string {
+  return id === AUTO_MODEL_ID ? 'Auto' : MODEL_OPTIONS.find(o => o.modelId === id)?.label ?? id.toUpperCase();
 }
 
 /** The `lat`, `lon` and `z` URL parameters as a camera, or null when any is missing or out of range. */

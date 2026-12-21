@@ -1,5 +1,5 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
-import { METRES_PER_FOOT } from '@av/contracts/units';
+import { baseUnits, METRES_PER_FOOT } from '@av/contracts/units';
 import { sampleStops } from '../../themes/palette';
 
 // A square-root scale gives the first 150 m nearly a third of the key.
@@ -41,6 +41,6 @@ export function arrivalColour(m: number) {
 }
 
 export function formatClearance(m: number, units: UnitSystem) {
-  const one = units === 'metric' ? 1 : METRES_PER_FOOT;
+  const one = baseUnits(units) === 'metric' ? 1 : METRES_PER_FOOT;
   return m > 0 && m < one ? '<' + formatAltitude(one, units) : formatAltitude(m, units);
 }

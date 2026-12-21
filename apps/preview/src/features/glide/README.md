@@ -14,7 +14,12 @@ Node without DOM or network.
 
 Open **Glide** on the [point card](../point/point-card.tsx) or **Glide leg**
 on a route turnpoint. Choose **Still air** or **Forecast**, then pin an
-arrival to inspect the track. From the point card, **Route** sends a reachable
+arrival to inspect the track. Tap **Low** to probe the marked pass.
+**Wing settings** saves the ratio, airspeed and optional pin on this device.
+**Recall** uses the current weather and terrain. It offers the pin only at the
+same launch with no destination selected.
+
+From the point card, **Route** sends a reachable
 track to the planner. **Glide leg** offers **Back to route**.
 
 ## Calculation

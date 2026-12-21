@@ -1,3 +1,4 @@
+import { baseUnits, type UnitSystem as WindUnits } from '@av/contracts/units';
 import { formatNumber } from '@av/client';
 import type { WindReference } from '@av/client/wind';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
@@ -5,7 +6,6 @@ import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 export type { WindReference };
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
 export type WindHeight = 'surface' | number | 'lift';
-type WindUnits = 'metric' | 'imperial';
 export type WindStatus = 'ready' | 'loading' | 'unavailable' | 'below-terrain';
 
 export interface WindControlState {
@@ -113,7 +113,7 @@ export function serializeWindPreferences(state: WindControlState, fixedHeight: n
 
 /** The sampled height in display units: metres as published, or its real conversion to feet (nearest 10 ft below 1,000, else 100 ft). */
 export function windStopValue(metres: number, units: WindUnits): number {
-  if (units !== 'imperial') return metres;
+  if (baseUnits(units) !== 'imperial') return metres;
   const feet = metres / METRES_PER_FOOT, step = feet < 1000 ? 10 : 100;
   return Math.round(feet / step) * step;
 }

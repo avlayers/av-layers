@@ -1,8 +1,7 @@
+import { clearanceM } from './glide-clearance';
 import { sampleWind, type WindField } from './glide-wind';
 
 const departureM = 80;
-/** Metres of clearance required per metre of height lost since launch, until the full clearance. */
-const RAMP = 0.5;
 
 export interface Settings {
   /** Height above the centre cell. */
@@ -12,11 +11,6 @@ export interface Settings {
   extraSinkMs?: number;
   /** Least arrival in m AGL. Also sets the clearance over the terrain flown over. */
   minArrival?: number;
-}
-
-/** Least height above the terrain flown over, in m, after losing `lossM` since launch. */
-export function clearanceM(minArrival: number, lossM: number) {
-  return Math.min(Math.max(50, minArrival), RAMP * lossM);
 }
 
 export function sinkMs(settings: Settings) {

@@ -23,19 +23,20 @@
   }
 
   /* The column's buttons share one size. */
-  .rail-button, .north-compass {
-    position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; list-style: none;
-    border: 1px solid var(--av-border);
-    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
-    color: var(--av-text); cursor: pointer;
+  .rail-button, .north-compass, .map-zoom-btn {
+    display: grid; place-items: center; padding: 0; border: 0; color: var(--av-text); cursor: pointer;
   }
-  .rail-button { border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
-  .rail-button::-webkit-details-marker { display: none; }
+  .rail-button, .map-zoom {
+    border-radius: 14px;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
+  }
+  .rail-button, .north-compass { width: 44px; height: 44px; }
   .rail-button[aria-busy="true"] { opacity: .6; }
   @media (hover: hover) { :is(.rail-button, .north-compass, .map-zoom-btn):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
-  .rail-button[aria-pressed="true"], [open] > .rail-button { background: var(--av-accent); color: var(--av-accent-on); }
+  .rail-button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
   .north-compass {
+    border: 1px solid var(--av-border); background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     position: absolute; top: 5px; right: calc(100% + 6px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
     opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
   }
@@ -48,14 +49,8 @@
   .right-rail:has([open], .site-search-panel) { z-index: var(--av-z-open); }
 
   /* Desktop-only +/− map zoom control; touch devices pinch. */
-  .map-zoom {
-    display: flex; flex-direction: column; width: 44px; border-radius: 14px;
-    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
-  }
-  .map-zoom-btn {
-    display: grid; place-items: center; width: 100%; height: 32px; padding: 0;
-    border: 0; background: none; color: var(--av-text); cursor: pointer;
-  }
+  .map-zoom { display: flex; flex-direction: column; }
+  .map-zoom-btn { height: 32px; background: none; }
   .map-zoom-btn:first-child { border-radius: 14px 14px 0 0; border-bottom: 1px solid var(--av-border-subtle); }
   .map-zoom-btn:last-child { border-radius: 0 0 14px 14px; }
   .map-zoom-btn:first-child::before { bottom: 0; }

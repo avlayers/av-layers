@@ -3,8 +3,9 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
+import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { STAR_FLAG_STORM } from '@av/soaring';
+import { STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { deferred } from '~tests/client-fetch';
@@ -290,6 +291,41 @@ function mapLink(): HTMLAnchorElement {
 }
 
 describe('LaunchPage build expiry', () => {
+  it('keeps the shared local hour during loading, then offers a short day without changing the selected slot', async () => {
+    const build = makeBuild();
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockReturnValue(pending.promise);
+    const validTime = build.manifest.frames[3]!.validTime;
+    mountPage({ route: makeRoute({ validTime }) });
+    await flushEffects();
+    expect(host.querySelector('.launch-summary[aria-busy=true]')?.textContent).toContain('Fri 30 13:00');
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS');
+    expect(host.querySelector('.launch-wind-limit, .point-hazard')).toBeNull();
+    pending.resolve(build);
+    await flushEffects();
+    mocks.deckMount.mock.lastCall![3].onDayGap('f024');
+    await flushEffects();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('Sat 31 13:00 unavailable');
+    expect(new URL(mapLink().href).searchParams.get('t')).toBe(validTime);
+    const accept = host.querySelector<HTMLButtonElement>('.launch-day-gap .launch-chip')!;
+    expect(accept.textContent).toBe('Use 01:00');
+    accept.click();
+    await flushEffects();
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    expect(host.querySelector('.launch-dock-hour')?.textContent).toBe('Sat 01:00');
+    expect(new URL(mapLink().href).searchParams.get('t')).toBe(build.manifest.frames.at(-1)!.validTime);
+    const restore = host.querySelector<HTMLButtonElement>('.launch-dock-now .launch-chip')!;
+    expect(restore.textContent).toContain('13:00');
+    restore.click();
+    await flushEffects();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('Sat 31 13:00 unavailable');
+    expect(new URL(mapLink().href).searchParams.get('t')).toBe(validTime);
+    host.querySelector<HTMLButtonElement>('.launch-day-gap [aria-label=Cancel]')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-day-gap')).toBeNull();
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { ground: 900, crest: 11, lee: true },
     { ground: 500, crest: 11, lee: false },
@@ -634,14 +670,19 @@ describe('LaunchPage build expiry', () => {
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: next.manifest.cycle, latestBuildId: run06 }]);
     mocks.seriesLoad.mockImplementation(async (build, _id, { onProgress }) => {
       const before = build === first;
-      const frames = build.manifest.frames.map((f: PointFrame) => ({
-        ...starHour(3, 'climb', 0, {
-          'wind-10m-u': 0, 'wind-10m-v': -4, 'wind-gust-10m': before ? missing ? null : 8.3 : 9.1,
+      const frames = build.manifest.frames.filter((f: PointFrame) => !before || f.id !== 'f018').map((f: PointFrame) => {
+        const warning = before && f.id === 'f015';
+        const hour = starHour(warning ? 'hazard' : 3, warning ? 'wind-aloft' : 'climb', 0, {
+          'wind-10m-u': 0, 'wind-10m-v': -4,
+          'wind-gust-10m': !before ? 9.1 : missing ? null : f.id === 'f009' ? 7 : f.id === 'f015' ? 9.9 : 8.3,
           'usable-lift-msl': before ? 2215 : 2245, 'usable-lift-agl': before ? 1015 : 1045,
           'thermal-velocity': thermalVelocityForNetClimb(before ? 3.1 : 3.2)
-        }), ...f
-      }));
-      onProgress({ frames, layers: [] }, frames.length, false);
+        }, warning ? STAR_CHECK_BOUNDARY_INCOMPLETE : 0);
+        return { ...hour, ...f, profile: warning ? { status: 'valid', modelTerrainM: 1200, surfacePressureHpa: 900, levels: [
+          { pressureHpa: 800, heightM: 1950, temperatureC: 4, dewPointC: 2, uWindMps: 0, vWindMps: -14, omegaPaS: null }
+        ] } : null };
+      });
+      onProgress({ frames, layers: [], siteTerrain: { status: 'valid', elevationM: 1200 } }, frames.length, false);
     });
     if (model === 'gfs') {
       mocks.run.mockResolvedValueOnce(first);
@@ -650,7 +691,8 @@ describe('LaunchPage build expiry', () => {
       mocks.resolveAutoBuild.mockResolvedValueOnce({ build: first, frame })
         .mockResolvedValueOnce({ build: next, frame: next.manifest.frames[3] });
     }
-    mountPage({ route: makeRoute({ model: model === 'gfs' ? 'gfs' : 'auto', run: model === 'gfs' ? run00 : null, validTime: frame.validTime, reference: 'msl' }) });
+    const catalog = Object.assign(makeCatalog(), { resolveSlug: async () => ({ ...SITE, wind: 2 << 8 }) });
+    mountPage({ catalog, route: makeRoute({ model: model === 'gfs' ? 'gfs' : 'auto', run: model === 'gfs' ? run00 : null, validTime: frame.validTime, reference: 'msl' }) });
     await flushEffects();
     if (wind) {
       host.querySelector<HTMLButtonElement>('#point-rose')!.click();
@@ -662,7 +704,7 @@ describe('LaunchPage build expiry', () => {
     return next;
   }
 
-  it('pairs the previous and current hour on Update, follows the reference and clears on an hour change', async () => {
+  it('pairs exact hours in the loaded local day across gaps and detours, with no further reads', async () => {
     const next = await updateRun();
     const previous = () => host.querySelector('.launch-previous')?.textContent;
     expect(previous()).toContain('Previous');
@@ -670,6 +712,8 @@ describe('LaunchPage build expiry', () => {
     expect(previous()).toContain('N 14 G30 km/h');
     expect(previous()).toContain('2,215 m MSL');
     expect(previous()).toContain('3.1 m/s');
+    expect(host.querySelector('.launch-previous [aria-label="Wind off"] + .point-stars')).not.toBeNull();
+    expect(host.querySelector('.launch-previous [aria-label="Incomplete checks"]')).not.toBeNull();
     expect(host.querySelector('.launch-previous button')).toBeNull();
     expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
     expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('2,245 m MSL');
@@ -679,9 +723,23 @@ describe('LaunchPage build expiry', () => {
     host.querySelector<HTMLButtonElement>('[aria-label="Altitude reference"] button')!.click();
     await flushEffects();
     expect(previous()).toContain('955 m ↑ Launch');
-    mocks.deckMount.mock.lastCall![3].onFrame(next.manifest.frames[4]!.id);
-    await flushEffects();
-    expect(previous()).toBeUndefined();
+    const pick = mocks.deckMount.mock.lastCall![3].onFrame;
+    for (const [i, gust] of [[4, 'G36'], [2, 'G26'], [5, null], [7, null]] as const) {
+      pick(next.manifest.frames[i]!.id);
+      await flushEffects();
+      if (gust) expect(previous()).toContain(`N 14 ${gust} km/h`);
+      else expect(previous()).toBeUndefined();
+      if (i === 4) {
+        expect(host.querySelector('.launch-previous [aria-label="Lee"]')?.textContent).toBe('LEE');
+        expect(host.querySelector('.launch-previous [aria-label="Wind aloft"][data-hazard]')).not.toBeNull();
+        expect(host.querySelector('.launch-previous [aria-label="Incomplete checks"]')).not.toBeNull();
+      }
+      pick(next.manifest.frames[3]!.id);
+      await flushEffects();
+      expect(previous()).toContain('N 14 G30 km/h');
+      expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
+    }
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the site above the updated wind hours after scrolling down to Update', async () => {
@@ -705,21 +763,30 @@ describe('LaunchPage build expiry', () => {
     expect(mocks.latest).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps missing previous gusts absent and retires the row at the earlier expiry', async () => {
-    await updateRun({ missing: true });
+  it.each([false, true])('keeps missing gusts absent and retires the comparison at the earlier expiry (detour %s)', async detour => {
+    const next = await updateRun({ missing: true });
     const previous = host.querySelector('.launch-previous');
     expect(previous?.textContent).toContain('N 14 km/h');
     expect(previous?.textContent).not.toContain('G33');
+    const pick = mocks.deckMount.mock.lastCall![3].onFrame;
+    if (detour) pick(next.manifest.frames[7]!.id);
     await vi.advanceTimersByTimeAsync(15_000);
+    if (detour) pick(next.manifest.frames[3]!.id);
+    await flushEffects();
     expect(host.querySelector('.launch-previous')).toBeNull();
     expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
   });
 
-  it('clears the comparison if the previous run is withdrawn on resume', async () => {
-    await updateRun();
+  it.each([false, true])('clears the comparison if the previous run is withdrawn on resume (detour %s)', async detour => {
+    const next = await updateRun();
     expect(host.querySelector('.launch-previous')).not.toBeNull();
+    const pick = mocks.deckMount.mock.lastCall![3].onFrame;
+    if (detour) pick(next.manifest.frames[5]!.id);
+    await flushEffects();
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, latestBuildId: run06, rolledBackFrom: [run00] }]);
     win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    if (detour) pick(next.manifest.frames[3]!.id);
     await flushEffects();
     expect(host.querySelector('.launch-previous')).toBeNull();
     expect(host.querySelector('.launch-kpi-grid')?.textContent).toContain('G33');
@@ -1212,7 +1279,7 @@ describe('LaunchPage model switching', () => {
     capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
     await flushEffects();
     expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
-    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1,440 m ↑ Launch');
+    expect(host.querySelector('section.launch-summary')?.textContent).not.toContain('1,440 m ↑ Launch');
     expect(host.querySelector('section.launch-summary')?.textContent).not.toContain('540 m ↑ Launch');
 
     // B commits
@@ -1465,6 +1532,51 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it('keeps the signed cloud base and wind warning with the lesson, then changes to dry top and a neutral wind limit', async () => {
+    const build = makeBuild(), frames = build.manifest.frames.slice(2, 5);
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const hours = frames.map((frame, i) => {
+        const hour = starHour(i === 1 ? 1 : 'hazard', 'wind-aloft', 0, {
+          'usable-lift-msl': 1342, 'usable-lift-agl': 842, 'surface-lcl-msl': 949, 'thermal-velocity': 2,
+          'wind-10m-u': 0, 'wind-10m-v': -3, 'wind-gust-10m': 6
+        });
+        if (i === 0) hour.layers['thermal-velocity']!.support = SUPPORT_CUMULUS;
+        return { ...hour, ...frame, profile: { status: 'valid', modelTerrainM: 500, surfacePressureHpa: 950, levels: [
+          { pressureHpa: 860, heightM: 1250, temperatureC: 6, dewPointC: 0, uWindMps: 0, vWindMps: [-14, -8, -2][i], omegaPaS: null }
+        ] } };
+      });
+      onProgress({ frames: hours }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[0]!.validTime }) });
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const facts = () => host.querySelector('.launch-kpi-grid')?.textContent;
+    const band = () => host.querySelector('.launch-wind-limit');
+    expect(facts()).toContain('Cloud base');
+    expect(facts()).toContain('−311 m ↓ Launch');
+    expect(band()?.hasAttribute('data-hazard')).toBe(true);
+    expect(band()?.textContent).toContain('750 m AGL 50 km/h N');
+    mocks.deckMount.mock.lastCall![3].onFrame(frames[1]!.id);
+    await flushEffects();
+    expect(facts()).toContain('Top of lift');
+    expect(facts()).toContain('+82 m ↑ Launch');
+    expect(band()?.hasAttribute('data-hazard')).toBe(false);
+    expect(band()?.textContent).toContain('750 m AGL 29 km/h N');
+    const rating = host.querySelector<HTMLElement>('.launch-reading [aria-label="Rating"]')!;
+    rating.scrollIntoView = vi.fn();
+    host.querySelector<HTMLElement>('.launch-reading .point-rating')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-reading details[open] .point-cue')?.textContent).toContain('750 m AGL 29 km/h N');
+    mocks.deckMount.mock.lastCall![3].onFrame(frames[2]!.id);
+    await flushEffects();
+    expect(band()?.textContent).toContain('Wind aloft');
+    expect(band()?.textContent).not.toContain('km/h');
+    expect(band()?.hasAttribute('data-hazard')).toBe(true);
+    expect(host.querySelector('#point-wind-ribbon')).not.toBeNull();
+  });
+
   it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {
     let clock = BASE_TIME_MS;
     const gfs = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', clock + 60_000);
@@ -1521,10 +1633,10 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       expect(mocks.deckMount.mock.lastCall?.[2]).toBe(build);
       expect(map().pathname).toBe('/');
       expect(createStartup(map().search, null).query).toMatchObject({ site: spot, model: build.manifest.model, run: pinned, validTime });
-      expectWind(host, build);
     }
     expect(mocks.run).toHaveBeenCalledWith('gfs', run, expect.anything());
     expectRun(gfs, run);
+    expectWind(host, gfs);
     expect(readSurface(host)).toEqual(storm);
     host.querySelector<HTMLButtonElement>('#point-rose')!.click();
     await flushEffects();
@@ -1536,6 +1648,8 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     await flushEffects();
     expectRun(gfs, run);
     expect(host.querySelector('.launch-summary[data-stale]')).not.toBeNull();
+    expect(host.querySelector('.launch-summary .rose-wedge')).toBeNull();
+    expect(host.querySelector('.launch-summary')?.textContent).not.toContain('G33');
     expect(readSurface(host)).toMatchObject({ ringHazard: false, starsText: null, verdictLabel: null });
     expect(host.querySelector('#point-wind-ribbon')).toBeNull();
     pending.reject(new TypeError('offline'));
@@ -1543,6 +1657,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     const alert = () => host.querySelector('[role="alert"]')!;
     expect(alert().textContent).toContain('ICON unavailable');
     expectRun(gfs, run);
+    expectWind(host, gfs);
     expect(readSurface(host)).toEqual(storm);
 
     clock += 120_000;
@@ -1561,6 +1676,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     await flushEffects();
     expect(mocks.latest).toHaveBeenLastCalledWith('icon', expect.anything());
     expectRun(icon, null);
+    expectWind(host, icon);
     const recovered = readSurface(host);
     expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
     expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
@@ -1637,23 +1753,6 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       verdictHazard: expected.verdictHazard,
       verdictLabel: expected.verdictLabel
     });
-  });
-
-  it('suppresses assessment status and hazard when suppressAssessment is true', () => {
-    const build = makeBuild();
-    const values = pointCardValues(makeAssessedFrame(build.manifest.frames[0]!, { stars: 2.5, factor: 'climb', flags: STAR_FLAG_STORM, wind: true }), build);
-
-    const suppressed = assessedHourPresentation({
-      values,
-      units: 'metric',
-      sectors: SITE.wind,
-      sectorsEstimated: SITE.windEstimated,
-      suppressAssessment: true
-    });
-    expect(suppressed.stars).toBeNull();
-    expect(suppressed.status).toBeNull();
-    expect(suppressed.hazard).toBe(false);
-    expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33 (instant)');
   });
 });
 
@@ -2884,6 +2983,43 @@ describe('LaunchPage audit cleanups (#943)', () => {
     if (outcome === 'stalled') pending.resolve(build);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(loadWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks NW wind at the nearest three launches only when the scrub settles and pins their links to that run', async () => {
+    const build = makeBuild(), catalog = makeCatalog();
+    const nearby: Site[] = [{ ...SITE, wind: 2 }, { ...SITE, wind: 2 << 14 }, { ...SITE, wind: 2, windEstimated: true }, SITE];
+    const index = nearby.map((_, i) => ({ ...SITE, name: 'Neighbour ' + i, lat: SITE.lat + (i + 1) / 100 }));
+    catalog.named = () => [SITE, ...index];
+    catalog.launchAt = point => nearby[index.findIndex(site => site.lat === point.lat)] ?? SITE;
+    mocks.latest.mockResolvedValue(build);
+    const wind = starHour(2.5, 'climb', 0, {
+      'wind-10m-u': 2.2, 'wind-10m-v': -2.2, 'wind-gust-10m': 4, 'storm-level': 0, 'cape-jkg': 0, 'precip-rate': 0
+    });
+    mocks.sample.mockResolvedValue({ frames: build.manifest.frames.map(frame => ({ ...wind, ...frame })) });
+    mountPage({ catalog, units: 'imperial' });
+    await flushEffects(8);
+    const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Compare wind')!;
+    const reads = mocks.sample.mock.calls.length;
+    button.click();
+    await flushEffects(1);
+    for (const id of ['f006', 'f012', 'f015']) {
+      mocks.deckMount.mock.lastCall![3].onFrame(id);
+      await flushEffects(1);
+      expect(mocks.sample).toHaveBeenCalledTimes(reads);
+    }
+    await flushEffects();
+    expect(mocks.sample.mock.calls.slice(reads).map(([, request]) => request.frames)).toEqual([['f015'], ['f015'], ['f015']]);
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('.launch-nearby-chip')];
+    expect(links.map(a => new URL(a.href).searchParams.get('run'))).toEqual([build.manifest.buildId, build.manifest.buildId, build.manifest.buildId, null]);
+    expect(links[0]?.textContent).toContain('NW 7 G9 mph');
+    expect(links[0]?.querySelector('[aria-label="Wind off"] + .point-stars')?.textContent).toBe('2½★');
+    expect(links[1]?.querySelector('[aria-label="Wind off"]')).toBeNull();
+    expect(links[2]?.querySelector('[aria-label="Wind off"]')).toBeNull();
+    expect(links[2]?.querySelector('.point-stars')).toBeNull();
+    expect(links[2]?.querySelector('[aria-label="Incomplete checks"]')).not.toBeNull();
+    button.click();
+    await flushEffects();
+    expect(links[0]?.textContent).not.toContain('mph');
   });
 
   it('preserves ?units= from a shared link on canonicalisation and Map links (LP-11)', async () => {

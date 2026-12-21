@@ -12,8 +12,7 @@ import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
 import { iosBrowserTab, keepNoted } from './ios-keep';
 import { KeepNote } from './keep-note';
-import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
-export { nearestHeld } from './point-inventory';
+import { inventory, MAX_EXTRA_POINTS, nearestHeld } from './point-inventory';
 import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
@@ -187,7 +186,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
       <>
         {last ? (
           <span class="packs-state" data-retained={last.retained ? '' : undefined} data-tone={last.past ? 'warn' : undefined}>
-            {last.retained ? <span class="packs-retained" data-tone="warn">Retained</span> : null}
+            {last.retained ? <span class="packs-persist" data-tone="warn">Retained</span> : null}
             <span>{label(cycle)}</span>
           </span>
         ) : null}
@@ -197,7 +196,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
   }
   return (
     <span class="packs-state" data-status="whole" data-retained={last?.retained ? '' : undefined} data-tone={last?.past ? 'warn' : undefined}>
-      {last?.retained ? <span class="packs-retained" data-tone="warn">Retained</span> : null}
+      {last?.retained ? <span class="packs-persist" data-tone="warn">Retained</span> : null}
       {last ? <span>{label(last.cycle)}</span> : null}
     </span>
   );
@@ -280,22 +279,60 @@ function FrameEstimate({ size, bounds, deps, stale }: { size: PackEstimate; boun
   );
 }
 
+const chartLetter = (index: number) => index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+
+/** Match the active inventory to the map, including a distinct requested or new point. */
+function chartPins(map: maplibregl.Map, points: readonly PackPoint[], pin: PackPoint | null, label: '+' | '○', selected = pin) {
+  const container = map.getContainer(), active = selected && pointKey(selected), key = pin && pointKey(pin);
+  const marks: { mark: HTMLElement; point: PackPoint }[] = [];
+  const add = (point: PackPoint, text: string) => {
+    const mark = document.createElement('span');
+    mark.className = 'packs-pin';
+    mark.textContent = text;
+    mark.setAttribute('aria-hidden', 'true');
+    if (pointKey(point) === active) mark.dataset.current = '';
+    container.append(mark);
+    marks.push({ mark, point });
+  };
+  const index = points.findIndex(point => pointKey(point) === key);
+  points.forEach((point, i) => add(point, i === index && label === '○' ? label : chartLetter(i)));
+  if (pin && index < 0) add(pin, label);
+  const move = () => {
+    const { lng } = map.getCenter();
+    for (const { mark, point } of marks) {
+      const { x, y } = map.project([lonNear(point.lon, lng), point.lat]);
+      mark.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+    }
+  };
+  move();
+  map.on('move', move);
+  return () => { map.off('move', move); for (const { mark } of marks) mark.remove(); };
+}
+
+export async function nearestOffline(map: maplibregl.Map, at: PackPoint, model: string, build: string, frame: string, launch: PackSessionDeps['launch']) {
+  const offer = await nearestHeld(at, model, build, frame, Date.now());
+  if (!offer) return null;
+  const { point, points, metres } = offer;
+  const name = launch(point, 1)?.name ?? offer.name;
+  return { from: at, to: { ...point, name }, metres, letter: chartLetter(points.indexOf(point)),
+    mark: (alternate = false) => chartPins(map, points, at, '○', alternate ? point : at) };
+}
+
 function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
   const [size, setSize] = useState<number | null>(null);
   const [replace, setReplace] = useState('');
   const held = packs.state.value.packs, valid = deps.instant?.() ?? null;
-  const launch = deps.launch(pin, 50);
-  const point = launch && 'lat' in launch && 'lon' in launch ? launch as PackPoint : pin;
-  const key = pointKey(point);
-  const inside = withinGeographicBounds(point.lat, point.lon, pack.bounds);
+  const key = pointKey(pin);
+  const inside = withinGeographicBounds(pin.lat, pin.lon, pack.bounds);
   const fresh = inside && !pack.points?.some(item => pointKey(item) === key);
   const full = (pack.added?.length ?? 0) >= MAX_EXTRA_POINTS;
   const name = (at: PackPoint) => pointName(deps, at);
+  useLayoutEffect(() => chartPins(deps.map, pack.points ?? [], inside ? pin : null, '+'), [deps.map, pack.points, pin, inside]);
   useEffect(() => {
     let current = true;
     setRows([]);
-    void inventory(pack, held, valid, Date.now(), apiBaseUrl.replace(/\/+$/, '')).then(list => {
+    void inventory(pack, valid, Date.now(), apiBaseUrl.replace(/\/+$/, '')).then(list => {
       if (current) setRows(list);
     }, () => {});
     return () => { current = false; };
@@ -303,23 +340,26 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   useEffect(() => {
     let current = true;
     setSize(null);
-    if (fresh) void packs.pointSize(pack, { lat: point.lat, lon: point.lon }).then(bytes => { if (current) setSize(bytes); }, () => {});
+    if (fresh) void packs.pointSize(pack, pin).then(bytes => { if (current) setSize(bytes); }, () => {});
     return () => { current = false; };
-  }, [packs, pack, fresh, point.lat, point.lon]);
+  }, [packs, pack, fresh, pin]);
   return (
     <div class="packs-windgrams">
-      {rows.map(({ point: at, models }) => (
-        <div key={pointKey(at)}>
-          <strong>{name(at)}</strong>
+      {rows.map(({ point: at, models }, index) => {
+        const available = models.some(run => run.buildId === deps.buildId?.() && run.status === 'Ready');
+        return <div key={pointKey(at)}>
+          <button type="button" class="packs-name" disabled={!available} onClick={() => deps.openChart?.(at)}>
+            <span>{chartLetter(index)} · {name(at)}</span>{available && <Glyph id="windgram" width={16} height={16} />}
+          </button>
           {models.length ? models.map(run => (
             <div key={run.buildId}>
               <span>{modelLabel(run.model)}</span>
               <time>{through(deps.zone?.(at)).format(run.throughMs)}</time>
               <span>{run.status}</span>
             </div>
-          )) : <span>Queued</span>}
-        </div>
-      ))}
+          )) : <span>{packs.state.value.busy ? 'Queued' : '—'}</span>}
+        </div>;
+      })}
       {fresh && full ? (
         <select aria-label="Replace point" value={replace} onChange={event => setReplace(event.currentTarget.value)}>
           <option value="">Replace point</option>
@@ -328,8 +368,8 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
       ) : null}
       {fresh ? (
         <button class="packs-name" disabled={!online.value || size === null || (full && !replace) || packs.state.value.busy}
-          onClick={() => void packs.addPoint(pack.id, { lat: point.lat, lon: point.lon }, full ? replace : undefined)}>
-          <span>Add point<small>{name(point)}</small></span>
+          onClick={() => void packs.addPoint(pack.id, { lat: pin.lat, lon: pin.lon }, full ? replace : undefined)}>
+          <span>+ Add point<small>{name(pin)}</small></span>
           {size === null ? '—' : megabytes(size)}
         </button>
       ) : null}
@@ -391,7 +431,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
         <KeepNote shown={keep} />
         <details class="packs-menu pop" open={listOpen.value} onToggle={event => { listOpen.value = (event.currentTarget as HTMLDetailsElement).open; }}>
           <summary class="packs-tool" aria-label="Downloaded areas" data-tone={stopped ? 'warn' : undefined}>
-            <Glyph id="field" width={20} height={20} /><span class="packs-count">{held.length}</span>
+            <Glyph id="field" width={20} height={20} /><span>{held.length}</span>
             {overall !== null ? <progress class="packs-pass" aria-hidden="true" max={1} value={overall} /> : null}
           </summary>
           <div class="packs-pop pop-body">
@@ -624,12 +664,21 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   // Only a change of the list, model, network, worker, or expiry clock redraws the map.
   const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; void deps.model?.value; void clock.value; draw(); });
 
+  function choosePin({ lngLat }: maplibregl.MapMouseEvent) {
+    const pack = stored.peek().find(area => area.id === picked.peek());
+    const at = { lat: lngLat.lat, lon: lonNear(lngLat.lng, 0) };
+    if (!pack || !withinGeographicBounds(at.lat, at.lon, pack.bounds)) return;
+    pin.value = at;
+    listOpen.value = true;
+  }
   function show(next: boolean): void {
     if (open === next) return;
     open = next;
     if (open) {
       const center = map.getCenter?.();
-      pin.value = deps.pin?.() ?? (center ? { lat: center.lat, lon: center.lng } : null);
+      const at = center && { lat: center.lat, lon: lonNear(center.lng, 0) };
+      const near = at && deps.launch(at, 50);
+      pin.value = deps.pin?.() ?? (near && 'lat' in near && 'lon' in near ? near as PackPoint : at ?? null);
       if (!online.peek()) listOpen.value = true;
     }
     deps.opened(open);
@@ -654,13 +703,22 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         }}
         onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
-        onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
+        onFly={pack => {
+          picked.value = pack.id;
+          const [west, south, east, north] = pack.bounds;
+          const bottom = Math.min(container.clientHeight * 0.6, 500);
+          map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], {
+            padding: { top: 40, right: 64, bottom, left: 40 }, duration: 500
+          });
+        }} />, host);
+      map.on('click', choosePin);
       map.on('movestart', invalidate);
       map.on('moveend', measure);
       draw(); // The panel measured its frame as it drew.
       host.querySelector<HTMLElement>('.packs-download')?.focus();
     } else {
       invalidate();
+      map.off('click', choosePin);
       map.off('movestart', invalidate);
       map.off('moveend', measure);
       listOpen.value = false; picked.value = null; draw();
@@ -669,7 +727,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { invalidate(); stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); packs.dispose(); });
+  map.once('remove', () => { render(null, host); invalidate(); stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.

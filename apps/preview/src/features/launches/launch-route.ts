@@ -1,3 +1,4 @@
+import { parseUnits } from '@av/contracts/units';
 import { AUTO_MODEL_ID, type GeoPoint, type UnitSystem } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
@@ -69,7 +70,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
     span: rawSpan === '1d' || rawSpan === '3d' ? rawSpan : null,
     theme: parseMapTheme(params.get('theme')),
     wgTheme: parseChartTheme(params.get('wg')),
-    units: rawUnits === 'metric' || rawUnits === 'imperial' ? rawUnits : null
+    units: parseUnits(rawUnits)
   };
 }
 

@@ -3,7 +3,7 @@ export * from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
-export { hasNativeProfiles, pointLiftExpectation } from './client-point.ts';
+export { hasNativeProfiles, pointLiftExpectation, readPointHour } from './client-point.ts';
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';

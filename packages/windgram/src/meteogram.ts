@@ -5,7 +5,7 @@
 import { assessHour, formatNumber, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
-import { displayedGustSpeed, KNOTS_PER_MPS } from '@av/contracts/units';
+import { baseUnits, displayedGustSpeed, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
@@ -216,7 +216,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(label(L - 3, tempY[0] + 8, unitLabel('temperature', system), 'end', 'wg-mg-unit'));
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;
   const rainMax = Math.max(0, ...ready.map(h => h.hour.surface.precipitationMmHr ?? 0));
-  const rainTop = system === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
+  const rainTop = baseUnits(system) === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
   const ry = (v: number) => tempY[1] - Math.min(1, v / rainTop) * (tempH * 0.6);
   for (const h of ready) {
     const p = h.hour.surface.precipitationMmHr;
@@ -225,7 +225,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     parts.push(`<rect class="wg-mg-rain" x="${fmt(a + pad)}" y="${fmt(ry(rain(p)))}" width="${fmt(Math.max(0.6, w - 2 * pad))}" height="${fmt(tempY[1] - ry(rain(p)))}"/>`);
   }
   if (rainMax >= RAIN_MIN_MM) {
-    parts.push(label(W - R + 3, ry(rainTop) + 3, formatNumber(rainTop, system === 'imperial' ? 2 : 0), 'start', 'wg-mg-rain-label'));
+    parts.push(label(W - R + 3, ry(rainTop) + 3, formatNumber(rainTop, baseUnits(system) === 'imperial' ? 2 : 0), 'start', 'wg-mg-rain-label'));
     parts.push(label(W - R + 3, tempY[1] - 1, unitLabel('rainRate', system), 'start', 'wg-mg-rain-label wg-mg-unit'));
   }
   if (freezing > tMin && freezing < tMax) parts.push(`<path class="wg-mg-freezing" d="M${L} ${fmt(ty(freezing))}H${W - R}"/>`);
@@ -286,7 +286,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
   const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
   const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
-  const tick = system === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
+  const tick = baseUnits(system) === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
   for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
     if (m <= floorM) continue;
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
@@ -412,7 +412,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
   const gustOf = ({ surface }: PublishedForecastHour) => surfaceGustMps(surface.windGustMps, surface.windSpeedMps);
-  const wMax = Math.max(system === 'imperial' ? 15 : 20, ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
+  const wMax = Math.max(baseUnits(system) === 'imperial' ? 15 : 20, ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
   const wStep = [5, 10, 20, 40].find(s => (windH - 4) / Math.ceil(wMax / s) >= 14) ?? 40, wTop = Math.ceil(wMax / wStep) * wStep;
   const wy = (v: number) => windY[1] - 2 - v / wTop * (windH - 6);
   for (let v = 0; v <= wTop; v += wStep) {
@@ -538,7 +538,7 @@ function seaLevelHpa(hour: PublishedForecastHour): number | null {
 
 function pressureText(hpa: number, system: UnitSystem): string {
   // Pressure reads without a thousands separator (1013 hPa), as on charts.
-  return convertQuantity(hpa, 'pressure', system)!.toFixed(system === 'imperial' ? 2 : 0);
+  return convertQuantity(hpa, 'pressure', system)!.toFixed(baseUnits(system) === 'imperial' ? 2 : 0);
 }
 
 const freezingCache = new WeakMap<PublishedForecastHour, number | null>();

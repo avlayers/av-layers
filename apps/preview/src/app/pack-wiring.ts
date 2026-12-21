@@ -86,6 +86,8 @@ export interface PackSessionDeps {
   readonly root: HTMLElement;
   readonly pin?: () => { lat: number; lon: number } | null;
   readonly instant?: () => string | null;
+  readonly buildId?: () => string | undefined;
+  readonly openChart?: (point: { lat: number; lon: number }) => void;
   readonly zone?: (at: { lat: number; lon: number }) => string | undefined;
   readonly foreground?: () => boolean;
   readonly map: maplibregl.Map;

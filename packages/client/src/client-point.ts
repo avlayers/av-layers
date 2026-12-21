@@ -2,7 +2,8 @@
 import { CONVERGENCE_LAYER_IDS, STAR_RATING_LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import { renderedFrames, surfaceFrameCount, type ManifestV5 } from '@av/contracts/publication';
-import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoader, PointTerrain } from './client-types.ts';
+import type { ForecastClient } from './client-api.ts';
+import type { GeoPoint, PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoader, PointTerrain } from './client-types.ts';
 
 const MAX_PAGES = 16;
 const MAX_PROFILE_GROUPS_PER_PAGE = 6;
@@ -87,24 +88,23 @@ function prioritizeVisibleDayPages(
   selectedFrameId: string | undefined,
 ): string[][] {
   if (pages.length <= 1 || !selectedFrameId) return pages;
-  const selectedFrame = manifest.frames.find(frame => frame.id === selectedFrameId);
-  if (!selectedFrame) return pages;
-  const selectedMs = Date.parse(selectedFrame.validTime);
-  if (!Number.isFinite(selectedMs)) return pages;
   const timeById = new Map(manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
+  const selectedMs = timeById.get(selectedFrameId);
+  if (selectedMs === undefined) return pages;
   const visible: string[][] = [];
   const later: string[][] = [];
   for (const page of pages) {
     if (page.some(id => Math.abs((timeById.get(id) ?? Infinity) - selectedMs) <= VISIBLE_DAY_HALF_WINDOW_MS)) visible.push(page);
     else later.push(page);
   }
-  return visible.length && later.length ? [...visible, ...later] : pages;
+  return visible.concat(later);
 }
 
 export function hasNativeProfiles(build: PinnedBuild): boolean {
   return nativeSurface(build)?.profiles !== undefined;
 }
 
+/** Scalar and profile selections used by the point loader and its offline readers. */
 function pointSelection(build: PinnedBuild) {
   const native = nativeSurface(build);
   if (!native?.profiles) {
@@ -114,13 +114,9 @@ function pointSelection(build: PinnedBuild) {
   }
   const lift = pointLiftExpectation(build);
   const max = build.manifest.descriptors.maxSampleValues;
-  const sampledNative = sampledNativeLayers.filter(layer => native.layers.includes(layer));
-  const headlineLift = headlineLiftLayers.filter(layer => native.layers.includes(layer));
-  const surfaceWind = surfaceWindLayers.filter(layer => native.layers.includes(layer));
-  const extra = lift.layers.length + sampledNative.length <= max ? sampledNative
-    : lift.layers.length + headlineLift.length <= max ? headlineLift
-    : lift.layers.length + surfaceWind.length <= max ? surfaceWind
-    : [];
+  const space = max - lift.layers.length;
+  const extra = [sampledNativeLayers, headlineLiftLayers, surfaceWindLayers]
+    .map(fields => fields.filter(layer => native.layers.includes(layer))).find(fields => fields.length <= space) ?? [];
   const sample = lift.layers.length > 0 && extra.length > 0
     ? { layers: [...lift.layers, ...extra], frames: lift.frames }
     : lift;
@@ -138,6 +134,22 @@ function pointFrames(manifest: ManifestV5, horizon: PointHorizon) {
 export function pointSeriesSelection(build: PinnedBuild, horizon: PointHorizon = 'day') {
   const { layers } = pointSelection(build);
   return { layers, frames: layers.length ? pointFrames(build.manifest, horizon) : [] };
+}
+
+// Bilinear surface samples take precedence over single-donor profile scalars regardless of arrival order.
+function mergePointFrames(profile?: PointFrame, sample?: PointFrame) {
+  return profile && sample ? { ...profile, layers: { ...profile.layers, ...sample.layers } } : profile ?? sample;
+}
+
+/** Read the same two records as the point card. Sampled surface wind takes precedence over profile values. */
+export async function readPointHour(api: Partial<Pick<ForecastClient, 'sample' | 'profile'>>, build: PinnedBuild, id: string, { lat, lon }: GeoPoint, signal: AbortSignal) {
+  const { profile, sample } = pointSelection(build);
+  const at = { lat, lon, frames: [id], signal };
+  const [weather, surface] = await Promise.all([
+    profile && api.profile?.(build, { ...at, layers: profile.layers }).catch(() => null),
+    sample.layers.length && (!sample.frames || sample.frames.has(id)) ? api.sample?.(build, { ...at, layers: sample.layers }).catch(() => null) : null
+  ]);
+  return mergePointFrames(weather?.frames[0], surface?.frames[0]);
 }
 
 type ReadPage = (frames: readonly string[], layers: readonly LayerId[], signal: AbortSignal) => Promise<{ frames: readonly PointFrame[] }>;
@@ -264,15 +276,7 @@ export function createPointSeriesLoader(
               const applyPage = (response: { frames: readonly PointFrame[] }) => {
                 for (const frame of response.frames) {
                   const previousFrame = cache.get(frame.id);
-                  // Bilinear `/sample` surface layers stay authoritative over single-donor `/profile` scalars regardless of arrival order.
-                  const mergedLayers = previousFrame
-                    ? source.ready === sampled
-                      ? { ...previousFrame.layers, ...frame.layers }
-                      : { ...frame.layers, ...previousFrame.layers }
-                    : frame.layers;
-                  cache.set(frame.id, previousFrame
-                    ? { ...previousFrame, ...frame, layers: mergedLayers }
-                    : frame);
+                  cache.set(frame.id, (source.ready === sampled ? mergePointFrames(previousFrame, frame) : mergePointFrames(frame, previousFrame))!);
                   source.ready.add(frame.id);
                 }
               };

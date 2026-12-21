@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frameStepMs } from '@av/client';
-import { clockText } from './route-profile';
+import { clockText, roundedClockMs } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, frameIntervals, nearestFrame,
@@ -247,6 +247,9 @@ it('leads an arrival on a later local day with its weekday and rounds to the nea
   // Nearest-minute rounding matches Glide's duration (e.g. 2.7 km at 36 km/h = 4m30s -> +5 min).
   expect(clockText(start + 270_000, 'UTC', start)).toBe('03:05');
   expect(clockText(start + 269_000, 'UTC', start)).toBe('03:04');
+  const late = Date.parse('2026-12-22T23:40:00Z');
+  expect(clockText(late, 'UTC', late, true)).toBe('Wed ≈00h');
+  expect(roundedClockMs(late, true)).toBe(Date.parse('2026-12-23T00:00:00Z'));
 });
 
 it('leaves interior gaps and pre-run arrivals without weather', () => {

@@ -1,3 +1,4 @@
+import { parseUnits } from '@av/contracts/units';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
@@ -19,7 +20,7 @@ function parseWindHeight(value: string | null, reference: AltitudeReference = 'a
 }
 
 /** "45.81400,6.24700" as a point. */
-function parseSite(value: string | null): { lat: number; lon: number } | null {
+export function parseSite(value: string | null): { lat: number; lon: number } | null {
   const [lat, lon, ...rest] = (value ?? '').split(',').map(finiteParam);
   return lat != null && lon != null && !rest.length && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
@@ -35,6 +36,7 @@ export function previewQuery(search: string, offline: boolean) {
   const theme = params.get('theme');
   const camera = queryCamera(params);
   const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
+  const routeAt = departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null;
   const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
   return {
     model: queryModel(params, offline),
@@ -59,12 +61,13 @@ export function previewQuery(search: string, offline: boolean) {
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight'), reference),
-    units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
+    units: parseUnits(units),
     /** The flying site whose forecast the link opens. */
     site: parseSite(params.get('site')),
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
     route: /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null,
-    routeAt: departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
+    routeAt,
+    routeDriver: !!routeAt && routeSpeed !== null && params.get('routeDriver') === '1',
     routeSpeed,
     routeSpeedMode: routeSpeed !== null ? (params.get('routeMode') === 'ground' ? 'ground' : 'air') as SpeedMode : null,
     fitRoute: !camera || params.get('routeFit') === '1',
@@ -104,6 +107,7 @@ export function previewUrl(pathname: string, state: {
   routeAt?: string | null;
   routeSpeed?: number | null;
   routeSpeedMode?: SpeedMode | null;
+  routeDriver?: boolean;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
@@ -127,6 +131,7 @@ export function previewUrl(pathname: string, state: {
   if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
   if (state.route && state.routeSpeed != null) {
     params.set('routeSpeed', String(state.routeSpeed));
+    if (state.routeDriver && state.routeAt) params.set('routeDriver', '1');
     if (state.routeSpeedMode === 'ground') params.set('routeMode', 'ground');
   }
   const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';

@@ -1,3 +1,4 @@
+import { baseUnits } from '@av/contracts/units';
 import type { UnitSystem } from '@av/client';
 import type { reticleParts } from '../features/lift-map/map-reticle';
 
@@ -10,6 +11,6 @@ import type { reticleParts } from '../features/lift-map/map-reticle';
 export function hoverHtml({ field, wind, tag, fromDeg, arrow, calm }: ReturnType<typeof reticleParts>, units: UnitSystem): string {
   if (!wind) return field;
   const fly = `<svg class="sh-hover-arrow" viewBox="0 0 16 16" width="16" height="16" style="rotate:${Math.round(fromDeg ?? 0) + 180}deg;--swatch-bg:${arrow ?? ''}" aria-hidden="true">${fromDeg === null || calm ? '' : '<path d="M8 14V2.5m-4 4 4-4 4 4"/>'}</svg>`;
-  const height = tag.replace(/^([\d.]+)(k?)/, (_, number: string, kilo: string) => `${(Number(number) * (kilo ? 1000 : 1)).toLocaleString('en-US')} ${units === 'imperial' ? 'ft' : 'm'}`);
+  const height = tag.replace(/^([\d.]+)(k?)/, (_, number: string, kilo: string) => `${(Number(number) * (kilo ? 1000 : 1)).toLocaleString('en-US')} ${baseUnits(units) === 'imperial' ? 'ft' : 'm'}`);
   return `<span class="sh-hover-wind">${fly}${wind}${height ? `<span class="reticle-tag">${height}</span>` : ''}</span>${field ? `<span class="sh-hover-field">${field}</span>` : ''}`;
 }

@@ -3,6 +3,7 @@
 import {
   hasNativeProfiles,
   pointLiftExpectation,
+  zoneClock,
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
@@ -63,6 +64,8 @@ interface LaunchDeckOptions {
   readonly loading?: boolean;
   readonly viewMode: PointViewMode;
   readonly onFrame: (id: string) => void;
+  /** Offer the nearest slot when a day change would also change the local hour. */
+  readonly onDayGap?: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
@@ -185,8 +188,14 @@ export function mountLaunchDeck(
     const incomplete = dayIncomplete(targetDayKey);
     const dayHours = (incomplete ? manifestCalendar : data).days.get(targetDayKey) ?? (incomplete ? data : manifestCalendar).days.get(targetDayKey);
     if (!dayHours?.length) return;
+    const current = currentPointValidTime(), zone = initialProbeSite.timeZone;
+    const targetFrameId = pickRepresentativeFrameInDay(dayHours, current, zone);
+    const target = targetFrameId && manifestFrameById.get(targetFrameId);
+    if (opts.onDayGap && current && target && zoneClock(Date.parse(current), zone)?.minute !== zoneClock(Date.parse(target.validTime), zone)?.minute) {
+      opts.onDayGap(target.id);
+      return;
+    }
     if (incomplete) opts.onRequestFullHorizon?.();
-    const targetFrameId = pickRepresentativeFrameInDay(dayHours, currentPointValidTime(), initialProbeSite.timeZone);
     if (targetFrameId && targetFrameId !== opts.frameId) opts.onFrame(targetFrameId);
   };
 

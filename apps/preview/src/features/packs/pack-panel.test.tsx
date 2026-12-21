@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { signal } from '@preact/signals';
-import { Window } from 'happy-dom';
+import { Window, type HTMLButtonElement as TestButton } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
 import { fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus } from './pack-panel';
@@ -224,6 +224,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.doUnmock('./packs');
+    vi.doUnmock('./point-inventory');
     vi.resetModules();
   });
 
@@ -405,6 +406,43 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       get lastProgress() { return lastProgress!; }
     };
   }
+
+  it('links saved chart letters to exact-run Windgrams and marks the extra pin until close', async () => {
+    const cycle = '2026-12-16T12:00:00Z', now = Date.parse(cycle);
+    const run = { model: 'gfs', buildId: 'held', cycle, throughMs: now + 3_600_000, held: true };
+    const first = { lat: 45.5, lon: 6.1 }, second = { lat: 45.6, lon: 6.2 }, pin = { lat: 45.7, lon: 6.3 };
+    const area = { ...makePack('area', 'Ridge', [6, 45, 7, 46], [run], now), points: [first, second] };
+    const inventory = vi.fn(async () => [
+      { point: first, models: [{ ...run, status: 'Ready' }] },
+      { point: second, models: [{ ...run, status: 'Partial' }, { ...run, buildId: 'old', status: 'Ready' }] }
+    ]);
+    vi.doMock('./point-inventory', () => ({ inventory, MAX_EXTRA_POINTS: 12 }));
+    const env = await mountSession({ now, packs: [area], online: false });
+    const openChart = vi.fn(), map = { ...env.fakeMap, getCenter: () => ({ lat: first.lat, lng: first.lon }) };
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: map as never, launch: at => ({ name: at === first ? 'Pass' : 'Ridge' }),
+      instant: () => cycle, buildId: () => run.buildId, pin: () => pin, openChart,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    await vi.advanceTimersByTimeAsync(10);
+    env.host.querySelector<TestButton>('.packs-list .packs-name')!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(inventory).toHaveBeenCalledWith(area, cycle, expect.any(Number), expect.any(String));
+    expect([...env.mapContainer.querySelectorAll('.packs-pin')].map(node => node.textContent)).toEqual(['A', 'B', '+']);
+    expect(env.mapContainer.querySelector('.packs-pin[data-current]')?.textContent).toBe('+');
+    const [a, b, add] = env.host.querySelectorAll<TestButton>('.packs-windgrams button');
+    expect(a!.textContent).toContain('A · Pass');
+    expect(b!.disabled).toBe(true);
+    expect(add!.textContent).toContain('+ Add point');
+    expect(add!.disabled).toBe(true);
+    a!.click();
+    expect(openChart).toHaveBeenCalledWith(first);
+    session.toggle();
+    expect(env.mapContainer.querySelector('.packs-pin')).toBeNull();
+    env.fakeMap.emit('remove');
+    await env.dom.happyDOM.close();
+  });
 
   it('previews local model horizons and planned points from one estimate, then hides them offline', async () => {
     const env = await mountSession({ now: Date.now(), packs: [], online: true });

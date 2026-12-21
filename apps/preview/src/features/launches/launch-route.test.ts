@@ -11,6 +11,17 @@ function splitUrl(url: string): [pathname: string, search: string] {
 }
 
 describe('launch-route', () => {
+  it('preserves explicit mixed units across views and honours the receiving pilot’s choice', () => {
+    const url = launchPageUrl('us-washington-blanchard', { units: 'imperial-mps' });
+    const { units } = parseLaunchRoute(...splitUrl(url));
+    expect(units).toBe('imperial-mps');
+    const map = mapUrlForLaunch({ lat: 48, lon: -122 }, { units, model: 'auto', reference: 'agl', theme: 'classic' });
+    expect(previewQuery(splitUrl(map)[1], false).units).toBe(units);
+    const storage = { getItem: () => 'metric-fpm', setItem: () => {} };
+    expect(resolveUnits(units, storage, 'en-US', 'America/Los_Angeles')).toBe('metric-fpm');
+    expect(previewQuery('?units=imperial-unknown', false).units).toBeNull();
+  });
+
   it('parses directory routes with country, query and display params', () => {
     expect(parseLaunchRoute('/launches', '?country=us&q=blanchard&theme=classic&wg=navy&units=imperial')).toMatchObject({
       kind: 'directory',

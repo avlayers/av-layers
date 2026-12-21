@@ -316,13 +316,14 @@ describe('PointCard + PointWindRibbon', () => {
     expect(expandedBtn.getAttribute('aria-controls')).toBe('point-wind-ribbon');
 
     // Ribbon opens at configured 750 m (2.5k ft) with Sky Strip above wave and locked Wind/Gust rows below
-    expect(host.querySelector('.pw-rung[aria-pressed="true"]')?.textContent).toBe('2.5k');
+    expect(host.querySelector('.pw-rung[aria-pressed="true"] > span')?.textContent).toBe('2.5k');
+    expect(host.querySelectorAll('.pw-rung .pw-arrow')).toHaveLength(3);
     expect(host.querySelector('.pw-sky')).not.toBeNull();
     for (const [height, label, meaning] of [['lift', 'TOL', 'Wind at top of lift'], ['surface', 'SFC', 'Wind at the surface']]) {
       const end = host.querySelector<HTMLButtonElement>(`[data-wind-rung="${height}"]`)!;
-      expect(end.textContent).toBe(label);
+      expect(end.firstElementChild?.textContent).toBe(label);
       expect(end.title).toBe(meaning);
-      expect(end.getAttribute('aria-label')).toBe(`${label} · ${meaning}`);
+      expect(end.getAttribute('aria-label')).toContain(`${label} · ${meaning}`);
     }
     const sfcValsBefore = [...host.querySelectorAll('.pw-val[data-row="sfc"]')].map(el => el.textContent);
     const gustValsBefore = [...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent);
@@ -358,12 +359,28 @@ describe('PointCard + PointWindRibbon', () => {
     expect([...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent)).toEqual(gustValsBefore);
   });
 
+  it('keeps the selected profile before the first daylight column', () => {
+    const w = makeHourlyWorld();
+    w.store.writer.forecast({ timeZone: 'Pacific/Honolulu' });
+    w.store.writer.intent({ windHeight: 500 });
+    w.commands.selectFrameId('f014');
+    w.store.writer.point({ card: { ...w.store.view.point.value.card!, windMps: 4 } });
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    expect([...host.querySelectorAll('.pw-rung b')].map(e => e.textContent)).toEqual(['N 16', 'N 13', 'N 9']);
+    expect(host.querySelector('.pw-track')?.getAttribute('aria-valuetext')).toContain('04:00');
+  });
+
   it('keeps both AGL choices until a new height, reference or ribbon replaces them', () => {
     const w = makeHourlyWorld();
     const draw = () => render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
     const pair = () => [...host.querySelectorAll<HTMLElement>('.pw-rung')].map(e => e.dataset.windRung).slice(1, 3);
     w.store.writer.intent({ windHeight: 500 });
     draw();
+    const column = () => [...host.querySelectorAll('.pw-rung b')].map(e => e.textContent);
+    expect(column()).toEqual(['N 20', 'N 18', 'N 13']);
+    w.store.writer.point({ validMs: Date.parse('2026-07-15T18:15Z') });
+    draw();
+    expect(column()).toEqual(['–', '–', '–']);
     for (const height of [250, 500, 'surface', 'lift', 250] as const) {
       host.querySelector<HTMLButtonElement>(`[data-wind-rung="${height}"]`)!.click();
       draw();

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { createStartup } from '../../app/startup';
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, type ComponentProps } from 'preact';
@@ -91,4 +93,42 @@ it.each([
   siteMarksVersion.value++;
   await waitFor(() => expect(readings()).toEqual([]));
   expect(host.textContent).not.toContain('13:00');
+});
+
+it('pins just the chosen two, discards the former hour and cancels on close', async () => {
+  const build = fixtureBuild(), frame = build.manifest.frames[0]!;
+  const initial = createStartup('', null, false).initial.forecast;
+  const sites = ['Launch', 'Ignored', 'Landing'].map((name, lat) => ({ name, lat, lon: 1, distanceM: 0, bearing: 0, wind: 2 << 8 }));
+  const cell = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: true, surfaceId: 'gfs-native' });
+  const compare = vi.fn<NonNullable<ComponentProps<typeof SiteSearch>['compare']>>().mockResolvedValueOnce([
+    { ...frame, layers: { 'wind-10m-u': cell(0), 'wind-10m-v': cell(-5), 'wind-gust-10m': cell(8) } }, undefined
+  ]).mockImplementation(() => new Promise(() => {}));
+  const draw = (selectedFrame: string, visible = true) => mount({
+    showPair: () => visible,
+    forecast: { ...initial, resolving: false, timeZone: 'UTC', build, selectedFrame }, compare,
+    onFind: () => [{ title: 'Favourites', favourites: true, hits: sites }]
+  });
+  draw(frame.id);
+  const click = async (selector: string) => {
+    await waitFor(() => expect(host.querySelector(selector)).toBeTruthy());
+    host.querySelector<HTMLButtonElement>(selector)!.click();
+  };
+  await click('#site-search-open');
+  await click('[aria-pressed="false"]');
+  await click('#site-result-0');
+  await waitFor(() => expect(host.querySelector('[aria-pressed="true"]')?.textContent).toContain('Launch'));
+  expect(compare).not.toHaveBeenCalled();
+  await click('#site-result-2');
+  const readings = () => Array.from(host.querySelectorAll('.site-pair b'), item => item.textContent);
+  await waitFor(() => expect(readings()).toEqual(['N 18 G29', '–']));
+  expect(compare.mock.calls[0]![2]).toEqual([sites[0], sites[2]]);
+  expect(host.textContent).not.toContain('Ignored');
+  expect(host.querySelector('.site-pair [data-hazard="hazard"]')).toBeTruthy();
+  draw(frame.id, false);
+  expect(host.querySelector('.site-pair')).toBeNull();
+  draw(build.manifest.frames[1]!.id);
+  expect(readings()).toEqual(['–', '–']);
+  await waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
+  await click('[aria-label="Close comparison"]');
+  await waitFor(() => expect(compare.mock.calls[1]![3].aborted).toBe(true));
 });
