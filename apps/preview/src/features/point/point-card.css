@@ -132,8 +132,8 @@
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }
-  .point-summary-failed { display: grid; font-size: 0.81rem; }
-  .point-summary-failed button { min-height: var(--av-hit); }
+  .point-summary-failed { display: grid; flex: 1; min-width: 0; font-size: 0.81rem; }
+  .point-summary-failed button { min-width: 0; min-height: var(--av-hit); white-space: nowrap; }
   .point-actions, .point-action-icons { display: grid; flex: none; gap: 4px; }
   .point-action {
     position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 9px;

@@ -612,7 +612,16 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(env.sources.get('av-packs-held')!.setData).toHaveBeenCalled();
     expect(env.sources.get('av-packs-scrim')!.setData).toHaveBeenCalled();
     expect(env.paint.get('av-packs-scrim')?.['fill-opacity']).toBe(0);
-    expect(env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')).not.toBeNull();
+    const retry = env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')!;
+    // The test map projects the west edge at 600 px. Only a resize should remeasure the map.
+    const width = vi.fn().mockReturnValueOnce(740).mockReturnValue(360);
+    Object.defineProperty(env.mapContainer, 'clientWidth', { get: width });
+    env.fakeMap.emit('resize');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    env.fakeMap.emit('move');
+    expect(width).toHaveBeenCalledOnce();
+    env.fakeMap.emit('resize');
+    expect(retry.hasAttribute('hidden')).toBe(true);
 
     // Panel also reflects stopped state with retry affordance.
     session.toggle();

@@ -44,6 +44,8 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     const status = host.querySelector('[role="status"].point-summary-failed')!;
     expect(status.textContent).toContain('Forecast unavailable');
     expect(status.querySelector('button')!.textContent).not.toContain('unavailable');
+    expect(status.querySelector('.point-summary-place')!.textContent).toBe('Ridge');
+    expect(status.querySelector('button')!.getAttribute('aria-label')).toContain('Ridge · 1.1 km');
     expect(nearestHeld).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001', expect.any(Number));
     expect(openSite).not.toHaveBeenCalled();
     expect(host.querySelector('.point-summary-lines')).toBeNull();

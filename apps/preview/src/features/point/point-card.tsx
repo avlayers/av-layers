@@ -140,7 +140,7 @@ function Nearest({ at, model, build, frame, units, open, list }: {
     : units === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
     <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
-      onClick={() => open({ ...offer.point, name })}>{name} · {distance} →</button>
+      onClick={() => open({ ...offer.point, name })}><span class="point-summary-place">{name}</span> · {distance} →</button>
   );
 }
 

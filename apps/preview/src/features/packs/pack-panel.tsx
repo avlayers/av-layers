@@ -531,19 +531,25 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   };
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
-  map.getContainer().append(marks);
+  const container = map.getContainer();
+  container.append(marks);
+  // On a short screen the peek button sits directly below the credits.
+  const viewport = () => ({ width: container.clientWidth, left: container.clientHeight <= 560 ? 68 : 8 });
+  let room = viewport();
   const place = (mark: HTMLElement) => {
     const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
-    // Slide down the west edge past the model, route and credits without a layout read on pan.
-    const clearance = at.x < 68 ? 96 : 64;
-    const y = `clamp(${Math.round(at.y)}px, var(--topbar-clearance, 56px) + ${clearance}px, ${Math.round(far.y) - MARK_ROOM}px)`;
-    mark.style.transform = `translate(${Math.round(at.x)}px, ${y})`;
-    // Zoomed out, an area smaller than its mark carries none: the marks would pile up.
-    mark.hidden = Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
+    // Stay by the visible west edge. The 44 px target extends 8 px left and 36 px right of the anchor.
+    mark.hidden = at.x >= room.width || far.x <= 0 || Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
+    if (mark.hidden) return;
+    const x = Math.round(Math.max(room.left, at.x));
+    const y = `clamp(${Math.round(at.y)}px, var(--topbar-clearance, 56px) + ${x < 68 ? 96 : 64}px, ${Math.round(far.y) - MARK_ROOM}px)`;
+    mark.style.transform = `translate(min(${x}px, 100dvw - var(--rail-inset, 68px) - 36px), ${y})`;
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
   const areas = (): readonly Pack[] => { const list = stored.value, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
-  map.on('move', () => { for (const mark of marks.children as HTMLCollectionOf<HTMLElement>) place(mark); });
+  const move = () => { for (const mark of marks.children as HTMLCollectionOf<HTMLElement>) place(mark); };
+  map.on('resize', () => { room = viewport(); move(); });
+  map.on('move', move);
   // Listed, the pressed area is the stored one.
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
   const stopMarks = effect(() => { void clock.value; const state = packs.state.value, now = Date.now(); render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} place={place} onRetry={() => retry(pack.id)} />)}</>, marks); });
