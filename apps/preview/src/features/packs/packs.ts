@@ -8,7 +8,7 @@ import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -43,6 +43,8 @@ export interface PackEstimate {
   readonly weather: number;
   /** Overlapping-run headroom reserved while old and new runs coexist during refresh. */
   readonly headroom: number;
+  readonly points: readonly PackPoint[];
+  readonly builds: readonly Pick<PackBuild, 'model' | 'throughMs'>[];
 }
 
 /** Places and route used to reconcile the device’s packs. */
@@ -346,7 +348,7 @@ export function createPacks(env: Environment): Packs {
           ...(points.length ? { points } : {})
         }, signal)
       ]);
-      return { map: estimateAssetBytes(target.bounds, assetOptions), weather: forecast.weather, headroom: forecast.headroom };
+      return { map: estimateAssetBytes(target.bounds, assetOptions), weather: forecast.weather, headroom: forecast.headroom, points, builds: forecast.builds };
     }
   };
 }
