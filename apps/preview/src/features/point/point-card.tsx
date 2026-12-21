@@ -342,7 +342,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
       </header>
       <div class="point-summary-body">
         <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
-          expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />
+          showSurface={intent.windHeight !== 'surface'} expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />
         {failed ? (
           <div class="point-summary-failed" role="status">
             {miss && at && model && build && frame
