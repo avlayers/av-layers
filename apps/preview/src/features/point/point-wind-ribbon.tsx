@@ -147,9 +147,8 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   }) : null, [point.series, build, dayKey, forecast.timeZone, point.at, intent.windHeight, intent.reference, intent.units, point.busy, point.elevationModel, point.elevationM, point.site]);
 
   const model = useMemo(() => resolvePointWindRibbonView(seriesModel, {
-    selectedFrameId: forecast.selectedFrame, selectedMs, activeCard: point.card,
-    site: point.site, units: intent.units, windHeight: intent.windHeight, reference: intent.reference
-  }), [seriesModel, forecast.selectedFrame, selectedMs, point.card, point.site, intent.units, intent.windHeight, intent.reference]);
+    selectedFrameId: forecast.selectedFrame, selectedMs
+  }), [seriesModel, forecast.selectedFrame, selectedMs]);
 
   // A tow pilot compares the two visible AGL levels back and forth. Only an outside choice replaces the pair.
   const last = useRef<{ anchor: WindHeight; rungs: readonly WindRungOption[] } | null>(null);

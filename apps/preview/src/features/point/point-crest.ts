@@ -4,7 +4,7 @@ import { ALOFT_M } from '../sites/launch-fit';
 
 /** Terrain holds across the point series, including hours without usable lift. */
 export function windGround(series: PointSeries | null | undefined, build: PinnedBuild, launchM?: number, terrain = series?.siteTerrain) {
-  if (terrain?.status === 'valid' && terrain.elevationM !== null) return terrain.elevationM;
+  if (terrain?.status === 'valid' && terrain.elevationM !== null && Number.isFinite(terrain.elevationM)) return terrain.elevationM;
   let modelM: number | null = null;
   for (const frame of series?.frames ?? []) {
     const fineM = deriveTerrainM(frame, build);

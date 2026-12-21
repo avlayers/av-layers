@@ -73,7 +73,6 @@ export interface PointWindCell {
   readonly sfcMps: number | null;
   readonly sfcFromDeg: number | null;
   readonly gustMps: number | null;
-  readonly launchGustKmh: number | null;
   readonly gustWindowText: string | null;
   readonly skyMps: number | null;
   readonly skyFromDeg: number | null;
@@ -328,16 +327,8 @@ export function surfaceReadout(values: PointCardValues, siteObj: NonNullable<Poi
     sfcSwatch: swatch(sfcMps, sfcHazard), sfcHazard,
     gustStatus, gustText: formatGst(gstMps, units),
     gustSwatch: swatch(gstMps, gustHazard), gustHazard,
-    windAlert, sfcMps, sfcFromDeg: sfcDeg, gustMps: gstMps, launchGustKmh: values.launchGustKmh, gustWindowText: gstWin
+    windAlert, sfcMps, sfcFromDeg: sfcDeg, gustMps: gstMps, gustWindowText: gstWin
   };
-}
-
-function ribbonWave(cells: readonly PointWindCell[], surfaceMode: boolean, plotWidth: number, plotHeight: number) {
-  return buildDualWave(cells.map(c => ({
-    validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
-    hi: surfaceMode ? c.gustMps : c.skyMps, lo: c.sfcMps,
-    hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
-  })), plotWidth, plotHeight);
 }
 
 /** Builds the day-wind ribbon's sky strip, surface/gust rows, and wave splines independent of the active playhead hour. */
@@ -376,7 +367,7 @@ export function buildPointWindRibbonSeries(
         gustStatus: st, gustText: '–', gustSwatch: null, gustHazard: false,
         skyFlowDeg: null, skyStatus: st, skyText: '–', skySwatch: null, skyHazard: false,
         windAlert: '',
-        sfcMps: null, sfcFromDeg: null, gustMps: null, launchGustKmh: null, gustWindowText: null, skyMps: null, skyFromDeg: null
+        sfcMps: null, sfcFromDeg: null, gustMps: null, gustWindowText: null, skyMps: null, skyFromDeg: null
       };
     }
 
@@ -404,7 +395,11 @@ export function buildPointWindRibbonSeries(
     };
   });
 
-  const wave = ribbonWave(cells, surfaceMode, plotWidth, plotHeight);
+  const wave = buildDualWave(cells.map(c => ({
+    validMs: c.validMs, stepMs: c.stepMs, weight: c.weight,
+    hi: surfaceMode ? c.gustMps : c.skyMps, lo: c.sfcMps,
+    hiHaz: surfaceMode ? c.gustHazard : c.skyHazard, loHaz: c.sfcHazard
+  })), plotWidth, plotHeight);
   // One minimum-width column per shortest interval, including days with mixed cadence.
   const weights = cells.map(cell => cell.weight);
   const columns = weights.reduce((sum, w) => sum + w, 0) / Math.min(...weights);
@@ -417,58 +412,24 @@ export function buildPointWindRibbonSeries(
   };
 }
 
-/** O(1) playhead & active-cell projection onto a memoized `PointWindRibbonSeriesModel`. */
+/** Projects playhead and active-hour labels onto a memoized `PointWindRibbonSeriesModel`. */
 export function resolvePointWindRibbonView(
   seriesModel: PointWindRibbonSeriesModel | null,
   options: {
     readonly selectedFrameId?: string | null;
     readonly selectedMs: number | null;
-    readonly activeCard?: PointCardValues | null;
-    readonly site?: { readonly wind?: number; readonly windEstimated?: boolean } | null;
-    readonly units: UnitSystem;
-    readonly windHeight: WindHeight;
-    readonly reference: WindReference;
   }
 ): PointWindRibbonModel | null {
   if (!seriesModel) return null;
-  const { cells, plotWidth, plotHeight, surfaceMode, thinHours, levelWord, unitLabel, defaultGustWindow } = seriesModel;
+  const { cells, plotHeight, surfaceMode, thinHours, levelWord, unitLabel, defaultGustWindow, centers, scaleTop, baselineY } = seriesModel;
   const selectedIndex = matchFrameIndex(cells, options.selectedFrameId, options.selectedMs);
-
-  const siteObj = options.site ?? {};
-  const isCrest = options.reference === 'agl' && options.windHeight === ALOFT_M;
-  let stopsDirty = false;
 
   const nextCells = cells.map((cell, idx) => {
     const selected = idx === selectedIndex;
     const showHourLabel = !thinHours || selected || (idx % 2 === 0 && (selectedIndex < 0 || selectedIndex % 2 === 0 || Math.abs(idx - selectedIndex) > 1));
-    if (!selected || !options.activeCard || cell.sfcMps === null) {
-      return cell.selected === selected && cell.showHourLabel === showHourLabel ? cell : { ...cell, selected, showHourLabel };
-    }
-    const lee = leeSide(siteObj, options.activeCard.aloft);
-    const { windAlert, sfcHazard, gustHazard } = surfaceHazards(cell.sfcMps, cell.sfcFromDeg, cell.gustMps, cell.launchGustKmh, lee, siteObj);
-    const activeAloft = isCrest && options.activeCard.aloft ? options.activeCard.aloft : null;
-    const skyMps = activeAloft ? activeAloft.mps : cell.skyMps;
-    const skyFromDeg = activeAloft ? activeAloft.fromDeg : cell.skyFromDeg;
-    const skyStatus = activeAloft ? 'valid' : cell.skyStatus;
-    const skyLee = isCrest ? lee : cell.skyHazard;
-    if (sfcHazard === cell.sfcHazard && gustHazard === cell.gustHazard && skyMps === cell.skyMps && skyFromDeg === cell.skyFromDeg && skyLee === cell.skyHazard) {
-      return { ...cell, selected: true, showHourLabel, windAlert };
-    }
-    stopsDirty = true;
-    return {
-      ...cell, selected: true, showHourLabel, sfcHazard, gustHazard,
-      sfcSwatch: swatch(cell.sfcMps, sfcHazard),
-      gustSwatch: swatch(cell.gustMps, gustHazard),
-      skyStatus, skyMps, skyFromDeg,
-      skyFlowDeg: skyStatus === 'valid' ? flowRotation(skyFromDeg, skyMps) : null,
-      skyText: skyStatus === 'valid' ? formatSpd(skyMps, options.units) : '–',
-      skySwatch: swatch(skyMps, skyLee),
-      skyHazard: skyLee,
-      windAlert,
-    };
+    return cell.selected === selected && cell.showHourLabel === showHourLabel ? cell : { ...cell, selected, showHourLabel };
   });
 
-  const wave = stopsDirty ? ribbonWave(nextCells, surfaceMode, plotWidth, plotHeight) : seriesModel;
   const sel = selectedIndex >= 0 ? nextCells[selectedIndex] : undefined;
   const gustWin = sel?.gustWindowText ?? defaultGustWindow;
   const metaRestLabel = gustWin ? `${unitLabel} · ${gustWin}` : unitLabel;
@@ -476,9 +437,9 @@ export function resolvePointWindRibbonView(
   const afterEnd = options.selectedMs !== null && nextCells.length > 0 && options.selectedMs > nextCells.at(-1)!.validMs;
   const sliderNow = selectedIndex >= 0 ? selectedIndex : (afterEnd ? Math.max(0, nextCells.length - 1) : 0);
   const selMps = sel ? (surfaceMode ? sel.sfcMps : (sel.skyMps ?? sel.sfcMps)) : null;
-  const playhead = selectedIndex >= 0 ? { x: wave.centers[selectedIndex]!, y: selMps !== null ? yAtMps(selMps, wave.scaleTop, wave.baselineY, plotHeight) : null } : null;
+  const playhead = selectedIndex >= 0 ? { x: centers[selectedIndex]!, y: selMps !== null ? yAtMps(selMps, scaleTop, baselineY, plotHeight) : null } : null;
   return {
-    ...seriesModel, ...wave, cells: nextCells, metaRestLabel, metaLabel, selectedIndex, afterEnd, sliderNow, playhead
+    ...seriesModel, cells: nextCells, metaRestLabel, metaLabel, selectedIndex, afterEnd, sliderNow, playhead
   };
 }
 

@@ -127,13 +127,19 @@ describe('point map wind readout', () => {
     expect(test.sample).toHaveBeenCalledWith(point.lat, point.lon);
   });
 
-  it('marks an overview source explicitly', async () => {
+  it('marks an overview source explicitly and withholds overview aloft from the point card', async () => {
     const test = await harness();
-    test.setWind({ build: test.build, frame: 'f003', overview: true, sample: test.sample });
+    const aloft = vi.fn(() => ({ mps: 5, fromDeg: 0 }));
+    test.setWind({ build: test.build, frame: 'f003', sample: test.sample, aloft });
     await test.feature.open(point);
+    const getAloft = lazy.createPointSession.mock.calls.at(-1)?.[0]?.getAloft;
+    expect(getAloft(test.build, 'f003', point)).toEqual({ mps: 5, fromDeg: 0 });
+
+    test.setWind({ build: test.build, frame: 'f003', overview: true, sample: test.sample, aloft });
     test.feature.syncWind();
     expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind overview · ${expectedStamp(test.build, 'f003')} · 18 km/h`);
     expect(test.sample).toHaveBeenCalledTimes(1);
+    expect(getAloft(test.build, 'f003', point)).toBeUndefined();
   });
 
   it('labels map wind height (surface, AGL/MSL altitude in metric/imperial, TOL) and distinguishes below-terrain from no-lift', async () => {

@@ -1,5 +1,5 @@
 import {
-  pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, type GeoPoint, type PointFrame, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
@@ -228,7 +228,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     return { elevationM: null, reference: null, siteTerrain: payload.siteTerrain };
   }
 
-  /** Effective `siteTerrain` for Windgram and airspace limits: uses the map DEM when it differs from fine `siteTerrain` by more than `SITE_TERRAIN_AGREES_M`. */
+  /** Effective `siteTerrain` for crest wind, Windgram, and airspace limits: uses the map DEM when it differs from fine `siteTerrain` by more than `SITE_TERRAIN_AGREES_M`. */
   function shownSiteTerrain(context: PointSeriesContext, payload: PointSeries): PointSeries['siteTerrain'] {
     if (demElevation?.point !== context.point) return payload.siteTerrain;
     return resolveGround(context, payload).siteTerrain;
@@ -243,8 +243,14 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   /** The hours of the last payload read, kept while selection changes leave it the same. */
   let hours: { payload: PointSeries; list: readonly PointHour[] } | null = null;
   let lastAloft: { mps: number; fromDeg: number } | null | undefined;
-  const readAloft = (frameId: string | undefined) => frameId && progress
-    ? options.getAloft?.(progress.context.build, frameId, progress.context.point) : undefined;
+  const readAloft = (frame: PointFrame | undefined, groundM: number | null, payload: PointSeries) => {
+    if (!frame || !progress) return undefined;
+    if (groundM !== null && Number.isFinite(groundM) && frame.profile?.status === 'valid' && frame.profile.levels.length > 0) {
+      const baseM = windGround(payload, progress.context.build);
+      if (baseM === null || !Number.isFinite(baseM) || Math.abs(groundM - baseM) > SITE_TERRAIN_AGREES_M) return undefined;
+    }
+    return options.getAloft?.(progress.context.build, frame.id, progress.context.point);
+  };
   const sameAloft = (a: typeof lastAloft, b: typeof lastAloft) => a === b || Boolean(a && b && a.mps === b.mps && a.fromDeg === b.fromDeg);
   function publishCard(): void {
     if (!options.publish.card) return;
@@ -256,11 +262,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (hours?.payload !== payload) {
       hours = { payload, list: pointHoursFor(payload, progress.context.build) };
     }
-    const aloft = readAloft(frame?.id);
-    lastAloft = aloft;
     const terrain = shownSiteTerrain(progress.context, payload);
+    const groundM = windGround(payload, progress.context.build, options.getLaunchM?.(), terrain);
+    const aloft = readAloft(frame, groundM, payload);
+    lastAloft = aloft;
     const values = frame ? pointCardValues(frame, progress.context.build, {
-      aloft: aloft !== undefined ? aloft : crestWind(frame, windGround(payload, progress.context.build, options.getLaunchM?.(), terrain))
+      aloft: aloft !== undefined ? aloft : crestWind(frame, groundM)
     }) : null;
     const list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, terrain), options.getLaunchM?.()) : null;
@@ -270,7 +277,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   function syncAloft(): void {
     if (!progress) return;
     const frame = progress.payload.frames.find(candidate => candidate.id === series.frameId);
-    if (!sameAloft(lastAloft, readAloft(frame?.id))) publishCard();
+    const terrain = shownSiteTerrain(progress.context, progress.payload);
+    const groundM = windGround(progress.payload, progress.context.build, options.getLaunchM?.(), terrain);
+    if (!sameAloft(lastAloft, readAloft(frame, groundM, progress.payload))) publishCard();
   }
 
   /** Loads the Windgram chunk and its key's look (ui/key.css) once; a failed import lets a later call retry. */
