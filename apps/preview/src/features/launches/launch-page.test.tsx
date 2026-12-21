@@ -627,7 +627,7 @@ describe('LaunchPage build expiry', () => {
     expect(mapLink().getAttribute('aria-disabled')).toBeNull();
   });
 
-  async function updateRun({ model = 'gfs', missing = false }: { model?: ModelId; missing?: boolean } = {}) {
+  async function updateRun({ model = 'gfs', missing = false, wind = false }: { model?: ModelId; missing?: boolean; wind?: boolean } = {}) {
     const first = makeBuild(run00, BASE_TIME_MS + 15_000);
     const next = fixtureBuild({ model, buildId: run06, cycle: '2026-10-30T06:00:00.000Z' });
     const frame = first.manifest.frames[3]!;
@@ -652,6 +652,11 @@ describe('LaunchPage build expiry', () => {
     }
     mountPage({ route: makeRoute({ model: model === 'gfs' ? 'gfs' : 'auto', run: model === 'gfs' ? run00 : null, validTime: frame.validTime, reference: 'msl' }) });
     await flushEffects();
+    if (wind) {
+      host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+      await flushEffects();
+      host.querySelector('main')!.scrollTop = 230;
+    }
     host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
     await flushEffects();
     return next;
@@ -677,6 +682,14 @@ describe('LaunchPage build expiry', () => {
     mocks.deckMount.mock.lastCall![3].onFrame(next.manifest.frames[4]!.id);
     await flushEffects();
     expect(previous()).toBeUndefined();
+  });
+
+  it('keeps the site above the updated wind hours after scrolling down to Update', async () => {
+    await updateRun({ wind: true });
+    expect(host.querySelector('main')!.scrollTop).toBe(0);
+    expect(host.querySelector('.launch-previous strong')?.textContent).toContain('13:00 · Previous');
+    expect(host.querySelector('.launch-wind-hours')?.textContent).toContain('G33');
+    expect(host.querySelector('.launch-previous')?.textContent).toContain('G30');
   });
 
   it('compares the same hour after retrying a failed Update', async () => {

@@ -762,7 +762,11 @@ export function LaunchPage({
     return watchBuildExpiry(prior.expiresAt, () => setPrevious(null), [window, document], now);
   }, [now, previous, prior]);
   useLayoutEffect(() => {
-    if (prior) content.current?.querySelector('.launch-summary')?.scrollIntoView({ block: 'end' });
+    if (prior) {
+      const main = content.current;
+      if (main?.querySelector('.launch-wind-hours')) main.scrollTop = 0;
+      else main?.querySelector('.launch-summary')?.scrollIntoView({ block: 'end' });
+    }
   }, [prior]);
 
   const pointHours: readonly PointHour[] = useMemo(
@@ -1148,7 +1152,7 @@ export function LaunchPage({
               </div>
               {prior && priorWind && !isSwitching && cardValues ? (
                 <div class="launch-meta launch-previous" role="status">
-                  <strong>Previous · {formatShortDayLabel(prior.cycle.slice(0, 10))} {prior.cycle.slice(11, 13)}Z</strong>
+                  <strong>{windOpen && `${hourStamp} · `}Previous · {formatShortDayLabel(prior.cycle.slice(0, 10))} {prior.cycle.slice(11, 13)}Z</strong>
                   <span>10 m wind {priorWind.readout} {priorWind.window}</span>
                   <span>{prior.values.cloudBase ? 'Cloud base' : 'Top of lift'} <Ceiling id="previous-terrain" values={prior.values}
                     launch={site.altitude} units={units} reference={reference} select={null} /></span>
