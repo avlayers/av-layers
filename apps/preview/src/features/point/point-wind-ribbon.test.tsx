@@ -358,6 +358,35 @@ describe('PointCard + PointWindRibbon', () => {
     expect([...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent)).toEqual(gustValsBefore);
   });
 
+  it('keeps both AGL choices until a new height, reference or ribbon replaces them', () => {
+    const w = makeHourlyWorld();
+    const draw = () => render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    const pair = () => [...host.querySelectorAll<HTMLElement>('.pw-rung')].map(e => e.dataset.windRung).slice(1, 3);
+    w.store.writer.intent({ windHeight: 500 });
+    draw();
+    for (const height of [250, 500, 'surface', 'lift', 250] as const) {
+      host.querySelector<HTMLButtonElement>(`[data-wind-rung="${height}"]`)!.click();
+      draw();
+      expect(pair()).toEqual(['500', '250']);
+      expect(host.querySelector<HTMLElement>('.pw-rung[aria-pressed="true"]')!.dataset.windRung).toBe(String(height));
+    }
+    w.store.writer.intent({ windHeight: 1000, units: 'metric' });
+    draw();
+    expect(pair()).toEqual(['1000', '250']);
+    w.store.writer.intent({ reference: 'msl', windHeight: 750 });
+    draw();
+    expect(pair()).not.toContain('250');
+    w.store.writer.intent({ reference: 'agl', windHeight: 250 });
+    draw();
+    expect(pair()).toEqual(['750', '250']);
+    w.store.writer.intent({ windHeight: 500 });
+    draw();
+    host.querySelector<HTMLButtonElement>('[data-wind-rung="250"]')!.click();
+    render(null, host);
+    draw();
+    expect(pair()).toEqual(['750', '250']);
+  });
+
   function mountScrubber() {
     const w = makeHourlyWorld();
     render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host);
