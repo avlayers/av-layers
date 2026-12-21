@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
-  # The smokes build their own fixture stack, so they run beside verify.
+  # Build the service worker alongside Python checks. The dev preview runs on the integration runner.
   smoke:
     runs-on: *runner
     timeout-minutes: 30
@@ -60,22 +60,17 @@ jobs:
             apps/batch/src/terrain/*.py
             apps/batch/src/ridge/*.py
             .github/workflows/ci.yml
-      - name: Ensure browser for wind smoke
+      - &browser
+        name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
-      - name: Smoke numeric wind preview and Python checks
+      - name: Smoke offline packs and run Python checks
         run: |
-          pnpm smoke:wind --fixture &
+          pnpm smoke:packs &
           SMOKE_PID=$!
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python -m unittest discover -s apps/batch/src/ridge -p 'test_*.py'
           wait $SMOKE_PID
-      - name: Smoke the service worker on a built preview, and a failed hour resuming online
-        run: |
-          pnpm smoke:resume
-          pnpm smoke:packs
-      - name: Smoke scrub bench at full wind quality
-        run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
   integration:
     runs-on: *runner
     timeout-minutes: 30
@@ -89,3 +84,8 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Integration tests
         run: pnpm test:integration
+      - *browser
+      - name: Smoke numeric wind and a failed hour resuming online
+        run: pnpm smoke:resume --wind
+      - name: Smoke scrub bench at full wind quality
+        run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2

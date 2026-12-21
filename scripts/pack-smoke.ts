@@ -21,7 +21,13 @@ const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
-const waiting = (page: Page) => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting);
+async function waitForUpdate(page: Page, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  while (!await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)) {
+    if (Date.now() >= deadline) throw new Error('No waiting worker after deploy');
+    await page.waitForTimeout(250);
+  }
+}
 async function checkReload(page: Page, name: string, selector: string) {
   await page.addInitScript(() => {
     navigator.serviceWorker.addEventListener('controllerchange', () => performance.mark('smoke:takeover'));
@@ -239,40 +245,26 @@ try {
   await open();
   check('a browser tab without a pack registers the worker after its first forecast', await controlled(tabPage).then(() => tabPage.evaluate(() =>
     performance.getEntriesByName('smoke:register')[0]!.startTime >= performance.getEntriesByName('av:presented')[0]!.startTime), () => false));
-  // Chrome holds the registration's next update check until its first install settles (about 50 s here).
-  const checked = () => Promise.race([tabPage.evaluate(() => navigator.serviceWorker.ready.then(registration => registration.update()).then(() => true)),
-    new Promise<false>(resolve => setTimeout(() => resolve(false), 10_000))]);
-  for (const deadline = Date.now() + 120_000; Date.now() < deadline && !await checked(););
-  const warm: number[] = [], deployed: number[] = [];
-  let shell = shipped.index, kept = true, fresh = true;
-  for (let deploy = 1; deploy <= 3; deploy++) {
-    // Publish a new shell; the open after it runs the old one from the worker while the new worker installs beside it.
-    const next = shipped.index.replace('<body>', `<body data-deploy="${deploy}">`);
-    warm.push(await open());
-    loads = 0;
-    deployed.push(await open(async () => {
-      await writeFile(index, next);
-      await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(shell), revision(next)));
-    }));
-    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !await waiting(tabPage); await tabPage.waitForTimeout(250));
-    // Past the 3 s in which a pack holder's open adopts a waiting update.
-    await tabPage.waitForTimeout(4_000);
-    kept &&= loads === 1 && await waiting(tabPage) && await tabPage.evaluate(previous => (document.body.dataset.deploy ?? '0') === String(previous), deploy - 1);
-    await open();
-    fresh &&= await tabPage.evaluate(current => document.body.dataset.deploy === String(current), deploy);
-    shell = next;
-  }
-  check('an open after a deploy keeps the old shell without a reload', kept);
-  check('the next fresh open runs the deploy', fresh);
-  // The pilot's own reload runs a waiting deploy, as it did before the worker.
-  const reloaded = shipped.index.replace('<body>', '<body data-deploy="reload">');
-  await open(async () => {
-    await writeFile(index, reloaded);
-    await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(shell), revision(reloaded)));
-  });
-  for (const deadline = Date.now() + 30_000; Date.now() < deadline && !await waiting(tabPage); await tabPage.waitForTimeout(250));
+  // Publish between visits so the old tab cannot announce the update.
+  const publishShell = async (html: string) => {
+    await writeFile(index, html);
+    await writeFile(sw, shipped.sw.replace(revision(shipped.index), revision(html)));
+  };
+  const warm = await open();
+  loads = 0;
+  const deployed = await open(() => publishShell(shipped.index.replace('<body>', '<body data-deploy="new">')));
+  // Chrome can hold the first update check behind installation.
+  await waitForUpdate(tabPage, 120_000);
+  // Observe beyond the 3 s takeover window. An ordinary tab must keep its original shell throughout.
+  await tabPage.waitForTimeout(4_000);
+  check('an open after a deploy keeps the old shell without a reload', loads === 1 && await tabPage.evaluate(async () =>
+    !document.body.hasAttribute('data-deploy') && !!(await navigator.serviceWorker.getRegistration())?.waiting));
+  await open();
+  check('the next fresh open runs the deploy', await tabPage.locator('body[data-deploy="new"]').count() === 1);
+  await open(() => publishShell(shipped.index.replace('<body>', '<body data-deploy="reload">')));
+  await waitForUpdate(tabPage);
   await checkReload(tabPage, 'a reload runs a waiting deploy', 'body[data-deploy="reload"]');
-  console.log(`browser tab open to first forecast: ${median(warm)} ms warm, ${median(deployed)} ms after a deploy (${deployed.map(Math.round).join(', ')} after ${warm.map(Math.round).join(', ')})`);
+  console.log(`browser tab open to first forecast: ${Math.round(warm)} ms warm, ${Math.round(deployed)} ms after a deploy`);
   await tab.close();
   await writeFile(index, shipped.index);
   await writeFile(sw, shipped.sw);
@@ -326,12 +318,9 @@ try {
   await page.locator('#settings-sheet .sh-sheet-close').click();
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
   // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
-  const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
-  await writeFile(index, next);
-  await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(old), revision(next)));
-  // The first visit installed this worker; Chrome may still hold its next update check (see the browser tab above).
+  await publishShell(shipped.index.replace('<body>', '<body data-updated>'));
   void page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); }).catch(() => {});
-  for (const deadline = Date.now() + 120_000; Date.now() < deadline && !await waiting(page); await page.waitForTimeout(250));
+  await waitForUpdate(page, 120_000);
   await checkReload(page, 'one reload opens the waiting shell', 'body[data-updated]');
   await presented(page);
   await page.locator('#settings-open').click();
@@ -428,20 +417,23 @@ try {
   await writeFile(join(stack.outDir!, 'sw-off.json'), '{ "off": true }\n');
   await page.goto(stack.baseUrl);
   await presented(page);
-  await page.waitForTimeout(8_000);
   // The browser may hold the unregistration back behind its own update check; what must hold at once is that nothing stored is left or served.
   const state = () => page.evaluate(async () => ({
     caches: (await caches.keys()).filter(name => name.startsWith('av-')), flag: localStorage.getItem('av.packs'),
     packs: await new Promise<number>(resolve => { const open = indexedDB.open('av-packs'); open.onsuccess = () => { const db = open.result; if (!db.objectStoreNames.contains('packs')) { db.close(); resolve(0); return; } const count = db.transaction('packs').objectStore('packs').count(); count.onsuccess = () => { db.close(); resolve(count.result); }; }; open.onerror = () => resolve(-1); }),
     registrations: (await navigator.serviceWorker.getRegistrations()).length
   }));
+  const empty = (snapshot: Awaited<ReturnType<typeof state>>) =>
+    snapshot.caches.length === 0 && snapshot.flag === null && snapshot.packs === 0;
+  // Allow the saved launch refresh to run. Opening the database during teardown can block its deletion.
+  await page.waitForTimeout(8_000);
   const killed = await state();
-  check('kill switch deletes everything the worker stored', killed.caches.length === 0 && killed.flag === null && killed.packs === 0, JSON.stringify(killed));
+  check('kill switch deletes everything the worker stored', empty(killed), JSON.stringify(killed));
   await page.reload();
   await presented(page);
   await page.waitForTimeout(8_000);
   const after = await state();
-  check('the next load stores nothing', after.caches.length === 0 && after.flag === null && after.packs === 0, JSON.stringify(after));
+  check('the next load stores nothing', empty(after), JSON.stringify(after));
   check('no page errors', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

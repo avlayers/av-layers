@@ -64,12 +64,6 @@ function rectOf(box: { x: number; y: number; width: number; height: number } | n
   return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height, width: box.width, height: box.height };
 }
 
-async function waitForNumeric(page: Page, requests: string[], count: number, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (requests.length < count && Date.now() < deadline) await page.waitForTimeout(100);
-  assert(requests.length >= count, `Expected ${count} numeric wind requests, observed ${requests.length}`);
-}
-
 async function waitForNumericSchema(page: Page, requests: string[], timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while ((!requests.some(numericFrameRoot) || !requests.some(numericChunk)) && Date.now() < deadline) await page.waitForTimeout(100);
@@ -192,12 +186,12 @@ async function launchBrowser(options: WindFeatureSmokeOptions): Promise<Browser>
   }
 }
 
-export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Promise<WindFeatureSmokeResult> {
+export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions, sharedBrowser?: Browser): Promise<WindFeatureSmokeResult> {
   const timeoutMs = options.timeoutMs ?? 45_000;
   const checks: WindFeatureCheck[] = [];
   const numericRequests: string[] = [];
   const pageErrors: string[] = [];
-  const browser = await launchBrowser(options);
+  const browser = sharedBrowser ?? await launchBrowser(options);
   const results = (): WindFeatureSmokeResult => ({
     ok: checks.every(check => check.status !== 'fail'),
     baseUrl: pageUrl,
@@ -248,7 +242,6 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
 
     await run('fixture wind field loads through the API', async () => {
       await page.waitForFunction(() => document.querySelector('.ck-track') !== null, undefined, { timeout: timeoutMs });
-      await waitForNumeric(page, numericRequests, 1, timeoutMs);
       await waitForNumericSchema(page, numericRequests, timeoutMs);
       await windReady(page, timeoutMs);
       await waitForMatchingRaster(page, timeoutMs);
@@ -557,7 +550,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     }
   } finally {
     await context.close();
-    await browser.close();
+    if (!sharedBrowser) await browser.close();
   }
   return results();
 }

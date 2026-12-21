@@ -89,7 +89,7 @@ assets; omit `--terrain-store-dir` to read R2 with
 ```sh
 pnpm test
 pnpm test:integration
-pnpm smoke:wind --fixture
+pnpm smoke:resume --wind
 pnpm smoke:lift-map
 pnpm smoke:packs
 pnpm verify
@@ -105,14 +105,15 @@ pnpm verify
   packs, offline rendering, warm-reload parity, and `/sw-off.json` kill switch.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
   offline shows as unavailable, then loads once the browser is back online.
+  CI adds `--wind` to reuse the browser and fixture across both checks.
 - `pnpm pack:size --bbox west,south,east,north`: measures production pack size
   per model.
 - `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
   generates a Windgram example SVG.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
-  `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` adds
-  `pnpm test:integration`.
+  `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
+  unit and integration tests in one worker pool alongside the static checks and builds.
 
 Write tests so markup, styling, and copy can change without test edits:
 
@@ -121,7 +122,8 @@ Write tests so markup, styling, and copy can change without test edits:
 - Use one shared fake per seam, kept in `tests/` and imported as
   `~tests/<file>.js` from any workspace, so moving a test needs no import edits.
 - Cover one representative per grid kind or upstream protocol.
-- Drive retries and timeouts with fake clocks.
+- Drive retries and timeouts with fake clocks. For in-memory fakes on real
+  clocks, use [waitFor](../tests/wait-for.ts).
 
 For structural changes, compare against a checkout of `main`:
 
