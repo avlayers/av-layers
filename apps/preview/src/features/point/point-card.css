@@ -28,10 +28,10 @@
   .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
   .point-card .point-card-back { grid-column: 1; margin-left: 0; }
   .point-chart-ceiling { display: contents; }
-  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--av-type-3); font-weight: 700; line-height: 1.1; text-align: left; white-space: nowrap; }
-  /* The lift top over its caption, named as on the wind column: two short lines fit any phone, a long one does not. */
+  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--av-type-3); font-weight: 700; line-height: 1rem; text-align: left; white-space: nowrap; }
+  /* Both lines fill the 30 px row at default text size without fractional baselines. */
   .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
-  .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--av-type-1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
+  .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--av-type-1); font-weight: 600; letter-spacing: .02em; line-height: .875rem; }
   .point-chart-ceiling .point-ref::before { content: "TOL "; }
   .point-chart-ceiling > span:not(:has(.point-ref))::after { content: "TOL"; display: block; color: var(--av-text-muted); }
   /* Their popovers hang from the card's right edge, so neither leaves a narrow screen. */
