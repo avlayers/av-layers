@@ -57,6 +57,7 @@ covers worker registration and updates.
   launches, airspace when published, saved point forecasts and up to 240
   route packs per run. Route packs include point forecasts for up to 12 unique
   turnpoints. Ridge tiles and Wave transects need the network.
+  [Ridge sizing](research/ridge-pack.md) measures terrain bytes and edge coverage.
 
 ### Map data measurements
 
