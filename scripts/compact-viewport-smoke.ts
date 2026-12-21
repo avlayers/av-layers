@@ -11,6 +11,7 @@ const COMPACT_VIEWPORTS = [
 const LARGE_TEXT_VIEWPORTS = [
   { width: 360, height: 512 },
   { width: 317, height: 508 },
+  { width: 310, height: 500 },
   { width: 206, height: 330 }
 ] as const;
 const TOP_CONTROLS = ['#route-button', '.model-selected', '#site-search-open', '.locate', '#settings-open'] as const;
@@ -453,7 +454,7 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
 }
 
 /**
- * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and short and large-text ones (360x512, 317x508 and 206x330) reusing the caller's
+ * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and short and large-text ones (360x512, 317x508, 310x500 and 206x330) reusing the caller's
  * browser and local fixture server.
  */
 export async function runCompactViewportSmoke(

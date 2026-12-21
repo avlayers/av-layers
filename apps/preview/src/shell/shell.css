@@ -241,6 +241,7 @@
   /* Large text or zoom (#1064). A short upright phone or a screen under 300 px with a place open: the dock steps aside and the wind column folds to its switch, clear of Locate and Settings. */
   @media (max-height: 560px) and (not (orientation: landscape)), (max-width: 299px) {
     .sh-bottom[data-place] .sh-dock { display: none; }
+    .sh-bottom[data-place="glance"] .sh-stack { max-height: calc(100dvh - var(--rail-clearance) - 8px); overflow: hidden auto; }
     .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
   /* Under 300 px the model fills the top row, Route beside it (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
