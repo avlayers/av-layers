@@ -1,4 +1,5 @@
 import { deriveTerrainM, sampleFrameWindAtMsl, type PinnedBuild, type PointFrame, type PointSeries } from '@av/client';
+import type { WindReference } from '../wind/wind-model';
 import { ALOFT_M } from '../sites/launch-fit';
 
 /** Terrain holds across the point series, including hours without usable lift. */
@@ -13,10 +14,16 @@ export function windGround(series: PointSeries | null | undefined, build: Pinned
   return launchM ?? modelM;
 }
 
-/** Undefined keeps the model's 750 m wind. Null means the higher crest has no usable sample. */
-export function crestWind(frame: PointFrame, groundM: number | null) {
+/** Numeric stops share the map's 10 m anchor. Only an explicit MSL reading can interpolate below it in a valley. */
+export function levelWind(frame: PointFrame, groundM: number | null, height: number, reference: WindReference) {
   const modelM = frame.profile?.status === 'valid' ? frame.profile.modelTerrainM : null;
-  if (modelM === null || groundM === null || !(groundM > modelM)) return undefined;
-  const wind = sampleFrameWindAtMsl(frame, groundM + ALOFT_M, modelM);
+  if (modelM === null) return null;
+  const target = reference === 'agl' ? (groundM ?? modelM) + height : height;
+  if (target < modelM + 10) return reference === 'agl' ? null : sampleFrameWindAtMsl(frame, target, groundM);
+  return sampleFrameWindAtMsl(frame, target);
+}
+
+export function crestWind(frame: PointFrame, groundM: number | null) {
+  const wind = levelWind(frame, groundM, ALOFT_M, 'agl');
   return wind ? { mps: wind.mps, fromDeg: wind.fromDeg ?? 0 } : null;
 }

@@ -25,7 +25,7 @@ import {
   type WindReference
 } from '../wind/wind-model';
 import { pointWeather, type Weather } from './point-weather';
-import { crestWind, windGround } from './point-crest';
+import { crestWind, levelWind, windGround } from './point-crest';
 import { gustWindowLabel } from './point-widgets';
 import { HAZARD_SWATCH, windCurveColor, windSwatch, type Swatch } from './tier-colours';
 
@@ -306,12 +306,8 @@ function resolveUpperWind(
   if (reference === 'msl') {
     if (groundM === null || !Number.isFinite(groundM)) return { status: 'unavailable', mps: null, fromDeg: null };
     if (windHeight <= groundM) return { status: 'below-terrain', mps: null, fromDeg: null };
-    const sampled = sampleFrameWindAtMsl(frame, windHeight, groundM);
-    return sampled ? { status: 'valid', mps: sampled.mps, fromDeg: sampled.fromDeg } : { status: 'unavailable', mps: null, fromDeg: null };
   }
-  if (modelGround === null || !Number.isFinite(modelGround)) return { status: 'unavailable', mps: null, fromDeg: null };
-  const protrusion = groundM !== null && Number.isFinite(groundM) && groundM > modelGround ? groundM - modelGround : 0;
-  const sampled = sampleFrameWindAtMsl(frame, modelGround + protrusion + windHeight, modelGround);
+  const sampled = levelWind(frame, groundM, windHeight, reference);
   return sampled ? { status: 'valid', mps: sampled.mps, fromDeg: sampled.fromDeg } : { status: 'unavailable', mps: null, fromDeg: null };
 }
 

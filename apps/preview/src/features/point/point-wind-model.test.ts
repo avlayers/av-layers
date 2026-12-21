@@ -9,6 +9,7 @@ import {
   resolveAmbientPlayhead,
   resolvePointWindRibbonView
 } from './point-wind-model';
+import { crestWind } from './point-crest';
 import { buildWindRungs } from './point-wind-ribbon';
 import { HAZARD_SWATCH } from './tier-colours';
 
@@ -343,6 +344,47 @@ describe('day-wind ribbon model', () => {
     // Cloud-capped ridge hour samples usable-lift-msl (2100 m MSL -> 12 m/s = 27 mph)
     expect(loadingModel.cells[2]!.skyStatus).toBe('valid');
     expect(loadingModel.cells[2]!.skyText).toBe('27');
+  });
+
+  it.each([
+    [250, 8, 180, true], [750, 3, 0, false], [1250, 9, 180, true]
+  ] as const)('keeps the crest and ribbon 750 m above site terrain at %i m', (groundM, skyMps, skyFromDeg, lee) => {
+    const build = hourlyBuild([13, 14, 15]);
+    const frames = build.manifest.frames.map(f => makeFrame(f.id, f.validTime, {
+      modelTerrainM: 750, fineTerrainM: groundM, v10: -3, levels: [
+        { heightM: 1000, uWindMps: 0, vWindMps: 8 },
+        { heightM: 1500, uWindMps: 0, vWindMps: -3 },
+        { heightM: 2000, uWindMps: 0, vWindMps: 9 }
+      ]
+    }));
+    const input = {
+      build, series: { layers: [], frames, siteTerrain: terrainOf(groundM) }, site: { wind: 2 },
+      timeZone: 'UTC', units: 'metric', selectedMs: Date.parse(frames[1]!.validTime), windHeight: 750, reference: 'agl'
+    } as const;
+    const card = pointCardValues(frames[1]!, build, { aloft: crestWind(frames[1]!, groundM) });
+    expect(card.aloft).toEqual({ mps: skyMps, fromDeg: skyFromDeg });
+    const msl = buildPointWindRibbonModel({ ...input, windHeight: groundM + 750, reference: 'msl' })!;
+    const agl = buildPointWindRibbonModel(input)!;
+    for (const cell of msl.cells) expect(cell).toMatchObject({ skyMps, skyFromDeg, sfcHazard: lee });
+    for (const cell of agl.cells) expect(cell).toMatchObject({ skyMps, skyFromDeg, skyHazard: lee, sfcHazard: lee });
+    const live = buildPointWindRibbonModel({ ...input, activeCard: { ...card, aloft: { mps: 4, fromDeg: 0 } } })!;
+    expect(live.cells.map(c => c.skyMps)).toEqual([skyMps, 4, skyMps]);
+    expect(live.cells.map(c => c.sfcHazard)).toEqual([lee, false, lee]);
+  });
+
+  it('leaves AGL unavailable below the model wind column', () => {
+    const build = hourlyBuild([13]), first = build.manifest.frames[0]!;
+    const frame = makeFrame(first.id, first.validTime, { modelTerrainM: 1100, fineTerrainM: 250 });
+    const input = { build, series: { layers: [], frames: [frame], siteTerrain: terrainOf(250) },
+      timeZone: 'UTC', units: 'metric', dayKey: '2026-07-15', reference: 'agl' } as const;
+    const missing = { ...frame, profile: undefined };
+    expect(pointCardValues(missing, build, { aloft: crestWind(missing, 250) }).aloft).toBeNull();
+    expect(crestWind(frame, 250)).toBeNull();
+    expect(buildPointWindRibbonSeries({ ...input, windHeight: 750 })!.cells[0]).toMatchObject({ skyStatus: 'unavailable', skyMps: null });
+    const msl = (windHeight: number) => buildPointWindRibbonSeries({ ...input, reference: 'msl', windHeight })!.cells[0]!;
+    expect(msl(1000).skyMps).toBe(sampleFrameWindAtMsl(frame, 1000, 250)?.mps);
+    expect(msl(1250).skyMps).toBeCloseTo(5 + 2 * (1250 - 1110) / (1350 - 1110));
+    expect(buildPointWindRibbonSeries({ ...input, windHeight: 1000 })!.cells[0]!.skyMps).toBe(msl(1250).skyMps);
   });
 
   it('updates MSL masking, rungs and site AGL when the displayed terrain changes', () => {
