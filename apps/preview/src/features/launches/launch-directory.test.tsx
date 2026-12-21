@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
+import type { SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import * as siteSearch from '../sites/site-search';
 import { LaunchDirectory } from './launch-directory';
@@ -74,11 +75,11 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     win.close();
   });
 
-  function mountDirectory(catalog: SiteCatalog, opts: { initialCountry?: string | null; initialRegion?: string | null; initialQuery?: string; onNavigate?: (url: string) => void } = {}) {
+  function mountDirectory(catalog: SiteCatalog, opts: { savedPlaces?: readonly SavedPlace[]; initialCountry?: string | null; initialRegion?: string | null; initialQuery?: string; onNavigate?: (url: string) => void } = {}) {
     render(
       <LaunchDirectory
         catalog={catalog}
-        savedPlaces={[]}
+        savedPlaces={opts.savedPlaces ?? []}
         route={{ ...parseLaunchRoute('/launches', win.location.search), country: opts.initialCountry ?? 'FR',
           region: opts.initialRegion ?? null, query: opts.initialQuery ?? '' }}
         theme="chart"
@@ -102,6 +103,27 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     const target = new URL(host.querySelector<HTMLAnchorElement>('.launch-card-link')!.href);
     expect(Object.fromEntries(target.searchParams)).toMatchObject({ model: 'gfs', run: 'pinned', t: '2026-12-26T06:00:00.000Z' });
     expect(target.searchParams.has('map')).toBe(false);
+  });
+
+  it('keeps saved launches ahead of a long region list and out of search results', async () => {
+    win.history.replaceState(null, '', '?country=FR&model=gfs&t=2026-12-22T12:00Z');
+    const regions = Array.from({ length: 92 }, (_, i) => `Region ${i}`);
+    mountDirectory(makeCatalog(makeSites(1500, 'FR', regions)), {
+      savedPlaces: [{ name: 'Valley', lat: 45.78, lon: 6.22, own: true }]
+    });
+    await flush();
+    const groups = host.querySelectorAll('[aria-label="Saved places"], .launches-region-bar');
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.getAttribute('aria-label')).toBe('Saved places');
+    const link = groups[0]!.querySelector<HTMLAnchorElement>('.launch-card-link')!;
+    expect(link.textContent).toContain('Valley');
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toMatchObject({ model: 'gfs', t: '2026-12-22T12:00:00.000Z' });
+    expect(groups[1]!.querySelectorAll('button')).toHaveLength(93);
+    const input = host.querySelector<HTMLInputElement>('.launches-search')!;
+    input.value = 'Hatis';
+    input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+    await flush();
+    expect(host.querySelector('[aria-label="Saved places"], .launches-region-bar')).toBeNull();
   });
 
   it('bounds initial render for a 1,500-launch country while showing full totals and all region pills', async () => {

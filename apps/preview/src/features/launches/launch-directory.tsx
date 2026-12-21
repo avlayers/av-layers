@@ -360,6 +360,21 @@ export function LaunchDirectory({
             ) : null}
           </div>
 
+          {savedPlaces.length > 0 && !searchResults ? (
+            <section class="launches-group" aria-label="Saved places">
+              <h2 class="launches-group-title">
+                <span>{sessionOnly ? UNSAVED_PLACES : 'Saved'}</span>
+                <span class="launches-count">{savedPlaces.length}</span>
+              </h2>
+              <div class="launches-grid">
+                {savedPlaces.map(place => {
+                  const enriched = loaded ? catalog.at(place) : null;
+                  return renderCard(enriched ?? place, true);
+                })}
+              </div>
+            </section>
+          ) : null}
+
           {!searchResults && regionGroups.length > 1 ? (
             <div class="launches-region-bar" role="group" aria-label="Filter by region">
               <button
@@ -385,21 +400,6 @@ export function LaunchDirectory({
             </div>
           ) : null}
         </section>
-
-        {savedPlaces.length > 0 && !searchResults ? (
-          <section class="launches-group" aria-label="Saved places">
-            <h2 class="launches-group-title">
-              <span>{sessionOnly ? UNSAVED_PLACES : 'Saved'}</span>
-              <span class="launches-count">{savedPlaces.length}</span>
-            </h2>
-            <div class="launches-grid">
-              {savedPlaces.map(place => {
-                const enriched = loaded ? catalog.at(place) : null;
-                return renderCard(enriched ?? place, true);
-              })}
-            </div>
-          </section>
-        ) : null}
 
         {failed ? (
           <div class="launches-error-row" role="alert">
