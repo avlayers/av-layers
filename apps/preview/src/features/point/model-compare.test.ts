@@ -586,6 +586,15 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
   expect(cell('gfs').querySelector('.model-compare-climb .model-compare-hazard')?.getAttribute('aria-label')).toBe('Storm nearby');
   expect(cell('gfs').textContent?.match(/14:00/g)).toHaveLength(1);
 
+  const gusts = assessHour(starHour('hazard', 'gusts', 0, { ...cleanLayers, 'wind-gust-10m': 49 / 3.6 }), v9Build);
+  const flagged = ready('gfs', 2.5, 600 * MIN, gusts);
+  if (flagged.state === 'ready') {
+    Object.assign(flagged.days[DAY]!, { dayHazard: { at: '2026-12-13T14:00:00Z', assessment: stormNearby } });
+  }
+  calls[0]!.onRows!([flagged]);
+  expect(cell('gfs').querySelector('.model-compare-climb .model-compare-hazard')?.getAttribute('aria-label')).toBe('Gusts');
+  expect(cell('gfs').querySelector('.model-compare-sub.model-compare-hazard')?.getAttribute('aria-label')).toBe('Storm nearby · 15:00');
+
   comparison.close();
 });
 

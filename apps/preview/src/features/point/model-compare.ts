@@ -230,7 +230,6 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const climbAt = 'climbAt' in sample ? sample.climbAt : null;
     // A day with climb data but none above zero reads `–`, as the card and route do.
     const climb = element('span', sample.climbMps === null && climbAt ? '–' : formatClimbRate(sample.climbMps, units), 'model-compare-climb');
-    const hazard = isPeakHazard(sample);
     // Below the map's lowest drawn climb the table marks no strongest day either; only complete, non-hazard assessments win.
     if (sample.climbMps !== null && isCleanPeak(sample) && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
     const at = showTime && climbAt ? clock.format(new Date(climbAt)) : null;
@@ -241,9 +240,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     ].filter(Boolean) as string[];
     td.append(climb, ...lines.map(line => element('span', line, 'model-compare-sub')));
     const dayHazard = 'dayHazard' in sample ? sample.dayHazard : null;
-    const hazardAssessment = dayHazard?.assessment ?? sample.assessment;
-    if (hazard && hazardAssessment) {
-      const time = dayHazard && (!climbAt || Date.parse(dayHazard.at) !== Date.parse(climbAt)) ? clock.format(new Date(dayHazard.at)) : null;
+    const addBadge = (hazardAssessment: NonNullable<ModelDayPeak['assessment']>, time?: string) => {
       const items = hazardItems(hazardAssessment);
       const words = (items.map(item => item.word).join(' · ') || 'Hazard') + (time ? ` · ${time}` : '');
       const badge = element('span', undefined, 'model-compare-hazard');
@@ -258,7 +255,11 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         badge.append(' ', time);
         td.append(badge);
       } else climb.append(' ', badge);
-    }
+    };
+    const separate = dayHazard && (!climbAt || Date.parse(dayHazard.at) !== Date.parse(climbAt));
+    if (dayHazard && !separate) addBadge(dayHazard.assessment);
+    else if ((!dayHazard || climbAt) && sample.assessment && isPeakHazard({ assessment: sample.assessment })) addBadge(sample.assessment);
+    if (dayHazard && separate) addBadge(dayHazard.assessment, clock.format(new Date(dayHazard.at)));
     return td;
   };
 
