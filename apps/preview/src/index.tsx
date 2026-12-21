@@ -3,7 +3,7 @@ import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
-import { observeWorker } from './features/packs/worker-registration';
+import { observeWorker } from './features/packs/worker-observation';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';

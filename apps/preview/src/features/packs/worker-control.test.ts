@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { observeWorker, registerWorkerWhenPresented } from './worker-registration';
+import { observeWorker } from './worker-observation';
+import { registerWorkerWhenPresented } from './worker-registration';
 
 function page(packs = true) {
   vi.resetModules();
