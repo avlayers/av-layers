@@ -13,9 +13,8 @@ import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, ty
 
 export interface DirectoryReturn {
   readonly query: string;
-  readonly limit: number;
-  readonly row: string;
-  readonly scroll: number;
+  readonly privateName: string;
+  readonly selection?: { scope: string; limit: number; row: string; scroll: number };
 }
 
 interface LaunchDirectoryProps {
@@ -30,10 +29,13 @@ interface LaunchDirectoryProps {
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
   readonly onUnitsChange: (units: UnitSystem) => void;
   readonly resume?: DirectoryReturn | null;
+  readonly onFilter?: (query: string, privateName: string, scope: string) => void;
   readonly onNavigate: (url: string, origin: DirectoryReturn) => void;
 }
 
 const PAGE_SIZE = 60, SEARCH_PAGE_SIZE = 24;
+// A pin may be named with symbols alone.
+const savedKey = (text: string) => fold(text) || text.trim();
 
 const REGION_NAMES = (() => {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
@@ -62,6 +64,7 @@ export function LaunchDirectory({
   onWgThemeChange,
   onUnitsChange,
   resume,
+  onFilter,
   onNavigate
 }: LaunchDirectoryProps) {
   const { country: initialCountry, region: initialRegion } = route;
@@ -92,12 +95,12 @@ export function LaunchDirectory({
     return () => { active = false; };
   }, [catalog, loadAttempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setCountry(initialCountry ?? 'US');
     setSelectedRegion(initialRegion);
   }, [initialCountry, initialRegion]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setQuery(initialQuery);
   }, [initialQuery]);
 
@@ -115,15 +118,16 @@ export function LaunchDirectory({
   }, []);
 
   const linkOpts = { ...route, model: route.model ?? AUTO_MODEL_ID, theme, wgTheme };
-  const part = fold(query);
-  const savedMatches = useMemo(() => part ? savedPlaces.filter(place => fold(place.name).includes(part)) : savedPlaces, [part, savedPlaces]);
-  // Keep a local filter private even if the pilot unstars the place while viewing it.
-  const privateQuery = useRef(route.query ? '' : resume?.query ?? '');
-  const matchesName = !!savedMatches.length || savedPlaces.some(place => part.includes(fold(place.name)));
-  useLayoutEffect(() => {
-    if (matchesName) privateQuery.current = query;
-  }, [matchesName, query]);
-  const directoryUrl = launchDirectoryUrl({ ...linkOpts, country, region: selectedRegion, query: matchesName || query === privateQuery.current ? '' : query });
+  const part = savedKey(query);
+  const savedMatches = useMemo(() => part ? savedPlaces.filter(place => savedKey(place.name).includes(part)) : savedPlaces, [part, savedPlaces]);
+  // Retain the whole private name after unstar. A typed prefix may also start a public search.
+  const previous = useRef(resume?.privateName ?? '');
+  const contains = (name: string) => part.includes(savedKey(name)) || query.includes(name);
+  const prior = previous.current;
+  const privateName = part && (savedMatches[0]?.name ?? savedPlaces.find(place => contains(place.name))?.name
+    ?? (prior && (savedKey(prior).includes(part) || contains(prior)) ? prior : ''));
+  useLayoutEffect(() => { previous.current = privateName; }, [privateName]);
+  const directoryUrl = launchDirectoryUrl({ ...linkOpts, country, region: selectedRegion, query: privateName ? '' : query });
   useEffect(() => {
     const timer = window.setTimeout(() => syncBrowserPath(directoryUrl), 250);
     return () => window.clearTimeout(timer);
@@ -210,7 +214,9 @@ export function LaunchDirectory({
 
   const pageSize = query.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE;
   const pageScope = `${activeCountry}\0${selectedRegion ?? ''}\0${query.trim()}`;
-  const [pageState, setPageState] = useState({ scope: pageScope, limit: resume?.limit ?? pageSize });
+  useLayoutEffect(() => { onFilter?.(query, privateName, pageScope); }, [onFilter, query, privateName, pageScope]);
+  const selection = resume?.selection?.scope === pageScope ? resume.selection : undefined;
+  const [pageState, setPageState] = useState({ scope: pageScope, limit: selection?.limit ?? pageSize });
   const visibleLimit = pageState.scope === pageScope ? pageState.limit : pageSize;
 
   useEffect(() => {
@@ -248,11 +254,11 @@ export function LaunchDirectory({
     }
   }, [pageScope, renderedCount]);
 
-  const origin = useRef(resume);
+  const origin = useRef(selection);
   useLayoutEffect(() => {
     if (!origin.current || (!loaded && !failed)) return;
     const { row, scroll } = origin.current;
-    origin.current = null;
+    origin.current = undefined;
     const link = mainRef.current?.querySelector<HTMLAnchorElement>(`[data-row="${row}"]`);
     if (!link) return;
     link.focus({ preventScroll: true });
@@ -268,7 +274,7 @@ export function LaunchDirectory({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     syncBrowserPath(directoryUrl);
-    onNavigate(url, { query, limit: visibleLimit, row, scroll: window.scrollY });
+    onNavigate(url, { query, privateName, selection: { scope: pageScope, limit: visibleLimit, row, scroll: window.scrollY } });
   };
 
   const onCountryChange = (next: string) => {

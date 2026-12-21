@@ -314,6 +314,50 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
   });
 
+  it.each(['SouthTow485', 'Forclaz'])('keeps the edited search %s through Forward and Back with private names in memory', async value => {
+    const saved = [
+      { name: 'WestTow917', lat: 45.806, lon: 6.246, own: true },
+      { name: 'SouthTow485', lat: 45.81, lon: 6.29, own: true }
+    ];
+    const app = await bootAt('https://windmark.test/launches?country=FR&model=gfs', () => {
+      win!.localStorage.setItem('av.places.v1', JSON.stringify(saved));
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: win!.localStorage });
+    });
+    const search = () => app.querySelector<HTMLInputElement>('.launches-search')!;
+    const type = async (query: string) => {
+      search().value = query;
+      search().dispatchEvent(new win!.Event('input') as unknown as Event);
+      await flush();
+    };
+    const privateNames = () => expect(JSON.stringify([win!.history.state, win!.location.href])).not.toMatch(/WestTow917|SouthTow485/i);
+    await type('WestTow917');
+    expect(search().value).toBe('WestTow917');
+    app.querySelector<HTMLAnchorElement>('.launch-card-link')!.click();
+    await waitFor(() => expect(mocks.deckMount).toHaveBeenCalled());
+    privateNames();
+    const forward = { href: win!.location.href, state: win!.history.state };
+    app.querySelector<HTMLButtonElement>('[aria-label="Remove saved place"]')!.click();
+    await flush();
+    win!.history.back();
+    await waitFor(() => expect(search()?.value).toBe('WestTow917'));
+    await type('WESTTOW917 ');
+    privateNames();
+    app.querySelector<HTMLButtonElement>('.launches-search-clear')!.click();
+    await flush();
+    await type(value);
+    // Replay Forward before the directory URL debounce fires.
+    win!.history.pushState(forward.state, '', forward.href);
+    win!.dispatchEvent(new win!.PopStateEvent('popstate', { state: forward.state }));
+    await waitFor(() => expect(app.querySelector('.launch-back')).toBeTruthy());
+    privateNames();
+    win!.history.back();
+    await waitFor(() => expect(search()?.value).toBe(value));
+    expect(document.activeElement).not.toBe(app.querySelector('.launch-card-link'));
+    await new Promise(resolve => setTimeout(resolve, 320));
+    expect(new URLSearchParams(win!.location.search).get('q')).toBe(value === 'Forclaz' ? value : null);
+    privateNames();
+  });
+
   it('renders /launches directory and toggles theme/units in-session when the localStorage getter throws', async () => {
     const app = await bootAt('https://windmark.test/launches', blockStorage);
 

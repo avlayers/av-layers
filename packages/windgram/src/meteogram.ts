@@ -194,13 +194,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // One size for every symbol: about 21 px wide at scale 1, filling its slot up to 1.25.
   const scale = Math.min(1.25, (slotPx - 2) / 21);
   for (const h of marks(symStep, Math.min(SYMBOL_PX, slotPx - 0.5))) {
-    if (!h.hour) continue;
     // A once-a-day symbol reads the day's daylight; the rest read their slot (rain is the hour ending at each time, so a
     // slot takes the hours ending after its start, up to its end).
     const day = symStep === 24 ? dayRange.find(d => h.ms >= d.start && h.ms < d.end) : undefined;
     const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
-    const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
-    const sky = slotSky(inSlot, inSlot.some(o => o.storm));
+    const inSlot = hours.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
+    const sky = slotSky(inSlot);
     if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
   }
   for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
@@ -448,7 +447,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const cursor = (validAt: string | null, hollow = false): string => {
     const c = validAt === null ? undefined : byValidAt.get(validAt);
     const cx = c ? x(c.ms) : null, out: string[] = [];
-    const pill = c ? `${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}` : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
+    const gap = c && !c.hour ? (input.loading === false ? ' –' : ' …') : '';
+    const pill = c ? `${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}${gap}` : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
     const pillX = cx === null ? 0 : Math.min(Math.max(cx - pillW / 2, L - 8), W - R + 8 - pillW);
     for (const d of dayRange) {
       if (d.px < HOUR_LABEL_DAY_PX) continue;
@@ -463,7 +463,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     out.push(`<path class="wg-mg-cursor${hollow ? ' is-hollow' : ''}" d="M${fmt(cx)} ${plotTop}V${plotBottom}"/>`,
       `<rect class="wg-mg-pill${hollow ? ' is-hollow' : ''}" x="${fmt(pillX)}" y="${axisY + 1}" width="${fmt(pillW)}" height="14" rx="7"/>`,
       label(pillX + pillW / 2, axisY + 11, pill, 'middle', `wg-mg-pill-label${hollow ? ' is-hollow' : ''}`));
-    if (!c.hour) return out.join('') + label(cx, symY + symH / 2 + 3, input.loading === false ? '–' : '…', 'middle', 'wg-mg-head');
+    if (!c.hour) return out.join('');
     const s = c.hour.surface, tags: { y: number; text: string; className: string }[] = [];
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
     const t = temp(s.temperatureC), w = wind(s.windSpeedMps);
@@ -619,17 +619,19 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
 }
 
 /** The weather of a stretch of hours: its mean total cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
-function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
-  if (storm) return 'storm';
-  const hours = slot.map(h => h.hour);
+function slotSky(slot: readonly Hour[]): Sky | null {
+  if (slot.some(h => h.storm)) return 'storm';
+  const hours = slot.flatMap(h => h.hour ?? []);
+  if (!hours.length) return null;
   const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= RAIN_MIN_MM);
   if (wet.length && wet.length * 3 >= hours.length) {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
-  if (slot.some(h => h.weatherUnknown)) return 'unknown';
-  const covers = slot.flatMap(({ hour }) => hour.surface.cloudCoverTotalPercent ?? []);
+  if (hours.length !== slot.length || slot.some(h => h.weatherUnknown)) return 'unknown';
+  const covers = hours.flatMap(hour => hour.surface.cloudCoverTotalPercent ?? []);
   if (!covers.length) return null;
+  if (covers.length !== hours.length) return 'unknown';
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
   return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';
 }

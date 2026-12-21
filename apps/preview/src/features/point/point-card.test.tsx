@@ -134,6 +134,28 @@ it('keeps missing checks and the launch wind above a light surface legible', () 
   expect(hazardCue(complete, wind(35), 'metric', true).text).toContain('750 m AGL 35 km/h E');
 });
 
+it('distinguishes an advisory from a completed check and keeps one inline edge mark', () => {
+  const wet = stars({ flags: STAR_FLAG_WET, storm: 0 });
+  for (const hour of [{ ...wet, hazardInputs: 'missing' as const }, { ...wet, windChecks: 'unknown' as const }]) {
+    render(<Verdict stars={hour} />, host);
+    expect(host.querySelector('.point-incomplete')).toBeTruthy();
+    render(<Verdict stars={{ ...hour, boundaryIncomplete: true }} inlineEdge />, host);
+    expect(host.querySelectorAll('.point-incomplete')).toHaveLength(1);
+  }
+  const danger = stars({ status: 'hazard', stars: null, factor: 'wind-aloft' });
+  render(<Verdict stars={{ ...danger, boundaryIncomplete: true, missing: ['wind-profile'] }} inlineEdge />, host);
+  expect(host.querySelector('[data-hazard] .point-incomplete')).toBeTruthy();
+});
+
+it('shows the crest for rough wind and the peak for an aloft hazard', () => {
+  const rated = stars({ factor: 'wind-aloft', stars: 1.5 });
+  const rough = hazardCue(rated, { ...values, aloftBandWind: { aglM: 750, mps: 8.5, fromDeg: 270 }, aloft: { mps: 10, fromDeg: 90 } }, 'metric', true);
+  expect(rough.details.filter(line => line.includes('750 m AGL'))).toEqual(['750 m AGL 36 km/h E']);
+  const danger = stars({ status: 'hazard', stars: null, factor: 'wind-aloft' });
+  const cue = hazardCue(danger, { ...values, aloftBandWind: { aglM: 750, mps: 15.3, fromDeg: 270 }, aloft: { mps: 10, fromDeg: 90 } }, 'metric', true);
+  expect(cue.details.filter(line => line.includes('750 m AGL'))).toEqual(['750 m AGL 55 km/h W']);
+});
+
 it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
   render(<Verdict stars={stars({})} />, host);
   const rating = host.querySelector('[role="img"]')!;

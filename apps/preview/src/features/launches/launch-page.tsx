@@ -239,9 +239,9 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
             <td>{wind.readout} <small>{wind.window}</small></td>
             <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
             <td>
-              <Verdict stars={stars} />
+              <Verdict stars={stars} inlineEdge />
               {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
-              {!stars || stars.boundaryIncomplete && !stars.missing.length ? <span role="img" aria-label="Incomplete checks">?</span> : null}
+              {!stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
             </td>
           </tr>;
         })}

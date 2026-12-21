@@ -1,8 +1,8 @@
 @layer features {
-  .point-more-body, .point-cue { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; }
+  .point-cue { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; }
   @media (max-width: 760px) {
     /* At the screen's foot the card's popovers open upwards. */
-    .point-more-body, .point-cue { top: auto; bottom: calc(100% + 4px); }
+    .point-cue { top: auto; bottom: calc(100% + 4px); }
   }
   .point-close {
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;

@@ -112,6 +112,18 @@ describe('Meteogram', () => {
     expect(sky({ precipitationMmHr: 0.5, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['snow']);
   });
 
+  it('keeps grouped weather truthful when the anchor or a neighbouring hour is unloaded', () => {
+    const grouped = (gap: number, storm: boolean) => {
+      const fc = forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }));
+      const hours = fc.hours.map((hour, i) => i === gap ? { ...hour, unsampled: true } : hour);
+      return svg(draw(fc, { hours, width: 320, frames: h => ({ 'storm-level': valid(storm && h === 13 ? 2 : 0) }) }));
+    };
+    expect(grouped(12, true).querySelectorAll('[data-sky="storm"]')).toHaveLength(1);
+    expect(grouped(13, false).querySelectorAll('[data-sky="unknown"]')).toHaveLength(1);
+    const partial = forecast(h => ({ cloudCoverTotalPercent: h === 13 ? null : 5, precipitationMmHr: 0 }));
+    expect(svg(draw(partial, { width: 320, frames: () => ({ 'storm-level': valid(0) }) })).querySelectorAll('[data-sky="unknown"]')).toHaveLength(1);
+  });
+
   it('marks a grouped dry slot with a missing check and keeps its known cloud reading', () => {
     const fc = forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }));
     const drawn = draw(fc, { width: 320, frames: h => h === 13 ? { 'storm-level': { status: 'missing', value: null } } : { 'storm-level': valid(0) } });

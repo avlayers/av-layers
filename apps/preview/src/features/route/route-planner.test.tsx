@@ -5,6 +5,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
+import { ROUTE_KEY } from './route-key';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
@@ -344,8 +345,13 @@ it.each([
   }
 });
 
-it('resumes an unchanged shared briefing until the pilot picks another departure or another route', () => {
+it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing until another departure or route, storage %s', storage => {
   vi.stubGlobal('localStorage', win.localStorage);
+  if (storage === 'full') vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === ROUTE_KEY ? encodeRoute([...northbound].reverse()) : null,
+    setItem: () => { throw new Error('Quota exceeded'); }
+  });
+  if (storage === 'blocked') Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('Blocked'); } });
   const store = createPreviewStore(createStartup('', null, false).initial);
   const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
   store.writer.forecast({ build, selectedFrame: 'h12' });
@@ -358,6 +364,7 @@ it('resumes an unchanged shared briefing until the pilot picks another departure
     session.restore(encodeRoute(northbound), false, briefing);
     host.querySelector<HTMLButtonElement>('[aria-label="Close the route"]')!.click();
     session.toggle();
+    expect(session.encoded()).toBe(encodeRoute(northbound));
     expect(session.briefing()).toEqual(briefing);
     session.toggle();
     const validTime = build.manifest.frames[14]!.validTime;
@@ -440,6 +447,50 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
 });
 
 describe('route planner export elevation provenance', () => {
+  it('clears busy and retries Download and Send after the export chunk fails', async () => {
+    vi.stubGlobal('location', new URL('https://www.windmark.app/'));
+    const hint = vi.fn();
+    const session = createRouteSession(routeContext(createPreviewStore(createStartup('', null, false).initial), mockMap(root)), { writeUrl: vi.fn() }, {
+      root, hint, snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const read = vi.spyOn(routeGround, 'groundAlong').mockResolvedValue(Float32Array.of(900, 1500));
+    const download = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
+    try {
+      session.restore(encodeRoute(northbound), false);
+      vi.doMock('./route-export', () => { throw new Error('Lost signal'); });
+      const button = host.querySelector<HTMLElement>('summary[aria-label="Download or share"]')!;
+      const menu = button.parentElement as HTMLDetailsElement;
+      menu.open = true;
+      menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      const failed = async () => {
+        await waitFor(() => expect(hint).toHaveBeenCalledWith('Export unavailable'));
+        expect(hint).not.toHaveBeenCalledWith('No ground heights');
+        hint.mockClear();
+      };
+      await failed();
+      const file = menu.querySelector<HTMLButtonElement>('[title="Download .xctsk"]')!;
+      file.click();
+      await failed();
+      expect(button.getAttribute('aria-busy')).toBe('false');
+      expect(download).not.toHaveBeenCalled();
+      const send = menu.querySelector<HTMLButtonElement>('.route-send')!;
+      send.click();
+      await failed();
+      expect(send.getAttribute('aria-busy')).toBe('false');
+      expect(send.getAttribute('aria-expanded')).toBe('false');
+      vi.doUnmock('./route-export');
+      file.click();
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      send.click();
+      await waitFor(() => expect(menu.querySelector('.route-xctrack')).not.toBeNull());
+    } finally {
+      vi.doUnmock('./route-export');
+      session.restore(null, false);
+      read.mockRestore();
+      download.mockRestore();
+    }
+  });
+
   it('keeps the XCTrack QR and link on the current edit when an older read settles', async () => {
     vi.stubGlobal('location', new URL('https://www.windmark.app/'));
     vi.stubGlobal('matchMedia', () => ({ matches: false }));

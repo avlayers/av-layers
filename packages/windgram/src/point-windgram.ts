@@ -474,7 +474,7 @@ function createPointWindgram(
     const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
     compareBtn.ariaPressed = String(showCompare);
     const showComparison = (days: readonly string[]) => {
-      time.hidden = profileStatus.hidden = true;
+      profileStatus.hidden = true;
       // A panel that opened on Models has no drawn height yet: the cap stands in.
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       if (compareHost.style) compareHost.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
@@ -486,14 +486,12 @@ function createPointWindgram(
     // Under the Models view a fitted chart only has to keep sizing the card.
     const keepChart = !fit || (wasFit && mounted !== null && hostWidth === activeWidth && heightPx === activeHeight);
     if (showSounding) {
-      // The Sounding's header names its hour.
-      time.hidden = true;
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       soundingDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
       drawSounding(targetDayKey, dayForecastHours, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
     }
     const showMeteogramRun = (dayKeys: readonly string[]) => {
-      time.hidden = profileStatus.hidden = true;
+      profileStatus.hidden = true;
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       meteogramDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
       drawMeteogram(dayKeys, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
@@ -540,7 +538,9 @@ function createPointWindgram(
     }
 
     const selectedInVisibleChart = findVisibleChartHourIndex(view, selectedValidAt) >= 0;
-    time.hidden = showCompare || !pointFrame || (pointFrame.id === mapFrameId && selectedInVisibleChart);
+    if (!showCompare && !showMeteogram && !showSounding) {
+      time.hidden = !pointFrame || (pointFrame.id === mapFrameId && selectedInVisibleChart);
+    }
 
     let offChartReadout: string | null = null;
     if (!selectedInVisibleChart && selectedValidAt !== null && dayHours) {

@@ -19,6 +19,7 @@ interface PointRevealGeometry {
   readonly rightClearancePx?: number;
   /** The desktop card sits beside the point (`point-anchor.ts`) instead of at `cardRect`. */
   readonly anchoredCard?: boolean;
+  readonly recenter?: boolean;
   /** The anchored card's side room (`cardEdges`). */
   readonly edges?: Edges;
 }
@@ -60,6 +61,11 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
     // During the initial loading frame before the SVG mounts, #point-card is ~28px tall;
     // estimate its full sheet height so the camera immediately centers above the sheet.
     const usableTop = clamp(topbarBottom + 10, 72, Math.round(viewport.height * 0.32));
+    // A short landscape phone leaves a map strip beside the card, between Route and the Clock.
+    if (cardRect && cardRect.left >= 96 && cardRect.top < usableTop + 50) {
+      const x = Math.round(cardRect.left - 34), y = Math.round((usableTop + viewport.height - bottomClearance) / 2);
+      return Math.hypot(pointPx.x - x, pointPx.y - y) < 10 ? null : [x, y];
+    }
     const estimatedSheetHeight = Math.min(416, Math.round(Math.min(viewport.height * 0.54, viewport.height - 132)));
     const sheetTop = hasRenderedChart
       ? cardRect!.top
@@ -76,11 +82,12 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
   const maxY = Math.max(minY + 60, viewport.height - bottomClearance - 16);
   if (input.anchoredCard) {
     // The card opens beside the point; ease only when the point is near an edge or neither side has room for it.
-    const noRoom = cardRoom(pointPx.x, viewport.width, input.edges) === null;
+    const x = input.recenter ? viewport.width / 2 : pointPx.x;
+    const noRoom = cardRoom(x, viewport.width, input.edges) === null;
     const nearEdge = pointPx.x < minX || pointPx.x > maxX || pointPx.y < minY || pointPx.y > maxY;
-    if (!noRoom && !nearEdge) return null;
-    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width, input.edges) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
-    const targetY = clamp(pointPx.y, minY + 16, maxY - 16);
+    if (!input.recenter && !noRoom && !nearEdge) return null;
+    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width, input.edges) - 8) : Math.round(clamp(x, minX + 16, maxX - 16));
+    const targetY = input.recenter ? Math.round((minY + maxY) / 2) : clamp(pointPx.y, minY + 16, maxY - 16);
     return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
   }
 
@@ -135,7 +142,8 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   // The card, or the Windgram when it is expanded. A phone's card rides in the bottom stack under the Field dock: the stack is what covers the map.
   const summary = root.querySelector?.('#point-summary') as HTMLElement | null | undefined;
   const collapsed = !!summary && !summary.hidden;
-  const cardNode = !collapsed ? root.querySelector?.('#point-card') : width <= PHONE_MAX_WIDTH ? root.querySelector?.('#map-dock') ?? summary : summary;
+  const docked = width <= PHONE_MAX_WIDTH && (height > 560 || width <= height);
+  const cardNode = !collapsed ? root.querySelector?.('#point-card') : docked ? root.querySelector?.('#map-dock') ?? summary : summary;
   const rawCard = cardNode && !(cardNode as HTMLElement).hidden ? measureElementBox(cardNode) : null;
   const cardRect = rawCard
     ? {
@@ -156,9 +164,8 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   // The world copy under the camera: a point across ±180° otherwise projects a whole world away.
   const lon = lonNear(point.lon, map.getCenter().lng);
   const projected = map.project([lon, point.lat]);
-  const target = recenter && width > PHONE_MAX_WIDTH
-    ? [Math.round(width / 2), Math.round((height - (bottomClearancePx ?? 0) + (topbarBottomPx ?? 0)) / 2)] as const
-    : computePointRevealTarget({
+  const target = computePointRevealTarget({
+    recenter,
     pointPx: projected,
     viewport: { width, height },
     cardRect,

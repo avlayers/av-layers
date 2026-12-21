@@ -65,8 +65,10 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
     const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
-    const away = x < 0 || x > width || y < 0 || y > height || (phone && y > bottom + 8) ||
-      !!node.ownerDocument.elementFromPoint?.(box.left + x, box.top + y)?.closest('#topbar, #right-rail, .sh-dock, .sh-clock, .sh-wind, .sh-float, #point-wind-ribbon');
+    const outside = x < 0 || x > width || y < 0 || y > height;
+    const hit = outside ? null : node.ownerDocument.elementFromPoint?.(box.left + x, box.top + y);
+    const away = outside || !!hit?.closest('#topbar, #route-button, #right-rail, .sh-dock, .sh-clock, .sh-wind, .sh-float, #point-wind-ribbon') ||
+      (phone && !!hit?.closest('.sh-place'));
     node.toggleAttribute('data-offscreen', away);
     if (away) node.style.setProperty('--pin-angle', `${Math.round(Math.atan2(y - (top + bottom) / 2, x - width / 2) * 180 / Math.PI)}deg`);
     if (phone || away) return;

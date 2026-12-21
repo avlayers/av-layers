@@ -143,9 +143,53 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
       expect(new URLSearchParams(win.location.search).has('q')).toBe(false);
       expect(host.querySelector<HTMLAnchorElement>('.launch-card-map')!.href).not.toContain(place.name);
     }
-    mountDirectory(catalog, { savedPlaces: [] });
+    render(null, host);
+    mountDirectory(catalog, { savedPlaces: [], resume: { query: place.name, privateName: place.name } });
+    const returned = host.querySelector<HTMLInputElement>('.launches-search')!;
+    for (const value of ['WestTow917 ', 'WESTTOW917', 'WestTow', 'WestTow917 extra', '']) {
+      returned.value = value;
+      returned.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+      expect(new URLSearchParams(win.location.search).has('q')).toBe(false);
+    }
+    returned.value = 'Boulder';
+    returned.dispatchEvent(new win.Event('input') as unknown as Event);
     await flush(5);
-    expect(new URLSearchParams(win.location.search).has('q')).toBe(false);
+    expect(new URLSearchParams(win.location.search).get('q')).toBe('Boulder');
+  });
+
+  it('allows a public search that starts like a private name', async () => {
+    const savedPlaces = [{ name: 'WestTow917', lat: 44, lon: 6 }, { name: 'SouthTow485', lat: 45, lon: 6 }];
+    mountDirectory(makeCatalog(makeSites(2, 'FR', ['Savoie'])), { savedPlaces });
+    const field = host.querySelector<HTMLInputElement>('.launches-search')!;
+    for (const char of 'Savoie') {
+      field.value += char;
+      field.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+    }
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(2);
+    expect(new URLSearchParams(win.location.search).get('q')).toBe('Savoie');
+  });
+
+  it('keeps symbol-only names private without hiding subsequent public searches', async () => {
+    const pin = { name: '🏔️🔒', own: true as const, lat: 44, lon: 6 };
+    const catalog = makeCatalog([]);
+    const search = async (query: string) => {
+      const input = host.querySelector<HTMLInputElement>('.launches-search')!;
+      input.value = query;
+      input.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+      return new URLSearchParams(win.location.search).get('q');
+    };
+    mountDirectory(catalog, { savedPlaces: [pin, { ...pin, lat: 45, name: 'West' }] });
+    expect(await search(pin.name)).toBeNull();
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(1);
+    expect(host.querySelector('.launch-card-name')?.textContent).toBe(pin.name);
+    expect(await search('Boulder')).toBe('Boulder');
+    render(null, host);
+    mountDirectory(catalog, { resume: { query: pin.name, privateName: pin.name } });
+    expect(await search(pin.name + ' extra')).toBeNull();
+    expect(await search('Boulder')).toBe('Boulder');
   });
 
   it('restores the expanded results and focuses the launch left on the second page', async () => {
@@ -162,6 +206,10 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     const links = host.querySelectorAll('.launch-card-link');
     expect(links).toHaveLength(120);
     expect(document.activeElement).toBe(links[65]);
+    render(null, host);
+    mountDirectory(catalog, { resume: open.mock.calls[0]![1], initialRegion: 'Savoie' });
+    await flush();
+    expect(host.querySelectorAll('.launch-card-link')).toHaveLength(60);
   });
 
   it('bounds initial render for a 1,500-launch country while showing full totals and all region choices', async () => {

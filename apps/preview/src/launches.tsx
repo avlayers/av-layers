@@ -110,7 +110,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, [root, wgTheme]);
 
   const listingId = useRef(0);
-  const origin = useRef<{ url: string; listing: DirectoryReturn; directory?: string; page?: string | null } | null>(null);
+  const origin = useRef<{ listing: DirectoryReturn; directory?: string; page?: string | null } | null>(null);
+  const rememberFilter = useCallback((query: string, privateName: string, scope: string) => {
+    const entry = origin.current;
+    if (entry && entry.listing.selection?.scope !== scope) entry.listing = { query, privateName };
+  }, []);
   const rememberComparison = useCallback((directory: string, page: string | null) => {
     if (origin.current) Object.assign(origin.current, { directory, page });
   }, []);
@@ -118,12 +122,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     const onPop = () => {
       let next = readRoute();
       if (next.kind === 'directory') {
-        if (origin.current?.url !== window.location.href) origin.current = null;
+        if (window.history.state?.directoryId !== listingId.current) origin.current = null;
         if (origin.current?.directory) {
           const selection = parseLaunchRoute('/launches', new URL(origin.current.directory, window.location.href).search, offlineFixture);
           next = { ...selection, country: next.country, region: next.region, query: next.query };
           syncBrowserPath(launchDirectoryUrl(next));
-          origin.current.url = window.location.href;
         }
       } else if (window.history.state?.fromDirectory === listingId.current && origin.current?.page) {
         // Forward after a quick Back can still carry the hour before the last scrub.
@@ -179,8 +182,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, []);
 
   const navigateFromDirectory = useCallback((url: string, listing: DirectoryReturn) => {
-    origin.current = { url: window.location.href, listing };
-    navigate(url, { fromDirectory: ++listingId.current });
+    // Saved filters can share a URL. Only the entry number belongs in browser history.
+    const directoryId = ++listingId.current;
+    window.history.replaceState({ ...window.history.state, directoryId }, '');
+    origin.current = { listing };
+    navigate(url, { fromDirectory: directoryId });
   }, [navigate]);
 
   const toggleSaved = useCallback((place: SavedPlace) => {
@@ -251,6 +257,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       onWgThemeChange={setWgTheme}
       onUnitsChange={setUnits}
       resume={origin.current?.listing}
+      onFilter={rememberFilter}
       onNavigate={navigateFromDirectory}
     />
   );

@@ -153,10 +153,11 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
     details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
   };
   addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
-  addBandWind('wind-aloft', values?.aloftBandWind ?? (values?.aloft ? { mps: values.aloft.mps, fromDeg: values.aloft.fromDeg, aglM: 750 } : null));
-  if (rough && values?.aloft) {
-    const reading = `${formatAltitude(ALOFT_M, units)} AGL ${wind(values.aloft.mps, values.aloft.fromDeg)}`;
-    if (!details.includes(reading)) details.push(reading);
+  const crest = values?.aloft;
+  if (rough && crest && !stars.hazards.some(h => h.id === 'wind-aloft')) {
+    details.push(`${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
+  } else {
+    addBandWind('wind-aloft', values?.aloftBandWind ?? (crest ? { ...crest, aglM: ALOFT_M } : null));
   }
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
@@ -180,10 +181,12 @@ export function verdictItems(stars: PointCardStars) {
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, rough, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = verdictItems(stars);
-  const incomplete = checkedHour(stars) === 'unknown' && (!items.length || stars.missing.some(check => check !== 'storm'));
+  const stormOnly = stars.windChecks === 'read' && stars.hazardInputs === 'read' && stars.missing.length === 1 &&
+    items.some(item => item.word === NO_STORM_DATA);
+  const incomplete = (inlineEdge && stars.boundaryIncomplete) || (checkedHour(stars) === 'unknown' && !stormOnly);
   const aloft = rough && !items.some(item => item.glyph === 'wind-aloft');
   const words = [...items.map(item => item.word), aloft && 'Rough aloft', incomplete && 'Incomplete checks'].filter(Boolean).join(' · ');
   const glyphs = <>

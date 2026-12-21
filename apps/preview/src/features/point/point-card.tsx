@@ -9,7 +9,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
-import { TermTip } from '../../ui/term-tip';
+import { positionTip, TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -331,7 +331,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             </button>
           )}
           <SaveStar id="point-save" saved={saved} pack={pack} onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
-          <details class="pop point-more">
+          <details class="pop point-more" onToggle={event => {
+            const menu = event.currentTarget;
+            if (menu.open) positionTip(menu.firstElementChild, menu.lastElementChild);
+          }}>
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {place && <strong class="point-place-full">{place}</strong>}

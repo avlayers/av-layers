@@ -263,11 +263,14 @@
     .point-summary-head { flex-wrap: wrap; row-gap: 0; height: auto; }
     .point-summary:not([data-offscreen]) .point-summary-title { flex-basis: 5.25rem; }
   }
+  @media (max-width: 760px) and (max-height: 400px) and (orientation: landscape) {
+    .sh-bottom[data-place="glance"] :is(.sh-dock, .ck-week) { display: none; }
+  }
   /* Under 300 by 420 px the week folds as with the ribbon; with a place open the glance takes the screen under Route and the model, and the right column and the float row return with the map. */
   @media (max-width: 299px) and (max-height: 420px) {
-    .sh-bottom .ck-week { display: none; }
+    .sh-bottom .ck-week, .point-return { display: none; }
     .sh-bottom[data-place] .sh-stack { max-height: calc(100dvh - var(--topbar-clearance, 56px)); overflow: hidden auto; }
-    .point-more-body, .point-cue, .ceiling-levels { position: fixed; inset: auto 8px 8px; }
+    .point-cue, .ceiling-levels { position: fixed; inset: auto 8px 8px; }
     .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
   }
   /*
@@ -318,9 +321,8 @@
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   .sh-place .av-point-time { order: -1; font-weight: 700; text-align: center; text-wrap: balance; }
-  .sh-bottom[data-place="detail"]:has([data-split-time]:not([hidden])) .ck-utc::before { content: "Map "; }
-  .point-card .ceiling-button, .point-head-drag { touch-action: none; }
-  .point-head-drag { position: absolute; inset: 0 0 auto; height: 30px; cursor: grab; z-index: -1; }
+  .sh-bottom[data-place="detail"]:has([data-split-time]) .ck-utc::before { content: "Map "; }
+  .point-head-drag { position: absolute; inset: -8px 0 auto; height: 46px; cursor: grab; z-index: -1; touch-action: none; }
   .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
   .sh-place-bar[hidden] { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }

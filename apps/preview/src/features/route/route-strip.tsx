@@ -56,8 +56,8 @@ export interface RouteActions {
   setOffline?(on: boolean): void;
   /** Retries offline downloads that stopped short. */
   retryOffline?(): void;
-  /** The turnpoints with names and ground heights, for export; for a `task`, null without every height. */
-  waypoints(task: boolean): Promise<Waypoint[] | null>;
+  /** Export points, null when a task lacks heights, undefined after an edit supersedes the read. */
+  waypoints(task: boolean): Promise<Waypoint[] | null | undefined>;
 }
 
 interface StripProps {
@@ -132,12 +132,7 @@ function shortDate(ms: number, timeZone: string): string {
 const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
 const NO_HEIGHTS = 'No ground heights';
 
-/** Downloads the route as `format`, loading the export chunk on first use. */
-async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void> {
-  const points = actions.waypoints(TASK_FORMATS.has(format)), { download, routeFile } = await import('./route-export');
-  const ready = await points;
-  if (ready) download(routeFile(format, ready)); else actions.hint(NO_HEIGHTS);
-}
+const EXPORT_FAILED = 'Export unavailable';
 const MPH = 1.609344;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
 
@@ -409,18 +404,31 @@ function Download({ start, offlineSupported, offline, packable, offlinePack, ...
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
   const [waiting, setWaiting] = useState(false);
-  const save = (format: RouteFormat) => {
-    if (TASK_FORMATS.has(format)) setWaiting(true);
-    void saveAs(format, actions).finally(() => setWaiting(false));
+  const saving = useRef(0);
+  useLayoutEffect(() => () => { saving.current = -1; }, []);
+  const save = async (format: RouteFormat) => {
+    const id = ++saving.current, needsHeight = TASK_FORMATS.has(format);
+    setWaiting(needsHeight);
+    try {
+      const [points, { download, routeFile }] = await Promise.all([actions.waypoints(needsHeight), import('./route-export')]);
+      if (id !== saving.current || points === undefined) return;
+      if (points) download(routeFile(format, points)); else actions.hint(NO_HEIGHTS);
+    } catch {
+      if (id === saving.current) actions.hint(EXPORT_FAILED);
+    } finally {
+      if (id === saving.current) setWaiting(false);
+    }
   };
   const link = open ? routeLink() : '';
   useLayoutEffect(() => {
     setQr(null);
     if (!link) return;
     let live = true;
-    void import('./route-export').then(({ qrSvg }) => { if (live) setQr(qrSvg(link)); });
+    void import('./route-export').then(({ qrSvg }) => {
+      if (live) setQr(qrSvg(link));
+    }).catch(() => { if (live) actions.hint(EXPORT_FAILED); });
     return () => { live = false; };
-  }, [link]);
+  }, [link, actions]);
   const kept = offline && packable;
   const status = kept ? offlinePack?.status ?? null : null;
   const dot = offlineSupported && (status === 'whole' || status === 'stopped') ? status : null;
@@ -458,7 +466,7 @@ function Download({ start, offlineSupported, offline, packable, offlinePack, ...
         <div class="route-row" role="group" aria-label="Download">
           {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
             <button key={format} type="button" title={taskBlocked && TASK_FORMATS.has(format) ? NO_HEIGHTS : `Download .${format}`} disabled={taskBlocked && TASK_FORMATS.has(format)}
-              data-tone={taskBlocked && TASK_FORMATS.has(format) ? 'warn' : undefined} data-dismiss onClick={() => save(format)}>{`.${format}`}</button>
+              data-tone={taskBlocked && TASK_FORMATS.has(format) ? 'warn' : undefined} data-dismiss onClick={() => void save(format)}>{`.${format}`}</button>
           ))}
         </div>
         <hr />
@@ -474,9 +482,8 @@ function Download({ start, offlineSupported, offline, packable, offlinePack, ...
 }
 
 async function prepareTask(actions: RouteActions) {
-  const points = actions.waypoints(true);
-  const { xctrackQrText, xctrackLink, qrSvg, routeFile, download } = await import('./route-export');
-  const waypoints = await points;
+  const [waypoints, { xctrackQrText, xctrackLink, qrSvg, routeFile, download }] =
+    await Promise.all([actions.waypoints(true), import('./route-export')]);
   return waypoints && {
     qr() {
       const text = xctrackQrText(waypoints);
@@ -503,8 +510,10 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
     let live = true;
     void prepareTask(actions).then(task => {
       if (!live) return;
-      if (!task) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
+      if (!task) { setOpen(false); if (task === null) actions.hint(NO_HEIGHTS); return; }
       setReady(task);
+    }, () => {
+      if (live) { setOpen(false); actions.hint(EXPORT_FAILED); }
     });
     return () => { live = false; };
   }, [open, blocked, actions, points, taskHeights]);

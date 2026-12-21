@@ -259,6 +259,9 @@ describe('Point windgram panel', () => {
     handle('f012', 'metric', 'f001');
     expect(timeLine.hidden).toBe(false);
     expect(timeLine.textContent).toMatch(/^GFS · Point .+ 16:00 · Map .+ 05:00$/);
+    container.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+    expect(timeLine.hidden).toBe(false);
+    expect(timeLine.hasAttribute('data-split-time')).toBe(true);
     handle('f012', 'metric', 'f012');
     expect(timeLine.hidden).toBe(true);
     disposePointWindgram(container);
