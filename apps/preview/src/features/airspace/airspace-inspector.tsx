@@ -145,9 +145,11 @@ export function AirspaceInspector({
   const windAz = windFromDeg != null && Number.isFinite(windFromDeg) ? normalizeAzimuth(windFromDeg) : null;
   const azRad = azimuth * Math.PI / 180, axX = Math.sin(azRad) * 17, axY = -Math.cos(azRad) * 17;
   const cx = xOf(0);
+  const total = slice?.shelves.length ?? 0;
+  const count = visibleShelves.length === total ? total : `${visibleShelves.length}/${total}`;
   const stripText = selectedShelf ? formatShelfStrip(selectedShelf, units)
     : slice?.tileFailed ? 'Airspace unavailable'
-    : slice ? `${slice.shelves.length} ${slice.shelves.length === 1 ? 'zone' : 'zones'} · ${formatLateralDist(radiusM, units)}`
+    : slice ? `${count} ${total === 1 ? 'zone' : 'zones'} · ${formatLateralDist(radiusM, units)}`
     : 'Loading…';
 
   return (

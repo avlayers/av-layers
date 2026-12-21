@@ -80,11 +80,12 @@ export function formatLateralDist(metres: number, units: UnitSystem): string {
   return `${km.toFixed(km >= 10 ? 0 : 1)} km`;
 }
 
-/** 1-line cockpit strip for a selected shelf: `[Class] Name · Floor–Ceiling · Lateral dist`. */
+/** Selected shelf: `[Class] Name · Floor–Ceiling · Lateral dist`. */
 export function formatShelfStrip(shelf: SliceShelf, units: UnitSystem): string {
   const equip = shelf.equipment && !shelf.shortName.includes(shelf.equipment) ? `${shelf.equipment} ` : '';
   const head = shelf.cls ? `[${shelf.cls}] ${equip}${shelf.shortName}` : `${equip}${shelf.shortName}`;
-  return `${head} · ${shelf.limitsText} · ${formatLateralDist(shelf.lateralDistM, units)}`;
+  const distance = formatLateralDist(shelf.lateralDistM, units).replace(' ', '\u00a0');
+  return `${head} · ${shelf.limitsText} · ${distance}`;
 }
 
 const FT = 0.3048;
