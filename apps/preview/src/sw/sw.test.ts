@@ -156,35 +156,40 @@ describe('service worker shell() precache-first', () => {
     await expect(read('/launches/site')).rejects.toThrow('offline');
   });
 
-  it('falls back to the precached launch shell after 3 s on a stalled fetch, and cleans up late settlements', async () => {
-    const pending: Array<{ resolve: (response: Response) => void; reject: (error: unknown) => void }> = [];
-    const worker = await launchWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
+  it('aborts a stalled launch fetch after 3 s and serves the precached shell', async () => {
+    const abort = vi.fn();
+    const worker = await bootWorker((input, init) => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false }))
+      : new Promise((_, reject) => init!.signal!.addEventListener('abort', () => { abort(); reject(init!.signal!.reason); })));
     precacheStore.set('/launches.html', 'saved-launch-shell');
-
-    const nav = worker.dispatchFetch(navigateRequest('/launches/annecy'));
-    let resolved: Response | undefined;
-    void nav.response!.then(response => { resolved = response; });
-
+    const page = worker.dispatchFetch(navigateRequest('/launches/annecy')).response!;
     await vi.advanceTimersByTimeAsync(2_999);
-    expect(resolved).toBeUndefined();
-
+    expect(abort).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(resolved).toBeDefined();
-    expect(await resolved!.text()).toBe('saved-launch-shell');
+    expect(abort).toHaveBeenCalledOnce();
+    expect(await (await page).text()).toBe('saved-launch-shell');
+  });
 
-    // Late 200 response after timeout has its body cancelled.
-    const late = new Response('late-network');
-    const cancelSpy = vi.spyOn(late.body!, 'cancel');
-    pending[0]!.resolve(late);
-    await Promise.resolve();
-    expect(cancelSpy).toHaveBeenCalledOnce();
-
-    // Late rejection after timeout settles cleanly without an unhandled rejection.
-    const nav2 = worker.dispatchFetch(navigateRequest('/launches/chamonix'));
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(await (await nav2.response!).text()).toBe('saved-launch-shell');
-    pending[1]!.reject(new TypeError('stalled'));
-    await Promise.resolve();
+  it.each(['stall', 'drop', 'oversize'])('keeps the launch deadline through a body %s', async fault => {
+    const cancel = vi.fn();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const worker = await launchWorker(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+        controller.enqueue(new TextEncoder().encode('<!--'));
+      },
+      cancel
+    })));
+    precacheStore.set('/launches.html', 'saved-launch-shell');
+    const page = worker.dispatchFetch(navigateRequest('/launches/annecy')).response!;
+    const committed = vi.fn();
+    void page.then(committed);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(committed).not.toHaveBeenCalled();
+    if (fault === 'drop') stream.error(new TypeError('disconnected'));
+    else if (fault === 'oversize') stream.enqueue(new Uint8Array(64 * 1024));
+    else await vi.advanceTimersByTimeAsync(1);
+    expect(await (await page).text()).toBe('saved-launch-shell');
+    if (fault !== 'drop') expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('serves the precached launch shell on 5xx, passes through 404 and fast 200, and clears the fallback timer', async () => {
@@ -197,7 +202,9 @@ describe('service worker shell() precache-first', () => {
         return res;
       },
       '/launches/missing': async () => new Response('not found', { status: 404 }),
-      '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', { status: 200 })), 1_000))
+      '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', {
+        headers: { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': '47', 'content-security-policy': "default-src 'self'" }
+      })), 1_000))
     };
     const worker = await launchWorker(input => {
       const path = new URL(input.url).pathname;
@@ -218,6 +225,10 @@ describe('service worker shell() precache-first', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     const fast = await fastNav;
     expect(fast.status).toBe(200);
+    expect(fast.headers.get('content-type')).toBe('text/html');
+    expect(fast.headers.get('content-security-policy')).toBe("default-src 'self'");
+    expect(fast.headers.has('content-encoding')).toBe(false);
+    expect(fast.headers.has('content-length')).toBe(false);
     expect(await fast.text()).toBe('live-site');
     expect(clearSpy).toHaveBeenCalledTimes(3);
 

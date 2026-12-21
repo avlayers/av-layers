@@ -5,11 +5,12 @@ import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
 import { SHELL_CACHE_PARTS } from '../features/packs/pack-flag';
 import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
 import { PACK_CHANNEL } from '../platform/discovery';
-import { createHeldResponder } from './held';
+import { createHeldResponder, decodedResponse, readText } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string }>; __WB_ASSETS: string[] };
 
 const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000;
+const MAX_LAUNCH_BYTES = 64 * 1024;
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache([...self.__WB_MANIFEST, ...self.__WB_ASSETS.map(url => ({ url, revision: null }))]);
 
@@ -77,28 +78,25 @@ async function shell(request: Request, path = SHELL): Promise<Response> {
  * the precached launch shell when the fetch fails, returns 5xx, or stalls past `LAUNCH_WAIT_MS`.
  */
 async function launchPage(request: Request): Promise<Response> {
-  const network = fetch(request);
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([request.signal, deadline.signal]);
+  const network = fetch(request, { signal });
   void network.catch(() => {});
   const cached = await matchPrecache(LAUNCH_SHELL).catch(() => undefined);
   if (!cached) return network;
-  return new Promise<Response>(resolve => {
-    let done = false;
-    const finish = (response: Response) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(response);
-    };
-    const timer = setTimeout(() => finish(cached), LAUNCH_WAIT_MS);
-    network.then(response => {
-      if (done || response.status >= 500) {
-        void response.body?.cancel().catch(() => {});
-        finish(cached);
-      } else {
-        finish(response);
-      }
-    }, () => finish(cached));
-  });
+  const timer = setTimeout(() => deadline.abort(), LAUNCH_WAIT_MS);
+  try {
+    const response = await network;
+    if (response.status >= 500) {
+      void response.body?.cancel().catch(() => {});
+      return cached;
+    }
+    if (!response.ok) return response;
+    // Once respondWith commits the headers, a broken stream can no longer fall back.
+    const text = await readText(response, signal, MAX_LAUNCH_BYTES);
+    return text ? decodedResponse(text, response) : cached;
+  } catch { return cached; }
+  finally { clearTimeout(timer); }
 }
 
 self.addEventListener('fetch', event => {
