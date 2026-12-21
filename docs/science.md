@@ -198,7 +198,8 @@ vertical motion, so it omits convergence):
      $e^{-z_{agl}/H}$ with $H = \max(\Delta y, 1.5\ \mathrm{km})$.
   2. **Wave** (grids $\le 4.5\ \mathrm{km}$): strongest same-sign mean $w$ over
      1,000–2,500 m above layer top in the 3×3 neighborhood, ramped 0→1 across
-     wind 5–10 m/s and 20 km terrain relief 200–500 m.
+     wind 5–10 m/s and terrain relief 200–500 m over a 3×3 neighbourhood of
+     [roughly 20 km blocks](research/convergence-relief.md).
 - **Smoothing & lines**: Gaussian filter with $\sigma = \max(\Delta x, 1.5\ \mathrm{km})$,
   bounded by `bl-w` so sign never flips. Colour scales follow grid spacing
   ([`convergenceTopMps`](../packages/contracts/src/layers.ts)); grids > 12 km
