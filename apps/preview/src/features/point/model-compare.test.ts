@@ -200,11 +200,14 @@ it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
   expect(host.querySelector('.model-compare-note')!.textContent).toContain('BL mean');
 
+  expect(host.querySelector('.model-compare-note')!.textContent).toContain('Unflagged hours first');
+
   // Toggle back to Selected Hour and switch to 12Z (expressed with +01:00 offset) -> exact UTC match for both models, 0 extra fetches.
   modeBtn('hour').click();
   selectedIso = '2026-12-13T13:00:00+01:00';
   comparison.refresh();
   expect(calls).toHaveLength(1);
+  expect(host.querySelector('.model-compare-note')!.textContent).not.toContain('Unflagged hours first');
   expect(cell('icon-eu').textContent).toContain('2.6');
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
   expect(cell('gfs').textContent).toContain('1.8');
@@ -539,7 +542,7 @@ it('handles noLift vs lift disagreement, threshold-straddling gusts, ready-only 
 
 it('reports Hazard split and renders the day hazard badge in peak mode when a clean peak shares a day with a hazard (#935)', () => {
   const noonIso = '2026-12-13T12:00:00.000Z';
-  const comparison = show({ selectedValidTime: () => noonIso });
+  const comparison = show({ selectedValidTime: () => noonIso }, 'Europe/Paris');
   const clean3 = assessHour(starHour(3, 'climb', 0, cleanLayers), v9Build);
   const clean4 = assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
   const stormNearby = assessHour(starHour('hazard', 'storm-nearby', 0, cleanLayers), v9Build);
@@ -570,8 +573,27 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
   expect(gfsCell.hasAttribute('data-best')).toBe(true);
   const badge = gfsCell.querySelector<HTMLElement>('.model-compare-hazard[data-hazard]');
   expect(badge).not.toBeNull();
-  expect(badge!.getAttribute('aria-label')).toBe('Storm nearby');
+  expect(badge!.getAttribute('aria-label')).toBe('Storm nearby · 15:00');
+  expect(badge!.textContent).toContain('15:00');
+  expect(gfsCell.textContent).toContain('14:00');
   expect(host.querySelector('tr[data-model="icon-eu"] .model-compare-hazard')).toBeNull();
+
+  const stormRow = ready('gfs', 2.5, 600 * MIN, stormNearby);
+  if (stormRow.state === 'ready') {
+    Object.assign(stormRow.days[DAY]!, { dayHazard: { at: '2026-12-13T13:00:00.000Z', assessment: stormNearby } });
+  }
+  calls[0]!.onRows!([stormRow]);
+  expect(cell('gfs').querySelector('.model-compare-climb .model-compare-hazard')?.getAttribute('aria-label')).toBe('Storm nearby');
+  expect(cell('gfs').textContent?.match(/14:00/g)).toHaveLength(1);
+
+  const gusts = assessHour(starHour('hazard', 'gusts', 0, { ...cleanLayers, 'wind-gust-10m': 49 / 3.6 }), v9Build);
+  const flagged = ready('gfs', 2.5, 600 * MIN, gusts);
+  if (flagged.state === 'ready') {
+    Object.assign(flagged.days[DAY]!, { dayHazard: { at: '2026-12-13T14:00:00Z', assessment: stormNearby } });
+  }
+  calls[0]!.onRows!([flagged]);
+  expect(cell('gfs').querySelector('.model-compare-climb .model-compare-hazard')?.getAttribute('aria-label')).toBe('Gusts');
+  expect(cell('gfs').querySelector('.model-compare-sub.model-compare-hazard')?.getAttribute('aria-label')).toBe('Storm nearby · 15:00');
 
   comparison.close();
 });
