@@ -340,6 +340,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     };
     const fakeMap = {
       getContainer: () => mapContainer,
+      getBearing: () => 0,
       project: ([lon, lat]: [number, number]) => ({ x: lon * 100, y: -lat * 100 }),
       unproject: ([x, y]: [number, number]) => ({ lng: x / 100, lat: -y / 100 }),
       getSource: (id: string) => sources.get(id),
@@ -553,6 +554,65 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       expect(detectedSelect.value).toBe('wifi');
       detected.fakeMap.emit('remove');
     }
+  });
+
+  it('keeps Retry visible as the map turns and only remeasures the viewport on resize', async () => {
+    const now = Date.now();
+    const env = await mountSession({ now, packs: [makePack('alps', 'Alps', [6, 45, 7, 46], [], now)] });
+    const width = vi.fn(() => 740), height = vi.fn(() => 360);
+    Object.defineProperty(env.mapContainer, 'clientWidth', { get: width });
+    Object.defineProperty(env.mapContainer, 'clientHeight', { get: height });
+    env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    const retry = env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')!;
+    const project = vi.spyOn(env.fakeMap, 'project');
+    const a = { x: 400, y: 160 }, b = { x: 810, y: 420 };
+    project.mockReturnValueOnce(a).mockReturnValueOnce(b);
+    env.fakeMap.emit('move');
+    const upright = retry.getAttribute('style');
+    expect(upright).toBeTruthy();
+    project.mockReturnValueOnce(b).mockReturnValueOnce(a);
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toBe(upright);
+    expect(project).toHaveBeenCalledTimes(4);
+    expect(width).toHaveBeenCalledOnce();
+    width.mockReturnValue(360);
+    height.mockReturnValue(740);
+    project.mockReturnValueOnce(b).mockReturnValueOnce(a);
+    env.fakeMap.emit('resize');
+    expect(retry.hasAttribute('hidden')).toBe(true);
+
+    const bearing = vi.spyOn(env.fakeMap, 'getBearing').mockReturnValue(-45);
+    project.mockClear();
+    // The west edge cuts the diamond between its centre and the eastern tip.
+    project.mockImplementation(([lon, lat]) => ({
+      x: -20 + 170 * (lon - 6.5 + lat - 45.5),
+      y: 320 + 170 * (lon - 6.5 - (lat - 45.5))
+    }));
+    env.fakeMap.emit('move');
+    expect(project.mock.calls).toEqual([[[6, 46]], [[7, 45]], [[7, 46]], [[6, 45]]]);
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(320px');
+
+    // The horizontal diagonal passes behind the model. Its southern tip leaves room below.
+    project.mockReturnValueOnce({ x: -20, y: -280 }).mockReturnValueOnce({ x: -20, y: 320 })
+      .mockReturnValueOnce({ x: 280, y: 20 }).mockReturnValueOnce({ x: -320, y: 20 });
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(20px, var(--topbar-clearance, 56px) + 96px, 276px)');
+    bearing.mockReturnValue(45);
+    project.mockReturnValueOnce({ x: -120, y: 20 }).mockReturnValueOnce({ x: 480, y: 20 })
+      .mockReturnValueOnce({ x: 180, y: -280 }).mockReturnValueOnce({ x: 180, y: 320 });
+    env.fakeMap.emit('move');
+    expect(retry.hasAttribute('hidden')).toBe(false);
+    expect(retry.getAttribute('style')).toContain('clamp(20px, var(--topbar-clearance, 56px) + 96px, 276px)');
+    expect(project).toHaveBeenCalledTimes(12);
+    expect(width).toHaveBeenCalledTimes(2);
+    expect(height).toHaveBeenCalledTimes(2);
+    env.fakeMap.emit('remove');
   });
 
   it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {
