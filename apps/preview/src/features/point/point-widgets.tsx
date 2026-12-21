@@ -351,13 +351,14 @@ export function roseFit(values: PointCardValues | null, site: { wind?: number; w
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
-export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, expanded, loading, onToggle }: {
+export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, showSurface, expanded, loading, onToggle }: {
   values: PointCardValues | null;
   units: UnitSystem;
   sectors?: number;
   sectorsEstimated?: boolean;
   hazard: boolean;
   ariaLabel?: string;
+  showSurface?: boolean;
   expanded?: boolean;
   loading?: boolean;
   onToggle?: (() => void) | null;
@@ -365,7 +366,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
-  const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
+  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   const interactive = Boolean(onToggle);
@@ -384,6 +385,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
+      {showSurface && <text x="4" y="5" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor">SFC</text>}
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}

@@ -274,6 +274,19 @@ describe('PointCard + PointWindRibbon', () => {
     expect(preview().control).toBeNull();
   });
 
+  it('identifies the ground dial while the map shows wind at another height', () => {
+    const w = makeHourlyWorld();
+    for (const height of ['surface', 500, 'lift', 'surface'] as const) {
+      w.store.writer.intent({ windHeight: height });
+      render(<PointCard store={w.store} commands={w.as} />, host);
+      const rose = host.querySelector('.point-rose-btn')!;
+      expect(rose.textContent?.includes('SFC')).toBe(height !== 'surface');
+      expect(rose.getAttribute('aria-label')).toBe(
+        (height === 'surface' ? '' : 'SFC (surface) · ') + 'Wind from the north, 13 mph, gusts 21 (1h max). Day wind'
+      );
+    }
+  });
+
   it('renders Sky Strip above wave at 2.5k ft, non-interactive ellipsis header, and locks Surface Wind over Surface Gust rows', () => {
     const w = makeHourlyWorld();
     render(<PointCard store={w.store} commands={w.as} ribbonMounted={false} ribbonLoading={true} />, host);
@@ -297,6 +310,7 @@ describe('PointCard + PointWindRibbon', () => {
     );
 
     const expandedBtn = host.querySelector<HTMLButtonElement>('.point-rose-btn')!;
+    expect(expandedBtn.textContent).toContain('SFC');
     expect(expandedBtn.getAttribute('aria-expanded')).toBe('true');
     expect(expandedBtn.getAttribute('aria-busy')).toBeNull();
     expect(expandedBtn.getAttribute('aria-controls')).toBe('point-wind-ribbon');
