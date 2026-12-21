@@ -145,6 +145,7 @@ interface NoticeView {
   readonly errorLink?: { readonly href: string; readonly label: string } | null;
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
+  readonly places?: string;
   readonly hint: string;
   readonly hintTone?: 'info' | 'warn';
   readonly freshness: string;

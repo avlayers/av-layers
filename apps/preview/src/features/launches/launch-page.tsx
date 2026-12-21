@@ -53,7 +53,7 @@ import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
-import { defaultName, type SavedPlace } from '../sites/saved-places';
+import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
@@ -68,6 +68,7 @@ export interface LaunchPageProps {
   readonly catalog: LaunchCatalog;
   /** The first named link's lookup, started beside this page's import. */
   readonly lookup?: ReturnType<LaunchCatalog['resolveSlug']> | null;
+  readonly sessionOnly?: boolean;
   readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
   readonly onToggleSaved: (place: SavedPlace) => void;
@@ -198,6 +199,7 @@ export function LaunchPage({
   catalog,
   lookup,
   savedList,
+  sessionOnly,
   saved,
   onToggleSaved,
   theme,
@@ -959,6 +961,7 @@ export function LaunchPage({
             </a>
           </div>
         </div>
+        {sessionOnly && <span role="status" class="launch-keep"><Glyph id="warn" class="toast-glyph" width={15} height={15} />{UNSAVED_PLACES}</span>}
       </nav>
 
       <main class="launches-main launch-page" ref={content} tabIndex={0} aria-label="Forecast">

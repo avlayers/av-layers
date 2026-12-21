@@ -20,7 +20,7 @@ import { registerWorkerWhenPresented } from '../features/packs/worker-registrati
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
-import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
+import { SAVED_PLACES_KEY, UNSAVED_PLACES, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createClock } from '../shell/clock';
 import { hoverHtml } from '../shell/hover';
@@ -623,6 +623,7 @@ export function createPreviewApp(options: {
         catalog?.setSaved(places);
         sites?.setSaved(places);
         if (savedReady) {
+          writer.notices({ places: ctx.savedPlaces.sessionOnly ? UNSAVED_PLACES : '' });
           live.point?.relabel(view.intent.peek().units);
           // Which spots are saved restarts the download. A new name only retitles the pack.
           const nextKey = places.map(place => `${place.lat},${place.lon}`).join('|');

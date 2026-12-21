@@ -3,7 +3,7 @@ import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
-import { spotKey, type SavedPlace } from '../sites/saved-places';
+import { spotKey, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { directorySites, prepareSearch } from '../sites/site-search';
 import { catalogSlugIndex, formatSpotSlug, type SiteSlugIndex } from '../sites/site-slug';
@@ -13,6 +13,7 @@ import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, ty
 
 interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
+  readonly sessionOnly?: boolean;
   readonly savedPlaces: readonly SavedPlace[];
   readonly route: LaunchRoute;
   readonly theme: MapTheme;
@@ -44,6 +45,7 @@ function mapHomeHref(route: LaunchRoute, theme: MapTheme): string {
 export function LaunchDirectory({
   catalog,
   savedPlaces,
+  sessionOnly,
   route,
   theme,
   wgTheme,
@@ -387,7 +389,7 @@ export function LaunchDirectory({
         {savedPlaces.length > 0 && !searchResults ? (
           <section class="launches-group" aria-label="Saved places">
             <h2 class="launches-group-title">
-              <span>Saved</span>
+              <span>{sessionOnly ? UNSAVED_PLACES : 'Saved'}</span>
               <span class="launches-count">{savedPlaces.length}</span>
             </h2>
             <div class="launches-grid">
