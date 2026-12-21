@@ -41,6 +41,9 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     store.writer.point({ open: true, at: pin, failed: true });
     render(<PointCard store={store} commands={commands as never} />, host);
     await waitFor(() => expect(host.textContent).toContain('Ridge'));
+    const status = host.querySelector('[role="status"].point-summary-failed')!;
+    expect(status.textContent).toContain('Forecast unavailable');
+    expect(status.querySelector('button')!.textContent).not.toContain('unavailable');
     expect(nearestHeld).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001', expect.any(Number));
     expect(openSite).not.toHaveBeenCalled();
     expect(host.querySelector('.point-summary-lines')).toBeNull();

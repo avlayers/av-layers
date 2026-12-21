@@ -133,13 +133,13 @@ function Nearest({ at, model, build, frame, units, open, list }: {
     }, () => {});
     return () => { active = false; };
   }, [at, model, build, frame]);
-  if (!offer) return <button type="button" class="point-place-edit" onClick={list}>Saved Windgrams</button>;
+  if (!offer) return <button type="button" class="point-action" onClick={list}>Saved Windgrams</button>;
   const { metres, name } = offer;
   const distance = metres < 1000
     ? units === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
     : units === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
-    <button type="button" class="point-place-edit" aria-label={`Open nearest · ${name} · ${distance}`}
+    <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
       onClick={() => open({ ...offer.point, name })}>{name} · {distance} →</button>
   );
 }
@@ -348,10 +348,11 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           showSurface={intent.windHeight !== 'surface'} expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />
         {failed ? (
           <div class="point-summary-failed" role="status">
-            {miss && at && model && build && frame
-              ? <Nearest key={`${at.lat}:${at.lon}:${build}:${frame}`} at={at} model={model} build={build} frame={frame} units={units}
-                  list={commands.togglePacks} open={destination => { setBack({ from: at, to: destination }); commands.openSite(destination); }} />
-              : 'Forecast unavailable'}
+            Forecast unavailable
+            {miss && at && model && build && frame && (
+              <Nearest key={`${at.lat}:${at.lon}:${build}:${frame}`} at={at} model={model} build={build} frame={frame} units={units}
+                list={commands.togglePacks} open={destination => { setBack({ from: at, to: destination }); commands.openSite(destination); }} />
+            )}
           </div>
         ) : outside ? (
           <div class="point-summary-failed" role="status">{outsideCoverageLabel(model)}</div>

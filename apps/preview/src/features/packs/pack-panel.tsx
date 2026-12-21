@@ -204,13 +204,14 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
-function Mark({ pack, state, pending, now = Date.now(), onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now?: number; onRetry(): void }) {
+function Mark({ pack, state, pending, now, place, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now: number; place(mark: HTMLElement): void; onRetry(): void }) {
   const status = pending ? 'waiting' : statusOf(pack, state, now), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
   // An area that follows a star or the route says so only while it is not whole: the Settings button's mark covers the rest.
   if (status === 'whole' && followsSaved(pack)) return null;
-  if (status === 'stopped') return <button type="button" class="packs-mark" data-status="stopped" data-at={at} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
+  const mark = { class: 'packs-mark', 'data-at': at, 'data-status': status, ref: (el: HTMLElement | null) => { if (el) place(el); } };
+  if (status === 'stopped') return <button type="button" {...mark} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
   return (
-    <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && age(pack, now)?.past ? 'warn' : undefined}
+    <span {...mark} data-tone={status === 'whole' && age(pack, now)?.past ? 'warn' : undefined}
       role="img" aria-label={`${pack.name}: ${status === 'active' ? percent(state.active!) : status === 'whole' ? 'downloaded' : 'waiting'}`}>
       {status === 'active' ? percent(state.active!) : <Glyph id={status === 'whole' ? 'check' : 'busy'} width={12} height={12} />}
     </span>
@@ -531,20 +532,21 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
   map.getContainer().append(marks);
-  const place = () => {
-    for (const mark of marks.children as HTMLCollectionOf<HTMLElement>) {
-      const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
-      mark.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
-      // Zoomed out, an area smaller than its mark carries none: the marks would pile up.
-      mark.hidden = Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
-    }
+  const place = (mark: HTMLElement) => {
+    const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
+    // Slide down the west edge past the model, route and credits without a layout read on pan.
+    const clearance = at.x < 68 ? 96 : 64;
+    const y = `clamp(${Math.round(at.y)}px, var(--topbar-clearance, 56px) + ${clearance}px, ${Math.round(far.y) - MARK_ROOM}px)`;
+    mark.style.transform = `translate(${Math.round(at.x)}px, ${y})`;
+    // Zoomed out, an area smaller than its mark carries none: the marks would pile up.
+    mark.hidden = Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
   const areas = (): readonly Pack[] => { const list = stored.value, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
-  map.on('move', place);
+  map.on('move', () => { for (const mark of marks.children as HTMLCollectionOf<HTMLElement>) place(mark); });
   // Listed, the pressed area is the stored one.
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
-  const stopMarks = effect(() => { void clock.value; const state = packs.state.value, now = Date.now(); render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} onRetry={() => retry(pack.id)} />)}</>, marks); place(); });
+  const stopMarks = effect(() => { void clock.value; const state = packs.state.value, now = Date.now(); render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} place={place} onRetry={() => retry(pack.id)} />)}</>, marks); });
 
   let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null, drawnClock = -1;
   const draw = () => {
