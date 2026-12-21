@@ -36,8 +36,6 @@ the remaining views beyond map, point and route links.
 - **Delivery.** Track [airspace](https://github.com/avlayers/av-layers/issues/405),
   [API and release work](https://github.com/avlayers/av-layers/issues/401)
   and [performance](https://github.com/avlayers/av-layers/issues/908).
-  Retire the [legacy raster reader](https://github.com/avlayers/av-layers/issues/478)
-  once both retained runs and offline packs age out.
 
 ## Later
 

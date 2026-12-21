@@ -1,6 +1,12 @@
 # 0004. The lift and rain raster stays on MapLibre sources
 
-**Status:** accepted, 2026-11-25
+**Status:** superseded, 2026-12-21
+
+The [final raster pack](https://github.com/avlayers/av-layers/issues/478)
+expired at 07:00 UTC. Production and staging had no retained raster builds.
+Retire the palette overlay, its tile routes and PMTiles reader together.
+[Lift delivery](../operations.md#lift-map-delivery) now uses the same
+numeric fields on the GPU and CPU.
 
 ## Context
 

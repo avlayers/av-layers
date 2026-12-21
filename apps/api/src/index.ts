@@ -9,12 +9,9 @@ import {
   PROBE_PREFIX,
   computeFreshness,
   isPaletteId,
-  isTileCovered,
   modelPointerSchema,
-  renderedLayers,
   ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITIES, readerDigest, sha256Hex,
   type CatalogModelEntry,
-  type LayerId,
   type ModelId,
   type ModelPointer,
   type StoredModelPointer } from '@av/contracts';
@@ -22,15 +19,13 @@ import { serveSample, serveSamples } from './sample';
 import { serveRoutePack, serveRoutePacks } from './route-pack';
 import { serveProfile } from './profile';
 import { serveTransect } from './transect';
-import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
-import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { seriesChunks, seriesIndex } from './wind-series';
-import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
+import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame } from './publication';
 import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
@@ -50,14 +45,6 @@ type Env = {
     AV_PROBE_ENV?: string;
   };
 };
-
-// Transparent 256 × 256 lossless tile, generated with the batch WebP encoder.
-const blank = Uint8Array.from(atob('UklGRiIAAABXRUJQVlA4TBUAAAAv/8A/EAcQEREAUKT//ymi/6n//QcA'), c => c.charCodeAt(0));
-
-function layerId(value: string): LayerId {
-  if (!(LAYER_IDS as readonly string[]).includes(value)) fail(404, 'unknown-layer', 'Unknown layer');
-  return value as LayerId;
-}
 
 export function createApp({ products = Object.fromEntries(PRODUCTS.map(product => [product.modelId, product])) }: { products?: Record<string, ProductDefinition> } = {}) {
 let discoveryConfig: Promise<string> | undefined;
@@ -247,7 +234,7 @@ get(
       pointer: modelPointerSchema.parse({ ...ptr, ...rollbackFields(ptr) }),
       ...(url.searchParams.has('expand') ? {
         manifest: servedManifest,
-        templates: Object.fromEntries(renderedLayers(m.layers, m.descriptors.layers).map(layer => [layer, `${url.origin}/tiles/${m.model}/${m.buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`]))
+        templates: {}
       } : {}),
       freshness: computeFreshness(m)
     }), [ptr], ptr.retained.map(item => item.expiresAt), m.expiresAt);
@@ -288,30 +275,6 @@ get(
       const bytes = await readProvenance(c.env.BUCKET, m, reference, c.executionCtx, c.req.raw.signal);
       return response(bytes as Uint8Array<ArrayBuffer>, 'application/json; charset=utf-8', m.expiresAt, reference.sha256);
     });
-  }
-);
-
-get(
-  ROUTES.tileJson,
-  async (c, url) => {
-    const layer = layerId(requiredParam(c, 'layer'));
-    const frame = requiredParam(c, 'frame');
-    const m = await pinnedManifest(c);
-    const archive = artifact(m, layer, frame);
-    return cached(c.req.raw, m.expiresAt, c.executionCtx, async () =>
-      json(
-        {
-          tilejson: '3.0.0',
-          name: `${layer} ${frame}`,
-          tiles: [`${url.origin}/tiles/${m.model}/${m.buildId}/${layer}/${frame}/{z}/{x}/{y}.webp`],
-          minzoom: 0,
-          maxzoom: archive.maxZoom ?? m.surfaces.find(surface => surface.layers.includes(layer))!.coverage.maxZoom,
-          bounds: m.descriptors.bounds
-        },
-        m.expiresAt,
-        `tilejson-${m.buildId}-${layer}-${frame}`
-      )
-    );
   }
 );
 
@@ -509,32 +472,6 @@ app.get('/v1/palettes/:asset', async c => {
   return response(asset.bytes, format === 'json' ? 'application/json; charset=utf-8' : 'image/svg+xml', expiry, asset.etag, false);
 });
 
-app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
-  const url = new URL(c.req.url);
-  query(url, []);
-  const match = /^([0-9]+)\.webp$/.exec(c.req.param('filename'));
-  if (!match) fail(400, 'invalid-tile', 'Invalid tile filename');
-  const p = { ...c.req.param(), y: match[1] };
-  // Syntax before manifest admission.
-  const layer = layerId(p.layer);
-  validateId(p.frame);
-  if (![p.z, p.x, p.y].every(v => /^(0|[1-9][0-9]*)$/.test(v))) fail(400, 'invalid-tile', 'Invalid tile coordinates');
-  const m = await pinnedManifest(c);
-  const a = artifact(m, layer, p.frame);
-  const z = Number(p.z),
-    x = Number(p.x),
-    y = Number(p.y);
-  const surface = m.surfaces.find(item => item.layers.includes(layer))!;
-  if (!Number.isSafeInteger(z) || z > (a.maxZoom ?? surface.coverage.maxZoom) || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x >= 2 ** z || y >= 2 ** z) {
-    fail(400, 'invalid-tile', 'Tile address out of range');
-  }
-  const signal = c.req.raw.signal;
-  const { tiles } = await resolveSparseTiles(c.env.BUCKET, surface, m.descriptors.bounds, c.executionCtx, signal);
-  const tileMask = { tiles, maxZoom: surface.coverage.maxZoom };
-  const data = isTileCovered(tileMask, z, x, y) ? await readTile(c.env.BUCKET, a.tilesKey, z, x, y, c.executionCtx, signal, { sha256: a.tilesSha256, expiresAt: m.expiresAt }) : blank;
-  return edgeRevalidate(finish(c.req.raw, response(data, 'image/webp', m.expiresAt, `${a.tilesSha256}-${z}-${x}-${y}`), m.expiresAt));
-});
-
 let openApi: Promise<{ bytes: Uint8Array; etag: string }> | undefined;
 app.get(ROUTES.openApi.path, async () => {
   const { bytes, etag } = await (openApi ??= (async () => { const bytes = new TextEncoder().encode(JSON.stringify(openApiDocument)); return { bytes, etag: await sha256Hex(bytes) }; })());
@@ -615,7 +552,7 @@ return {
     if (probing) {
       url.pathname = url.pathname.slice(PROBE_PREFIX.length);
       if (request.method !== 'GET' || !request.headers.get('authorization')?.startsWith('AV-Probe ') ||
-        !/^\/(?:tiles\/|v1\/models\/[^/]+\/runs\/[^/]+)/.test(url.pathname)) {
+        !/^\/v1\/models\/[^/]+\/runs\/[^/]+/.test(url.pathname)) {
         return complete(reject(new Problem(404, 'not-found', 'Route not found')));
       }
       req = new Request(url, { headers: request.headers, signal: request.signal });

@@ -7,15 +7,13 @@ import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './re
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
-const WRITERS: Record<string, string> = { '8454aff4': 'v7', '0dd512a2': 'v9' };
-
 it.each(index)('classifies the retained writer $file', entry => {
   const corpus = JSON.parse(gunzipSync(readFileSync(new URL(`../tests/fixtures/retained-writers/${entry.file}`, import.meta.url))).toString()) as {
     model: string; product: object; responses: { manifest: { bytes: string } };
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
-  const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product }), writer = WRITERS[entry.sourceRevision.slice(0, 8)]!;
-  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyStormLevel: 'v1', legacyClearance: true, legacyCloudSupport: true, liftRaster: true });
+  const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product });
+  expect(build).toMatchObject({ stormLevel: true, legacyClearance: true, legacyCloudSupport: false });
 });
 
 it.each(['gfs', 'icon'])('checks each %s terrain column against its own clearance version', model => {
@@ -48,14 +46,14 @@ it.each(['gfs', 'icon'])('checks each %s terrain column against its own clearanc
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
 });
 
-const build = (model: string, buildId: string, uses: { star?: string; legacyStormLevel?: 'v1'; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
+const build = (model: string, buildId: string, uses: { star?: string; legacyStormLevel?: 'v1'; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
   model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
-  legacyClearance: false, legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
+  legacyClearance: false, legacyCloudSupport: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
   const rows = Object.fromEntries(matrix([
-    build('gfs', '1', { star: 'v9', legacyStormLevel: 'v1', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
+    build('gfs', '1', { star: 'v9', legacyStormLevel: 'v1' }), build('gfs', '2', {}),
     build('icon', '1', { star: 'v7' }), build('icon', '3', { star: 'v7' }), build('icon', '4', {})
   ], 6).map(row => [row.id, row]));
   expect(rows['earlier cloud support caveat']).toMatchObject({ builds: 0, until: null });
@@ -64,8 +62,6 @@ it('dates each capability by the builds that still use it', () => {
   expect(rows['star v9 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
   expect(rows['star v7 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
   // GFS's newest build still has lift rasters.
-  expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest', code: expect.stringContaining('legacyLiftDelivery') });
-  expect(rows['lift palette rasters']?.code).toContain('#478');
 });
 
 it('tracks star < v8 wind checks as device code separate from API descriptors', () => {

@@ -37,11 +37,9 @@ function makeBuild(
   return {
     expiresAtMs,
     ...(options.rolledBackFrom ? { rolledBackFrom: options.rolledBackFrom } : {}),
-    templates: {
-      'usable-lift-agl': 'https://api.test/tiles/{z}/{x}/{y}.png',
-      'usable-lift-msl': 'https://api.test/tiles/{z}/{x}/{y}.png'
-    },
+    templates: {},
     manifest: {
+      mapData: { sha256: 'a'.repeat(64), bytes: 1 },
       schemaVersion: 5,
       model,
       buildId,

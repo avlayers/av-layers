@@ -11,8 +11,7 @@ format 2 ([README](../../apps/batch/src/ridge/README.md)): about 181k land z10
 tiles, 23 GB. The Perdigão block (Portugal, 256 tiles) stored 158 tiles,
 26.4 MB (largest 284 KB), in 267 s on one process; 98 were flat.
 
-The API's PMTiles reader is WebP-only and serves legacy raster builds, so a
-binary archive would need a second reader.
+A binary archive would require a dedicated reader.
 
 ## Decision
 

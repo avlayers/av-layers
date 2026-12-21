@@ -176,7 +176,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
-      // Neither GPU nor CPU draws map-data here, and this build has no lift rasters.
+      // Neither GPU nor CPU draws map-data here.
       if (current && !selected && !numericAvailable()) { ops.showError('Map can\'t draw on this device'); live.armTerrain?.(true); }
       if (!ctx.forecast().mapReady || !current) return;
       if (!frame || !selected || !ctx.forecastSession.ensureLive()) { live.armTerrain?.(true); return; }
@@ -185,7 +185,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;
       try {
-        // Before select: the raster may reveal the new hour synchronously and advance sky through beforeReveal.
+        // Before select: Lift may reveal the new hour synchronously and advance sky through beforeReveal.
         ops.syncSky();
         live.overlay!.select(current, selected, frame);
         live.clock?.sync();

@@ -17,7 +17,6 @@ import { scalarLayer } from '../layers/registry';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
-import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
 import { SAVED_PLACES_KEY, UNSAVED_PLACES, spotKey, type SavedPlace } from '../features/sites/saved-places';
@@ -82,7 +81,7 @@ export interface PreviewApp {
 
 /**
  * Composition root: builds the shared context and the wiring modules, then on `start` creates
- * the map, its channels (basemap, lift raster, sky weather, wind), the timeline, the point card
+ * the map, its channels (basemap, lift map, sky weather, wind), the timeline, the point card
  * and the shortcuts. Behaviour lives in the wiring modules; this file connects them.
  */
 export function createPreviewApp(options: {
@@ -191,7 +190,7 @@ export function createPreviewApp(options: {
     });
     // The frames to prepare are ranked again as each overview frame lands, not only when the overlay's own state changes.
     const onPreviewsChanged = () => live.timeline?.rewarm();
-    // Lift and scalar-field layers draw from numeric map-data (`services.mapSource`) on the GPU; other layers and builds without readable map-data use the palette raster.
+
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
     /** Re-syncs layers after `mark` stops offering some; a drawn layer that is no longer offered is replaced. */
@@ -208,7 +207,6 @@ export function createPreviewApp(options: {
     };
     // A field published after the build (CAPE on an older run) stops being offered there the same way.
     const fieldSource = { ...services.mapSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : 0, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
-    // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
     const liftSource = { ...services.mapSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
@@ -267,8 +265,7 @@ export function createPreviewApp(options: {
       },
       beforeReveal: selection => clock.revealing(selection),
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
-      onRasterFallback: reportFallback,
-      // Neither GPU nor CPU draws map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
+      onFallback: reportFallback,
       onDeviceUnavailable: () => dropFields(null, () => { markNumericUnavailable(); return true; })
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, {
       budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged,
@@ -282,12 +279,7 @@ export function createPreviewApp(options: {
         if (build && layer) reportFallback(build, layer, 'device');
         return import('../features/lift-map/cpu-lift-host').then(module => module.cpuLiftHost(map));
       }
-    }),
-    ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
-      budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
-      protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged,
-      relieveExternal: bytes => live.sky?.relievePressure(bytes) ?? false
-    }), preparationBudget);
+    }));
     fieldScene = () => overlay.scene();
     const cur = ctx.intent();
     live.sky = new SkyComposite(map, services.api, {

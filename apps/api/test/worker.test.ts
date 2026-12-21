@@ -21,7 +21,7 @@ const primary = buildId(1), secondary = buildId(2), bad = buildId(3), archived =
 const fixtureGrid = { kind: 'regular-latlon' as const, width: 32, height: 18, lon0: -180, lat0: 8, dx: 11.25, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
 const ctx = { waitUntil(p: Promise<unknown>) { pending.push(p); }, passThroughOnException() {}, props: {} };
 let pending: Promise<unknown>[] = [];
-const tile = (id = primary, z = 1) => `/tiles/gfs/${id}/usable-lift-agl/f003/${z}/0/0.webp`;
+const runPath = (id = primary) => `/v1/models/gfs/runs/${id}`;
 const provenancePath = (id = primary) => `/v1/models/gfs/runs/${id}/provenance`;
 const allFrames = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`;
 
@@ -334,25 +334,23 @@ describe('read-only worker', () => {
     expect(docs.headers.get('content-security-policy')).toContain(`'sha256-${btoa(String.fromCharCode(...digest))}'`);
   });
 
-  it('routes metadata, palette suffixes, tilejson and generated OpenAPI', async () => {
+  it('routes metadata, palette suffixes and generated OpenAPI', async () => {
     const latest = await call('/v1/models/gfs/latest?expand=manifest');
     expect(latest.status, await latest.clone().text()).toBe(200);
     expect(((await latest.json()) as { manifest: { buildId: string } }).manifest.buildId).toBe(primary);
     expect((await call('/v1/palettes/lift.json')).status).toBe(200);
     expect((await call('/v1/palettes/rain.svg')).headers.get('content-type')).toContain('image/svg+xml');
-    const tilejson = await call(`/v1/models/gfs/runs/${primary}/layers/usable-lift-agl/f003/tilejson.json`);
-    expect(tilejson.status).toBe(200);
-    expect(((await tilejson.json()) as { tiles: string[] }).tiles[0]).toContain('/usable-lift-agl/f003/');
     type Operation = { get: { parameters: { name: string }[]; responses: Record<string, { content?: Record<string, { schema: { type?: string } }> }> } };
     const { paths } = await (await call('/openapi.json')).json() as { paths: Record<string, Operation> };
     const sample = paths['/v1/models/{model}/runs/{buildId}/sample']!.get, webp = '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp';
     for (const path of ['/v1/catalog', '/v1/models/{model}/latest', '/v1/models/{model}/runs/{buildId}/sample',
-      '/v1/models/{model}/runs/{buildId}/provenance', webp]) {
+      '/v1/models/{model}/runs/{buildId}/provenance']) {
       expect(paths[path]!.get).toBeDefined();
     }
     expect(sample.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
     expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.const', 5);
-    expect(paths[webp]!.get.responses['200']!.content?.['image/webp']).toBeDefined();
+    expect(paths[webp]).toBeUndefined();
+    expect(Object.keys(paths).some(path => path.endsWith('/tilejson.json'))).toBe(false);
     expect(sample.responses['429']).toBeDefined();
   });
   it('serves immutable ridge tiles and manifests by build, and refuses unknown builds or addresses', async () => {
@@ -535,24 +533,24 @@ describe('read-only worker', () => {
       expect((await call(path)).status).toBe(status);
     }
   });
-  it('rejects noncanonical encoded paths, duplicate/unknown query and bad tile coordinates', async () => {
+  it('rejects noncanonical encoded paths, duplicate/unknown query', async () => {
     for (const path of ['/v1/models/%67fs/latest', '/v1/models/gfs/latest?expand=manifest&expand=manifest', '/v1/models/gfs/latest?other=x',
-      `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&lat=1`, tile().replace('/1/0/0', '/01/0/0'), tile().replace('/1/0/0', '/1/2/0')]) {
+      `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&lat=1`]) {
       const result = await call(path);
       expect(result.status, path).toBe(400);
       expect(result.headers.get('cache-control')).toBe('no-store');
     }
   });
   it('refreshes a stale per-model pointer once on membership miss before blank or cache', async () => {
-    expect((await call(tile())).status).toBe(200);
+    expect((await call(runPath())).status).toBe(200);
     bucket.install(publication(primary), publication(secondary));
     fakeTimeouts();
     vi.setSystemTime(now + 1001);
     const before = pointerReads().length;
-    expect((await advance(call(tile(secondary)))).status).toBe(200);
+    expect((await advance(call(runPath(secondary)))).status).toBe(200);
     expect(pointerReads().length - before).toBe(1);
     const cacheReads = cache.matches;
-    const missing = await advance(call(tile('unknown')));
+    const missing = await advance(call(runPath('unknown')));
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { title: string }).title).toBe('not-retained');
     expect(cache.matches).toBe(cacheReads);
@@ -586,57 +584,47 @@ describe('read-only worker', () => {
     expect(await unavailable.json())
       .toMatchObject({ models: PRODUCTS.map(product => ({ model: product.modelId, available: false, error: 'publication-unavailable' })) });
   });
-  it('validates blank tiles and bounds each origin response by build expiry', async () => {
-    const first = await call(tile());
+  it('bounds each origin response by build expiry', async () => {
+    const first = await call(runPath());
     expect(first.status).toBe(200);
-    expect(first.headers.get('content-type')).toBe('image/webp');
     expect(first.headers.get('cache-control')).toBe('public, max-age=60, immutable');
-    const bytes = new Uint8Array(await first.arrayBuffer()), text = (from: number, to: number) => new TextDecoder().decode(bytes.subarray(from, to));
-    expect(bytes.byteLength).toBeGreaterThan(25);
-    expect(text(0, 4)).toBe('RIFF');
-    expect(text(8, 12)).toBe('WEBP');
-    const dims = (bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! << 24)) >>> 0;
-    expect((dims & 0x3fff) + 1).toBe(256);
-    expect(((dims >>> 14) & 0x3fff) + 1).toBe(256);
     vi.setSystemTime(now + 10_000);
-    expect((await call(tile())).headers.get('cache-control')).toBe('public, max-age=50, immutable');
-    expect((await call(`/tiles/gfs/${primary}/usable-lift-agl/f999/1/0/0.webp`)).status).toBe(404);
+    expect((await call(runPath())).headers.get('cache-control')).toBe('public, max-age=50, immutable');
     const hits = cache.matches;
     vi.setSystemTime(now + 60_000);
-    const expired = await call(tile());
+    const expired = await call(runPath());
     expect(expired.status).toBe(404);
     expect(expired.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(hits);
   });
-  it('preserves pinned origin tiles across rollback and rejects them after retention removal', async () => {
+  it('preserves a pinned run across rollback and rejects it after retention removal', async () => {
     const target = publication(secondary);
     bucket.install(target, publication(primary));
-    const first = await call(tile());
+    const first = await call(runPath());
     expect(first.status).toBe(200);
     await first.arrayBuffer();
     const pointer = bucket.objects.get('catalog/gfs/latest.json') as { latestBuildId: string };
     bucket.objects.set('catalog/gfs/latest.json', { ...pointer, latestBuildId: target.manifest.buildId });
     vi.setSystemTime(now + 16_000);
     expect(await (await call('/v1/models/gfs/latest')).json()).toMatchObject({ pointer: { latestBuildId: target.manifest.buildId } });
-    const pinned = await call(tile());
+    const pinned = await call(runPath());
     expect(pinned.status).toBe(200);
-    expect(pinned.headers.get('x-av-response-cache')).toBe('not-applicable');
     await pinned.arrayBuffer();
     const matches = cache.matches;
     bucket.install(target);
     fakeTimeouts();
     vi.setSystemTime(now + 32_000);
-    const removed = await advance(call(tile()));
+    const removed = await advance(call(runPath()));
     expect(removed.status).toBe(404);
     expect(removed.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(matches);
     await removed.arrayBuffer();
   });
-  it('rejects a retained v4 manifest before cache, blank tiles or sample ranges', async () => {
+  it('rejects a retained v4 manifest before cache, or sample ranges', async () => {
     const old = publication(bad);
     bucket.install(old, publication(primary));
     bucket.objects.set(old.retained.manifestKey, { ...old.manifest, version: 4 });
-    for (const path of [tile(bad), `/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`]) {
+    for (const path of [runPath(bad), `/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`]) {
       const result = await call(path);
       expect(result.status).toBe(503);
       expect(result.headers.get('cache-control')).toBe('no-store');
@@ -697,24 +685,18 @@ describe('read-only worker', () => {
     expect((await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0.02&layers=precip-rate`)).status).toBe(429);
     expect(bucket.reads).toHaveLength(readCount);
   });
-  it('reports an expected but absent archive as 503 and does not cache it', async () => {
-    const result = await call(tile(primary, 0));
-    expect(result.status).toBe(503);
-    expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(cachedResponses()).toEqual([]);
-  });
   it('serves HEAD, ETags, CORS and structured method errors', async () => {
-    const first = await call(tile());
+    const first = await call(runPath());
     expect(first.headers.get('access-control-allow-origin')).toBe('*');
-    const head = await call(tile(), { method: 'HEAD' });
+    const head = await call(runPath(), { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(await head.text()).toBe('');
     expect(head.headers.get('etag')).toBe(first.headers.get('etag'));
-    expect((await call(tile(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
-    const invalid = await call(tile(), { method: 'POST' });
+    expect((await call(runPath(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
+    const invalid = await call(runPath(), { method: 'POST' });
     expect(invalid.status).toBe(405);
     expect(invalid.headers.get('access-control-allow-origin')).toBe('*');
-    expect((await call(tile(), { method: 'OPTIONS' })).status).toBe(204);
+    expect((await call(runPath(), { method: 'OPTIONS' })).status).toBe(204);
   });
   it.each(['missing', 'short', 'expired'] as const)('does one uncached read for a %s pack and permits a healthy retry', async defect => {
     Object.assign(bucket, { missingSamples: defect === 'missing', shortRange: defect === 'short', expireDuringRange: defect === 'expired' });
@@ -799,38 +781,38 @@ describe('read-only worker', () => {
     expect((await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`)).status).toBe(404);
     expect(cachedResponses()).toEqual([]);
   });
-  it('serves warm tile GET, HEAD and 304 responses without re-reading manifest.json from R2', async () => {
-    const first = await call(tile()), manifestReads = () => reads(key => key === `builds/gfs/${primary}/manifest.json`);
+  it('serves warm manifest GET, HEAD and 304 responses without re-reading manifest.json from R2', async () => {
+    const first = await call(runPath()), manifestReads = () => reads(key => key === `builds/gfs/${primary}/manifest.json`);
     expect(first.status).toBe(200);
     expect(manifestReads().length).toBe(1);
-    expect((await call(tile())).status).toBe(200);
-    expect((await call(tile(), { method: 'HEAD' })).status).toBe(200);
-    expect((await call(tile(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
+    expect((await call(runPath())).status).toBe(200);
+    expect((await call(runPath(), { method: 'HEAD' })).status).toBe(200);
+    expect((await call(runPath(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
     expect(manifestReads()).toHaveLength(1);
   });
-  it('indexes every independently loaded manifest during concurrent cold requests', async () => {
-    const responses = await Promise.all(Array.from({ length: 4 }, () => call(tile())));
+  it('validates every independently loaded manifest during concurrent cold requests', async () => {
+    const responses = await Promise.all(Array.from({ length: 4 }, () => call(runPath())));
     expect(responses.map(result => result.status)).toEqual([200, 200, 200, 200]);
     const coldReads = buildManifestReads().length;
-    expect((await call(tile())).status).toBe(200);
+    expect((await call(runPath())).status).toBe(200);
     expect(buildManifestReads()).toHaveLength(coldReads);
     vi.setSystemTime(now + 60_000);
     const matches = cache.matches;
-    expect((await call(tile())).status).toBe(404);
+    expect((await call(runPath())).status).toBe(404);
     expect(cache.matches).toBe(matches);
   });
 
-  it('rejects ambiguous artifact records without caching the invalid manifest', async () => {
+  it('rejects invalid artifact records without caching the invalid manifest', async () => {
     const pub = publication(primary);
     pub.manifest.artifacts.push({ ...pub.manifest.artifacts[0]! });
     bucket.install(pub);
-    const ambiguous = await call(tile());
+    const ambiguous = await call(runPath());
     expect(ambiguous.status).toBe(503);
     expect((await ambiguous.json() as { title: string }).title).toBe('publication-invalid');
     expect(cachedResponses()).toEqual([]);
     expect(cachedManifest()).toBe(false);
     pub.manifest.artifacts.pop();
-    expect((await call(tile())).status).toBe(200);
+    expect((await call(runPath())).status).toBe(200);
     expect(buildManifestReads()).toHaveLength(2);
   });
 
@@ -844,11 +826,11 @@ describe('read-only worker', () => {
         controller.enqueue(chunk);
       } })) };
     });
-    expect((await call(tile())).status).toBe(404);
+    expect((await call(runPath())).status).toBe(404);
     expect(cachedResponses()).toEqual([]);
     spy.mockRestore();
     vi.setSystemTime(now);
-    expect((await call(tile())).status).toBe(200);
+    expect((await call(runPath())).status).toBe(200);
     expect(buildManifestReads()).toHaveLength(2);
   });
 
@@ -948,7 +930,7 @@ describe('read-only worker', () => {
     let release!: (value: null) => void, reading!: () => void;
     const read = new Promise<null>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { reading = resolve; });
     vi.spyOn(bucket, 'get').mockImplementationOnce(() => { reading(); return read; });
-    const pendingResponse = app.fetch(new Request(`https://api.example/tiles/gfs/${primary}/precip-rate/f001/0/0/0.webp`, { signal: controller.signal }),
+    const pendingResponse = app.fetch(new Request(`https://api.example${runPath()}`, { signal: controller.signal }),
       bindings({ AV_REQUEST_METRICS: 'true' }), ctx);
     await started;
     controller.abort(new DOMException('Map moved', 'AbortError'));
@@ -986,15 +968,6 @@ describe('errors and validators', () => {
   it('reads through a failing Cache API', async () => {
     vi.spyOn(cache, 'match').mockRejectedValue(new Error('cache unavailable'));
     expect((await call(latest)).status).toBe(200);
-    expect((await call(tile(primary, 0))).status).toBe(503);
-  });
-  it('maps a corrupt archive to publication-invalid and a missing one to publication-incomplete', async () => {
-    expect(await (await call(tile(primary, 0))).json()).toMatchObject({ title: 'publication-incomplete' });
-    const { artifacts } = await (await call(`/v1/models/gfs/runs/${primary}`)).json() as { artifacts: { layer: string; frame: string; tilesKey: string }[] };
-    bucket.objects.set(artifacts.find(item => item.layer === 'usable-lift-agl' && item.frame === 'f003')!.tilesKey, new Uint8Array(16_384).fill(7));
-    const corrupt = await call(tile(primary, 0));
-    expect(corrupt.status).toBe(503);
-    expect(await corrupt.json()).toMatchObject({ title: 'publication-invalid' });
   });
   it('sends Retry-After on the limiter 429 and names bad parameters', async () => {
     limiter.limit.mockResolvedValueOnce({ success: false });

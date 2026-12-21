@@ -1,9 +1,8 @@
 import { waitFor } from '~tests/wait-for.js';
 import { expect, it, vi } from 'vitest';
 import { deferred, fetchInOrder, slowCancelResponse, streamResponse, untilAbort } from '~tests/client-fetch';
-import { createForecastRequestScheduler, createSourceRasterTileProtocol } from './client-raster';
 import { createPreparationBudget } from './client-preparation-budget';
-import { createForecastFetch, type ForecastRequestHandle, type ForecastRequestSpec } from './client-request-scheduler';
+import { createForecastRequestScheduler, createForecastFetch, type ForecastRequestHandle, type ForecastRequestSpec } from './client-request-scheduler';
 
 const MiB = 1024 * 1024, url = (path: string) => `https://example.test/${path}`;
 /** A foreground 1 KiB wind request for `path`. */
@@ -106,27 +105,6 @@ it('prefers queued foreground requests over speculative requests', async () => {
   expect(fetchImpl.mock.calls[1]![1]).not.toHaveProperty('priority');
   expect(fetchImpl.mock.calls[2]![1]).toMatchObject(low);
   scheduler.dispose();
-});
-
-it('prioritizes visible raster work over queued raster prefetch while numeric bodies occupy slots', async () => {
-  const numeric = streams(6);
-  let index = 0;
-  const fetchImpl = vi.fn<typeof fetch>(async input => String(input).includes('/numeric/')
-    ? numeric[index++].response
-    : new Response(Uint8Array.from([82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80]), { headers: { 'content-type': 'image/webp' } }));
-  const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 6 });
-  const protocol = createSourceRasterTileProtocol('https://example.test', { fetchImpl: scheduler.fetch });
-  const active = await Promise.all(numeric.map((_, i) => scheduler.fetch(url(`numeric/${i}`))));
-  const tile = (x: number) => url(`tiles/gfs/build/layer/f003/7/${x}/50.webp`);
-  const prefetch = protocol.prefetch(tile(1));
-  const visible = protocol.load({ url: protocol.url(tile(2)) }, new AbortController());
-  expect(scheduler.stats()).toEqual({ active: 6, queued: 2 });
-  await active[0].body!.cancel();
-  await visible;
-  await Promise.all(active.slice(1).map(response => response.body!.cancel()));
-  await prefetch;
-  expect(fetchImpl.mock.calls.slice(6).map(call => call[0])).toEqual([tile(2), tile(1)]);
-  protocol.dispose(); scheduler.dispose();
 });
 
 it('releases slots after fetch and body failures', async () => {

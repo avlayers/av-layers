@@ -3,8 +3,8 @@ import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, starReasonCod
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
-import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '~tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, outsideCoverageLabel, planViewportPrefetch, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
+import { fixtureBuild, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, outsideCoverageLabel, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -17,20 +17,12 @@ it('formats independent physical support and cloud regime flags', () => {
   expect(outsideCoverageLabel(null)).toBe('Outside coverage');
 });
 
-it('honors pinned sample-only delivery for legends and every prefetch path', () => {
+it('honors pinned sample-only delivery for legends', () => {
   const build = fixtureBuild();
-  build.manifest.descriptors.layers['usable-lift-msl'].delivery = 'samples-only';
   // Samples-only Lift still draws its named palette, from map-data.
   expect(activePalettes(build.manifest.descriptors.palettes, 'usable-lift-msl', build.manifest.descriptors.layers).map(palette => palette.id)).toEqual(['lift']);
   // A samples-only layer that names no palette has none; a rendered one without a match keeps every palette.
   expect(activePalettes(build.manifest.descriptors.palettes, 'precip-rate', build.manifest.descriptors.layers)).toEqual([]);
-  const { palette: _palette, ...unnamed } = build.manifest.descriptors.layers['usable-lift-agl'];
-  expect(activePalettes(build.manifest.descriptors.palettes, 'usable-lift-agl', { ...build.manifest.descriptors.layers, 'usable-lift-agl': unnamed })).toEqual(build.manifest.descriptors.palettes);
-  const options = { build, activeFrame: 'f006', viewportTiles: [{ z: 3, x: 3, y: 3 }] };
-  expect(planViewportPrefetch({ ...options, activeLayer: 'usable-lift-msl' })).toEqual([]);
-  const urls = planViewportPrefetch({ ...options, activeLayer: 'usable-lift-agl' });
-  expect(urls.length).toBeGreaterThan(0);
-  expect(urls.some(url => url.includes('/usable-lift-msl/'))).toBe(false);
 });
 
 it('serializes stepped interpolation without changing retained palette compatibility', () => {
@@ -69,18 +61,6 @@ it('uses the zoom limit of the layer’s owning surface', () => {
   expect(layerMaxZoom(manifest, 'usable-lift-agl')).toBe(9);
 });
 
-it('clamps raster prefetch to a build’s coarse raster zoom while keeping the coverage zoom', () => {
-  const build = fixtureBuild();
-  build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
-  for (const artifact of build.manifest.artifacts) artifact.maxZoom = 2;
-  expect(layerMaxZoom(build.manifest, 'usable-lift-agl')).toBe(9);
-  expect(layerRasterMaxZoom(build.manifest, 'usable-lift-agl')).toBe(2);
-  expect(layerRasterMaxZoom(build.manifest, 'precip-rate')).toBe(7);
-  const urls = planViewportPrefetch({ build, activeLayer: 'usable-lift-agl', activeFrame: 'f006', viewportTiles: [{ z: 6, x: 40, y: 20 }] });
-  expect(urls.length).toBeGreaterThan(0);
-  expect(urls.every(url => /\/[0-2]\/\d+\/\d+\.webp/.test(url))).toBe(true);
-});
-
 it('reports each surface and its grid once', () => {
   const v5 = fixtureBuild();
   const rows = buildDiagnosticRows(v5);
@@ -90,69 +70,6 @@ it('reports each surface and its grid once', () => {
     ['Surface gfs-native', '1,440 × 721 · 0.25° × 0.25° · precip-rate · z0–7'],
     ['Surface gfs-fine', '2,880 × 1,441 · 0.125° × 0.125° · usable-lift-msl, usable-lift-agl · z0–9 · DSM · EGM2008']
   ]);
-});
-
-it('warms the sibling viewport before forecast steps and perimeter', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  const urls = planViewportPrefetch({ build, activeLayer, activeFrame: 'f006', viewportTiles: [{ z: 3, x: 3, y: 3 }] });
-  const tile = (layer: string, frame: string, x = 3, y = 3) => `https://api.test/tiles/${build.manifest.model}/${build.manifest.buildId}/${layer}/${frame}/3/${x}/${y}.webp`;
-  expect(urls.slice(0, 5)).toEqual([
-    tile('usable-lift-msl', 'f006'), tile(activeLayer, 'f009'), tile(activeLayer, 'f003'), tile(activeLayer, 'f012'), tile(activeLayer, 'f006', 2, 2)
-  ]);
-  expect(urls).toHaveLength(12);
-  expect(new Set(urls).size).toBe(urls.length);
-  expect(urls).not.toContain(tile(activeLayer, 'f006'));
-});
-it('uses owning surface zooms for overzoomed viewport prefetches', () => {
-  const build = fixtureBuild(nativeTileDescriptors()), viewportTiles = [{ z: 9, x: 256, y: 256 }];
-  expect(planViewportPrefetch({ build: fixtureBuild(), activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles })).toEqual([]);
-  const rain = planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles });
-  expect(rain[0]).toContain('/precip-rate/f009/7/64/64.webp');
-  expect(rain.every(url => !url.includes('usable-lift'))).toBe(true);
-  expect(rain).not.toContain(`https://api.test/tiles/${build.manifest.model}/${build.manifest.buildId}/precip-rate/f006/7/64/64.webp`);
-  const lift = planViewportPrefetch({ build, activeLayer: 'usable-lift-agl', activeFrame: 'f006', viewportTiles });
-  expect(lift[0]).toContain('/usable-lift-msl/f006/9/256/256.webp');
-});
-it('filters bounds and invalid tile coordinates and wraps only longitude-wrapping surfaces', () => {
-  const build = fixtureBuild();
-  build.manifest.descriptors.bounds = [-1, -1, 1, 1];
-  expect(planViewportPrefetch({ build, activeLayer: 'usable-lift-agl', activeFrame: 'f006', viewportTiles: [{ z: 5, x: 0, y: 0 }] })).toEqual([]);
-  build.manifest.descriptors.bounds = [-180, -85, 180, 85];
-  const options = { build, activeLayer: 'usable-lift-agl' as const, activeFrame: 'f006', viewportTiles: [{ z: 2, x: -1, y: 1 }] };
-  expect(planViewportPrefetch(options)[0]).toContain('/2/3/1.webp');
-  if (build.manifest.version !== 5) throw new Error('requires surfaces');
-  build.manifest.surfaces.find(surface => surface.layers.includes(options.activeLayer))!.grid.wrapLongitude = false;
-  expect(planViewportPrefetch(options)).toEqual([]);
-  expect(planViewportPrefetch({ ...options, viewportTiles: [{ z: 2, x: 0, y: -1 }, { z: 2, x: 1.5, y: 0 }, { z: NaN, x: 0, y: 0 }] })).toEqual([]);
-});
-it('bounds prefetch URL count and omits frames beyond the timeline', () => {
-  const build = fixtureBuild(nativeTileDescriptors());
-  const viewportTiles = Array.from({ length: 40 }, (_, x) => ({ z: 7, x, y: 60 }));
-  const urls = planViewportPrefetch({ build, activeLayer: 'usable-lift-msl', activeFrame: 'f006', viewportTiles });
-  expect(urls).toHaveLength(64);
-  expect(urls.slice(0, 40).every(url => url.includes('/usable-lift-agl/f006/'))).toBe(true);
-  expect(urls.slice(40).every(url => url.includes('/usable-lift-msl/f009/'))).toBe(true);
-  const last = planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'f024', viewportTiles: [{ z: 3, x: 3, y: 3 }] });
-  expect(last[0]).toContain('/f021/');
-  expect(last.every(url => url.includes('/f021/') || url.includes('/f024/'))).toBe(true);
-  expect(planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'missing', viewportTiles })).toEqual([]);
-});
-
-it('keeps wrapped perimeter tiles outside the visible set at world zoom', () => {
-  const build = fixtureBuild(nativeTileDescriptors());
-  const urls = planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles: [{ z: 0, x: 0, y: 0 }] });
-  expect(urls).toHaveLength(3);
-  expect(urls.every(url => !url.includes('/f006/'))).toBe(true);
-});
-
-it('enumerates bounded viewport tiles across the antimeridian and at the poles', () => {
-  const wrapped = viewportTiles({ west: 170, south: -5, east: -170, north: 5 }, 2);
-  expect(new Set(wrapped.map(tile => tile.x))).toEqual(new Set([3, 4]));
-  expect(wrapped.every(tile => tile.y >= 0 && tile.y < 4)).toBe(true);
-  expect(viewportTiles({ west: -180, south: -90, east: 180, north: 90 }, 0)).toEqual([{ z: 0, x: 0, y: 0 }]);
-  expect(viewportTiles({ west: -180, south: -90, east: 180, north: 90 }, 10)).toHaveLength(64);
-  expect(viewportTiles({ west: NaN, south: 0, east: 1, north: 1 }, 2)).toEqual([]);
-  expect(viewportTiles({ west: 0, south: 0, east: 1, north: 1 }, -1)).toEqual([]);
 });
 
 it('selects the shared diurnal fields independently of wire page size', () => {
@@ -259,72 +176,6 @@ it.each([
   expect(summary).toContain(expected); expect(summary).not.toContain('Blue');
 });
 
-it('keeps raster prefetch inside the map prefix while the native point axis continues', () => {
-  const build = fixtureBuild();
-  if (build.manifest.version !== 5) throw new Error('Expected v5');
-  build.manifest.mapFrameCount = 2;
-  const options = { build, activeLayer: 'usable-lift-agl' as const, activeFrame: 'f006', viewportTiles: [{ z: 3, x: 3, y: 3 }] };
-  expect(planViewportPrefetch(options).some(url => /\/f009\//.test(url))).toBe(false);
-  expect(planViewportPrefetch({ ...options, activeFrame: 'f009' })).toEqual([]);
-  expect(pointSeriesSelection(build).frames).not.toContain('f009');
-  expect(build.manifest.frames.some(frame => frame.id === 'f009')).toBe(true);
-});
-
-
-it('warms a complete requested viewport before the sibling and other times', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  const viewportTiles = Array.from({ length: 40 }, (_, x) => ({ z: 7, x, y: 60 }));
-  const urls = planViewportPrefetch({ build, activeLayer, activeFrame: 'f006', viewportTiles,
-    preferred: { layer: activeLayer, frame: 'f003' }, direction: -1 });
-  expect(urls).toHaveLength(64);
-  expect(urls.slice(0, 40).every(url => url.includes('/usable-lift-agl/f003/'))).toBe(true);
-  expect(urls.slice(40).every(url => url.includes('/usable-lift-agl/f009/'))).toBe(true);
-  expect(new Set(urls).size).toBe(urls.length);
-});
-
-it('follows backward scrub direction after the preferred target', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  const urls = planViewportPrefetch({ build, activeLayer, activeFrame: 'f009', viewportTiles: [{ z: 3, x: 3, y: 3 }], direction: -1 });
-  expect(urls.slice(0, 4).map(url => url.split('/').slice(-5, -3).join('/'))).toEqual([
-    'usable-lift-msl/f009', 'usable-lift-agl/f006', 'usable-lift-agl/f012', 'usable-lift-agl/f003'
-  ]);
-});
-
-it('ignores unavailable preferred frames and the already visible selection', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  build.manifest.mapFrameCount = 2;
-  const options = { build, activeLayer, activeFrame: 'f006', viewportTiles: [{ z: 3, x: 3, y: 3 }] };
-  const missing = planViewportPrefetch({ ...options, preferred: { layer: activeLayer, frame: 'f009' } });
-  expect(missing.some(url => url.includes('/f009/'))).toBe(false);
-  const visible = planViewportPrefetch({ ...options, preferred: { layer: activeLayer, frame: 'f006' } });
-  expect(visible.some(url => url.endsWith('/usable-lift-agl/f006/3/3/3.webp'))).toBe(false);
-  expect(visible[0]).toContain('/usable-lift-agl/f003/');
-});
-
-it('uses the bounded byte window for unprepared timeline frames', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  const viewportTiles = Array.from({ length: 40 }, (_, x) => ({ z: 7, x, y: 60 }));
-  const urls = planViewportPrefetch({ build, activeLayer, activeFrame: 'f006', viewportTiles,
-    preferred: { layer: activeLayer, frame: 'f009' },
-    prepared: [{ layer: activeLayer, frame: 'f009' }, { layer: activeLayer, frame: 'f003' }],
-    timelineFrames: ['f006', 'f009', 'missing', 'f012', 'f015', 'f003'] });
-  expect(urls).toHaveLength(64);
-  expect(urls.slice(0, 40).every(url => url.includes('/usable-lift-agl/f012/'))).toBe(true);
-  expect(urls.slice(40).every(url => url.includes('/usable-lift-agl/f015/'))).toBe(true);
-  expect(new Set(urls).size).toBe(64);
-});
-
-it('keeps explicit layer intent ahead of timeline bytes and still warms pan tiles', () => {
-  const build = fixtureBuild(), activeLayer = 'usable-lift-agl' as const;
-  const urls = planViewportPrefetch({ build, activeLayer, activeFrame: 'f006',
-    viewportTiles: [{ z: 3, x: 3, y: 3 }],
-    preferred: { layer: 'usable-lift-msl', frame: 'f006' },
-    prepared: [{ layer: activeLayer, frame: 'f006' }], timelineFrames: ['f012'] });
-  expect(urls[0]).toContain('/usable-lift-msl/f006/');
-  expect(urls[1]).toContain('/usable-lift-agl/f012/');
-  expect(urls.some(url => url.includes('/usable-lift-agl/f006/'))).toBe(true);
-  expect(urls.some(url => url.endsWith('/usable-lift-agl/f006/3/3/3.webp'))).toBe(false);
-});
 
 it('groups thousands and fixes decimals', () => {
   expect(formatNumber(10500)).toBe('10,500');

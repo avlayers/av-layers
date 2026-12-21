@@ -272,13 +272,6 @@ export class LiftMapOverlay implements LiftSurface {
     this.offSettle = onSettle(map, this.settled);
   }
 
-  /** Whether some kind draws `layer`. */
-  draws(layer: LayerId): boolean { return !!this.kindFor(layer); }
-
-  /** The mosaic group `layer` loads in, or null when this map does not draw it. Layers of one group fail and fall back together. */
-  groupFor(layer: LayerId): string | null { return this.kindFor(layer)?.group(layer) ?? null; }
-
-  /** True once neither the GPU nor the CPU host can draw: every build then draws from the raster. */
   get deviceUnavailable(): boolean { return this.hostFailed; }
 
   /** True when this map can never draw `layer` of `build`: no kind, map-data or grids, an unreadable format, or no deck layer. */
@@ -341,12 +334,6 @@ export class LiftMapOverlay implements LiftSurface {
       this.retain(frame, result); this.emit();
     }, () => { if (this.prepareLoad === controller) this.prepareLoad = null; });
   }
-
-  /**
-   * Why the selected frame last failed to load: `frame` when it cannot be drawn here (missing or
-   * invalid data, past the byte cap), `transient` for memory pressure, a network failure or no view.
-   */
-  get lastFailure(): 'frame' | 'transient' | null { return this.replacementFailed ? this.failure ?? 'transient' : null; }
 
   /** True when the selected hour failed on the network or a deadline and can retry automatically. */
   get retryable(): boolean {
@@ -636,7 +623,7 @@ export class LiftMapOverlay implements LiftSurface {
     }, (error: unknown) => {
       if (this.selectedLoad !== controller || controller.signal.aborted) return;
       this.cancel('selected');
-      // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
+      // Only transient failures can retry.
       const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
       // Offscreen sky bitmaps and parked views give way to the hour on screen.
       if (capacity && this.options.relieveExternal?.(2 * 1024 * 1024)) { this.loadSelected(selection, widened); return; }
@@ -687,7 +674,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };
 
-  /** The host cannot draw: the CPU host takes over once; when it fails too, every build falls back to the raster. */
+  /** Try the CPU host once before reporting an unsupported device. */
   private hostFailure(): void {
     const load = this.cpuHost;
     if (this.disposed || this.hostFailed) return;

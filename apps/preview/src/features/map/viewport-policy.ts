@@ -1,9 +1,4 @@
 import { EARTH_RADIUS_M, lonNear } from './mercator';
-export const FOCUS_DWELL_MS = 400;
-
-const FULL_HORIZON_ENTER_KM2 = 100_000;
-const FULL_HORIZON_EXIT_KM2 = 125_000;
-const AREA_EPSILON_KM2 = 0.000001;
 
 export interface MapBoundsPort {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
@@ -31,36 +26,4 @@ export function coversBounds(outer: readonly [number, number, number, number], i
   const span = (w: number, e: number) => (e - w + 360) % 360 || (e === w ? 0 : 360);
   const outerSpan = span(outer[0], outer[2]);
   return inner[1] >= outer[1] && inner[3] <= outer[3] && (outerSpan >= 360 || span(outer[0], inner[0]) + span(inner[0], inner[2]) <= outerSpan);
-}
-
-/** Conservative geographic area of a camera rectangle. Returns null for nonfinite or degenerate bounds. */
-export function boundsAreaKm2(bounds: readonly [number, number, number, number]): number | null {
-  const [west, south, east, north] = bounds;
-  if (![west, south, east, north].every(Number.isFinite)) return null;
-  const longitude = east >= west ? east - west : east + 360 - west;
-  const top = Math.min(90, north), bottom = Math.max(-90, south);
-  if (longitude <= 0 || longitude > 360 || top <= bottom) return null;
-  const radius = EARTH_RADIUS_M;
-  const radians = Math.PI / 180;
-  const area = radius * radius * longitude * radians * (Math.sin(top * radians) - Math.sin(bottom * radians)) / 1_000_000;
-  return Number.isFinite(area) ? area : null;
-}
-
-/** Whether the conservative viewport area promises the full rendered frame axis. */
-export function fullHorizonFor(areaKm2: number | null, warming: boolean): boolean {
-  if (areaKm2 === null) return false;
-  return warming ? areaKm2 <= FULL_HORIZON_EXIT_KM2 + AREA_EPSILON_KM2 : areaKm2 < FULL_HORIZON_ENTER_KM2;
-}
-
-interface ViewportWarmth {
-  update(areaKm2: number | null): boolean;
-  readonly warming: boolean;
-}
-
-export function createViewportWarmth(): ViewportWarmth {
-  let warming = false;
-  return {
-    update(areaKm2) { warming = fullHorizonFor(areaKm2, warming); return warming; },
-    get warming() { return warming; }
-  };
 }

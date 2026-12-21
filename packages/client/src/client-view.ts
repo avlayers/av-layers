@@ -1,18 +1,14 @@
-import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
-import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
+import { SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
-import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
-
-/** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
-export { layerRasterMaxZoom };
 
 export type UnitSystem = 'metric' | 'imperial';
 export { pointSeriesSelection } from './client-point.ts';
@@ -524,11 +520,6 @@ export function layerMaxZoom(manifest: ManifestV5, layer: LayerId): number {
   return layerSurface(manifest, layer).coverage.maxZoom;
 }
 
-function rasterZoomNote(manifest: ManifestV5, surface: ManifestV5['surfaces'][number]): string {
-  const coarse = manifest.artifacts.find(artifact => surface.layers.includes(artifact.layer))?.maxZoom;
-  return coarse === undefined ? '' : ` (raster z0–${coarse})`;
-}
-
 function gridSpacing(grid: Grid): string {
   return grid.kind === 'lambert-conformal' ? `${formatNumber(Math.abs(grid.dxM))} × ${formatNumber(Math.abs(grid.dyM))} m` : `${grid.dx}° × ${Math.abs(grid.dy)}°`;
 }
@@ -551,7 +542,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   ];
   for (const surface of manifest.surfaces) {
     const elevation = surface.terrain ? ` · ${surface.terrain.surface} · ${surface.terrain.verticalDatum}` : '';
-    rows.push([`Surface ${surface.id}`, `${formatNumber(surface.grid.width)} × ${formatNumber(surface.grid.height)} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${rasterZoomNote(manifest, surface)}${elevation}`]);
+    rows.push([`Surface ${surface.id}`, `${formatNumber(surface.grid.width)} × ${formatNumber(surface.grid.height)} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${elevation}`]);
   }
   rows.push(
     ['Coverage', manifest.descriptors.coverageDescription],
@@ -608,16 +599,6 @@ const DEFAULT_OPACITY = 0.5;
 const OVERLAY_SOURCE_ID = 'av-overlay';
 const OVERLAY_LAYER_ID = 'av-overlay-raster';
 
-interface PreviewRasterSource {
-  type: 'raster';
-  tiles: string[];
-  tileSize: number;
-  minzoom: number;
-  maxzoom: number;
-  attribution: string;
-  bounds?: readonly [number, number, number, number];
-}
-
 interface PreviewRasterLayer {
   id: string;
   type: 'raster';
@@ -628,31 +609,6 @@ interface PreviewRasterLayer {
 export function clampOpacity(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_OPACITY;
   return Math.min(1, Math.max(0, value));
-}
-
-export function frameTileUrl(template: string | undefined, frame: string): string {
-  if (!template) throw new RangeError('Layer has no tile template');
-  if (!template.includes('{frame}')) throw new RangeError('tile template is missing {frame}');
-  if (!template.includes('{z}') || !template.includes('{x}') || !template.includes('{y}')) {
-    throw new RangeError('tile template is missing {z}/{x}/{y}');
-  }
-  return template.split('{frame}').join(encodeURIComponent(frame));
-}
-
-interface ViewportTile { z: number; x: number; y: number }
-
-/** Enumerate at most 64 visible XYZ tiles for one world-width viewport. */
-export function viewportTiles(bounds: { west: number; south: number; east: number; north: number }, zoom: number): ViewportTile[] {
-  if (!Object.values(bounds).every(Number.isFinite) || !Number.isInteger(zoom) || zoom < 0 || zoom > 30 || bounds.north <= bounds.south) return [];
-  const n = 2 ** zoom, east = bounds.east < bounds.west ? bounds.east + 360 : bounds.east;
-  if (east <= bounds.west) return [];
-  const x0 = Math.floor((bounds.west + 180) / 360 * n), x1 = Math.min(Math.ceil((east + 180) / 360 * n) - 1, x0 + n - 1);
-  const yAt = (latitude: number) => Math.max(0, Math.min(n - 1, Math.floor((1 - Math.asinh(Math.tan(Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI / 180)) / Math.PI) * n / 2)));
-  const tiles: ViewportTile[] = [], y1 = yAt(bounds.south);
-  for (let y = yAt(bounds.north); y <= y1 && tiles.length < 64; y++) {
-    for (let x = x0; x <= x1 && tiles.length < 64; x++) tiles.push({ z: zoom, x, y });
-  }
-  return tiles;
 }
 
 /** True when a drawn edge meets the viewport, including another world copy of that edge. */
@@ -681,95 +637,6 @@ function segmentMeets(x1: number, y1: number, x2: number, y2: number, left: numb
     return t >= 0 && t <= 1 && u >= 0 && u <= 1;
   };
   return crosses(left, bottom, right, bottom) || crosses(right, bottom, right, top) || crosses(right, top, left, top) || crosses(left, top, left, bottom);
-}
-
-/** Warm one preferred viewport before neighboring frames and pan tiles. */
-export function planViewportPrefetch(options: {
-  build: PinnedBuild;
-  activeLayer: LayerId;
-  activeFrame: string;
-  viewportTiles: readonly ViewportTile[];
-  preferred?: { layer: LayerId; frame: string };
-  direction?: 1 | -1;
-  prepared?: readonly { layer: LayerId; frame: string }[];
-  timelineFrames?: readonly string[];
-}): string[] {
-  const { build, activeLayer, activeFrame } = options, manifest = build.manifest;
-  const frames = renderedFrames(manifest);
-  const frameIndex = frames.findIndex(frame => frame.id === activeFrame);
-  const rendered = renderedLayers(manifest.layers, manifest.descriptors.layers);
-  if (frameIndex < 0 || !rendered.includes(activeLayer) || !build.templates[activeLayer]) return [];
-  const urls = new Set<string>();
-  const [west, south, east, north] = manifest.descriptors.bounds;
-  function normalize(tile: ViewportTile, layer: LayerId): ViewportTile | undefined {
-    if (![tile.z, tile.x, tile.y].every(Number.isSafeInteger) || tile.z < 0 || tile.z > 30) return;
-    const grid = layerSurface(manifest, layer).grid;
-    const z = Math.min(tile.z, layerRasterMaxZoom(manifest, layer)), scale = 2 ** (tile.z - z), width = 2 ** z;
-    let x = Math.floor(tile.x / scale);
-    const y = Math.floor(tile.y / scale);
-    if (grid.wrapLongitude) x = ((x % width) + width) % width;
-    if (x < 0 || x >= width || y < 0 || y >= width) return;
-    return { z, x, y };
-  }
-  const viewport = options.viewportTiles.slice(0, 64).flatMap(tile => { const valid = normalize(tile, activeLayer); return valid ? [valid] : []; });
-  function add(layer: LayerId, frame: string | undefined, tile: ViewportTile): void {
-    if (!frame || !frames.some(item => item.id === frame) || urls.size >= 64 || !build.templates[layer] || !rendered.includes(layer)) return;
-    const valid = normalize(tile, layer);
-    if (!valid) return;
-    const { z, x, y } = valid, width = 2 ** z;
-    const tileWest = x / width * 360 - 180, tileEast = (x + 1) / width * 360 - 180;
-    const latitude = (row: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * row / width))) * 180 / Math.PI;
-    const overlapsLongitude = west <= east ? tileEast > west && tileWest < east : tileEast > west || tileWest < east;
-    if (!overlapsLongitude || latitude(y) <= south || latitude(y + 1) >= north) return;
-    const template = frameTileUrl(build.templates[layer], frame);
-    urls.add(template.replaceAll('{z}', String(z)).replaceAll('{x}', String(x)).replaceAll('{y}', String(y)));
-  }
-  const frame = (offset: number) => frames[frameIndex + offset]?.id;
-  function warm(layer: LayerId, id: string | undefined): void {
-    if ((layer === activeLayer && id === activeFrame) || options.prepared?.some(item => item.layer === layer && item.frame === id)) return;
-    for (const tile of viewport) add(layer, id, tile);
-  }
-  const sibling = activeLayer === 'usable-lift-agl' ? 'usable-lift-msl' : activeLayer === 'usable-lift-msl' ? 'usable-lift-agl' : undefined;
-  const preferred = options.preferred ?? (sibling ? { layer: sibling, frame: activeFrame } : undefined);
-  if (preferred) warm(preferred.layer, preferred.frame);
-  for (const id of options.timelineFrames ?? []) {
-    if (urls.size >= 64) break;
-    warm(activeLayer, id);
-  }
-  const direction = options.direction ?? 1;
-  for (const offset of [direction, -direction]) warm(activeLayer, frame(offset));
-  if (sibling && options.preferred) warm(sibling, activeFrame);
-  warm(activeLayer, frame(2 * direction));
-  const visible = new Set(viewport.map(tile => `${tile.z}/${tile.x}/${tile.y}`));
-  for (const tile of viewport) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) {
-    const neighbor = normalize({ z: tile.z, x: tile.x + dx, y: tile.y + dy }, activeLayer);
-    if (neighbor && !visible.has(`${neighbor.z}/${neighbor.x}/${neighbor.y}`)) add(activeLayer, activeFrame, neighbor);
-  }
-  return [...urls];
-}
-
-export function previewRasterSource(template: string | undefined, frame: string, maxNativeZoom: number, attribution: string, bounds?: readonly [number, number, number, number]): PreviewRasterSource & { bounds?: [number, number, number, number] } {
-  if (!Number.isInteger(maxNativeZoom) || maxNativeZoom < 0) throw new RangeError('maxNativeZoom must be a non-negative integer');
-  let canonicalBounds: [number, number, number, number] | undefined;
-  if (bounds) {
-    const [west, south, east, north] = bounds;
-    const span = east >= west ? east - west : east + 360 - west;
-    if ([west, south, east, north].every(Number.isFinite) && span > 0 && span <= 360 && south >= -90 && north <= 90 && south < north) {
-      const canonicalWest = ((west + 180) % 360 + 360) % 360 - 180;
-      const canonicalEast = canonicalWest + span;
-      if (span === 360) canonicalBounds = [-180, south, 180, north];
-      else if (canonicalEast <= 180) canonicalBounds = [canonicalWest, south, canonicalEast, north];
-    }
-  }
-  return {
-    type: 'raster',
-    tiles: [frameTileUrl(template, frame)],
-    tileSize: RASTER_TILE_SIZE,
-    minzoom: 0,
-    maxzoom: maxNativeZoom,
-    attribution,
-    ...(canonicalBounds ? { bounds: canonicalBounds } : {})
-  };
 }
 
 export function previewRasterLayer(opacity = DEFAULT_OPACITY): PreviewRasterLayer {

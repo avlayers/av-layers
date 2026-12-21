@@ -7,7 +7,7 @@ export type ChannelView = Pick<PreviewIntent,
   | 'windVisible' | 'windStyle' | 'windPaused'>;
 
 /**
- * A forecast layer group drawn on the map (lift raster, sky weather, wind).
+ * A forecast layer group drawn on the map (Lift, sky weather, wind).
  * The app keeps one list of channels and forwards every display change,
  * and teardown to each, tearing down in reverse order;
  * data selection stays per channel.

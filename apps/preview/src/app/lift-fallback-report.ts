@@ -1,11 +1,10 @@
-import { layerMaxZoom, layerRasterMaxZoom, type PinnedBuild } from '@av/client';
+import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { FallbackScope } from './lift-router';
 
-/** The counter URL for one numeric-to-raster fallback; `raster` says whether the build kept only the coarse pyramid. */
-export function liftFallbackUrl(apiBaseUrl: string, build: PinnedBuild, layer: LayerId, scope: FallbackScope): string {
-  const coarse = layerRasterMaxZoom(build.manifest, layer) < layerMaxZoom(build.manifest, layer);
-  const params = new URLSearchParams({ model: build.manifest.model, layer, scope, raster: coarse ? 'coarse' : 'full' });
+/** Installed clients share the counter's raster parameter. */
+function liftFallbackUrl(apiBaseUrl: string, build: PinnedBuild, layer: LayerId, scope: FallbackScope): string {
+  const params = new URLSearchParams({ model: build.manifest.model, layer, scope, raster: 'full' });
   return `${apiBaseUrl.replace(/\/+$/, '')}/v1/events/lift-fallback?${params}`;
 }
 

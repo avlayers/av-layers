@@ -1,7 +1,7 @@
 import * as z from './zod.ts';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, NORMALIZED_INPUTS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
-import { isStarRatingLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
+import { isStarRatingLayer, LAYERS, PALETTES, type LayerId } from './layers.js';
 import type { ProductDefinition } from './product.js';
 import { descriptorSchema, recipeIdentitySchema } from './publication.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -45,12 +45,6 @@ interface DescriptorOptions {
   readonly legacyStar?: LegacyStar;
   /** Earlier storm-level builds (`v1` emitted only 0, 2 or 3, without dry lightning level 1). */
   readonly legacyStormLevel?: 'v1';
-  /**
-   * Earlier builds published `usable-lift-msl` and `usable-lift-agl` with raster `.pmtiles` archives
-   * (omitting `delivery: 'samples-only'` on those two layers).
-   * Delete once every retained raster build has expired (`pnpm release:matrix`, #478).
-   */
-  readonly legacyLiftDelivery?: boolean;
 }
 // Each star generation undone, newest first: version 18's cumulus-base LCL margin, version 17's dry lightning, version 15's gust taper/check bits/low-cloud deck, version 13's low-cloud check bit, version 12's night hazards and version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, then version 9's valid-time sun and version 8's wind holes.
 const V17_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band keeps observed in-column wind maxima while setting the wind-profile-missing check and cap; missing CAPE, gust or rain sets the hazard-input-missing check bit. Fixed-pressure low-cloud bands ramp out over lowCloudPressureRampHpa; corroborated low-cloud decks (or total cover with a multi-level saturated deck when low cover is unconfirmed) set the low-cloud check bit.';
@@ -119,18 +113,10 @@ function stormLevelInputs(raw: unknown, product: ProductDefinition, inputs: read
   const method = methodDescriptorSchema.parse(raw);
   return { ...method, requiredInputs: [...method.requiredInputs, ...added], inputs: { ...method.inputs, ...Object.fromEntries(added.map(id => [id, NORMALIZED_INPUTS[id]])) } };
 }
-function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
-  const base = LAYERS[id];
-  if (options.legacyLiftDelivery && (id === 'usable-lift-msl' || id === 'usable-lift-agl')) {
-    const { delivery: _delivery, ...rest } = base;
-    return rest;
-  }
-  return base;
-}
 export function createProductDescriptors(product: ProductDefinition, options: DescriptorOptions = {}): z.infer<typeof descriptorSchema> {
   const layers = product.layers.map(id => {
     const definition = weatherFieldDefinition(product.modelId, id);
-    return { ...layerSpec(id, options), methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
+    return { ...LAYERS[id], methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
   const star = layers.find(layer => isStarRatingLayer(layer.id));

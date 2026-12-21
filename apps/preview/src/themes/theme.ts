@@ -102,7 +102,7 @@ export interface ThemeRecord<Id extends string = string> {
   readonly id: Id;
   readonly label: string;
   readonly swatch: string;
-  /** False draws lift tiles in the published server palette, unchanged. */
+  /** False keeps the published Lift palette. */
   readonly remap: boolean;
   readonly darkChrome: boolean;
   readonly liftMode: LiftEncodingMode;

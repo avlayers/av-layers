@@ -54,16 +54,10 @@ async function routePaths(apiUrl: string, model: string): Promise<string[]> {
     `${run}/sample?lat=40`, `${run}/sample?${point}&foo=1`, `${run}/sample?lat=40&lat=41&lon=-100`, `/v1/models/${model}/latest?expand=x`,
     '/healthz?x=1', `/v1/events/lift-fallback?model=${model}`, '/v1/palettes/nope.json', `${run}/data/${frame}/bogus/0`,
     `${run}/data/${frame}/pack?spans=x`, `${run}/series/pack?runs=x`, `${run}/route-pack?block=x&day=0`, `${run}/route-packs?blocks=0,0;0,0&day=0`,
-    `/tiles/${model}/${buildId}/nope/${frame}/0/0/0.webp`, `/tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/0/0/x.webp`,
-    `/tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/1/5/0.webp`,
     // HEAD and conditional requests.
     'HEAD /v1/catalog', `HEAD ${run}`, `304 ${run}`, `304 ${run}/data/${frame}/wind/0`, `304 ${run}/sample?${point}&frame=${frame}`,
-    `304 /tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/0/0/0.webp`, '304 /v1/palettes/lift.json', '304 /openapi.json'
+    '304 /v1/palettes/lift.json', '304 /openapi.json'
   ];
-  for (const layer of manifest.layers) {
-    paths.push(`${run}/layers/${layer}/${frame}/tilejson.json`);
-    for (const [z, x, y] of [[0, 0, 0], [1, 0, 0], [2, 0, 1], [2, 1, 1]]) paths.push(`/tiles/${model}/${buildId}/${layer}/${frame}/${z}/${x}/${y}.webp`);
-  }
   return paths;
 }
 

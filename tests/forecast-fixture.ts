@@ -40,7 +40,7 @@ const DEFAULT_FRAMES: ManifestV5['frames'] = [3, 6, 9, 12, 15, 18, 21, 24].map(h
  * any more; the tests use it as the one native layer with tiles, to cover surface-owned tile zooms.
  */
 export function nativeTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<ManifestV5, 'descriptors'> {
-  const descriptors = createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!, { legacyLiftDelivery: true });
+  const descriptors = createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!);
   const { delivery: _delivery, ...rain } = descriptors.layers['precip-rate']!;
   return { descriptors: { ...descriptors, layers: { ...descriptors.layers, 'precip-rate': { ...rain, palette: 'rain' } }, palettes: [...descriptors.palettes, { ...PALETTES.rain, edges: [...PALETTES.rain.edges], colors: [...PALETTES.rain.colors] }] } };
 }
@@ -70,7 +70,7 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
   const frames = overrides.frames ?? structuredClone(DEFAULT_FRAMES);
   const layers = overrides.layers ?? ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'];
   const count = overrides.mapFrameCount ?? frames.length;
-  const descriptors = overrides.descriptors ?? createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
+  const descriptors = overrides.descriptors ?? createWholeDomainDescriptors(product);
   const grids = planWholeDomainGrid(product.grid, Math.min(product.terrainSubdivisionFactor ?? 2, 2));
   const surfaces = (['native', 'fine'] as const).flatMap(kind => {
     const selected = layers.filter(layer => layerSurface(layer) === kind);
@@ -106,7 +106,8 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
     expiresAt: DEFAULT_EXPIRES_AT,
     palettes: descriptors.palettes.map(palette => palette.id),
     metrics: {},
-    tool: { pmtiles: '1.31.2', useStoredMslNoLift: true },
+    ...(surfaces.length === 2 ? { mapData: { sha256: 'c'.repeat(64), bytes: 1024 } } : {}),
+    tool: { useStoredMslNoLift: true },
     ...overrides,
     frames,
     layers,

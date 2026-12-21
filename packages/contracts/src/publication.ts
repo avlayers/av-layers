@@ -96,7 +96,7 @@ const surfaceV5Schema = z.strictObject({
   }))
 });
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
-/** The API bounds retained raster tiles by artifact `maxZoom`. */
+/** Older publishers still check this capability on /healthz. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast builds at the commit the API
@@ -108,12 +108,6 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-3';
 /** Prior `/healthz` capability names a deployed API still lists while older publishers and clients catch up. */
 export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', MANIFEST_FORMAT_CAPABILITY] as const;
-/** The highest zoom of a layer's raster archives: the coverage zoom, or the coarse zoom every archive of the layer records. */
-export function layerRasterMaxZoom(manifest: Pick<ManifestV5, 'surfaces' | 'artifacts'>, layer: LayerId): number {
-  const surface = manifest.surfaces.find(item => item.layers.includes(layer));
-  if (!surface) throw new Error(`No surface owns ${layer}`);
-  return manifest.artifacts.find(artifact => artifact.layer === layer)?.maxZoom ?? surface.coverage.maxZoom;
-}
 const { source, tool, palettes, metrics, ...publicationIdentity } = publicationShape;
 const manifestV5BaseSchema = z.strictObject({
   version: z.literal(5), ...publicationIdentity, surfaces: z.array(surfaceV5Schema).check(z.minLength(1), z.maxLength(2)),

@@ -107,7 +107,6 @@ and updates `catalog/{model}/latest.json`. See
 | Ridge responses | `terrain/ridge/{build}/` | AVRM 1, AVRG 2 or 3 | [Ridge tiles](../apps/batch/src/ridge/README.md) |
 | Scalar sample shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/samples/g{group}-b{shard}.bin` | `frame-group-block-shards-v1` | `16 × 16` blocks (`+1` seam), 5-byte cell records; [sample-pack.ts](../packages/forecast/src/sample-pack.ts) |
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | `16 × 16` seam geometry, ascending native levels; [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
-| Retained raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | [pmtiles.ts](../apps/api/src/pmtiles.ts) for builds preceding [numeric lift](operations.md#lift-map-delivery) |
 | Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 6` (`4`–`5` legacy) | Equal-sized chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 | [Series copy](operations.md#series-copy) | `series/v1/{model}/{buildId}/` | `version: 1` | Multi-hour chunks and final `index.json` in [wind-series.ts](../packages/contracts/src/wind-series.ts) |
 

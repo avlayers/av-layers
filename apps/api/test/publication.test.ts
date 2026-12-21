@@ -88,12 +88,9 @@ describe('validated publication reuse', () => {
     expect(fixture.get.mock.calls.filter(([key]) => key === entry.manifestKey)).toHaveLength(2);
   });
 
-  it('reuses warm tile admission, keeps retained builds through prose edits and rejects a newly incompatible product', async () => {
+  it('reuses warm manifest admission, keeps retained builds through prose edits and rejects a newly incompatible product', async () => {
     const fixture = createV5Fixture();
-    const cache = { match: vi.fn(async (_request: Request) => new Response(Uint8Array.of(1, 2, 3), { headers: { 'content-type': 'image/webp', 'content-length': '3' } })) };
-    const responseMatches = () => cache.match.mock.calls.filter(([request]) => new URL(request.url).pathname.startsWith('/tiles/')).length;
-    vi.stubGlobal('caches', { default: cache });
-    const path = `/tiles/${fixture.manifest.model}/${fixture.buildId}/usable-lift-agl/h001/1/0/0.webp`;
+    const path = `/v1/models/${fixture.manifest.model}/runs/${fixture.buildId}`;
     const first = await fixture.request(path);
     expect(first.status).toBe(200);
     await first.arrayBuffer();
@@ -102,11 +99,8 @@ describe('validated publication reuse', () => {
     expect(warm.status).toBe(200);
     expect(warm.headers.get('x-av-r2-reads')).toBe('0');
     expect(warm.headers.get('cache-control')).toBe('public, max-age=86400, immutable');
-    expect(warm.headers.get('cloudflare-cdn-cache-control')).toBe('public, max-age=86400, must-revalidate');
     await warm.arrayBuffer();
     expect(digest).not.toHaveBeenCalled();
-    const matches = responseMatches();
-    expect(matches).toBe(0);
     const reworded = createApp({ products: { [fixture.manifest.model]: { ...fixture.product, attribution: 'Changed deployment attribution', coverageDescription: 'Reworded coverage' } } });
     const kept = await fetchApi(reworded, path, workerEnv(fixture.bucket), { ip: null });
     expect(kept.status).toBe(200);
@@ -115,13 +109,11 @@ describe('validated publication reuse', () => {
     const rejected = await fetchApi(changed, path, workerEnv(fixture.bucket), { ip: null });
     expect(rejected.status).toBe(503);
     expect(rejected.headers.get('cache-control')).toBe('no-store');
-    expect(responseMatches()).toBe(matches);
     await rejected.arrayBuffer();
     vi.setSystemTime(Date.parse(fixture.manifest.expiresAt));
     const expired = await fixture.request(path);
     expect(expired.status).toBe(404);
     expect(expired.headers.get('cache-control')).toBe('no-store');
-    expect(responseMatches()).toBe(matches);
     await expired.arrayBuffer();
   });
 
@@ -146,9 +138,6 @@ describe('validated publication reuse', () => {
 });
 
 const edgePolicy = 'cloudflare-cdn-cache-control';
-const tilePath = (fixture: ReturnType<typeof createV5Fixture>) =>
-  `/tiles/${fixture.manifest.model}/${fixture.buildId}/usable-lift-agl/h001/1/0/0.webp`;
-
 /** `fixture` whose requests share one sample limiter spy and settle their background work. */
 function client(fixture = createV5Fixture()) {
   const env = workerEnv(fixture.bucket, { SAMPLE_RATE_LIMITER: limiter() });
@@ -156,71 +145,13 @@ function client(fixture = createV5Fixture()) {
   return { ...fixture, limiter: env.SAMPLE_RATE_LIMITER as ReturnType<typeof limiter>, request };
 }
 
-describe('front-of-Worker tile caching', () => {
-  it('returns expiry-bounded tile policies for GET, HEAD and conditional responses', async () => {
-    const fixture = client(), path = tilePath(fixture);
-    const first = await fixture.request(path);
-    expect(first.status).toBe(200);
-    expect(first.headers.get(edgePolicy)).toBe('public, max-age=86400, must-revalidate');
-    expect(first.headers.get('cache-control')).toBe('public, max-age=86400, immutable');
-    expect(first.headers.get('access-control-expose-headers')?.split(', ')).toEqual(expect.arrayContaining(['Cf-Cache-Status', 'Age']));
-    await first.arrayBuffer();
-
-    vi.setSystemTime(Date.parse(fixture.manifest.expiresAt) - 1500);
-    for (const init of [{ method: 'HEAD' }, { headers: { 'if-none-match': first.headers.get('etag')! } }]) {
-      const result = await fixture.request(path, init);
-      expect(result.status).toBe(init.method === 'HEAD' ? 200 : 304);
-      expect(result.headers.get(edgePolicy)).toBe('public, max-age=1, must-revalidate');
-      expect(await result.text()).toBe('');
-    }
-    vi.setSystemTime(Date.parse(fixture.manifest.expiresAt));
-    const expired = await fixture.request(path, { headers: { 'if-none-match': first.headers.get('etag')! } });
-    expect(expired.status).toBe(404);
-    expect(expired.headers.get(edgePolicy)).toBe('no-store');
-    await expired.arrayBuffer();
-  });
-
-  it('never reads or writes tile responses through the in-handler Cache API', async () => {
-    const cache = {
-      match: vi.fn(async (request: Request) => new URL(request.url).pathname.startsWith('/tiles/')
-        ? new Response('stale tile') : undefined),
-      put: vi.fn(async (_request: Request, response: Response) => { await response.arrayBuffer(); })
-    };
-    vi.stubGlobal('caches', { default: cache });
-    const fixture = client(), path = tilePath(fixture);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const result = await fixture.request(path);
-      expect(result.status).toBe(200);
-      expect(result.headers.get('x-av-response-cache')).toBe('not-applicable');
-      const bytes = new Uint8Array(await result.arrayBuffer());
-      expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe('RIFF');
-    }
-    const tileCalls = [...cache.match.mock.calls, ...cache.put.mock.calls]
-      .filter(([request]) => new URL(request.url).pathname.startsWith('/tiles/'));
-    expect(tileCalls).toEqual([]);
-    expect(cache.put).toHaveBeenCalled();
-  });
-
-  it('refuses to populate the front cache when a tile expires during a storage read', async () => {
-    const fixture = client(), get = fixture.get.getMockImplementation()!;
-    fixture.get.mockImplementation(async (key, options) => {
-      const result = await get(key, options);
-      if (key.endsWith('/tiles.bin')) vi.setSystemTime(Date.parse(fixture.manifest.expiresAt));
-      return result;
-    });
-    const result = await fixture.request(tilePath(fixture));
-    expect(result.status).toBe(404);
-    expect(result.headers.get(edgePolicy)).toBe('no-store');
-    expect(result.headers.get('cache-control')).toBe('no-store');
-    await result.arrayBuffer();
-  });
-
+describe('front-of-Worker caching', () => {
   it('keeps discovery, point data and other successful responses outside the front cache', async () => {
     const fixture = client(attachNativeProfiles(createV5Fixture({ framePrefix: 'f' })));
     const prefix = `/v1/models/${fixture.manifest.model}/runs/${fixture.buildId}`;
     for (const path of ['/healthz', '/docs', '/openapi.json', '/v1/catalog',
       `/v1/models/${fixture.manifest.model}/latest?expand=manifest`, `/v1/models/${fixture.manifest.model}/runs`,
-      prefix, `${prefix}/provenance`, `${prefix}/layers/usable-lift-agl/f001/tilejson.json`,
+      prefix, `${prefix}/provenance`,
       `${prefix}/sample?lat=9&lon=-180&layers=precip-rate`,
       `${prefix}/samples?points=9,-180&layers=precip-rate`, `${prefix}/profile?lat=9&lon=-180`]) {
       const result = await fixture.request(path);
@@ -247,13 +178,11 @@ describe('front-of-Worker tile caching', () => {
     await rejected.arrayBuffer();
   });
 
-  it('keeps early rejections, tile failures and preflight outside the front cache', async () => {
-    const fixture = client(createV5Fixture({ coveredTile: true })), path = tilePath(fixture);
+  it('keeps early rejections and preflight outside the front cache', async () => {
+    const fixture = client(), path = '/v1/models/gfs/latest';
     for (const [url, init, status] of [
       [path, { method: 'POST' }, 405], [path, { method: 'OPTIONS' }, 204],
-      [path.replace('/1/0/0.webp', '/0/0/0.webp'), undefined, 503],
-      [path.replace('/h001/', '/h999/'), undefined, 404],
-      [path + '?unknown=1', undefined, 400], [path.replace('/tiles/', '/%74iles/'), undefined, 400],
+      [path + '?unknown=1', undefined, 400], [path.replace('/v1/', '/%761/'), undefined, 400],
       ['/docs?unknown=1', undefined, 400], ['/openapi.json?unknown=1', undefined, 400],
       ['/unknown', undefined, 404], [path + '?' + 'x'.repeat(16 * 1024), undefined, 400]
     ] satisfies [string, RequestInit | undefined, number][]) {

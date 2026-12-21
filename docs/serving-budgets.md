@@ -14,7 +14,6 @@ apply across all grids touched by a request.
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
 | Coverage cache | 32 entries, 20 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
 | Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 2 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
-| PMTiles directory cache | 256 entries, 2 MiB | 8 tile reads; 8 active ranges, 128 waiters | Legacy retained raster builds; header/leaf ranges use Cache API |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
 | Ridge terrain tiles ([ridge.ts](../apps/api/src/ridge.ts)) | <= 1 MiB per object | One R2 read per miss; immutable for a day, build id in the path | z10 base or z11 response tiles and their build manifest under `terrain/ridge/<build>/`; an unstored tile is 404 `no-tile` |
 | Stream & response pools | 32 MiB stream/verify; 16 MiB outgoing (4× body lease) | 15 s timeout | Exceeding any pool or concurrency cap returns uncached HTTP 503 |
@@ -59,7 +58,6 @@ apply across all grids touched by a request.
 | Numeric wind & gusts | 32 MiB / 4,096-entry wind cache, 8 MiB GPU display lease, up to 12 foreground / 4 background requests per load (64-tile stripes <= 1 MiB); 2 MiB / 256-entry launch-gust cache | [client-wind-transport.ts](../packages/client/src/client-wind-transport.ts), [wind-deck.ts](../apps/preview/src/features/wind/wind-deck.ts), [launch-gust.ts](../apps/preview/src/features/sites/launch-gust.ts) |
 | Ridge | Up to 64 decoded terrain tiles (36.25 MiB) across both levels, a 1 MiB index on first refinement, one hour preparing at a time. Optional z11 reads cover up to 16 visible tiles after the selected view settles. Up to 32 indexed images including pending wind grids (14 B per sample) within 32 MiB or 20% of the background budget, whichever is smaller. One active RGBA image, ≤ 4096 px per edge. | [ridge-field.ts](../apps/preview/src/features/ridge/ridge-field.ts) |
 | Sky bitmaps (LRU) | Clouds <= 16.5 MiB (48 × 352×256 RGBA8); rain cuffs <= 9.19 MiB (48 × 224×224 RGBA8) | [cloud-layer.ts](../apps/preview/src/features/sky/cloud-layer.ts), [rain-cuff-layer.ts](../apps/preview/src/features/sky/rain-cuff-layer.ts) |
-| Legacy raster fallback | 120 MiB viewport envelope (`VIEWPORT_BYTES`), 16.67 MiB 50-texture pool, 48 MiB compressed tile cache, 24 pan tiles, up to 4 retained sources, 12 MiB overview reserve | [raster-budget.ts](../apps/preview/src/features/raster/raster-budget.ts) |
 
 Under memory pressure, lift mosaics evict parked views, then previews, then
 pending-release, then retained, keeping the active frame.
@@ -79,8 +77,8 @@ Budget **110 MiB** for 20 concurrent requests. The [local replay](#local-replay)
 checks a small working set. Production coverage sizing remains in #401.
 
 - 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 20 MiB,
-  PMTiles dirs 2 MiB, wind metadata 3 MiB, wind series indexes 2 MiB, donor-cell
-  profiles 512 KiB)
+  wind metadata 3 MiB, wind series indexes 2 MiB, donor-cell
+  profiles 512 KiB, 2 MiB unallocated)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata

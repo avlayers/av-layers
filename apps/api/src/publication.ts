@@ -1,5 +1,5 @@
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { publishedVariant } from './published-variant';
@@ -16,7 +16,7 @@ const pointerStates = new WeakMap<ModelPointer | Problem, { until: number; ident
 const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
 interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array } }
 const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
-const artifactIndexes = new WeakMap<ManifestV5, Map<string, ManifestV5['artifacts'][number]>>();
+
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
 
 /** Stored metadata bytes parsed as JSON; an oversized object or a JSON budget or syntax error is 503 `publication-invalid`. */
@@ -147,14 +147,7 @@ export async function manifest(
       } else countCacheHit(ctx);
       provenanceReference(published);
       signal.throwIfAborted();
-      const index = new Map<string, ManifestV5['artifacts'][number]>();
-      let bytes = estimateJsonBytes(published) + 128;
-      for (const item of published.artifacts) {
-        const key = `${item.layer}/${item.frame}`;
-        index.set(key, item);
-        bytes += 64 + key.length * 2;
-      }
-      artifactIndexes.set(published, index);
+      const bytes = estimateJsonBytes(published) + 128;
       return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw! } : undefined };
     }, ctx, waiterSignal);
     m = loaded.manifest;
@@ -222,13 +215,6 @@ export function servedSource(m: ManifestV5, origin: string): ManifestV5['source'
 
 export function publicManifest(m: ManifestV5, origin: string): ManifestV5 {
   return { ...m, source: servedSource(m, origin) };
-}
-
-export function artifact(m: ManifestV5, layer: LayerId, frame: string) {
-  validateId(frame);
-  const item = artifactIndexes.get(m)?.get(`${layer}/${frame}`);
-  if (!item) fail(404, 'unknown-resource', 'Unknown frame or layer');
-  return item;
 }
 
 export function readProvenance(bucket: R2Bucket, m: ManifestV5, reference: ReturnType<typeof provenanceReference>, ctx: WaitContext, signal?: AbortSignal): Promise<Uint8Array> {

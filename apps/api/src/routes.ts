@@ -45,8 +45,6 @@ export const ROUTES = {
   runs: route('/v1/models/:model/runs', z.object({ model: param }), none, ok(z.object({ model: z.string(), retained: modelPointerSchema.shape.retained })), model),
   build: route('/v1/models/:model/runs/:buildId', run, none, ok(manifest), model),
   provenance: route('/v1/models/:model/runs/:buildId/provenance', run, z.object({ frame: z.optional(param) }), ok(z.union([provenanceSchema, frameProvenanceSchema])), model),
-  tileJson: route('/v1/models/:model/runs/:buildId/layers/:layer/:frame/tilejson.json', z.extend(run, { layer: param, frame: param }), none,
-    ok(z.object({ tilejson: z.literal('3.0.0'), name: z.string(), tiles: z.array(z.string()), minzoom: z.number(), maxzoom: z.number(), bounds: z.array(z.number()) })), model),
   dataLayout: route('/v1/models/:model/runs/:buildId/data-layout', run, none,
     ok(frameLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericFrameLayout' }), 'Numeric frame layout shared by every frame of the build'), numeric),
   dataFrame: route('/v1/models/:model/runs/:buildId/data/:frame', z.extend(run, { frame: param }), none,
@@ -72,8 +70,6 @@ export const ROUTES = {
     ok(binary, 'AVRM 1 built and stored tile bitmaps for ridge-v2 (z10) or ridge-v3 (z11)', 'application/octet-stream'), model),
   ridgeTile: route('/v1/terrain/ridge/:build/:z/:x/:y', z.object({ build: param, z: param, x: param, y: param }), none,
     ok(binary, 'Ridge response tile for ridge-v2 (z10, AVRG 2) or ridge-v3 (z11, AVRG 3)', 'application/octet-stream'), model),
-  tile: route('/tiles/:model/:buildId/:layer/:frame/:z/:x/:y.webp', z.object({ model: param, buildId: param, layer: param, frame: param, z: param, x: param, y: param }), none,
-    ok(binary, 'Rendered lossless WebP tile', 'image/webp'), model),
   openApi: route('/openapi.json', none, none, { status: 200, description: 'OpenAPI 3.1 document' }, base),
   docs: route('/docs', none, none, { status: 200, description: 'Interactive API documentation' }, base, false)
 } satisfies Record<string, Route>;

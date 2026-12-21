@@ -9,9 +9,6 @@ catalogs:
     '@cloudflare/workers-types':
       specifier: 5.20261030.1
       version: 5.20261030.1
-    pmtiles:
-      specifier: 4.5.0
-      version: 4.5.0
     typescript:
       specifier: npm:@typescript/typescript6@6.0.2
       version: 6.0.2
@@ -166,9 +163,6 @@ importers:
       p-map:
         specifier: 7.1.2
         version: 7.1.2
-      pmtiles:
-        specifier: 'catalog:'
-        version: 4.5.0
     devDependencies:
       '@av/client':
         specifier: workspace:*
@@ -2689,9 +2683,6 @@ packages:
     resolution: {integrity: sha512-kVzTnYFYEyQ9RGzBjNCd2+yEqWmVbxl3AHPynv3qQ6JTjv4a+kwRcnqQwIpuP3NnrnIrE/Q6wWAIAvMfIE2/Yg==}
     engines: {node: '>=20'}
     hasBin: true
-
-  pmtiles@4.5.0:
-    resolution: {integrity: sha512-CBeD4SoUluFziGdy/8k7FOjQxQy486n+929W/tWophauvMICpkZ26vGBWhDt/6b1FZQWNaf4jFdT/5+q0Wii5w==}
 
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
@@ -5247,10 +5238,6 @@ snapshots:
   playwright@1.64.0:
     dependencies:
       playwright-core: 1.64.0
-
-  pmtiles@4.5.0:
-    dependencies:
-      fflate: 0.8.3
 
   pngjs@7.0.0: {}
 

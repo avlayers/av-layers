@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { fixtureManifestV5, rasterFreeManifest } from '~tests/forecast-fixture.js';
+import { fixtureManifestV5, nativeTileDescriptors, rasterFreeManifest } from '~tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
-  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, layerRasterMaxZoom, type ManifestV5 } from './index.js';
-import * as z from './zod.ts';
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, type ManifestV5 } from './index.js';
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
   const manifest = fixtureManifestV5(), frame = manifest.frames[0]!;
@@ -122,26 +121,6 @@ describe('v5 forecast publications', () => {
     })).not.toThrow();
   });
 
-  it('admits a uniform coarse raster zoom on fine archives only beside numeric map-data, and old readers strip it', () => {
-    const base = v5(), fine = base.surfaces.find(surface => surface.kind === 'fine')!, zoom = fine.coverage.maxZoom;
-    const layer = base.artifacts[0]!.layer;
-    const withZoom = (manifest: ManifestV5, maxZoom: (index: number) => number | undefined) =>
-      ({ ...manifest, artifacts: manifest.artifacts.map((artifact, index) => ({ ...artifact, maxZoom: maxZoom(index) })) });
-    const numeric = { ...base, mapData: { sha256: 'a'.repeat(64), bytes: 100 } };
-    expect(zoom).toBeGreaterThan(0);
-    expect(base.artifacts.every(artifact => fine.layers.includes(artifact.layer))).toBe(true);
-    const coarse = manifestV5Schema.parse(withZoom(numeric, () => zoom - 1));
-    expect(layerRasterMaxZoom(coarse, layer)).toBe(zoom - 1);
-    expect(layerRasterMaxZoom(base, layer)).toBe(zoom);
-    expect(manifestV5Schema.safeParse(withZoom(base, () => zoom - 1)).success).toBe(false);
-    expect(manifestV5Schema.safeParse(withZoom(numeric, () => zoom)).success).toBe(false);
-    expect(manifestV5Schema.safeParse(withZoom(numeric, index => index ? zoom - 1 : undefined)).success).toBe(false);
-    expect(manifestV5Schema.safeParse(withZoom(numeric, index => zoom - 1 - (index % 2))).success).toBe(false);
-    // A reader built before the field existed: the same artifact schema without maxZoom drops it and admits the build.
-    const legacyArtifact = z.object({ layer: z.string(), frame: z.string(), tilesKey: z.string(), tilesSha256: z.string() });
-    expect(legacyArtifact.parse(coarse.artifacts[0])).not.toHaveProperty('maxZoom');
-  });
-
   it('admits a fine-only lift product', () => {
     const manifest = v5();
     manifest.model = 'icon-eu';
@@ -150,8 +129,6 @@ describe('v5 forecast publications', () => {
     manifest.surfaces = [manifest.surfaces[1]];
     const prefix = `builds/${manifest.model}/${manifest.buildId}`;
     manifest.surfaces[0].samples.shards.forEach((shard, i) => { shard.key = `${prefix}/surfaces/fine/samples/g0-b${i}.bin`; });
-    manifest.artifacts = manifest.artifacts.filter(artifact => artifact.layer !== 'precip-rate');
-    for (const artifact of manifest.artifacts) artifact.tilesKey = `${prefix}/${artifact.layer}/${artifact.frame}.pmtiles`;
     delete manifest.descriptors.layers['precip-rate'];
     delete manifest.descriptors.methods[Object.keys(manifest.descriptors.methods).find(id => id !== TERRAIN_COLUMN_METHOD.id)!];
     expect(manifestV5Schema.safeParse(manifest).success).toBe(true);
@@ -175,7 +152,8 @@ describe('v5 forecast publications', () => {
     if (defect === 'shard-key') fine.samples.shards[0].key = native.samples.shards[0].key;
     if (defect === 'digest') fine.samples.shards[0].sha256 = 'bad';
     if (defect === 'overflow') fine.samples.shards[1].storedCells = Number.MAX_SAFE_INTEGER;
-    if (defect === 'artifact') manifest.artifacts[0].tilesKey = manifest.artifacts[1].tilesKey;
+    if (defect === 'artifact') manifest.artifacts.push({ layer: 'usable-lift-msl', frame: manifest.frames[0]!.id,
+      tilesKey: 'unexpected.pmtiles', tilesSha256: 'a'.repeat(64) });
     if (defect === 'legacy-fields') (manifest as Record<string, unknown>).coverage = native.coverage;
     expect(manifestV5Schema.safeParse(manifest).success).toBe(false);
   });
@@ -289,25 +267,21 @@ it('binds native profile groups to the scalar coverage block geometry and codec 
 });
 
 it('rejects missing, duplicate and noncanonical artifact records', () => {
-  const missing = fixtureManifestV5();
+  const missing = fixtureManifestV5(nativeTileDescriptors());
   missing.artifacts.pop();
   expect(() => validateArtifactRecordsV5(missing)).toThrow(/artifact count/);
-  const duplicate = fixtureManifestV5();
+  const duplicate = fixtureManifestV5(nativeTileDescriptors());
   duplicate.artifacts[1] = structuredClone(duplicate.artifacts[0]!);
   expect(() => validateArtifactRecordsV5(duplicate)).toThrow(/Invalid artifact record/);
-  const wrongPath = fixtureManifestV5();
+  const wrongPath = fixtureManifestV5(nativeTileDescriptors());
   wrongPath.artifacts[0]!.tilesKey = `builds/${wrongPath.model}/other/usable-lift-msl/f003.pmtiles`;
   expect(() => validateArtifactRecordsV5(wrongPath)).toThrow(/Invalid artifact record/);
 });
 
-it('admits a build with no raster artifacts once no layer renders, and still counts them while lift renders', () => {
+it('admits a numeric build with empty artifacts', () => {
   const free = rasterFreeManifest();
   expect(free.artifacts).toEqual([]);
   expect(manifestV5Schema.safeParse(JSON.parse(JSON.stringify(free))).success).toBe(true);
-  // Lift still delivered as tiles: an empty artifact list is short of one per map frame and layer.
-  const rendered = fixtureManifestV5({ mapData: free.mapData });
-  expect(() => validateArtifactRecordsV5({ ...rendered, artifacts: [] })).toThrow(/artifact count/);
-  expect(manifestV5Schema.safeParse({ ...rendered, artifacts: [] }).success).toBe(false);
 });
 
 it('rejects invalid packed values and layer-incompatible support flags', () => {

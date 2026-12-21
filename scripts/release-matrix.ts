@@ -19,7 +19,6 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
   { id: 'clearance v2 fallback', code: 'published-variant.ts legacyClearance', device: false, uses: b => b.legacyClearance },
   { id: 'earlier cloud support caveat', code: 'published-variant.ts LEGACY_CLOUD_SUPPORT', device: false, uses: b => b.legacyCloudSupport },
   { id: 'storm-level v1 descriptors', code: 'published-variant.ts legacyStormLevel, contracts legacyStormLevelMethod', device: false, uses: b => b.legacyStormLevel === 'v1' },
-  { id: 'lift palette rasters', code: 'published-variant.ts legacyLiftDelivery, contracts legacyLiftDelivery, lift raster tiles route and readers (#478)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
 ];
 
@@ -35,7 +34,6 @@ interface Classified {
   legacyCloudSupport: boolean;
   legacyStormLevel?: 'v1';
   star?: string;
-  liftRaster: boolean;
   stormLevel: boolean;
 }
 
@@ -48,7 +46,6 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   return {
     model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
     legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star },
-    liftRaster: variant.legacyLiftDelivery || manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
   };
 }

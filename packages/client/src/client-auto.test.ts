@@ -202,8 +202,7 @@ it('ranks Lift from map-data on a build with no lift tiles, and probes it where 
   const { api, paths } = autoFetch(rows, model => model === free.manifest.model ? free : regional);
   expect((await resolveAt(api, {}))?.build.manifest.model).toBe(free.manifest.model);
   expect(paths()).toContain(`/v1/models/${free.manifest.model}/runs/${free.manifest.buildId}/sample`);
-  // A device that cannot draw map-data has no Lift on that build: the raster build wins.
-  expect((await resolveAt(api, { mapDataLift: false }))?.build.manifest.model).toBe(regional.manifest.model);
+  expect(await resolveAt(api, { mapDataLift: false })).toBeNull();
   // The Field has no answer at the point: the build stands on Lift, probed from map-data.
   const probed: string[] = [];
   const field = autoFetch(rows.slice(0, 1), () => free, payload => {
@@ -576,7 +575,7 @@ it('ranks held Auto build by its own manifest freshness, rolls over to a newer c
   const validTimeMs = Date.parse(autoTime(24));
   const runBuild = (model: string, bounds: readonly [number, number, number, number], hours: number[], cycleHour: number, buildId: string) => {
     const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: autoTime(hour), intervalStart: autoTime(hour - 1), intervalEnd: autoTime(hour) }));
-    const build = fixtureBuild({ model, buildId, frames, mapFrameCount: frames.length, createdAt: autoTime(cycleHour), cycle: autoTime(cycleHour), expiresAt: autoTime(96), layers: ['usable-lift-msl', 'usable-lift-agl'] });
+    const build = fixtureBuild({ model, buildId, frames, mapFrameCount: frames.length, createdAt: autoTime(cycleHour), cycle: autoTime(cycleHour), expiresAt: autoTime(96), layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] });
     build.manifest.descriptors.bounds = [...bounds];
     return build;
   };
@@ -676,7 +675,7 @@ it('keeps finer probed-valid late builds over coarser late builds, unprobed/offs
   const nowMs = Date.parse(autoTime(19));
   vi.spyOn(Date, 'now').mockReturnValue(nowMs);
   const validTimeMs = Date.parse(autoTime(24));
-  const runBuild = (model: string, bounds: readonly [number, number, number, number], hours: number[], cycleHour: number, buildId: string, layers: readonly ('usable-lift-msl' | 'usable-lift-agl' | 'bl-convergence')[] = ['usable-lift-msl', 'usable-lift-agl']) => {
+  const runBuild = (model: string, bounds: readonly [number, number, number, number], hours: number[], cycleHour: number, buildId: string, layers: readonly ('usable-lift-msl' | 'usable-lift-agl' | 'bl-convergence' | 'precip-rate')[] = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate']) => {
     const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: autoTime(hour), intervalStart: autoTime(hour - 1), intervalEnd: autoTime(hour) }));
     const build = fixtureBuild({ model, buildId, frames, mapFrameCount: frames.length, createdAt: autoTime(cycleHour), cycle: autoTime(cycleHour), expiresAt: autoTime(96), layers: [...layers] });
     build.manifest.descriptors.bounds = [...bounds];

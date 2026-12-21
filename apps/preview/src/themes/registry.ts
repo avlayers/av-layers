@@ -18,7 +18,7 @@ const RETIRED_THEMES: ReadonlyMap<string, MapTheme> = new Map([
   ['alabaster', 'stone'], ['convergence', 'stone'], ['blueprint', 'chart'], ['cockpit', 'chart']
 ]);
 
-export function isMapTheme(value: string | null | undefined): value is MapTheme {
+function isMapTheme(value: string | null | undefined): value is MapTheme {
   return typeof value === 'string' && THEME_PICKER.some(theme => theme.id === value);
 }
 

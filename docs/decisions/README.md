@@ -10,7 +10,7 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0001](0001-agpl-and-cla.md) | License the repository under AGPL-3.0-only with a contributor licence agreement |
 | [0002](0002-libraries-and-kept-infrastructure.md) | Use maintained libraries for generic infrastructure; keep listed code where a library has a named gap |
 | [0003](0003-four-map-themes.md) | Ship four map themes as data records |
-| [0004](0004-raster-stays-on-maplibre.md) | Keep MapLibre palette rasters for legacy builds while current forecasts use numeric fields |
+| [0004](0004-raster-stays-on-maplibre.md) | Retire the MapLibre palette reader after all lift packs use numeric fields |
 | [0005](0005-route-editor-is-custom.md) | Edit the route planner's line with a purpose-built MapLibre editor |
 | [0006](0006-service-worker.md) | Serve the app shell and held forecast builds from one service worker built around `workbox-precaching` |
 | [0007](0007-profile-groups-follow-shards.md) | Keep atmospheric profiles in their build shard's frame groups |

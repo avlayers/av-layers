@@ -23,8 +23,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 ## Entry points
 
 - [`@av/client`](src/index.ts): `ApiClient`, frame matching, `LiftMapSource`,
-  `FieldMapSource`, `assessHour`, `PointSeriesController`, and the legacy raster transport
-  ([#478](https://github.com/avlayers/av-layers/issues/478)).
+  `FieldMapSource`, `assessHour` and `PointSeriesController`.
 - [`@av/client/sites`](src/client-sites.ts) decodes and matches named launches
   and towns from the [generated catalogue](src/site-version.ts).
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for

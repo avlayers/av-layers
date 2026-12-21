@@ -1,11 +1,9 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
-import { Compression, TileType } from 'pmtiles';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
-import { readTile } from '../src/pmtiles';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
 import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
-import { MemoryCache, narrowBounds, requestMetrics, sha256Hex } from './api-env';
+import { MemoryCache, narrowBounds, requestMetrics } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 let cache: MemoryCache, cacheMatch: MockInstance<MemoryCache['match']>, cachePut: MockInstance<MemoryCache['put']>;
@@ -160,63 +158,6 @@ it('skips optional cache fills once pending fills hold their share, keeping the 
   for (const resolve of stalled) resolve();
   await Promise.all(fills);
   expect(inFlightAllocationBytes()).toBe(0);
-});
-
-function archiveFixture(etag = 'archive-etag') {
-  const bytes = new Uint8Array(16387), view = new DataView(bytes.buffer);
-  bytes.set(new TextEncoder().encode('PMTiles')); bytes[7] = 3;
-  for (const [offset, value] of [[8, 127], [16, 5], [40, 132], [48, 5], [56, 16384], [64, 3], [72, 1], [80, 1], [88, 1]]) view.setBigUint64(offset, BigInt(value), true);
-  bytes[97] = Compression.None; bytes[98] = Compression.None; bytes[99] = TileType.Webp;
-  bytes.set([1, 0, 0, 5, 1], 127); bytes.set([1, 0, 1, 3, 1], 132); bytes.set([7, 8, 9], 16384);
-  const identity = { sha256: sha256Hex(bytes), expiresAt: new Date(NOW + 60_000).toISOString() };
-  const get = vi.fn(async (_key: string, options: { range: { offset: number; length: number }; onlyIf?: { etagMatches: string } }) => {
-    if (options.onlyIf && options.onlyIf.etagMatches !== etag) return { etag };
-    const { offset, length } = options.range;
-    return { size: bytes.length, etag, body: new Response(bytes.slice(offset, offset + length)).body! };
-  });
-  return { identity, get, bucket: { get } as unknown as R2Bucket };
-}
-
-it('shares PMTiles header/root and leaf ranges across isolates while reading addressed tile payloads', async () => {
-  const first = archiveFixture(), owner = context();
-  expect(new Uint8Array(await readTile(first.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, first.identity))).toEqual(Uint8Array.of(7, 8, 9));
-  await owner.settle(); expect(first.get).toHaveBeenCalledTimes(3);
-  expect(cache.internal.size).toBe(2);
-  const second = archiveFixture(), next = context();
-  expect(new Uint8Array(await readTile(second.bucket, 'archive', 0, 0, 0, next.ctx, undefined, second.identity))).toEqual(Uint8Array.of(7, 8, 9));
-  await next.settle(); expect(second.get).toHaveBeenCalledTimes(1);
-  expect(second.get).toHaveBeenCalledWith('archive', { range: { offset: 16384, length: 3 }, onlyIf: { etagMatches: 'archive-etag' } });
-  expect(next.ctx.metrics).toMatchObject({ r2Reads: 1, cacheHits: 2 });
-  expect(inFlightAllocationBytes()).toBe(0);
-});
-
-it('refreshes shared archive metadata after an ETag mismatch and shares the recovered ranges', async () => {
-  const first = archiveFixture(), owner = context();
-  await readTile(first.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, first.identity); await owner.settle();
-  const second = archiveFixture('new-etag'), next = context();
-  expect(new Uint8Array(await readTile(second.bucket, 'archive', 0, 0, 0, next.ctx, undefined, second.identity))).toEqual(Uint8Array.of(7, 8, 9));
-  await next.settle();
-  expect(second.get).toHaveBeenCalledTimes(4);
-  expect(second.get).toHaveBeenNthCalledWith(1, 'archive', { range: { offset: 16384, length: 3 }, onlyIf: { etagMatches: 'archive-etag' } });
-  expect(second.get).toHaveBeenNthCalledWith(2, 'archive', { range: { offset: 0, length: 16384 } });
-  const third = archiveFixture('new-etag'), visitor = context();
-  expect(new Uint8Array(await readTile(third.bucket, 'archive', 0, 0, 0, visitor.ctx, undefined, third.identity))).toEqual(Uint8Array.of(7, 8, 9));
-  await visitor.settle(); expect(third.get).toHaveBeenCalledTimes(1);
-  expect(third.get).toHaveBeenCalledWith('archive', { range: { offset: 16384, length: 3 }, onlyIf: { etagMatches: 'new-etag' } });
-  expect(inFlightAllocationBytes()).toBe(0);
-});
-
-it('separates archive identities and recovers corrupt metadata ranges', async () => {
-  const first = archiveFixture(), owner = context();
-  await readTile(first.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, first.identity); await owner.settle();
-  const header = [...cache.internal.values()].find(value => value.bytes.length === 16384)!;
-  header.bytes[0] ^= 1;
-  const second = archiveFixture();
-  await readTile(second.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, second.identity); await owner.settle();
-  expect(second.get).toHaveBeenCalledTimes(2);
-  const third = archiveFixture();
-  await readTile(third.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, { ...third.identity, sha256: 'f'.repeat(64) }); await owner.settle();
-  expect(third.get).toHaveBeenCalledTimes(3);
 });
 
 it('validates coalesced manifest callers independently and publishes bytes once after successful validation', async () => {
