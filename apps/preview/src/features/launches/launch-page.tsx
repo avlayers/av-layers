@@ -11,6 +11,7 @@ import {
   lateRun,
   siteDay,
   zoneDateKey,
+  watchBuildExpiry,
   pointCardValues,
   PointSeriesController,
   rankCatalogModels,
@@ -192,6 +193,26 @@ interface SeriesSnapshot {
   readonly loading: boolean;
 }
 
+interface PreviousHour {
+  readonly point: GeoPoint;
+  readonly buildId: string;
+  readonly cycle: string;
+  readonly expiresAt: number;
+  readonly validMs: number;
+  readonly values: PointCardValues;
+  readonly replacement: PinnedBuild;
+}
+
+function summaryWind(values: PointCardValues | null, units: UnitSystem) {
+  const speed = values?.windMps != null ? displayedWindSpeed(values.windMps, units) : null;
+  const gust = values?.gustMps != null ? displayedGustSpeed(values.gustMps, units) : null;
+  const direction = values?.windFromDeg != null ? compassPoint(values.windFromDeg) : null;
+  return {
+    readout: speed === null ? '–' : `${direction ? `${direction} ` : ''}${speed}${gust !== null ? ` G${gust}` : ''} ${windSpeedUnitLabel(units)}`,
+    window: gust !== null ? gustWindowLabel(values?.gustWindowH) : null
+  };
+}
+
 export function LaunchPage({
   route,
   apiBaseUrl,
@@ -221,6 +242,7 @@ export function LaunchPage({
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
+  const [previous, setPrevious] = useState<PreviousHour | null>(null);
   const [seriesState, setSeriesState] = useState<SeriesSnapshot | null>(null);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
@@ -410,7 +432,7 @@ export function LaunchPage({
       setSeriesBusy(s.buildId, false);
     }
     setSeriesError(null);
-    void controller.load({ model, run: null, replacing });
+    return controller.load({ model, run: null, replacing });
   }, [controller, disposeSeries]);
 
   const retryForecast = () => {
@@ -682,6 +704,27 @@ export function LaunchPage({
     }) : null,
     [build, selectedFrame, series, site?.altitude]
   );
+  const updateRun = async (shown: PinnedBuild) => {
+    const { buildId, model } = shown.manifest;
+    const updated = await selectModel(committedModel, buildId);
+    if (!updated || !point || !cardValues || validMs === null) return;
+    const next = controller.getState();
+    if (next.kind !== 'ready' || next.offer || next.build.manifest.model !== model) return;
+    setPrevious({ point, buildId, cycle: runCycle(shown.manifest), expiresAt: expiryMs(shown), validMs, values: cardValues, replacement: next.build });
+  };
+
+  const prior = previous && previous.replacement === build && !expired
+    && previous.point.lat === siteLat && previous.point.lon === siteLon && previous.validMs === validMs
+    && !withdrawn.has(previous.buildId) && previous.expiresAt > now() ? previous : null;
+  useEffect(() => {
+    if (!previous) return;
+    if (!prior) { setPrevious(null); return; }
+    return watchBuildExpiry(prior.expiresAt, () => setPrevious(null), [window, document], now);
+  }, [now, previous, prior]);
+  useLayoutEffect(() => {
+    if (prior) content.current?.querySelector('.launch-summary')?.scrollIntoView({ block: 'end' });
+  }, [prior]);
+
   const pointHours: readonly PointHour[] = useMemo(
     () => (series && build ? pointHoursFor(series, build) : []),
     [build, series]
@@ -859,11 +902,8 @@ export function LaunchPage({
   };
   const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
-  const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
-  const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
-  const gustWindow = windGust !== null ? gustWindowLabel(cardValues?.gustWindowH) : null;
-  const windDir = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
-  const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}`;
+  const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
+  const priorWind = prior && summaryWind(prior.values, units);
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
@@ -1060,6 +1100,15 @@ export function LaunchPage({
                   </div>
                 </div>
               </div>
+              {prior && priorWind && !isSwitching && cardValues ? (
+                <div class="launch-meta launch-previous" role="status">
+                  <strong>Previous · {formatShortDayLabel(prior.cycle.slice(0, 10))} {prior.cycle.slice(11, 13)}Z</strong>
+                  <span>10 m wind {priorWind.readout} {priorWind.window}</span>
+                  <span>{prior.values.cloudBase ? 'Cloud base' : 'Top of lift'} <Ceiling id="previous-terrain" values={prior.values}
+                    launch={site.altitude} units={units} reference={reference} select={null} /></span>
+                  <span>Peak net {formatClimbRate(prior.values.climbMps, units).replace('—', '–')}</span>
+                </div>
+              ) : null}
             </section>
           ) : null}
         </header>
@@ -1082,7 +1131,7 @@ export function LaunchPage({
         ) : build && update && !isSwitching ? (
           <div class="launches-notice-row" role="status">
             <span>{update} {modelDisplayName(build.manifest.model)} run</span>
-            {chip('Update', () => selectModel(committedModel, build.manifest.buildId))}
+            {chip('Update', () => void updateRun(build))}
           </div>
         ) : runFallbackNotice ? (
           <div class="launches-notice-row" role="status">
