@@ -14,7 +14,7 @@
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
-  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); left: max(8px, env(safe-area-inset-left)); right: 8px; padding: 0 8px 4px; border-radius: 11px; }
+  .route-strip { left: max(8px, env(safe-area-inset-left)); right: 8px; padding: 0 8px 4px; border-radius: 11px; }
 }
 .route-head { display: flex; align-items: center; }
 .route-summary {
@@ -22,7 +22,7 @@
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
 .route-verdict { display: inline-flex; flex: none; align-items: center; gap: 4px; justify-content: center; font-variant-numeric: tabular-nums; background: var(--av-surface-subtle); font-weight: 750; }
-:is(.route-verdict, .route-sens-pill)[data-tone="hazard"] { background: var(--av-hazard); color: var(--av-text-inverse); }
+:is(.route-verdict, .route-sens-pill)[data-tone="hazard"] { background: var(--av-hazard-fill); color: var(--av-halo); }
 :is(.route-verdict, .route-sens-pill)[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
 :is(.route-verdict, .route-sens-pill)[data-tone="weak"] { color: var(--av-text-warn); }
 /* The ground above the ceiling: the card's below-launch red, as text so a filled red pill stays a hazard. */
@@ -92,14 +92,13 @@
 /* Speed: Air|Ground toggle, the figure between − and +, presets under it. */
 .route-speed { display: grid; gap: 10px; padding: 4px 4px 8px; }
 .route-speed-head { display: flex; align-items: center; gap: 6px; }
-.route-speed-head > .route-pop-label { flex: 1; }
 .route-speed-mode { display: inline-flex; flex: 1; }
 .route-speed-mode > button { position: relative; flex: 1; padding: 0 6px; border: 0; background: transparent; color: var(--av-text-muted); font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
 .route-speed-mode > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-speed-head > output { min-width: 72px; font: 800 1.06rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
 .route-speed-head > button { color: inherit; font: 700 1rem/1 var(--av-font-sans); cursor: pointer; }
 .route-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 4px; }
-.route-chips > button { height: 30px; border: 0; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.route-chips > button { border: 0; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .route-chips > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 /* Tools: a glyph over a word, four across. */
 .route-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 0; border-block: 1px solid var(--av-border); }
@@ -133,30 +132,29 @@
 .route-close::before { content: ""; position: absolute; }
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
-  .route-chips > button { height: 36px; }
   /* Read by shell.css, which stands the map tools just above the sheet. */
   .app { --route-strip-foot: calc(env(safe-area-inset-bottom, 0px) + 6px); }
-  /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
-  [data-route] .route-strip { bottom: var(--route-strip-foot); --dock-clearance: 0px; }
-  /* The sheet leaves room above it for the map tools and for the wind switch under the right column; 100 px is the least chart drawn. */
-  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 160px) - 222px, 200px); }
-  [data-route] .route-strip[data-sheet="half"] .route-body { min-height: calc(clamp(100px, 100dvh - var(--rail-clearance, 160px) - 222px, 200px) + 88px); }
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 240px, 100dvh - var(--rail-clearance, 0px) - 160px)); }
+  /* The sheet clears the wind switch and map tools. Its menu ignores the hidden dock. */
+  [data-route] .route-strip {
+    bottom: var(--route-strip-foot); --dock-clearance: 0px;
+    --route-height: clamp(100px, 100dvh - var(--rail-clearance, 160px) - 298px, 200px);
+  }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 268px, 100dvh - var(--rail-clearance, 0px) - 188px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
   /* The panel has the top bar's corner. */
   [data-route] .topbar { display: none; }
   [data-route] .route-strip {
+    --route-height: clamp(100px, var(--route-room-y) - 226px, 190px);
     --route-room-x: calc(100dvw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     --route-room-y: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
     /* Leave the speed menu beside the tools and keep the toolbar below the chart in view. */
     right: auto; width: clamp(268px, var(--route-room-x) - 276px, 380px);
   }
-  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: clamp(100px, var(--route-room-y) - 206px, 190px); }
-  .route-strip .route-step-btn, .route-strip .route-sens-pill { min-width: 44px; padding-inline: 4px; }
-  .route-strip .route-step-group { padding-right: 3px; }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: var(--route-height); }
+  [data-route] .route-strip .route-grip { height: clamp(0px, var(--route-room-y) - 310px, 16px); }
   /* The panel's blur makes it the containing block. */
   .route-pop {
     position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px);
@@ -170,29 +168,31 @@
 }
 .route-body { position: relative; }
 /* Reserves the sensitivity and hour rows while the route's forecast arrives, so the strip and the controls above it stay put. */
-.route-strip[data-sheet="half"] .route-body { min-height: 288px; }
-/* Expanded-sheet sensitivity strip: ±15m stepping and 3 compact scenario pills. */
-.route-sensitivity { position: relative; display: grid; gap: 4px; padding-top: 4px; }
-.route-sens-row, .route-sens-pills { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.route-step-group { display: inline-flex; flex: none; gap: 3px; padding-right: 6px; border-right: 1px solid var(--av-border-subtle); }
-.route-sens-pills { flex: 1; overflow-x: auto; scrollbar-width: none; padding: 4px 3px; }
+.route-strip[data-sheet="half"] .route-body { min-height: calc(var(--route-height, 200px) + 116px); }
+/* Committed start controls beside three previews. Keep the active readout above the buttons and below the plot. */
+.route-sensitivity { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding-top: 4px; max-width: 430px; text-align: center; }
+.route-sens-row { display: contents; }
+.route-step-group { display: grid; grid-row: span 2; gap: 4px; }
+.route-sens-pills { display: flex; grid-area: 2 / 2; gap: 6px; }
 .route-step-btn, .route-sens-pill {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 7px;
-  background: var(--av-surface-subtle); color: inherit;
-  font: 700 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 4px; color: inherit; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover);
+  font: 700 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
-.route-sens-pill { flex: 0 0 auto; }
-:is(.route-step-btn, .route-sens-pill, .route-speed-mode > button)::before { content: ""; position: absolute; inset: -9px 0; }
-.route-step-btn:disabled, .route-sens-pill:disabled, .route-sens-pill[data-unavailable] { opacity: 0.5; cursor: default; }
-.route-sens-pill[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3px var(--av-accent); }
+.route-sens-pill { flex: 1; flex-wrap: wrap; align-content: center; min-height: 36px; }
+.route-step-btn { width: 44px; height: 32px; }
+.route-step-btn::before, .route-sens-pill::before { inset: -2px 0; }
+.route-speed-mode > button::before { inset: -9px 0; }
+.route-step-btn:disabled, .route-sens-pill:disabled { color: var(--av-text-muted); background: var(--av-surface-hover); cursor: default; }
+.route-sens-pill[aria-pressed="true"], .route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3px var(--av-accent); }
 .route-sens-val { display: inline-flex; align-items: center; gap: 3px; }
-.route-sens-preview { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; flex-wrap: wrap; min-width: 0; column-gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text-muted); font: 650 0.72rem/1.2 var(--av-font-sans); font-variant-numeric: tabular-nums; }
-.route-sens-preview-eta { margin-left: auto; font-weight: 750; color: var(--av-text); }
+.route-sens-preview { display: flex; flex-wrap: wrap; column-gap: 5px; font: 650 0.72rem/1.15 var(--av-font-sans); }
+.route-sens-preview-eta { margin-left: auto; }
 /* The start hour: a day picker, then hour chips that scroll sideways. */
-.route-hours { display: flex; align-items: center; gap: 6px; height: 44px; }
+.route-hours { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-day { position: relative; flex: none; }
 .route-day-button {
-  display: grid; place-items: center; min-width: 48px; padding: 0 8px; list-style: none;
+  display: grid; place-items: center; width: 40px; list-style: none;
+  height: 30px; border-radius: var(--av-radius-pill); background: var(--av-surface-hover);
   font-weight: 750; cursor: pointer;
 }
 .route-day-button::-webkit-details-marker { display: none; }
@@ -201,17 +201,20 @@
 }
 .route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer; }
 .route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-.route-hour-chips { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 5px; scroll-padding: 0 5px; }
+.route-hour-chips { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 5px; scroll-padding: 0 5px; }
 .route-hour-chip {
-  position: relative; padding: 0 3px;
-  border: 0; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-ink);
+  min-width: 27px; flex: none; height: 30px; border-radius: 3px;
+  position: relative; padding: 0 3px; border: 0; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-keycap-ink);
   font: 700 0.75rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
-.route-hour-chip:not([data-condition]), .route-hour-chip[data-condition="none"] { color: var(--av-text); }
-.route-hour-chip[data-hazard] { box-shadow: inset 0 -5px 0 var(--av-hazard); }
-.route-hour-chip[data-hazard][aria-pressed="true"] { box-shadow: inset 0 -5px 0 var(--av-hazard), 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
-.route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
-.route-hour-chip[aria-busy] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
+.route-hour-chip[data-condition="weak"] { background: color-mix(in srgb, var(--swatch-bg) 80%, var(--av-halo)); }
+.route-hour-chip[data-condition="hazard"] {
+  color: var(--av-halo);
+  background: repeating-linear-gradient(45deg, currentcolor 0 2px, transparent 2px 5px) center bottom / 78% 5px no-repeat var(--av-hazard-fill);
+}
+.route-hour-chip[data-hazard] { border-bottom: 5px solid var(--av-hazard-fill); }
+.route-hour-chip[data-condition="none"] { color: inherit; text-decoration: underline; }
+.route-hour-chip[aria-busy] { color: inherit; text-decoration: dotted underline; }
 .route-body[hidden] { display: none; }
 /* Over the profile, so arming Draw adds no row. */
 .route-note {
@@ -220,7 +223,7 @@
 }
 
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
-.route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
+.route-profile { position: relative; height: var(--route-height, 200px); margin-top: 2px; touch-action: none; user-select: none; outline: none; }
 /* The tallest sheet stops under the top row, so the model stays in reach. */
 .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
@@ -302,15 +305,8 @@
 .route-strip .route-speed-head > button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--av-surface-hover); }
 .route-strip .route-grid > button { border-radius: 12px; }
 .route-strip .route-pop hr, .route-strip .route-grid { border-color: var(--av-border-subtle); }
-/* The start: the day, then its hours joined as one ribbon like the Clock's, each in the colour of the route flown from it. */
-.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); }
-/* A pill with a verdict keeps its tone's fill. */
-.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
-.route-strip .route-hour-chips { gap: 2px; }
-/* All of the day's starts stay in view: the chips share the row. */
-.route-strip .route-hour-chip { flex: 1 0 28px; min-width: 28px; max-width: 36px; height: 30px; border-radius: 3px; }
-.route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
-.route-strip .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
-.route-strip .route-hour-chip::before { inset: -7px -1px; }
+.route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
+.route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
+.route-hour-chip::before { inset: -7px -1px; }
 .route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
 }

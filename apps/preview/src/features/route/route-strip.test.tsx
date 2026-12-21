@@ -59,17 +59,24 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
     points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
     taskBlocked={false} loading={!current} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
-    hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
-    hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={!current} actions={{} as RouteActions}
+    hours={{ day: '2026-12-08', days: [], hours: [13, 14, 15, 16].map(hour => ({ frame: 'f' + hour, hour, minute: 0 })) }}
+    hourConditions={[{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true },
+      { condition: 'nolift', hazard: true }, { condition: 'none', hazard: false }]} hoursStale={!current} actions={{} as RouteActions}
   />);
-  expect(draw(true)).toContain('Top of lift 2,000 m');
-  expect(draw(true)).toContain('workable lift');
+  const ready = draw(true);
+  expect(ready).toContain('Top of lift 2,000 m');
+  expect(ready).toContain('workable lift');
+  expect(ready).toContain('Start 14:00, hazard"');
+  expect(ready).toContain('Start 15:00, no lift, hazard on part');
+  expect(ready.match(/data-hazard/g)).toHaveLength(1);
+  expect(ready).toContain('Start 16:00, no forecast');
   const stale = draw(false);
   expect(stale).not.toContain('Top of lift');
   expect(stale).not.toContain('route-times');
   expect(stale).not.toContain('route-verdict');
   expect(stale).not.toContain('workable lift');
-  expect(stale).not.toContain('data-condition="good"');
+  expect(stale).toContain('Start 16:00, loading');
+  expect(stale).not.toMatch(/data-(condition|hazard)/);
 });
 
 it('holds the arrival back while the profile still reads its ground speeds', () => {
@@ -865,6 +872,12 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     expect(preview.textContent).toContain('−22');
     expect(preview.textContent).not.toContain('on leg');
     expect(preview.textContent).toContain('12:30 → 14:47');
+    expect(host.querySelector('.route-sensitivity .route-pop-label')).toBeNull();
+    act(() => { d30.click(); });
+    expect(actions.scrub).toHaveBeenLastCalledWith(null);
+    expect(host.querySelector('.route-sensitivity .route-pop-label')?.textContent).toBe('Preview');
+    expect(actions.stepStart).toHaveBeenCalledTimes(2);
+    act(() => { d30.click(); });
 
     // Async wind/parent updates (new profile object with same samples ref) preserve active preview.
     drawStrip({ profile: { ...profile, winds: [] } });

@@ -23,7 +23,7 @@ vi.mock('./glide-terrain', async importOriginal => {
 });
 vi.mock('./glide-hours', async importOriginal => {
   const actual = await importOriginal<typeof import('./glide-hours')>();
-  return { ...actual, launchHours: vi.fn(actual.launchHours), judgeHours: vi.fn(() => new Map([['a', { mark: 'hazard', word: 'Gusts' }]])) };
+  return { ...actual, launchHours: vi.fn(actual.launchHours), judgeHours: vi.fn(() => new Map([['a', { mark: 'hazard', word: 'Gusts', glyph: 'gust' }], ['b', { mark: null }]])) };
 });
 
 it('restores launch after interrupted drags and consumes map clicks without editing pins during Peek', async () => {
@@ -373,10 +373,11 @@ it('shows the default wing settings and launch hazards without a pin', async () 
     const series = vi.fn(() => ({ loader: { load, dispose: vi.fn() }, release }));
     const source = vi.fn(() => ({ load: () => new Promise(() => {}), dispose: vi.fn() }) as unknown as WindDataSource);
     const build = signal({ manifest: { mapData: true, frames: [{ id: 'a' }] } } as unknown as PinnedBuild);
+    const frame = signal('a');
     const at = { name: 'Ridge', lat: 46, lon: 6 };
     const glide = installGlide({
       root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
-      units: signal('metric'), build, frame: signal('a'), resolving: signal(false), groundTile: async () => null,
+      units: signal('metric'), build, frame, resolving: signal(false), groundTile: async () => null,
       source, series, forecast: vi.fn(), close: vi.fn()
     }, at);
     glide.open(at);
@@ -390,6 +391,21 @@ it('shows the default wing settings and launch hazards without a pin', async () 
     const cell = root.querySelector<HTMLElement>('.ck-cell')!;
     await waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
     expect(cell.title).toBe('Gusts');
+    const mark = () => root.querySelector('.glide-modes [role="img"]');
+    expect(mark()?.getAttribute('aria-label')).toBe('Launch · Gusts');
+    expect(mark()?.querySelector('svg')).toBeTruthy();
+    root.querySelector<HTMLButtonElement>('.glide-modes button')!.click();
+    expect(mark()?.getAttribute('aria-label')).toBe('Launch · Gusts');
+    frame.value = 'b';
+    expect(mark()).toBeNull();
+    frame.value = 'missing';
+    expect(mark()?.textContent).toBe('?');
+    frame.value = 'a';
+    vi.mocked(glideMap).mock.calls.at(-1)![1]({ ...at, lat: 46.01 }, false);
+    expect(mark()?.getAttribute('aria-label')).toBe('Launch · Unchecked');
+    win.dispatchEvent(new win.Event('touchcancel'));
+    expect(mark()?.getAttribute('aria-label')).toBe('Launch · Gusts');
+    expect(load).toHaveBeenCalledOnce();
     expect(load).toHaveBeenCalledWith('day', expect.any(AbortSignal), expect.anything());
     controller.abort();
     expect(release).toHaveBeenCalledOnce();

@@ -384,6 +384,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const props = {
       mode: mode.value, units: units.value, settings: settings.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),
+      judgement: dragging.value ? undefined : judged.value?.get(frame.value ?? ''),
       area, hit, pinned: pinned.value
     };
     overlay.ground(dragging.value ? props.ground : null, props.units);

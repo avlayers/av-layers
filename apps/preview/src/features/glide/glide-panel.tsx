@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
 import { distanceText } from '../../ui/distance';
+import type { HourJudgement } from './glide-hours';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
 import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type GlideFlight, type Wind } from './glide-view';
@@ -13,6 +14,7 @@ interface PanelProps {
   ground: number | null;
   settings: Settings;
   mode: Mode;
+  judgement?: HourJudgement;
   pinned: boolean;
   wind?: Wind | null;
   status: string | null;
@@ -94,9 +96,8 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
       {probe.wind && <span><Glyph id="wind" width={15} height={15} /> {windText(probe.wind, units)}</span>}
       <button type="button" aria-label="Exit profile" onClick={() => setFraction(null)}><Glyph id="close" width={11} height={11} /></button>
     </div> : <div class="glide-row">
-      <button type="button" class="glide-value" aria-label="Arrival forecast" title="Arrival forecast" onClick={() => onForecast(hit.at)}
-        data-low={flight && flight.arrival < minArrival ? '' : undefined}>
-        {flight ? formatClearance(flight.arrival, units) : hit.missing}{flight && <small>AGL</small>}
+      <button type="button" class="glide-value" aria-label="Arrival forecast" title="Arrival forecast" onClick={() => onForecast(hit.at)}>
+        {flight ? 'Arrival' : hit.missing}
       </button>
       {flight && <span>{distanceText(flight.distance, units)} · {duration || '<1'} min</span>}
       {pinned && flight && onRoute && <button type="button" class="glide-plan" onClick={onRoute}>
@@ -133,7 +134,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area } = props, minArrival = settings.minArrival ?? 0;
+  const { settings, mode, at, wind, status, ground, units, area, judgement } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
   const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string, term?: 'agl' | 'extra-sink') =>
@@ -143,6 +144,7 @@ export function GlidePanel(props: PanelProps) {
       <b>{value}</b>
     </div>;
   const airspeed = speed(settings.speedKmh / 3.6, units);
+  const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');
   const windLabel = wind && windText(wind, units);
   return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status && !status.startsWith('No '))}>
     <div class="glide-row glide-head">
@@ -156,6 +158,9 @@ export function GlidePanel(props: PanelProps) {
     <div class="glide-modes" role="group" aria-label="Glide mode">
       {(['Still air', 'Forecast'] as const).map(name =>
         <button key={name} type="button" aria-pressed={mode === name} onClick={() => props.onMode(name)}>{name}</button>)}
+      {judgement?.mark !== null && <span role="img" data-mark={judgement?.mark} title={warning} aria-label={warning}>
+        {judgement?.glyph ? <Glyph id={judgement.glyph} width={20} height={20} /> : '?'}
+      </span>}
     </div>
     <div class="glide-adjust">
       <button type="button" class="glide-row" aria-label="Wing settings" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>

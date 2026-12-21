@@ -43,10 +43,12 @@
   .glide-head strong { flex: 1; min-width: 0; font-size: 0.9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .glide-status button { background: var(--av-surface-subtle); }
   .glide-modes {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px;
+    display: flex; gap: 3px;
     background: var(--av-surface-hover); border-radius: 9px; padding: 2px;
   }
-  .glide-modes button { min-height: 28px; }
+  .glide-modes button { flex: 1; min-height: 28px; }
+  .glide-modes span { display: grid; place-items: center; width: 30px; }
+  .glide-modes [data-mark="hazard"] { color: var(--av-halo); background: var(--av-hazard-fill); border-radius: 4px; }
   @media (hover: hover) {
     .glide-panel button:hover:not([aria-pressed="true"]) { background: var(--av-surface-track); }
   }
@@ -77,11 +79,10 @@
   .glide-ramp span:first-of-type::before, .glide-ramp span:last-child::before { display: none; }
   .glide-reading { padding: 10px 0 12px; border-top: 1px solid var(--av-border-subtle); min-height: 156px; }
   .glide-reading > .glide-row:first-child { margin-inline: -4px -6px; gap: 3px; min-height: 34px; white-space: nowrap; }
-  .glide-reading button.glide-value { margin-right: auto; padding: 0 4px; font-size: 1.1rem; font-weight: 750; letter-spacing: -0.025em; }
+  .glide-reading button.glide-value { margin-right: auto; background: var(--av-surface-hover); }
   .glide-reading [data-low] { color: var(--av-text-warn); }
   .glide-reading .glide-low { min-height: 18px; height: 18px; margin: 0; padding: 0 3px; line-height: 18px; color: var(--av-text-warn); }
   .glide-reading .glide-plan { margin-left: auto; padding-inline: 12px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); }
-  .glide-value small { font-size: 0.68rem; letter-spacing: 0.05em; color: var(--av-text-muted); }
   .glide-caption { font-size: 0.7rem; color: var(--av-text-muted); margin-top: 6px; min-height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }
   .glide-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .glide-limit { color: var(--av-text-muted); }
@@ -154,7 +155,6 @@
     .glide-adjust { padding-block: 0; }
     .glide-adjust button { min-height: 28px; font-size: 0.74rem; }
     .glide-adjust button::before { top: -1px; }
-    .glide-reading button.glide-value { font-size: 1rem; }
   }
   @media (max-width: 400px), (max-height: 560px) {
     .glide-reading .glide-plan .glyph { display: none; }
