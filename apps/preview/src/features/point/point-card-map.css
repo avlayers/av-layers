@@ -23,16 +23,5 @@
   .point-ambient-dot { fill: var(--av-playhead); fill-opacity: .55; }
   /* Clear the padded targets of the action row below the graph. */
   @media (max-width: 400px) { .point-ambient { inset: auto 6px 40px 70px; height: 28px; } }
-  .point-rose-btn { flex: none; display: grid; place-items: center; width: 58px; height: 58px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
-  :where(.point-rose-btn[aria-expanded="true"]) .rose-ring:not([data-hazard]) { stroke: var(--av-accent); stroke-width: 2.6; }
-  .point-rose-pip {
-    position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--av-surface); color: var(--av-text-control); box-shadow: var(--av-shadow-raised), inset 0 0 0 1px var(--av-border);
-  }
-  :where(.point-rose-btn[aria-expanded="true"]) .point-rose-pip { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised), inset 0 0 0 1.5px var(--av-halo); }
-  @media (forced-colors: active) {
-    .point-ambient { display: none; }
-    .point-rose-btn[aria-expanded="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
-    .point-rose-pip { border: 1px solid currentcolor; }
-  }
+  @media (forced-colors: active) { .point-ambient { display: none; } }
 }
