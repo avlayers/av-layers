@@ -248,6 +248,21 @@ it('reuses the checked profile index across independently borrowed frame records
   expect(() => reader.forFrame({ ...next, grid: { ...next.grid, width: 33 } })).toThrow('prepared index');
 });
 
+it('withholds negative gusts in output and halo, counting only rejected output cells', () => {
+  const { frame } = fixture();
+  const mask = cellMask(frame.grid, i => i === 32 ? 2 : frame.activeIndices.includes(i) ? 1 : 0);
+  const coverage = sparseCoverageFromDense({ ...frame.grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
+  frame.auxSurface!.gust10mMps!.values.set([-1, 0, -1, 8]);
+  const scalarRejections = {};
+  const gust = deriveFrame(frame, mask, { layers: ['wind-gust-10m', 'star-rating'], nativeCoverage: coverage, scalarRejections, starModel: STAR_MODEL })['wind-gust-10m']!;
+  for (const y of [0, 1]) {
+    const slot = sparseCoverageLookup(coverage, 0, y)!.offset;
+    expect(gust.flags[slot]).toBe(STATUS_UNAVAILABLE);
+    expect(gust.values[slot]).toBeNaN();
+  }
+  expect(scalarRejections).toEqual({ 'wind-gust-10m': 1 });
+});
+
 it('keeps zero, missing, and out-of-range weather scalars independent of precipitation', () => {
   const { frame, mask, coverage } = fixture(3);
   frame.auxSurface!.cloudTotalPct!.values.set([0, 100, 100.1, Number.NaN]);

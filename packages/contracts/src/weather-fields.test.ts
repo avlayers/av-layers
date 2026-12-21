@@ -37,6 +37,14 @@ describe('weather field definitions', () => {
     expect(weatherFieldDefinition('wrf-va-1km', 'cloud-cover-low')).toEqual(wrfLow);
   });
 
+  it('rejects negative gusts, preserves calm and keeps missing inputs distinct', () => {
+    const gust = (v: number | null) => acceptDirectScalar('wind-gust-10m', v);
+    expect(gust(-1e-5)).toEqual({ value: null, invalid: true });
+    for (const value of [0, 8]) expect(gust(value)).toEqual({ value, invalid: false });
+    for (const value of [null, NaN, Infinity, -Infinity]) expect(gust(value)).toEqual({ value: null, invalid: false });
+    expect(acceptDirectScalar('wind-10m-u', -1)).toEqual({ value: -1, invalid: false });
+  });
+
   it('accepts cloud at the physical bounds, rejects values beyond the tolerance and reads negative CAPE as none', () => {
     const B = DIRECT_SCALAR_BOUNDARY, rejected = { value: null, invalid: true };
     expect(([['cloud-cover-total', 0], ['cloud-cover-low', 100], ['cloud-cover-total', 100.1], ['cloud-cover-low', -1], ['cloud-cover-total', null],

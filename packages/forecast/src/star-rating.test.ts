@@ -3,7 +3,7 @@ import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_L
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '~tests/science-fixtures.js';
-import { decodeStarReason, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel, starRatingPass, starRatingWorkingBytes } from './star-rating.js';
@@ -60,6 +60,17 @@ describe('star rating pass', () => {
     } finally {
       for (const spy of buffers) spy.mockRestore();
     }
+  });
+
+  it('treats a negative gust as missing even when only Stars are requested', () => {
+    const { frame, derive } = row(), gust = frame.auxSurface!.gust10mMps!;
+    gust.values[0] = -1;
+    const negative = derive()[0]!;
+    expect(negative.reason.checks & STAR_CHECK_HAZARD_INPUT_MISSING).toBeTruthy();
+    gust.values[0] = 0;
+    expect(derive()[0]!.reason.checks & STAR_CHECK_HAZARD_INPUT_MISSING).toBe(0);
+    gust.missing[0] = 1;
+    expect(derive()[0]).toEqual(negative);
   });
 
   it('rates daytime cells, marks calm night as night, and evaluates dark-interval wind, rain and storm hazards', () => {
