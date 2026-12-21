@@ -3,11 +3,12 @@ import { overlayNotices, toastList } from './notices-model';
 import type { OverlayState } from '../../channels/overlay-state';
 
 it('stacks the toasts in order, the fixture notice first', () => {
-  const notices = { horizon: '', hint: 'Press ?', newRun: 'New run', error: 'Failed' };
+  const notices = { horizon: '', hint: 'Press ?', places: 'This tab only', newRun: 'New run', error: 'Failed' };
   const toasts = toastList(notices as never, '', { message: 'Locating', detail: 'GPS', busy: true }, true);
-  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'location-status', 'new-run', 'tile-error', 'basemap-down', 'error']);
+  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'places-status', 'location-status', 'new-run', 'tile-error', 'basemap-down', 'error']);
   expect(toasts.find(toast => toast.id === 'shortcut-hint')).toEqual({ id: 'shortcut-hint', tone: 'info', text: 'Press ?' });
   expect(toastList({ ...notices, hintTone: 'warn' } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'shortcut-hint')).toEqual({ id: 'shortcut-hint', tone: 'warn', text: 'Press ?' });
+  expect(toasts.find(toast => toast.id === 'places-status')).toMatchObject({ tone: 'warn', text: 'This tab only' });
   expect(toasts.find(toast => toast.id === 'location-status')).toMatchObject({ tone: 'busy', title: 'GPS' });
   expect(toasts.find(toast => toast.id === 'new-run')?.update).toBe(true);
   // While Update loads the run, the notice spins and offers no second Update; a run that did not load warns and offers it again.

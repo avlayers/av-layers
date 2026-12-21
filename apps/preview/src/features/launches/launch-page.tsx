@@ -53,7 +53,7 @@ import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
-import { defaultName, type SavedPlace } from '../sites/saved-places';
+import { defaultName, TAB_ONLY_PLACES, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
@@ -68,6 +68,7 @@ export interface LaunchPageProps {
   readonly catalog: LaunchCatalog;
   /** The first named link's lookup, started beside this page's import. */
   readonly lookup?: ReturnType<LaunchCatalog['resolveSlug']> | null;
+  readonly sessionOnly?: boolean;
   readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
   readonly onToggleSaved: (place: SavedPlace) => void;
@@ -198,6 +199,7 @@ export function LaunchPage({
   catalog,
   lookup,
   savedList,
+  sessionOnly,
   saved,
   onToggleSaved,
   theme,
@@ -983,6 +985,7 @@ export function LaunchPage({
             </div>
 
             <div class="launch-primary-controls">
+              {sessionOnly && <span role="status" class="launch-keep">{TAB_ONLY_PLACES}</span>}
               {isSaved && Download && route.slug ? <Download key={route.slug} site={site} slug={route.slug.toLowerCase()} api={apiBaseUrl} buildId={expired ? undefined : build?.manifest.buildId} starred={starred} /> : null}
               <label class="launch-control">
                 <span class="sr-only">Model</span>

@@ -79,6 +79,41 @@ describe('saved-places', () => {
     expect(storage.map.has(SAVED_PLACES_KEY)).toBe(false);
   });
 
+  it('keeps rejected edits across reads, merges the other tab and persists the next write', () => {
+    const storage = memoryStorage({ [SAVED_PLACES_KEY]: '[]' });
+    const write = storage.setItem;
+    const local = createSavedPlaces(storage);
+    const first = { name: 'Ridge', lat: 45, lon: 6, own: true as const };
+    const second = { name: 'Valley', lat: 46, lon: 7 };
+    const remote = { name: 'Tow', lat: 47, lon: 8 };
+    storage.setItem = () => { throw new DOMException('quota', 'QuotaExceededError'); };
+    local.toggle(first);
+    local.toggle(second);
+    local.setWind(first, 0);
+    local.rename(first, 'West');
+    expect(local.sessionOnly).toBe(true);
+    expect(local.list.value).toEqual([second, { ...first, name: 'West', wind: 0 }]);
+    expect(createSavedPlaces(storage).list.value).toEqual([]);
+    write(SAVED_PLACES_KEY, JSON.stringify([remote]));
+    local.reload();
+    expect(local.at(first)?.name).toBe('West');
+    expect(local.at(remote)).toEqual(remote);
+    local.toggle(remote);
+    local.reload();
+    expect(local.at(remote)).toBeNull();
+    storage.setItem = write;
+    local.rename(second, 'East');
+    expect(local.sessionOnly).toBe(false);
+    expect(createSavedPlaces(storage).list.value).toEqual([{ ...second, name: 'East' }, { ...first, name: 'West', wind: 0 }]);
+  });
+
+  it('signals tab-only edits with no storage', () => {
+    const local = createSavedPlaces(null);
+    local.toggle({ name: 'Winch', lat: 47, lon: 8 });
+    expect(local.sessionOnly).toBe(true);
+    expect(local.list.value).toHaveLength(1);
+  });
+
   it('does not remove a place another tab saved while this star still showed unsaved', () => {
     const storage = memoryStorage();
     const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);

@@ -899,6 +899,32 @@ it('stars any map point, estimates its facing sectors, renames it, searches it, 
   expect(test.app.store.view.point.value).toMatchObject({ location: 'My Secret Ridge', saved: true, site: { own: true } });
 });
 
+it('reopens both tab-only stars over a readable list and clears the warning after recovery', async () => {
+  const key = 'av.places.v1', prior = { lat: 47, lon: 6, name: 'Old' };
+  const test = await harness(false, undefined, true, undefined, { stored: { [key]: JSON.stringify([prior]) } });
+  const write = localStorage.setItem;
+  const blocked = vi.spyOn(localStorage, 'setItem').mockImplementation((k, value) => {
+    if (k === key) throw new DOMException('quota', 'QuotaExceededError');
+    write(k, value);
+  });
+  const spots = [{ lat: 45, lon: 6 }, { lat: 46, lon: 7 }];
+  for (const point of spots) {
+    mocks.pointOptions!.publish.open(point);
+    test.app.commands.toggleSaved();
+    mocks.pointOptions!.publish.close();
+  }
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([prior]);
+  expect(test.app.store.view.notices.value.places).toBe('Places · this tab only');
+  for (const point of spots) {
+    mocks.pointOptions!.publish.open(point);
+    expect(test.app.store.view.point.value.saved).toBe(true);
+  }
+  blocked.mockRestore();
+  test.app.commands.renameSaved('New');
+  expect(test.app.store.view.notices.value.places).toBe('');
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject([{ ...spots[1], name: 'New' }, spots[0], prior]);
+});
+
 it('tries terrain facing again after a sample comes back empty', async () => {
   let calls = 0;
   const test = await harness();

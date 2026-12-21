@@ -211,6 +211,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         fetchImpl={scheduler?.fetch}
         catalog={catalog}
         savedList={savedList}
+        sessionOnly={savedPlaces.sessionOnly}
         saved={isSaved}
         onToggleSaved={toggleSaved}
         theme={theme}
@@ -228,6 +229,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     <LaunchDirectory
       catalog={catalog}
       savedPlaces={savedList}
+      sessionOnly={savedPlaces.sessionOnly}
       route={route}
       theme={theme}
       wgTheme={wgTheme}
