@@ -18,7 +18,7 @@ export function paintWeatherCell(
   unitSystem: UnitSystem,
   prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly hazardChars: number; readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
 ): void {
-  const { back, tempEl, dewpointEl, rainBg, rainIcon, hazardEl } = el;
+  const { back, tempEl, dewpointEl, rainBg, hazardEl } = el;
   const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, inInversion } = conditions;
   const { tempC, count, cuLayer, effectiveAlert, nearSurface, displayClimbMps, thermalClimb } = prior;
   // Quadrant 4: Temperature + Dewpoint (Td) + Input-Supported Weather Cues
@@ -70,24 +70,26 @@ export function paintWeatherCell(
   };
   const danger = icingRisk || cloudSuckRisk || highCape;
   setAttr(rainBg, 'class', 'wg-tile-cell-tint' + (hasRain ? danger ? ' is-danger' : ' is-rain' : ''));
-  setAttr(rainIcon, 'visibility', hasRain ? 'visible' : 'hidden');
   if (hasRain && precipMm !== null) {
     const rate = formatQuantity(precipMm, 'rainRate', undefined, unitSystem);
     const interval = precipIntervalDetail(precipMm, reading.precipWindowH, reading.outlook, unitSystem);
-    const prefix = interval && (reading.precipWindowH ?? 0) > 1 ? `${rate} (${interval.compactWindow})` : rate;
-    const alert = icingRisk ? cloudSuckRisk ? '❄ Ice · Suck' : '❄ Icing risk'
-      : cloudSuckRisk ? '⚠ Suck'
-      : highCape ? cape + (shear ? ' · Shr' : '')
-      : shear || (reading.warmLayerAloft ? 'Warm aloft' : '');
-    if (alert) {
-      const combined = `${prefix} · ${alert}`;
-      if (alert === shear && combined.length > prior.hazardChars) {
-        const short = `${prefix} · Shear`;
-        return hazard(interval && short.length > prior.hazardChars ? `${rate} (${interval.hoursText}h) · Shear` : short, 'caution');
-      }
-      return hazard(combined, danger ? 'danger' : 'caution');
-    }
-    return hazard(`Precip ${rate}` + (interval ? ` · ${interval.compactWindow} (${interval.totalText})` : ''), 'rain');
+    const span = interval && (reading.precipWindowH ?? 0) > 1 ? interval : null;
+    const prefix = span ? `${rate} (${span.compactWindow})` : rate;
+    const withRate = (label: string) => {
+      const text = `${prefix} · ${label}`;
+      return span && text.length > prior.hazardChars ? `${rate} (${span.hoursText}h) · ${label}` : text;
+    };
+    const warn = (label: string, brief?: string) => {
+      const text = withRate(label);
+      return hazard(brief && text.length > prior.hazardChars ? withRate(brief) : text, danger ? 'danger' : 'caution');
+    };
+    if (icingRisk) return cloudSuckRisk ? warn('❄ Ice · Suck', 'Ice+Suck') : warn('❄ Icing risk', 'Icing');
+    if (cloudSuckRisk) return warn('⚠ Suck');
+    if (highCape) return shear ? warn(`${cape} · Shr`, 'CAPE+Shr') : warn(cape, 'CAPE');
+    if (shear) return warn(shear, 'Shear');
+    if (reading.warmLayerAloft) return warn('Warm aloft');
+    const rain = `Precip ${rate}` + (interval ? ` · ${interval.compactWindow} (${interval.totalText})` : '');
+    return hazard(interval && rain.length > prior.hazardChars ? `${rate} · ${interval.totalText}/${interval.hoursText}h` : rain, 'rain');
   }
 
   if (icingRisk) return hazard(cloudSuckRisk ? '❄ Ice · ⚠ Suck' : '❄ Icing risk', 'danger');

@@ -221,8 +221,20 @@ describe('Windgram physics', () => {
     const narrow = { ...waveReading, ...wet };
     t.paint(narrow, '', '', { maxWidth: 235 });
     expect(t.text('tile-hazard')).toBe('1.1 mm/h · Shear');
-    t.paint({ ...narrow, precipWindowH: 3, outlook: true }, '', '', { maxWidth: 235 });
+    const outlook = { ...narrow, precipWindowH: 3, outlook: true };
+    t.paint(outlook, '', '', { maxWidth: 235 });
     expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · Shear');
+    t.paint({ ...outlook, capeJkg: 3500 }, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · CAPE+Shr');
+    expect(t.cls('tile-hazard')).toContain('is-danger');
+    expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('hidden');
+    t.paint({ ...outlook, capeJkg: 3500 }, '', '');
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · CAPE 3,500 · Shr');
+    t.paint({ ...outlook, ...slw, precipitationMmHr: 1.1 }, '', '', { maxWidth: 235 });
+    expect(t.text('tile-hazard')).toBe('1.1 mm/h (3h) · Icing');
+    expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('visible');
+    t.paint({ ...outlook, windShear: null }, '', '', { maxWidth: 235, unit: 'imperial' });
+    expect(t.text('tile-hazard')).toBe('0.04 in/h · 0.13 in/3h');
   });
 
   it('preserves native-column convective depth on high-ridge fallback hours and distinguishes unpublished model omega', async () => {

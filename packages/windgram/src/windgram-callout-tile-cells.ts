@@ -47,7 +47,6 @@ export interface TileElements {
   readonly rainBg: Element | null;
   readonly tempEl: Element | null;
   readonly dewpointEl: Element | null;
-  readonly rainIcon: Element | null;
   readonly hazardEl: Element | null;
 }
 
