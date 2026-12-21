@@ -586,6 +586,7 @@ it('maps the latest scenario tap at its storm hour without moving departure', as
 });
 
 it.each([
+  ['suspends an open flight offline at expiry, keeping the route, departure and export until a fresh run', 'expiry'],
   ['waits for the causal scan at km 7 and keeps its storm when selected', 'scan'],
   ['recovers background packs when shown without reloading the selected flight', 'pack'],
   ['recomputes the row after terrain recovers on another departure', 'terrain']
@@ -606,22 +607,23 @@ it.each([
     services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
     live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
   } as unknown as PreviewContext;
-  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
-    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+  const writeUrl = vi.fn(), selectFrame = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame,
     openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
   });
   let resume!: () => void;
   const gate = new Promise<void>(resolve => { resume = resolve; });
-  let waiting = false, missing = scenario !== 'scan';
+  let waiting = false, missing = scenario === 'terrain' || scenario === 'pack';
   const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority, _part, lost) => {
     if (scenario === 'pack' && missing && priority === 'background') {
       lost!.add('lost');
       return samples.map(() => null);
     }
-    if (scenario === 'scan' && priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
+    if ((scenario === 'scan' || scenario === 'expiry') && priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
       waiting = true;
       await gate;
-      signal.throwIfAborted();
+      if (scenario !== 'expiry') signal.throwIfAborted();
     }
     return samples.map(delayedStorm);
   });
@@ -646,6 +648,42 @@ it.each([
     await vi.waitFor(() => expect(waiting).toBe(true));
     expect(first().getAttribute('aria-busy')).toBe('true');
     expect(first().hasAttribute('data-condition')).toBe(false);
+    if (scenario === 'expiry') {
+      const briefing = session.briefing(), chip = first(), calls = read.mock.calls.length;
+      const download = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
+      const ground = vi.spyOn(routeGround, 'groundAlong').mockRejectedValue(new Error('offline'));
+      try {
+        expect(root.querySelector('.route-times')).not.toBeNull();
+        Object.defineProperty(win.navigator, 'onLine', { value: false });
+        store.writer.forecast({ expired: true });
+        ctx.live.channels[0]!.clear();
+        chip.click();
+        document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
+        resume();
+        expect(read.mock.calls.at(-1)![2].aborted).toBe(true);
+        await vi.waitFor(() => expect(root.querySelector('.route-times,.route-verdict,.route-hour-chip,.route-sensitivity,.route-progress')).toBeNull());
+        expect(selectFrame).not.toHaveBeenCalled();
+        expect(writeUrl).not.toHaveBeenCalled();
+        expect(session.briefing()).toEqual(briefing);
+        expect(session.encoded()).toBe(encodeRoute(northbound));
+        [...root.querySelectorAll('button')].find(button => button.textContent === '.xctsk')!.click();
+        await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
+        expect(JSON.parse(download.mock.calls[0]![0].text).turnpoints).toMatchObject(northbound.map(() => ({ waypoint: { altSmoothed: 500 } })));
+        expect(ground).not.toHaveBeenCalled();
+        session.fromPoint({ lat: 41, lon: 44.7 });
+        expect(session.encoded()).not.toBe(encodeRoute(northbound));
+        await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.disabled).toBe(false));
+        root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+        expect(session.encoded()).toBe(encodeRoute(northbound));
+        expect(read).toHaveBeenCalledTimes(calls);
+        const build = { ...departureBuild, manifest: { ...departureBuild.manifest, buildId: 'fresh' } };
+        store.writer.forecast({ build, selectedFrame: 'f3', expired: false });
+        await vi.waitFor(() => expect(root.querySelector('.route-times')).not.toBeNull());
+        expect(read.mock.calls.at(-1)![0]).toBe(build);
+        expect(session.briefing()).toEqual(briefing);
+      } finally { download.mockRestore(); ground.mockRestore(); }
+      return;
+    }
     resume();
     await vi.waitFor(() => expect(first().dataset.condition).toBe('hazard'));
     expect(first().getAttribute('aria-pressed')).toBe('false');
