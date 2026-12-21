@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dataIdentity } from './contract.js';
 import { sha256 } from '../local-file.js';
-import { openTerrainSourceCache } from './source-cache.js';
+import { openTerrainSourceCache, type TerrainSourceCache } from './source-cache.js';
 import { terrainCatalogFixture } from '~tests/terrain-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 
@@ -27,7 +27,7 @@ function fixture(count = 6) {
   const keys = catalog.tiles.map(tile => tile.asset.key);
   return { storage, catalog, bytes, keys };
 }
-async function open(input: ReturnType<typeof fixture>, maxBytes = 96) {
+async function open(input: ReturnType<typeof fixture>, maxBytes = 96): Promise<TerrainSourceCache> {
   return temp.closeLater(await openTerrainSourceCache({ ...input, directory, maxBytes }));
 }
 function blocked(signal?: AbortSignal) {
