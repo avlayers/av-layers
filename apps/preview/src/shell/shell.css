@@ -4,6 +4,7 @@
  */
 @layer shell {
   .app {
+    --tick-height: 14px;
     --row-clearance: var(--dock-clearance, 150px);
     font-size: var(--av-type-3);
   }
@@ -146,7 +147,7 @@
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 8px; background: var(--av-text-muted); }
   .sh-wind-rung[data-below] { opacity: .42; }
-  .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-size: var(--av-type-1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .sh-wind-rung > span { position: absolute; right: 10px; top: -6px; font-style: normal; font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
     position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; border-radius: 50%;
     border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
@@ -355,7 +356,7 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
+  .ck-read { font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: max(36px, 2em); padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
   .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: min(1.7em, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
@@ -381,8 +382,8 @@
   .ck[data-loading] .ck-ready { display: block; }
   .ck-track { position: absolute; left: var(--ck-needle, 50%); top: 0; height: 100%; will-change: transform; }
   .ck-day { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--av-border-subtle); }
-  .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
-  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
+  .ck-day-name { position: absolute; left: 6px; top: 1px; font-weight: 750; line-height: var(--tick-height); color: var(--av-text-muted); white-space: nowrap; }
+  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour's end under the ribbon, spaced by its span's scale (`--ck-hour`, set in clock.ts). */
   .ck-ticks { position: absolute; top: 31px; height: 3px; margin-left: 1px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--ck-hour) - 1px), var(--av-text-faint) calc(var(--ck-hour) - 1px) var(--ck-hour)); opacity: .6; }
   .app[data-glide] .ck-ticks:not(.ck-fold) { display: none; }
@@ -410,8 +411,9 @@
   }
   .ck-chip {
     position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
-    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
+    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-weight: 650; cursor: pointer;
   }
+  .sh-wind-rung > span, .ck-chip, .ck-day-name, .ck-hour { font-size: min(var(--av-type-1), var(--tick-height)); }
   /* Each day's target starts at the week bar's top edge, never in the tape above; a press anywhere on the bar takes the day by x. */
   .ck-chip::before { content: ""; position: absolute; inset: -8px -2px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
