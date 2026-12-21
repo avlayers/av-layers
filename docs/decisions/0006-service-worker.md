@@ -36,6 +36,11 @@ patched `minimatch` override.
   A browser tab without a pack asks only when the pilot reloads it (one more
   reload); otherwise its update waits until a navigation finds no window on the
   old worker. First installs claim open pages without reloading.
+- [Startup](../../apps/preview/src/features/packs/worker-observation.ts)
+  holds forecast requests while a waiting worker takes over. Active requests
+  can keep the old worker alive. Another visible window releases the hold
+  immediately. The opening deadline releases it if no reply arrives. A late
+  takeover leaves the visible map in place until the next show.
 - Without a pack, offline opens show the shell with an empty map: `catalog` and
   `latest` fall back only to pack storage.
 

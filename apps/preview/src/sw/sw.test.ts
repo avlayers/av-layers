@@ -29,6 +29,8 @@ vi.mock('workbox-precaching', () => ({
 
 interface SwHarness {
   listeners: Map<string, Listener[]>;
+  vote: (windows: { id: string; visibilityState: string }[]) => void;
+  skipWaiting: ReturnType<typeof vi.fn>;
   fetchSpy: ReturnType<typeof vi.fn<typeof fetch>>;
   claimSpy: ReturnType<typeof vi.fn>;
   disablePreloadSpy: ReturnType<typeof vi.fn>;
@@ -64,7 +66,7 @@ async function bootWorker(fetchImpl: typeof fetch, cacheNames: string[] = ['av-s
     location: new URL(ORIGIN),
     clients: {
       claim: claimSpy,
-      matchAll: vi.fn(async () => [])
+      matchAll: vi.fn(async (): Promise<{ id: string; visibilityState: string }[]> => [])
     },
     registration: {
       navigationPreload: { disable: disablePreloadSpy },
@@ -87,6 +89,8 @@ async function bootWorker(fetchImpl: typeof fetch, cacheNames: string[] = ['av-s
 
   return {
     listeners,
+    vote: windows => swSelf.clients.matchAll.mockResolvedValue(windows),
+    skipWaiting: swSelf.skipWaiting,
     fetchSpy,
     claimSpy,
     disablePreloadSpy,
@@ -135,6 +139,19 @@ describe('service worker shell() precache-first', () => {
 
   const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>
     bootWorker(input => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false })) : fetchPage(input as Request));
+
+  it.each(['visible', 'hidden'])('answers an opening tab only on veto by a %s peer', async visibilityState => {
+    const worker = await bootWorker(fetch);
+    const source = { id: 'opening', visibilityState: 'visible' };
+    worker.vote([source, { id: 'peer', visibilityState }]);
+    const reply = { postMessage: vi.fn() };
+    const waits: Promise<void>[] = [];
+    const message = { source, data: 'skip-waiting', ports: [reply], waitUntil: (work: Promise<void>) => waits.push(work) };
+    for (const fn of worker.listeners.get('message')!) fn(message);
+    await Promise.all(waits);
+    expect(reply.postMessage).toHaveBeenCalledTimes(visibilityState === 'visible' ? 1 : 0);
+    expect(worker.skipWaiting).toHaveBeenCalledTimes(visibilityState === 'visible' ? 0 : 1);
+  });
 
   it('preserves online launch HTML and real 404s, using only the launch shell on disconnect', async () => {
     let online = true;
