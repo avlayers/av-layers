@@ -59,7 +59,7 @@ import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { DisplaySettingsPopover } from './display-settings';
-import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
+import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
 
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
@@ -142,12 +142,6 @@ function outsideDomain(series: PointSeries) {
 
 function shouldHandleNav(event: MouseEvent): boolean {
   return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
-}
-
-function syncBrowserPath(nextUrl: string): void {
-  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-    try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* Safari rate limit */ }
-  }
 }
 
 function saveScroll(main: HTMLElement): void {
@@ -238,11 +232,6 @@ export function LaunchPage({
   function onNavigate(url: string) {
     if (content.current) saveScroll(content.current);
     navigate(url);
-  }
-  function onBack(fallbackUrl: string) {
-    if (content.current) saveScroll(content.current);
-    if (window.history.state?.fromDirectory) window.history.back();
-    else navigate(fallbackUrl);
   }
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramTools = useRef<HTMLDivElement>(null);
@@ -811,7 +800,9 @@ export function LaunchPage({
   }) : null;
 
   const navTo = (url: string) => (event: MouseEvent) => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(url); } };
-  const dirUrl = launchDirectoryUrl({ theme, wgTheme });
+  const mapBlock = expired ? unavailable : requestedTime && !hasMapFrame(build, frameId) ? 'Map unavailable' : null;
+  const comparison = expired ? { ...pageUrlOptions, run: null } : pageUrlOptions;
+  const dirUrl = launchDirectoryUrl({ ...comparison, country: site?.country, mapUnavailable: !!mapBlock });
 
   if (siteState === 'loading') {
     return (
@@ -819,7 +810,7 @@ export function LaunchPage({
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onBack(dirUrl); } }}>
+              <a class="launch-back" href={dirUrl} onClick={navTo(dirUrl)}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -854,8 +845,6 @@ export function LaunchPage({
 
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
-  const mapBlock = expired ? unavailable : requestedTime && !hasMapFrame(build, frameId) ? 'Map unavailable' : null;
-  const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
     if (copyBlock) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
@@ -917,7 +906,7 @@ export function LaunchPage({
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onBack(backUrl); } }}>
+            <a class="launch-back" href={dirUrl} onClick={navTo(dirUrl)}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -1172,7 +1161,7 @@ export function LaunchPage({
             </div>
             <div class="launch-nearby-grid">
               {nearbyLaunches.map(({ hit, slug }) => {
-                const href = launchPageUrl(slug, expired ? { ...pageUrlOptions, run: null } : pageUrlOptions);
+                const href = launchPageUrl(slug, comparison);
                 return (
                   <a
                     key={`${hit.lat},${hit.lon}`}

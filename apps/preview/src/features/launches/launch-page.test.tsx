@@ -419,20 +419,6 @@ describe('LaunchPage build expiry', () => {
     expect(onNavigate).toHaveReturnedWith(800);
   });
 
-  it('uses window.history.back() on ← Launches when history.state.fromDirectory is set', async () => {
-    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000004', BASE_TIME_MS + 300_000));
-    win.history.replaceState({ fromDirectory: true }, '');
-    const backSpy = vi.spyOn(win.history, 'back').mockImplementation(() => {});
-    const onNavigate = vi.fn();
-
-    mountPage({ now: () => BASE_TIME_MS, onNavigate });
-    await flushEffects();
-
-    host.querySelector<HTMLElement>('.launch-back')!.click();
-    expect(backSpy).toHaveBeenCalledOnce();
-    expect(onNavigate).not.toHaveBeenCalled();
-  });
-
   it('restores the last row as models arrive', async () => {
     let resize!: () => void;
     const disconnect = vi.fn();
@@ -1884,11 +1870,14 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
       await flushEffects();
       expect(unavailableMap()).not.toBeNull();
       expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(hour));
+      expect(link('.launch-back').searchParams.get('t')).toBe(instant(hour));
+      expect(link('.launch-back').searchParams.get('map')).toBe('off');
       expect(host.querySelector('.launch-summary')).not.toBeNull();
     }
     select('f072');
     await flushEffects();
     expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(72));
+    expect(link('.launch-back').searchParams.has('map')).toBe(false);
   });
 
   it.each(['gfs', null] as const)('offers the last hour on an out-of-range %s link and waits for consent', async model => {
@@ -2665,8 +2654,7 @@ describe('Launch titles and links', () => {
       <LaunchDirectory
         catalog={catalog}
         savedPlaces={[]}
-        initialCountry="FR"
-        initialQuery=""
+        route={parseLaunchRoute('/launches', '?country=FR')}
         theme="classic"
         wgTheme="navy"
         units="imperial"

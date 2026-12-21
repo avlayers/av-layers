@@ -4,6 +4,7 @@ import { render } from 'preact';
 import { SiteCatalog } from '../sites/site-catalog';
 import { DisplaySettingsPopover } from './display-settings';
 import { LaunchDirectory } from './launch-directory';
+import { parseLaunchRoute } from './launch-route';
 
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 
@@ -108,8 +109,7 @@ describe('DisplaySettingsPopover and LaunchDirectory credits', () => {
       <LaunchDirectory
         catalog={catalog}
         savedPlaces={[]}
-        initialCountry={null}
-        initialQuery=""
+        route={parseLaunchRoute('/launches', '')}
         theme="stone"
         wgTheme="paper"
         units="metric"

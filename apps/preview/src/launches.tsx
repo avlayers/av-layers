@@ -4,11 +4,11 @@ import './features/launches/launches.css';
 import { createForecastFetch, setNumberLanguage, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
-import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
+import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute } from './features/launches/launch-route';
 import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/site-slug';
@@ -109,9 +109,16 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     root.setAttribute('data-wg-theme', wgTheme);
   }, [root, wgTheme]);
 
+  const returning = useRef<LaunchRoute | null>(null);
   useEffect(() => {
     const onPop = () => {
-      const next = readRoute();
+      let next = readRoute();
+      const comparison = returning.current;
+      returning.current = null;
+      if (comparison && next.kind === 'directory') {
+        next = { ...comparison, country: next.country, region: next.region, query: next.query };
+        syncBrowserPath(launchDirectoryUrl(next));
+      }
       setRoute(next);
       setThemeState(resolveRouteTheme(next.theme));
       setWgThemeState(resolveRouteWgTheme(next.wgTheme));
@@ -146,8 +153,16 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     if ((!url.startsWith('/launches/') || url.startsWith('/launches/@')) && document.querySelector('link[rel="canonical"]')) {
       return window.location.assign(url);
     }
+    const { pathname, search } = new URL(url, window.location.href);
+    const next = parseLaunchRoute(pathname, search, offlineFixture);
+    // Return through history for the filters, carrying even a just-scrubbed hour.
+    if (next.kind === 'directory' && window.history.state?.fromDirectory) {
+      returning.current = next;
+      window.history.back();
+      return;
+    }
     window.history.pushState(state ?? null, '', url);
-    setRoute(readRoute());
+    setRoute(next);
     window.scrollTo(0, 0);
   }, []);
 
@@ -212,9 +227,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     <LaunchDirectory
       catalog={catalog}
       savedPlaces={savedList}
-      initialCountry={route.country}
-      initialRegion={route.region}
-      initialQuery={route.query}
+      route={route}
       theme={theme}
       wgTheme={wgTheme}
       units={units}
