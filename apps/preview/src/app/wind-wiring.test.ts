@@ -14,7 +14,7 @@ import { WIND_FRAME_PREPARED_BYTES } from './memory-budget';
 const wind = vi.hoisted(() => ({
   loads: [] as string[],
   loadGate: null as ((frame: string) => Promise<void> | null) | null,
-  sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; hasHeight: ReturnType<typeof vi.fn>; sample: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn> }>
+  sources: [] as Array<{ isOverview: boolean; frame: string; horizon: number | undefined; signal: AbortSignal | undefined; hasHeight: ReturnType<typeof vi.fn>; sample: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn> }>
 }));
 
 vi.mock('@av/client/wind', async importOriginal => {
@@ -24,7 +24,7 @@ vi.mock('@av/client/wind', async importOriginal => {
   return {
     ...actual,
     WindDataSource: class {
-      readonly isOverview = false;
+      isOverview = false;
       readonly overviewStride = null;
       readonly admitted = undefined;
       readonly horizon: number | undefined;
@@ -268,5 +268,10 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     // (c) 750 m AGL loaded but sample is non-valid -> aloft() returns null.
     source.sample.mockReturnValueOnce({ u: null, v: null, status: 'unavailable' });
     expect(loaded.aloft?.(40.2, 44.5)).toBeNull();
+
+    // (d) Overview source withholds pointWind().aloft (area average) while launchWind() still samples 750 m AGL for map marks.
+    source.isOverview = true;
+    expect(wiring.pointWind()?.aloft).toBeUndefined();
+    expect(wiring.launchWind()?.sample(40.2, 44.5, 750)).toMatchObject({ mps: 5 });
   });
 });

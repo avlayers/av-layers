@@ -224,6 +224,96 @@ describe('point card values', () => {
     session.dispose();
   });
 
+  it('uses summit crest wind over coarse map aloft across no-lift hours, syncAloft, and progressive profile arrival', async () => {
+    const test = harness(), { build } = test.series.current!;
+    const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];
+    const midday = build.manifest.frames[0]!;
+    const fine = { status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-fine' };
+    let demM: number | null = 775;
+    let mapAloft = { mps: 35.2 / 3.6, fromDeg: 0 };
+    let emit!: (payload: unknown, total: number, loading: boolean) => void;
+    test.series.load = async (_h, _f, view) => { emit = view.onProgress; };
+    const levels = [
+      { pressureHpa: 860, heightM: 1397.2, temperatureC: 8, dewPointC: 1, uWindMps: 0, vWindMps: -(35 / 3.6), omegaPaS: null },
+      { pressureHpa: 845, heightM: 1525, temperatureC: 7, dewPointC: 0, uWindMps: 0, vWindMps: -(37 / 3.6), omegaPaS: null }
+    ];
+    let launchM: number | undefined;
+    const session = createPointSession({
+      ...test.options,
+      getLaunchM: () => launchM,
+      getExpanded: () => false,
+      idle: () => () => {},
+      getAloft: () => mapAloft,
+      getDemElevation: async () => demM,
+      publish: { ...test.options.publish, card: card => cards.push(card) }
+    });
+
+    // 1) No-lift selected hour ('f024') without siteTerrain recovers fine 647.2 m base datum from midday frame via windGround;
+    //    even though smoothed modelTerrainM = 760 m is within 50 m of 775 m DEM, fine baseM = 647.2 m diverges > 50 m -> summit crestWind (37 km/h) wins.
+    await session.open({ lat: 39.161, lon: -78.41 });
+    const dawnFrame = {
+      id: 'f024', validTime: midday.validTime, intervalStart: midday.intervalStart, intervalEnd: midday.intervalEnd,
+      layers: { 'usable-lift-msl': { ...fine, value: null, status: 'no-usable-lift' as const }, 'usable-lift-agl': { ...fine, value: null, status: 'no-usable-lift' as const } },
+      profile: { modelTerrainM: 760, surfacePressureHpa: 940, status: 'valid' as const, levels }
+    };
+    const middayLiftFrame = {
+      ...midday, id: 'f030',
+      layers: { 'usable-lift-msl': { ...fine, value: 1147.2 }, 'usable-lift-agl': { ...fine, value: 500 } }
+    };
+    emit({ layers: [], frames: [dawnFrame, middayLiftFrame] }, 2, false);
+    await Promise.resolve();
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(37 / 3.6, 5);
+
+    // syncAloft does not republish or revert back to mapAloft while summit DEM supersedes fine terrain.
+    const countAfterDem = cards.length;
+    mapAloft = { mps: 33 / 3.6, fromDeg: 0 };
+    session.syncAloft?.();
+    expect(cards).toHaveLength(countAfterDem);
+
+    // Progressive chunk without profile levels keeps resident mapAloft rather than dropping aloft to null until levels arrive.
+    emit({ layers: [], frames: [{ ...dawnFrame, profile: undefined }, middayLiftFrame] }, 2, true);
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(33 / 3.6, 5);
+    emit({ layers: [], frames: [dawnFrame, middayLiftFrame] }, 2, false);
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(37 / 3.6, 5);
+
+    // 2) Offline catalogued cliff launch (launchM = 900 m) without siteTerrain or DEM yields 500 m model-ground mapAloft to 900 m crestWind.
+    demM = null;
+    launchM = 900;
+    await session.open({ lat: 39.163, lon: -78.41 });
+    emit({
+      layers: [],
+      frames: [{
+        id: 'f024', validTime: midday.validTime, intervalStart: midday.intervalStart, intervalEnd: midday.intervalEnd, layers: {},
+        profile: {
+          modelTerrainM: 500, surfacePressureHpa: 950, status: 'valid',
+          levels: [
+            { pressureHpa: 880, heightM: 1250, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: -5, omegaPaS: null },
+            { pressureHpa: 830, heightM: 1650, temperatureC: 6, dewPointC: -2, uWindMps: 0, vWindMps: 11, omegaPaS: null }
+          ]
+        }
+      }]
+    }, 1, false);
+    await Promise.resolve();
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(11, 5);
+
+    // 3) When DEM agrees with siteTerrain within 50 m (660 m vs 647.2 m), 4-donor map aloft stands and syncAloft propagates updates.
+    launchM = undefined;
+    demM = 660;
+    mapAloft = { mps: 35.2 / 3.6, fromDeg: 0 };
+    await session.open({ lat: 39.162, lon: -78.41 });
+    emit({
+      layers: [],
+      siteTerrain: { ...fine, elevationM: 647.2, interpolated: true, surface: 'DSM', verticalDatum: 'EGM2008' },
+      frames: [dawnFrame]
+    }, 1, false);
+    await Promise.resolve();
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(35.2 / 3.6, 5);
+    mapAloft = { mps: 38 / 3.6, fromDeg: 0 };
+    session.syncAloft?.();
+    expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(38 / 3.6, 5);
+    session.dispose();
+  });
+
   it.each(['site terrain', 'another hour'])('uses the crest above ground from %s when map wind is unloaded', async source => {
     const test = harness(), { build } = test.series.current!;
     const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];

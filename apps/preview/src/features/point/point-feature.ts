@@ -108,7 +108,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getDemElevation: options.getDemElevation,
         getAloft: (build, frameId, point) => {
           const wind = options.getWind();
-          return wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
+          return !wind?.overview && wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
         },
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
