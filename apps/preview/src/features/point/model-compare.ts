@@ -386,7 +386,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const heightsWord = heights.size === 1 ? [...heights][0] : 'top/base';
     note.textContent = mode === 'hour'
       ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
-      : `Peak net · Daylight · BL mean wind · ${heightsWord} MSL`;
+      : `Daylight · Unflagged hours first · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, ...(summaryEl ? [summaryEl] : []), table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));

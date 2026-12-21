@@ -200,11 +200,14 @@ it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
   expect(host.querySelector('.model-compare-note')!.textContent).toContain('BL mean');
 
+  expect(host.querySelector('.model-compare-note')!.textContent).toContain('Unflagged hours first');
+
   // Toggle back to Selected Hour and switch to 12Z (expressed with +01:00 offset) -> exact UTC match for both models, 0 extra fetches.
   modeBtn('hour').click();
   selectedIso = '2026-12-13T13:00:00+01:00';
   comparison.refresh();
   expect(calls).toHaveLength(1);
+  expect(host.querySelector('.model-compare-note')!.textContent).not.toContain('Unflagged hours first');
   expect(cell('icon-eu').textContent).toContain('2.6');
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
   expect(cell('gfs').textContent).toContain('1.8');
