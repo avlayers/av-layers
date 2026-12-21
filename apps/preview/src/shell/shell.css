@@ -290,7 +290,8 @@
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }
   .point-card {
-    --card-reserve: 180px;
+    /* A phone leaves the measured notices above the grip. */
+    --card-reserve: calc(192px + var(--toast-height, 0px));
     --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve));
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative;
@@ -303,7 +304,11 @@
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
   .point-card[data-wg-fit] { --card-reserve: 126px; --av-wg-chart-max-height: max(140px, var(--card-height)); }
   /* On a phone the full-screen model and run take a second header row. */
-  @media (max-width: 760px) { .point-card[data-wg-fit]:has(.point-info-model) { --card-reserve: 160px; } }
+  @media (max-width: 760px) {
+    .app:has(.sh-place[data-full]) .toasts { top: max(12px, env(safe-area-inset-top)); }
+    .point-card[data-wg-fit] { --card-reserve: calc(138px + var(--toast-height, 0px)); }
+    .point-card[data-wg-fit]:has(.point-info-model) { --card-reserve: calc(172px + var(--toast-height, 0px)); }
+  }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */
