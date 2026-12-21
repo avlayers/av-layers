@@ -595,8 +595,7 @@ export function createPreviewApp(options: {
         jumped: commands.autoAfterJump
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
-      // A shared route opens with the sender's view, or fits the map when the link has none.
-      if (startup.query.route) route.restore(startup.query.route, !startup.query.camera, startup.query);
+      if (startup.query.route) route.restore(startup.query.route, startup.query.fitRoute, startup.query);
     }
     const activeModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.

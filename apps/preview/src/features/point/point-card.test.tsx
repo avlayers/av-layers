@@ -524,6 +524,7 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   expect(card()).toContain('219 m <span class="point-ref">AGL');
   // A launch whose height is still loading stands on the model's ground meanwhile.
   store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitudePending: true } });
+  expect(card()).toContain('Ground ');
   expect(card()).toContain('≈1,213 m');
   // A launch with its catalogue height, though the ground came from the model.
   store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitude: 1748 } });
@@ -613,6 +614,16 @@ it('keeps the ground height under the launch name or selected hour', () => {
   expect(title.querySelector('.point-summary-name .point-summary-place')?.textContent).toBe('Treble Cone');
   expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
   expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
+
+  const site = { lat: -44.633, lon: 168.896 };
+  for (const state of [{ ...site, altitudePending: true }, site] as const) {
+    store.writer.point({ site: state });
+    render(<PointCard store={store} commands={commands} />, host);
+    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('Ground 1,260 m MSL');
+  }
+  store.writer.point({ site: { ...site, altitude: 1960 } });
+  render(<PointCard store={store} commands={commands} />, host);
+  expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
 
   store.writer.point({ site: undefined, location: '', elevationM: 1260, validMs: Date.parse('2026-07-15T15:00Z') });
   store.writer.forecast({ timeZone: 'Asia/Kathmandu' });
