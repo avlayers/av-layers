@@ -138,6 +138,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 
   const setUnits = useCallback((next: UnitSystem) => {
     setUnitsState(next);
+    setRoute(current => current.units ? { ...current, units: next } : current);
     writeStored(UNITS_STORAGE_KEY, next);
   }, []);
 

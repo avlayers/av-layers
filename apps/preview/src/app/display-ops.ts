@@ -251,7 +251,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     setUnits(units) {
-      writer.intent({ units });
+      writer.intent({ units, linkedUnits: ctx.intent().linkedUnits ? units : null });
       ctx.startup.preferences.setUnits(units);
       ops.syncChannels();
       live.point?.relabel(units);

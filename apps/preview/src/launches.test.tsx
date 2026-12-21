@@ -318,6 +318,14 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
   });
 
+  it('updates the linked units after a new choice at launch', async () => {
+    const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&units=imperial', () => {});
+    await vi.waitFor(() => expect(app.textContent).toContain('Col de la Forclaz'));
+    const buttons = [...app.querySelectorAll<HTMLButtonElement>('[aria-label="Units"] button')];
+    buttons.find(btn => btn.textContent === 'km')!.click();
+    await vi.waitFor(() => expect(app.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.href).toContain('units=metric'));
+  });
+
   it('restores stored/default theme, chart style, and units on popstate back to URLs without overrides', async () => {
     const store = new Map<string, string>([
       ['preview-theme', 'stone'],
