@@ -79,9 +79,9 @@
     display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px;
     border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
   }
-  .sh-fields { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
+  .sh-fields { display: flex; gap: 2px; min-width: 0; }
   .sh-dock-btn {
-    position: relative; display: grid; place-items: center; flex: 0 1 auto; width: 44px; min-width: 28px; height: 44px; padding: 0;
+    position: relative; display: grid; place-items: center; width: 44px; min-width: 28px; height: 44px; padding: 0;
     border: 0; border-radius: 20px; background: none; color: var(--av-text-control); cursor: pointer;
     transition: background var(--av-fast) var(--av-ease), color var(--av-fast) var(--av-ease);
   }
@@ -96,7 +96,7 @@
   .sh-dock > .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent) 40%, transparent) 4px 6px); }
   /* Busy for a moment (an hour stepping past, a pan) never starts the pulse. */
   .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
-  .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
+  .sh-ramp { position: absolute; inset: auto 11px 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
   /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
   .sh-dock-btn[data-key]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
@@ -119,7 +119,7 @@
     --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, min(36px, (var(--wind-room) - 88px) / 2));
     --ref-room: 232px;
     --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
-    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
+    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 152px, 140px));
     --wind-track: var(--wind-fit); --wind-width: calc(14px + 1.875rem); position: relative;
   }
   /* A wide screen's, or a phone's on its side, float row stands on the Clock. */
@@ -198,10 +198,9 @@
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. AGL or MSL keeps its row while TOL, the stub and SFC fit. */
-  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 196px; } .sh-wind-track { display: none; } .map-zoom { display: none; } }
+  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 196px; } .sh-wind:not([data-open]) .sh-wind-track, .map-zoom { display: none; } }
   /* Open, the reference takes the switch’s place. Drag past either end for TOL or SFC. */
   .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(72px, var(--wind-room) - 44px, 180px); --ref-h: 0px; --end-h: 0px; }
-  .sh-wind[data-open] .sh-wind-track { display: block; }
   .sh-wind[data-open] :is(.sh-wind-end, .sh-wind-switch) { display: none; }
   .sh-wind[data-open] .sh-ref { height: 44px; }
 
@@ -356,11 +355,11 @@
   @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
-  .ck-read { font-size: min(var(--av-type-2), 5vw); display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
+  .ck-read { font-size: min(var(--av-type-2), 4.1vw); display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); }
   /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
   .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: min(1.7em, var(--av-type-5)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
-  .ck-utc, .ck-note { min-width: 0; font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ck-utc, .ck-note { font-size: .85em; color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The map still on another hour says so in place of the UTC and the stars. */
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
@@ -422,13 +421,13 @@
   .ck-chip[data-link] .ck-lane { display: none; }
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
-  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
+  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; }
   .ck-bracket { position: absolute; top: 5px; height: 12px; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
   /* A wide screen's Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
   @media (min-width: 761px) {
-    .ck { --ck-needle: 33%; display: grid; grid-template-columns: 208px minmax(0, 1fr); }
+    .ck { --ck-needle: 33%; display: grid; grid-template-columns: 13rem minmax(0, 1fr); }
     .ck-read {
-      grid-row: 1 / 3; display: grid; grid-template: "date time now" auto "utc utc stars" auto / auto auto 1fr; align-content: center; align-items: baseline; gap: 6px 8px;
+      grid-row: 1 / 3; display: grid; grid-template: "date time now" auto "utc utc stars" auto / auto auto 1fr; align-content: center; gap: 6px 8px;
       height: auto; padding-top: 0; padding-right: 12px;
     }
     .ck-date { grid-area: date; }
@@ -445,7 +444,5 @@
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
     :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; }
-    .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
-  @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
 }
