@@ -50,12 +50,52 @@ it('clamps desktop card left clear of #right-rail when zoomed viewport leaves no
     const left = Number(match![1]);
     // Card right edge (left + 350) must stay clear of #right-rail (705 - 4 = 701).
     expect(left + 350).toBeLessThanOrEqual(701);
+    expect(card.style.getPropertyValue('--card-at')).toBe('translate(200px, 30px)');
+    expect(card.hasAttribute('data-side')).toBe(false);
     expect(card.hasAttribute('data-room-above')).toBe(false);
     projected.y = 460;
     anchor.sync();
     expect(card.hasAttribute('data-room-above')).toBe(true);
     anchor.clear();
     expect(card.hasAttribute('data-room-above')).toBe(false);
+  } finally {
+    void win.happyDOM.close();
+  }
+});
+
+it.each([390, 1200])('points back to the selection across edges and under controls at %d px', width => {
+  const win = new Window({ width, height: 844 });
+  const doc = win.document as unknown as Document;
+  try {
+    const card = doc.createElement('section'), container = doc.createElement('div'), dock = doc.createElement('div');
+    dock.id = 'map-dock';
+    dock.getBoundingClientRect = () => ({ top: 480 } as DOMRect);
+    doc.body.append(container, card, dock);
+    Object.defineProperties(container, { clientWidth: { value: width }, clientHeight: { value: 844 } });
+    container.getBoundingClientRect = () => ({ top: 0, left: 0, right: width } as DOMRect);
+    const projected = { x: width / 2, y: 240 };
+    const anchor = createPointAnchor({
+      getContainer: () => container, getCenter: () => ({ lng: 179 }),
+      project: ([lon]) => { expect(lon).toBe(181); return projected; }
+    }, () => card, doc.body);
+    anchor.show({ lat: 0, lon: -179 });
+    expect(card.hasAttribute('data-offscreen')).toBe(false);
+    for (const [x, y, deg] of [[-16, 240, 180], [width + 5, 240, 0], [width / 2, -10, -90], [width / 2, 860, 90]] as const) {
+      Object.assign(projected, { x, y });
+      anchor.sync();
+      expect(card.hasAttribute('data-offscreen')).toBe(true);
+      expect(card.style.getPropertyValue('--pin-angle')).toBe(`${deg}deg`);
+    }
+    projected.y = 240;
+    const rail = doc.createElement('div');
+    rail.id = 'right-rail';
+    doc.elementFromPoint = () => rail;
+    anchor.sync();
+    expect(card.hasAttribute('data-offscreen')).toBe(true);
+    doc.elementFromPoint = () => container;
+    anchor.sync();
+    expect(card.hasAttribute('data-offscreen')).toBe(false);
+    anchor.clear();
   } finally {
     void win.happyDOM.close();
   }

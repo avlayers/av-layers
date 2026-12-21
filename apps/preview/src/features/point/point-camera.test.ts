@@ -72,6 +72,19 @@ describe('point-camera', () => {
     expect(target![1]).toBeLessThan(320);
   });
 
+  it('returns into the map beside a landscape card and leaves the anchored desktop card room', () => {
+    const pointPx = { x: -200, y: 200 };
+    expect(computePointRevealTarget({
+      pointPx, viewport: { width: 568, height: 320 }, cardRect: { left: 118, top: 76, right: 450, bottom: 228 },
+      topbarBottomPx: 56, bottomClearancePx: 86
+    })).toEqual([84, 153]);
+    const target = computePointRevealTarget({
+      pointPx, viewport: { width: 768, height: 1024 }, cardRect: null,
+      anchoredCard: true, recenter: true, edges: { left: 68, right: 64 }
+    });
+    expect(target![0] + 18 + 350).toBeLessThanOrEqual(768 - 64);
+  });
+
   it('prefers map.easeTo with exact centerOffset + pointCamera eventData and respects reduced motion', () => {
     const easeTo = vi.fn();
     const map = {

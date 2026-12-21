@@ -5,6 +5,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
+import { ROUTE_KEY } from './route-key';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
@@ -344,6 +345,76 @@ it.each([
   }
 });
 
+it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing until another departure or route, storage %s', storage => {
+  vi.stubGlobal('localStorage', win.localStorage);
+  if (storage === 'full') vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === ROUTE_KEY ? encodeRoute([...northbound].reverse()) : null,
+    setItem: () => { throw new Error('Quota exceeded'); }
+  });
+  if (storage === 'blocked') Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('Blocked'); } });
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+  store.writer.forecast({ build, selectedFrame: 'h12' });
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const briefing = { routeAt: '2026-03-30T12:15:00.000Z', routeSpeed: 55, routeSpeedMode: 'ground' as const };
+  try {
+    session.restore(encodeRoute(northbound), false, briefing);
+    host.querySelector<HTMLButtonElement>('[aria-label="Close the route"]')!.click();
+    session.toggle();
+    expect(session.encoded()).toBe(encodeRoute(northbound));
+    expect(session.briefing()).toEqual(briefing);
+    session.toggle();
+    const validTime = build.manifest.frames[14]!.validTime;
+    store.writer.forecast({ selectedFrame: 'h14' });
+    store.writer.intent({ requestedTime: validTime });
+    session.toggle();
+    expect(session.briefing()).toEqual({ ...briefing, routeAt: validTime });
+    session.toggle();
+    session.restore(encodeRoute([...northbound].reverse()), false);
+    expect(session.briefing()).toEqual({ routeAt: validTime, routeSpeed: 20, routeSpeedMode: 'air' });
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('discards cancelled or two-finger strokes while keeping the route and Undo', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const map = mockMap(root);
+  const enable = vi.fn();
+  map.dragPan = { ...map.dragPan, isEnabled: () => true, enable };
+  const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const touch = (type: string, x: number, pointerId = 1) => root.dispatchEvent(new win.PointerEvent(type, {
+    pointerType: 'touch', pointerId, bubbles: true, clientX: x, clientY: 450
+  }) as unknown as Event);
+  const initial = encodeRoute(northbound);
+  try {
+    session.restore(initial, false);
+    host.querySelector<HTMLButtonElement>('button[aria-label="Draw"]')!.click();
+    touch('pointerdown', 80); touch('pointermove', 120); touch('pointercancel', 120);
+    touch('pointerdown', 80); touch('pointermove', 120); touch('pointerdown', 90, 2);
+    touch('pointerup', 120); touch('pointerup', 90, 2);
+    expect(session.encoded()).toBe(initial);
+    expect(root.querySelector('.route-draw path')!.hasAttribute('d')).toBe(false);
+    touch('pointerdown', 80); touch('pointermove', 120); touch('pointerup', 120);
+    expect(session.encoded()).toBe(encodeRoute([{ lat: 45, lon: 8 }, { lat: 45, lon: 12 }]));
+    expect(enable).toHaveBeenCalledOnce();
+    const undo = host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+    await waitFor(() => expect(undo.disabled).toBe(false));
+    undo.click();
+    expect(session.encoded()).toBe(initial);
+    await waitFor(() => expect(undo.disabled).toBe(true));
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
   const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
   const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
@@ -376,6 +447,106 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
 });
 
 describe('route planner export elevation provenance', () => {
+  it('clears busy and retries Download and Send after the export chunk fails', async () => {
+    vi.stubGlobal('location', new URL('https://www.windmark.app/'));
+    const hint = vi.fn();
+    const session = createRouteSession(routeContext(createPreviewStore(createStartup('', null, false).initial), mockMap(root)), { writeUrl: vi.fn() }, {
+      root, hint, snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const read = vi.spyOn(routeGround, 'groundAlong').mockResolvedValue(Float32Array.of(900, 1500));
+    const download = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
+    try {
+      session.restore(encodeRoute(northbound), false);
+      vi.doMock('./route-export', () => { throw new Error('Lost signal'); });
+      const button = host.querySelector<HTMLElement>('summary[aria-label="Download or share"]')!;
+      const menu = button.parentElement as HTMLDetailsElement;
+      menu.open = true;
+      menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      const failed = async () => {
+        await waitFor(() => expect(hint).toHaveBeenCalledWith('Export unavailable'));
+        expect(hint).not.toHaveBeenCalledWith('No ground heights');
+        hint.mockClear();
+      };
+      await failed();
+      const file = menu.querySelector<HTMLButtonElement>('[title="Download .xctsk"]')!;
+      file.click();
+      await failed();
+      expect(button.getAttribute('aria-busy')).toBe('false');
+      expect(download).not.toHaveBeenCalled();
+      const send = menu.querySelector<HTMLButtonElement>('.route-send')!;
+      send.click();
+      await failed();
+      expect(send.getAttribute('aria-busy')).toBe('false');
+      expect(send.getAttribute('aria-expanded')).toBe('false');
+      vi.doUnmock('./route-export');
+      file.click();
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      send.click();
+      await waitFor(() => expect(menu.querySelector('.route-xctrack')).not.toBeNull());
+    } finally {
+      vi.doUnmock('./route-export');
+      session.restore(null, false);
+      read.mockRestore();
+      download.mockRestore();
+    }
+  });
+
+  it('keeps the XCTrack QR and link on the current edit when an older read settles', async () => {
+    vi.stubGlobal('location', new URL('https://www.windmark.app/'));
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const ctx = routeContext(createPreviewStore(createStartup('', null, false).initial), mockMap(root));
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const points = [{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }];
+    const heights = [900, 1500];
+    const ground = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async p => Float32Array.from(p.map(at => at.lat === 45 ? 900 : 1500)));
+    const check = async (reverse: boolean) => {
+      const expected = reverse ? routeExport.waypoints([...points].reverse(), [...heights].reverse()) : routeExport.waypoints(points, heights);
+      const img = () => host.querySelector<HTMLImageElement>('.route-xctrack img');
+      await waitFor(() => expect(host.querySelector<HTMLAnchorElement>('.route-xctrack a')?.href).toBe(routeExport.xctrackLink(expected)));
+      if (!img()) [...host.querySelectorAll('button')].find(b => b.textContent === 'QR code')!.click();
+      const svg = routeExport.qrSvg(routeExport.xctrackQrText(expected)!)!;
+      await waitFor(() => expect(decodeURIComponent(img()?.src ?? '')).toContain(svg));
+    };
+    try {
+      session.restore(encodeRoute(points), false);
+      const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
+      const toggle = (open: boolean) => {
+        menu.open = open;
+        menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      };
+      const send = () => menu.querySelector<HTMLButtonElement>('.route-send');
+      toggle(true);
+      await waitFor(() => expect(send()).not.toBeNull());
+      send()!.click();
+      await check(false);
+      toggle(false);
+      await waitFor(() => expect(send()).toBeNull());
+      [...host.querySelectorAll('button')].find(b => b.textContent === 'Reverse')!.click();
+      toggle(true);
+      await waitFor(() => expect(send()?.getAttribute('aria-expanded')).toBe('false'));
+      expect(menu.querySelector('.route-xctrack')).toBeNull();
+      send()!.click();
+      await check(true);
+      let resolve!: (heights: Float32Array) => void;
+      ground.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+      await waitFor(() => expect(ground).toHaveBeenCalledTimes(3));
+      expect(menu.querySelector('.route-xctrack')).toBeNull();
+      [...host.querySelectorAll('button')].find(b => b.textContent === 'Reverse')!.click();
+      await check(true);
+      resolve(Float32Array.from(heights));
+      await new Promise(done => setTimeout(done, 0));
+      await check(true);
+    } finally {
+      session.restore(null, false);
+      ground.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
     const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
     const downloadSpy = vi.spyOn(routeExport, 'download').mockImplementation(() => {});

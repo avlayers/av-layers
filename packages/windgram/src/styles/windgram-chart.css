@@ -321,10 +321,11 @@
   .windgram[data-wg-theme="paper"] pattern rect[fill="#a7a4c0"] { fill: #e2e7ed; }
   .windgram[data-wg-theme="paper"] pattern path[stroke="#77758f"] { stroke: #a5b0be; }
   .windgram[data-wg-theme="paper"] .wg-day-banner-pill { fill: #f4f7fa; stroke: #d5dde6; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner:hover .wg-day-banner-pill { fill: #d5dde6; }
   .windgram[data-wg-theme="paper"] .wg-day-banner-label { fill: #162434; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-best .wg-day-banner-label { fill: #85400c; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-pill { fill: #16324f; stroke: #16324f; }
-  .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-label,
-  .windgram[data-wg-theme="paper"] .wg-day-banner.is-best .wg-day-banner-label { fill: #ffffff; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-label { fill: #ffffff; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook .wg-day-banner-pill { fill: var(--wg-plot); }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook:not(.is-selected) .wg-day-banner-pill { stroke: #64748b; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook .wg-day-banner-label { fill: #162434; }

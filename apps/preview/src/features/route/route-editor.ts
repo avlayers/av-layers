@@ -236,6 +236,7 @@ export class RouteEditor implements MapChannel {
     const end = (event: PointerEvent) => {
       down.delete(event.pointerId);
       if (event.pointerId !== active) return;
+      if (event.type === 'pointercancel') { drop(); return; }
       active = null;
       // A long scribble simplifies harder until it fits, keeping both ends.
       let tolerance = DRAW_TOLERANCE_PX, kept = simplify(stroke, tolerance);
@@ -262,7 +263,7 @@ export class RouteEditor implements MapChannel {
       doc.removeEventListener('pointercancel', end, true);
       layer.remove();
       container.style.cursor = '';
-      if (panning && !this.destroyed) map.dragPan.enable();
+      if (panning) map.dragPan.enable();
     };
   }
 

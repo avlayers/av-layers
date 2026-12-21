@@ -251,6 +251,20 @@ describe('AirspaceInspector component', () => {
     await waitFor(() => expect(status()).toBe('Airspace unavailable'));
   });
 
+  it('counts a split zone once and exposes clipped zones and narrow segments', async () => {
+    const split = { ...SHELVES[0]!, fromM: 4000, toM: 4100 };
+    mount({ loadSlice: mockSlice([...SHELVES, split, { ...SHELVES[1]!, id: 'upper', floorM: 3600, ceilingM: 4700 }]) as never });
+    await waitFor(() => expect(status()).toBe('4 zones · 20 km'));
+    const low = buttons('Altitude scale')[0]!;
+    expect(low.textContent).toBe('10k ft');
+    low.click();
+    await waitFor(() => expect(status()).toBe('3/4 zones · 20 km'));
+    const select = host.querySelector('select')!;
+    select.value = select.options[4]!.value;
+    select.dispatchEvent(new Event('change'));
+    await waitFor(() => expect(pressed(shelves())).toEqual([false, false, false, true]));
+  });
+
   it('starts the height axis under the lowest terrain and draws nothing below the plot floor', async () => {
     const tickLabels = () => [...host.querySelectorAll('svg[role="group"] > g > text')].map(el => el.textContent);
     // The axis stays hidden until the ground that sets its floor arrives.

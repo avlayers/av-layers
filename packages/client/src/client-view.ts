@@ -436,7 +436,10 @@ export function pointCardValues(
   const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
   const wind = surfaceWind10m(frame);
-  const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
+  const cell = frame.layers['star-rating'];
+  // A partial sample can already warn on gust or rain while its rating is still loading.
+  const expected = cell ? cell.status !== 'outside-domain' : build?.manifest.layers.includes('star-rating');
+  const hour = expected ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity']));

@@ -9,7 +9,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
-import { TermTip } from '../../ui/term-tip';
+import { positionTip, TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -184,7 +184,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   </>;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
-  const cue = stars ? hazardCue(stars, values, units) : null;
+  const cue = stars ? hazardCue(stars, values, units, hour.rough) : null;
   const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
   const [cueAt, setCueAt] = useState('');
   const [parentClearKey, setParentClearKey] = useState('');
@@ -192,6 +192,17 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
     ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
   const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = summaryRef.current;
+    if (!open || !el || !(cueOpen || moreOpen)) return;
+    const trigger = el.querySelector(moreOpen ? '.point-more summary' : '.point-hazard');
+    const body = el.querySelector(moreOpen ? '.point-more-body' : '#point-cue');
+    const position = () => positionTip(trigger, body);
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [open, cueOpen, moreOpen, place]);
   const inspectorKey = open && at && (point.airspace || point.airspaceNearby) ? `${at.lat},${at.lon}` : '';
   const [inspectorAt, setInspectorAt] = useState('');
   const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
@@ -301,6 +312,12 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
         {back && destination ? (
           <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
         ) : null}
+        {at && <button type="button" class="point-return point-close" title="Return to pin" aria-label={`Return to ${place || point.location || 'pin'}`} onClick={commands.revealPoint}>
+          <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
+            <path fill="currentColor" d="M17 6l8 7-8 7 2-7z" />
+            <circle cx="10" cy="13" r="5" stroke="currentColor" stroke-width="2" fill="var(--av-marker)" />
+          </svg>
+        </button>}
         {ambientDayKey && at && <span class="point-sky"><PointSky point={point} size={34} /></span>}
         <div class="point-summary-title">
           {place ? (
@@ -325,9 +342,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             </button>
           )}
           <SaveStar id="point-save" saved={saved} pack={pack} onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
-          <details class="pop point-more">
+          <details class="pop point-more" onToggle={event => setMoreOpen(event.currentTarget.open)}>
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
+              {place && <strong class="point-place-full">{place}</strong>}
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={commands.copyPointCoords}><Glyph id="copy" width={13} height={13} />Copy</button>
               {links ? Object.entries(links).map(([name, link]) => (
@@ -368,7 +386,6 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
-              {values?.sheared && <ShearBadge />}
               {ridge && (
                 <details class="pop point-ridge"
                   onPointerEnter={e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; }}
@@ -385,7 +402,8 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
               {open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent &&
                 <ParentCheck request={{ ...point.parent, child, validMs, cold: loadHeld }} stars={stars} units={units}
                   onClear={clear => setParentClearKey(clear ? parentKey : '')} key={parentKey} />}
-              <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
+              <Verdict stars={stars} rough={hour.rough} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
+              {values?.sheared && <ShearBadge />}
               {stars?.boundaryIncomplete && !(parentKey && parentClearKey === parentKey) ? <EdgeBadge /> : null}
               {point.airspace && !launchPending
                 ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />

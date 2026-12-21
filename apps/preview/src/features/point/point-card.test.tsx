@@ -11,7 +11,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, DayStrip, gustWindowLabel, hazardCue } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -115,8 +115,46 @@ const assessed = (factor: StarFactor | null, storm: number | null = null, status
   assessHour(starHour(status === 'valid' ? stars : status, factor, flags, storm === null ? {} : { 'storm-level': storm }), null);
 type Over = { status?: 'valid' | 'hazard' | 'unavailable'; stars?: number | null; factor?: StarFactor | null; flags?: number; storm?: number | null; text?: string };
 const stars = ({ status = 'valid', stars = 3.5, factor = 'climb', flags = 0, storm = null, text = '3.5★ (limited by climb)' }: Over): PointCardStars =>
-  ({ ...assessed(factor, storm, status, flags, stars ?? 0), text });
+  ({ ...assessed(factor, storm, status, flags, stars ?? 0), text, windChecks: 'read', hazardInputs: 'read',
+    ...(storm === null && { stormLevel: { kind: 'level' as const, level: 0 as const } }) });
 const verdict = (over: Over) => renderToString(<Verdict stars={stars(over)} />);
+
+it('keeps missing checks and the launch wind above a light surface legible', () => {
+  const complete = stars({ stars: 3, storm: 0 });
+  render(<Verdict stars={complete} />, host);
+  expect(host.textContent).toBe('3★');
+  render(<Verdict stars={{ ...complete, missing: ['wind-profile'] }} />, host);
+  expect(host.textContent).toBe('3★?');
+  const wind = (kmh: number) => ({ ...values, windMps: 8 / 3.6, aloft: { mps: kmh / 3.6, fromDeg: 90 } });
+  const at = (kmh: number) => assessedHourPresentation({ values: wind(kmh), units: 'metric', sectors: 2 << 4 });
+  expect(at(34).rough).toBe(false);
+  expect(at(35)).toMatchObject({ rough: true, hazard: false });
+  render(<Verdict stars={complete} rough={at(35).rough} />, host);
+  expect(host.textContent).toContain('Rough aloft');
+  expect(hazardCue(complete, wind(35), 'metric', true).text).toContain('750 m AGL 35 km/h E');
+});
+
+it('distinguishes an advisory from a completed check and keeps one inline edge mark', () => {
+  const wet = stars({ flags: STAR_FLAG_WET, storm: 0 });
+  for (const hour of [{ ...wet, hazardInputs: 'missing' as const }, { ...wet, windChecks: 'unknown' as const }]) {
+    render(<Verdict stars={hour} />, host);
+    expect(host.querySelector('.point-incomplete')).toBeTruthy();
+    render(<Verdict stars={{ ...hour, boundaryIncomplete: true }} inlineEdge />, host);
+    expect(host.querySelectorAll('.point-incomplete')).toHaveLength(1);
+  }
+  const danger = stars({ status: 'hazard', stars: null, factor: 'wind-aloft' });
+  render(<Verdict stars={{ ...danger, boundaryIncomplete: true, missing: ['wind-profile'] }} inlineEdge />, host);
+  expect(host.querySelector('[data-hazard] .point-incomplete')).toBeTruthy();
+});
+
+it('shows the crest for rough wind and the peak for an aloft hazard', () => {
+  const rated = stars({ factor: 'wind-aloft', stars: 1.5 });
+  const rough = hazardCue(rated, { ...values, aloftBandWind: { aglM: 750, mps: 8.5, fromDeg: 270 }, aloft: { mps: 10, fromDeg: 90 } }, 'metric', true);
+  expect(rough.details.filter(line => line.includes('750 m AGL'))).toEqual(['750 m AGL 36 km/h E']);
+  const danger = stars({ status: 'hazard', stars: null, factor: 'wind-aloft' });
+  const cue = hazardCue(danger, { ...values, aloftBandWind: { aglM: 750, mps: 15.3, fromDeg: 270 }, aloft: { mps: 10, fromDeg: 90 } }, 'metric', true);
+  expect(cue.details.filter(line => line.includes('750 m AGL'))).toEqual(['750 m AGL 55 km/h W']);
+});
 
 it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
   render(<Verdict stars={stars({})} />, host);
@@ -126,7 +164,7 @@ it('shows the rating as the legend writes it, what limits it only in its title a
   expect(rating.getAttribute('title')).toBe(rating.getAttribute('aria-label'));
   expect(verdict({ stars: 0.5, factor: 'height' })).toContain('½★');
   expect(verdict({ stars: 0, factor: 'no-thermals' })).toBe('');
-  expect(verdict({ status: 'unavailable', stars: null })).toBe('');
+  expect(verdict({ status: 'unavailable', stars: null })).toContain('Incomplete checks');
 });
 
 it('flags a wet rated hour and keeps a hazard\'s own glyph, its words only in the label', () => {
@@ -224,7 +262,7 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
   expect(ridge.open).toBe(false);
   expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
   expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
-  expect(ridge.parentElement?.querySelector('.point-sheared svg')).toBeTruthy();
+  expect(host.querySelector('.point-verdict .point-sheared svg')).toBeTruthy();
   expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
   expect(host.querySelector('[aria-label="Storm nearby"]')).not.toBeNull();
   expect(lines(host.innerHTML)).toBe(3);
@@ -374,7 +412,7 @@ it('names the storm level once: a storm factor takes its word, any other hour ga
   expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<span class="point-hazard" role="img" aria-label="Storm" title="Storm">/);
   expect(renderToString(<Verdict stars={stars({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })} onToggleCue={() => {}} />))
     .toMatch(/^<button type="button" class="point-hazard" aria-label="Storm" title="Storm" aria-expanded="false">/);
-  expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
+  expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toContain('Incomplete checks');
 });
 
 it('gives a ring hour its storm glyph and an undecided storm level the no-data glyph', () => {

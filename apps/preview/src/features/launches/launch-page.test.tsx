@@ -1401,7 +1401,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
         ariaLabel: 'Ground wind unavailable',
         starsText: '3½★',
         verdictHazard: false,
-        verdictLabel: null
+        verdictLabel: 'Incomplete checks'
       }
     },
     {
@@ -1562,7 +1562,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expect(mocks.latest).toHaveBeenLastCalledWith('icon', expect.anything());
     expectRun(icon, null);
     const recovered = readSurface(host);
-    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
+    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: 'Incomplete checks' });
     expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
     expectWind(cardHost, icon);
     expect(readSurface(cardHost)).toEqual(recovered);
@@ -1988,7 +1988,12 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
     openHorizon(makeRoute({ run: 'old', validTime: instant(120) }));
     await flushEffects(7);
-    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
+    const fallback = host.querySelector('.launch-meta .launch-fallback')!;
+    expect(fallback.textContent).toBe('Linked run expired');
+    expect(fallback.hasAttribute('title')).toBe(false);
+    host.querySelector<HTMLButtonElement>('.launch-fallback button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launch-fallback')).toBeNull();
     expect(offered().textContent).toContain('-48 h');
     expect(unavailableMap()).not.toBeNull();
     expect(link('.launch-nearby-chip').searchParams.has('run')).toBe(false);
@@ -2286,6 +2291,34 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     expect(opts?.onFrame).toBeTypeOf('function');
     return opts!.onFrame;
   }
+
+  it.each(['denied', 'missing'])('offers the selected link and restores focus when clipboard access is %s', async reason => {
+    const build = makeBuild(), validTime = build.manifest.frames[1]!.validTime;
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime }) });
+    await flushEffects(6);
+    if (reason === 'missing') Object.defineProperty(win.navigator, 'clipboard', { value: undefined, configurable: true });
+    else clipboardWrite.mockRejectedValueOnce(new Error('Denied'));
+    copyButton().click();
+    await flushMicrotasks();
+    const input = host.querySelector<HTMLInputElement>('.launch-copy input')!;
+    expect(host.querySelector('.launch-copy')?.textContent).toContain("Couldn't copy");
+    expect(new URL(input.value).searchParams.get('t')).toBe(validTime);
+    expect(document.activeElement).toBe(input);
+    copyButton().focus();
+    copyButton().click();
+    await flushMicrotasks();
+    if (reason === 'denied') {
+      expect(host.querySelector('[aria-label="Link copied"]')).toBeTruthy();
+      expect(host.querySelector('.launch-copy')).toBeNull();
+      return;
+    }
+    expect(document.activeElement).toBe(input);
+    host.querySelector<HTMLButtonElement>('.launch-copy button')!.click();
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(copyButton());
+    expect(host.querySelector('.launch-copy')).toBeNull();
+  });
 
   it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
     const build = makeBuild();

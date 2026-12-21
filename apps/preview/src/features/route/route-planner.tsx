@@ -328,19 +328,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed();
     },
     async waypoints(task) {
-      const p = points.value, held = taskGround.value?.points === p ? taskGround.value.turnpointGround : null;
-      const module = import('./route-export');
-      let heights: readonly number[] | null = held;
-      // Ground heights already loaded, else (or for a task, any still missing) what a fresh read brings in time.
-      if (!heights || (task && !heights.every(Number.isFinite))) {
-        const waitMs = task && online.peek() ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
-        const read = await Promise.race([
+      const p = points.peek(), saved = taskGround.peek();
+      const held = saved?.points === p ? saved.turnpointGround : null;
+      const waitMs = task && online.peek() ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
+      const [module, read] = await Promise.all([
+        import('./route-export'),
+        held && (!task || held.every(Number.isFinite)) ? null : Promise.race([
           groundAlong(p, AbortSignal.timeout(waitMs)).catch(() => null),
           new Promise<null>(resolve => setTimeout(resolve, waitMs, null))
-        ]);
-        heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
-      }
-      const out = (await module).waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
+        ])
+      ]);
+      if (points.peek() !== p) return undefined;
+      const latest = taskGround.peek();
+      const ground = latest?.points === p ? latest.turnpointGround : held;
+      const heights = p.map((_, i) => Number.isFinite(ground?.[i]) ? ground![i]! : read?.[i] ?? NaN);
+      const out = module.waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
       if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
       return out;
     }
@@ -573,6 +575,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         points={points.value} profile={profile.value} verdict={score.value?.shown ?? null} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={speedMode.value} sheet={sheet.value}
         units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
         drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
+        taskHeights={taskGround.value?.points === points.value ? taskGround.value.turnpointGround : undefined}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
         sensitivity={sensitivity.value} canStepEarlier={canStepEarlier.value} canStepLater={canStepLater.value}
         hoursStale={!current.value || loading.value} expired={expired.value}
@@ -711,6 +714,8 @@ function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
 export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
   let planner: ReturnType<typeof createRoutePlanner> | null = null, encodedNow: string | null = null, syncQueued = false;
   let suspended: { encoded: string; points: readonly Turnpoint[]; edits: Edits; briefing: RouteBriefing } | null = null;
+  // The recipient can resume a shared briefing without adopting its speed as a personal preset.
+  let closed: { stored: string | null; points: readonly Turnpoint[]; requestedTime: string | null; briefing: RouteBriefing } | null = null;
   // Stops refitting a route opened from a link: an edit, another route or closing ends it.
   let settling = () => {};
   const scheduleRouteSync = () => {
@@ -733,6 +738,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return null;
     suspended = null;
+    closed = null;
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, launch: deps.launch, hint: deps.hint,
@@ -795,6 +801,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function close(unpin = false): void {
     settling();
     if (!planner) return;
+    if (unpin && encodedNow) closed = { stored: readStored(SAVED_KEY), points: planner.points(), requestedTime: ctx.intent().requestedTime, briefing: planner.briefing() };
     // The route closing joins the recent ones in ⋯.
     if (encodedNow) writeStored(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now())));
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
@@ -811,8 +818,14 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     toggle() {
       if (planner) { close(true); ops.writeUrl('replace'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
-      const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
-      open(map && last && inView(map, last) ? last : null, { orDefault: true, push: true });
+      const map = ctx.live.map, kept = readStored(SAVED_KEY);
+      const resume = !kept || kept === closed?.stored ? closed : null;
+      const last = resume?.points ?? (kept ? decodeRoute(kept) : null);
+      const shown = map && last && inView(map, last) ? last : null;
+      const briefing = shown && resume
+        ? resume.requestedTime === ctx.intent().requestedTime ? resume.briefing : { ...resume.briefing, routeAt: null }
+        : undefined;
+      open(shown, { orDefault: true, push: true, briefing });
     },
     fromPoint(at) {
       const map = ctx.live.map;

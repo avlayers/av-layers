@@ -1,5 +1,5 @@
-import { formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
+import { checkedHour, formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -7,7 +7,7 @@ import { TermTip } from '../../ui/term-tip';
 import { themeChrome, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { formatLateralDist } from '../airspace/airspace-inspector-model';
-import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
+import { ALOFT_M, GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_HOURS } from './day-strip';
 import { hazardItems } from './hazard-items';
@@ -43,14 +43,15 @@ function precipCueText(
   outlook: boolean | undefined,
   units: UnitSystem,
 ): string {
-  const rate = units === 'imperial' ? `${(mmPerHour / 25.4).toFixed(2)} in/h` : `${mmPerHour.toFixed(1)} mm/h`;
+  const unit = units === 'imperial' ? 'in' : 'mm';
+  const rate = `${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
   if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
   if (windowH === 0) return `Precip ${rate} (instant)`;
   if (windowH <= 0) return `Precip ${rate}`;
   const roundedH = Math.round(windowH * 10) / 10;
   const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
   const totalMm = mmPerHour * windowH;
-  const total = units === 'imperial' ? `${(totalMm / 25.4).toFixed(2)} in` : `${totalMm.toFixed(1)} mm`;
+  const total = `${formatPrecipitation(totalMm, units)} ${unit}`;
   const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
   return `Precip ${rate} (${kind}, ${total})`;
 }
@@ -139,7 +140,7 @@ const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMET
 const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
-export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric') {
+export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric', rough = false) {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
   const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
@@ -152,7 +153,12 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
     details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
   };
   addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
-  addBandWind('wind-aloft', values?.aloftBandWind ?? (values?.aloft ? { mps: values.aloft.mps, fromDeg: values.aloft.fromDeg, aglM: 750 } : null));
+  const crest = values?.aloft;
+  if (rough && crest && !stars.hazards.some(h => h.id === 'wind-aloft')) {
+    details.push(`${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
+  } else {
+    addBandWind('wind-aloft', values?.aloftBandWind ?? (crest ? { ...crest, aglM: ALOFT_M } : null));
+  }
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
@@ -175,14 +181,23 @@ export function verdictItems(stars: PointCardStars) {
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = verdictItems(stars);
-  const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
+  const stormOnly = stars.windChecks === 'read' && stars.hazardInputs === 'read' && stars.missing.length === 1 &&
+    items.some(item => item.word === NO_STORM_DATA);
+  const incomplete = (inlineEdge && stars.boundaryIncomplete) || (checkedHour(stars) === 'unknown' && !stormOnly);
+  const aloft = rough && !items.some(item => item.glyph === 'wind-aloft');
+  const words = [...items.map(item => item.word), aloft && 'Rough aloft', incomplete && 'Incomplete checks'].filter(Boolean).join(' · ');
+  const glyphs = <>
+    {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
+    {aloft && <><Glyph id="wind-aloft" width={14} height={14} /><span class="point-rough">Rough aloft</span></>}
+    {incomplete && <b class="point-incomplete">?</b>}
+  </>;
   return (
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
-      {items.length ? cue ? (
+      {words ? cue ? (
         <details class="pop" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
           <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
           <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
@@ -340,7 +355,8 @@ export function assessedHourPresentation(options: {
   const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
   const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
   const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated);
-  return { stars, status, hazard, ariaLabel } as const;
+  const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
+  return { stars, status, hazard, ariaLabel, rough } as const;
 }
 
 /** Whether the dial reads off (strong wind or gust, lee or tailwind) and whether the launch is in the 750 m lee. */

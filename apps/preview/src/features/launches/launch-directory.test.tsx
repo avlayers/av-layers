@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import type { SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import * as siteSearch from '../sites/site-search';
-import { LaunchDirectory } from './launch-directory';
+import { LaunchDirectory, type DirectoryReturn } from './launch-directory';
 import { parseLaunchRoute } from './launch-route';
 
 function makeSites(count: number, country: string, regions: readonly string[], startId = 0): Site[] {
@@ -75,7 +75,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     win.close();
   });
 
-  function mountDirectory(catalog: SiteCatalog, opts: { savedPlaces?: readonly SavedPlace[]; initialCountry?: string | null; initialRegion?: string | null; initialQuery?: string; onNavigate?: (url: string) => void } = {}) {
+  function mountDirectory(catalog: SiteCatalog, opts: { savedPlaces?: readonly SavedPlace[]; initialCountry?: string | null; initialRegion?: string | null; initialQuery?: string; resume?: DirectoryReturn; onNavigate?: (url: string, origin: DirectoryReturn) => void } = {}) {
     render(
       <LaunchDirectory
         catalog={catalog}
@@ -88,6 +88,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
         onThemeChange={() => {}}
         onWgThemeChange={() => {}}
         onUnitsChange={() => {}}
+        resume={opts.resume}
         onNavigate={opts.onNavigate ?? (() => {})}
       />,
       host
@@ -105,7 +106,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(target.searchParams.has('map')).toBe(false);
   });
 
-  it('keeps saved launches ahead of a long region list and out of search results', async () => {
+  it('keeps saved launches ahead of the compact region selector and out of unrelated results', async () => {
     win.history.replaceState(null, '', '?country=FR&model=gfs&t=2026-12-22T12:00Z');
     const regions = Array.from({ length: 92 }, (_, i) => `Region ${i}`);
     mountDirectory(makeCatalog(makeSites(1500, 'FR', regions)), {
@@ -118,7 +119,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     const link = groups[0]!.querySelector<HTMLAnchorElement>('.launch-card-link')!;
     expect(link.textContent).toContain('Valley');
     expect(Object.fromEntries(new URL(link.href).searchParams)).toMatchObject({ model: 'gfs', t: '2026-12-22T12:00:00.000Z' });
-    expect(groups[1]!.querySelectorAll('button')).toHaveLength(93);
+    expect(groups[1]!.querySelectorAll('option')).toHaveLength(93);
     const input = host.querySelector<HTMLInputElement>('.launches-search')!;
     input.value = 'Hatis';
     input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
@@ -126,7 +127,92 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(host.querySelector('[aria-label="Saved places"], .launches-region-bar')).toBeNull();
   });
 
-  it('bounds initial render for a 1,500-launch country while showing full totals and all region pills', async () => {
+  it('filters saved places on-device without writing partial names to q or duplicating the public site', async () => {
+    const place = { name: 'WestTow917', own: true as const, lat: 52.1452, lon: -9.9911 };
+    const catalog = makeCatalog([{ ...place, name: 'WestTow917 Hill', country: 'IE' }]);
+    mountDirectory(catalog, { savedPlaces: [place] });
+    await flush();
+    const field = host.querySelector<HTMLInputElement>('.launches-search')!;
+    for (const value of ['west', 'WESTTOW917']) {
+      field.value = value;
+      field.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+      expect(host.querySelectorAll('.launch-card')).toHaveLength(1);
+      expect(host.querySelector('.launch-card-name')?.textContent).toBe(place.name);
+      expect(host.textContent).not.toContain('No matching launches');
+      expect(new URLSearchParams(win.location.search).has('q')).toBe(false);
+      expect(host.querySelector<HTMLAnchorElement>('.launch-card-map')!.href).not.toContain(place.name);
+    }
+    render(null, host);
+    mountDirectory(catalog, { savedPlaces: [], resume: { query: place.name, privateName: place.name } });
+    const returned = host.querySelector<HTMLInputElement>('.launches-search')!;
+    for (const value of ['WestTow917 ', 'WESTTOW917', 'WestTow', 'WestTow917 extra', '']) {
+      returned.value = value;
+      returned.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+      expect(new URLSearchParams(win.location.search).has('q')).toBe(false);
+    }
+    returned.value = 'Boulder';
+    returned.dispatchEvent(new win.Event('input') as unknown as Event);
+    await flush(5);
+    expect(new URLSearchParams(win.location.search).get('q')).toBe('Boulder');
+  });
+
+  it('allows a public search that starts like a private name', async () => {
+    const savedPlaces = [{ name: 'WestTow917', lat: 44, lon: 6 }, { name: 'SouthTow485', lat: 45, lon: 6 }];
+    mountDirectory(makeCatalog(makeSites(2, 'FR', ['Savoie'])), { savedPlaces });
+    const field = host.querySelector<HTMLInputElement>('.launches-search')!;
+    for (const char of 'Savoie') {
+      field.value += char;
+      field.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+    }
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(2);
+    expect(new URLSearchParams(win.location.search).get('q')).toBe('Savoie');
+  });
+
+  it('keeps symbol-only names private without hiding subsequent public searches', async () => {
+    const pin = { name: '🏔️🔒', own: true as const, lat: 44, lon: 6 };
+    const catalog = makeCatalog([]);
+    const search = async (query: string) => {
+      const input = host.querySelector<HTMLInputElement>('.launches-search')!;
+      input.value = query;
+      input.dispatchEvent(new win.Event('input') as unknown as Event);
+      await flush(5);
+      return new URLSearchParams(win.location.search).get('q');
+    };
+    mountDirectory(catalog, { savedPlaces: [pin, { ...pin, lat: 45, name: 'West' }] });
+    expect(await search(pin.name)).toBeNull();
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(1);
+    expect(host.querySelector('.launch-card-name')?.textContent).toBe(pin.name);
+    expect(await search('Boulder')).toBe('Boulder');
+    render(null, host);
+    mountDirectory(catalog, { resume: { query: pin.name, privateName: pin.name } });
+    expect(await search(pin.name + ' extra')).toBeNull();
+    expect(await search('Boulder')).toBe('Boulder');
+  });
+
+  it('restores the expanded results and focuses the launch left on the second page', async () => {
+    const catalog = makeCatalog(makeSites(130, 'FR', ['Savoie']));
+    const open = vi.fn();
+    mountDirectory(catalog, { onNavigate: open });
+    await flush();
+    host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
+    await flush();
+    host.querySelectorAll<HTMLAnchorElement>('.launch-card-link')[65]!.click();
+    render(null, host);
+    mountDirectory(catalog, { resume: open.mock.calls[0]![1] });
+    await flush();
+    const links = host.querySelectorAll('.launch-card-link');
+    expect(links).toHaveLength(120);
+    expect(document.activeElement).toBe(links[65]);
+    render(null, host);
+    mountDirectory(catalog, { resume: open.mock.calls[0]![1], initialRegion: 'Savoie' });
+    await flush();
+    expect(host.querySelectorAll('.launch-card-link')).toHaveLength(60);
+  });
+
+  it('bounds initial render for a 1,500-launch country while showing full totals and all region choices', async () => {
     const regions = ['Auvergne', 'Isere', 'Savoie', 'Haute-Savoie', 'Drome', 'Hautes-Alpes'];
     const frSites = makeSites(1500, 'FR', regions);
     const catalog = makeCatalog(frSites);
@@ -145,13 +231,10 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(heroStat).toContain('1,500 launches');
     expect(heroStat).toContain('6 regions');
 
-    // All region filter pills visible with full per-region launch counts (250 each)
-    const pills = [...host.querySelectorAll('.launches-region-pill')];
-    expect(pills.length).toBe(regions.length + 1); // "All" + 6 regions
+    const options = [...host.querySelectorAll<HTMLOptionElement>('.launches-region-bar option')];
+    expect(options.length).toBe(regions.length + 1);
     for (const region of regions) {
-      const pill = pills.find(el => el.textContent?.includes(region));
-      expect(pill).toBeTruthy();
-      expect(pill?.querySelector('.launches-region-count')?.textContent).toBe('250');
+      expect(options.find(option => option.value === region)?.textContent).toBe(`${region} (250)`);
     }
 
     // Group heading displays full region count even when sliced
@@ -206,7 +289,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(`${window.location.pathname}${window.location.search}`).toBe(urlBefore);
   });
 
-  it('resets and bounds pagination when selecting a region pill or changing country', async () => {
+  it('resets and bounds pagination when selecting a region or changing country', async () => {
     const frSites = [
       ...makeSites(150, 'FR', ['Savoie'], 0),
       ...makeSites(40, 'FR', ['Drome'], 150)
@@ -223,32 +306,34 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(host.querySelectorAll('.launch-card').length).toBe(120);
 
     // Click Savoie (150 sites) -> resets to 60 with +90 remaining
-    const pills = [...host.querySelectorAll<HTMLButtonElement>('.launches-region-pill')];
-    const savoiePill = pills.find(p => p.textContent?.includes('Savoie'))!;
-    savoiePill.click();
+    const region = host.querySelector<HTMLSelectElement>('.launches-region-bar')!;
+    const choose = (name: string) => {
+      region.value = name;
+      region.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+    };
+    choose('Savoie');
     await flush();
 
     expect(host.querySelectorAll('.launch-card').length).toBe(60);
     expect(host.querySelector('.launches-more-btn')?.textContent).toBe('Show more+90');
 
     // Click Drome (40 sites) -> shows all 40 with no Show more button
-    const dromePill = pills.find(p => p.textContent?.includes('Drome'))!;
-    dromePill.click();
+    choose('Drome');
     await flush();
 
     expect(host.querySelectorAll('.launch-card').length).toBe(40);
     expect(host.querySelector('.launches-more-btn')).toBeNull();
 
     // Expand Savoie to 120, round-trip to Drome without expanding, then back to Savoie -> resets to 60
-    savoiePill.click();
+    choose('Savoie');
     await flush();
     host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
     await flush();
     expect(host.querySelectorAll('.launch-card').length).toBe(120);
 
-    dromePill.click();
+    choose('Drome');
     await flush();
-    savoiePill.click();
+    choose('Savoie');
     await flush();
     expect(host.querySelectorAll('.launch-card').length).toBe(60);
     expect(host.querySelector('.launches-more-btn')?.textContent).toBe('Show more+90');
@@ -466,11 +551,10 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     mountDirectory(makeCatalog(sites), { initialCountry: 'FR', initialRegion: 'Haute-Savoie', onNavigate });
     await flush();
 
-    const pills = [...host.querySelectorAll<HTMLButtonElement>('.launches-region-pill')];
-    expect(pills.find(p => p.textContent?.includes('Haute-Savoie'))?.getAttribute('aria-pressed')).toBe('true');
-
-    // Switch region to Savoie and immediately click a launch card -> URL is synced with ?region=Savoie before navigating.
-    pills.find(p => p.textContent?.startsWith('Savoie'))!.click();
+    const region = host.querySelector<HTMLSelectElement>('.launches-region-bar')!;
+    expect(region.value).toBe('Haute-Savoie');
+    region.value = 'Savoie';
+    region.dispatchEvent(new win.Event('change') as unknown as Event);
     await flush();
     host.querySelector<HTMLAnchorElement>('.launch-card-link')!.click();
     expect(replaceSpy).toHaveBeenCalled();

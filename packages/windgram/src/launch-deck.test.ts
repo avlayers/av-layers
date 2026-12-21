@@ -98,6 +98,11 @@ describe('mountLaunchDeck', () => {
 
     await Promise.resolve();
     expect(onRequestFullHorizon).toHaveBeenCalled();
+    const gaps = () => hosts.meteogram.querySelectorAll('[fill*="-mg-hatch"]').length;
+    expect(gaps()).toBe(2);
+    const frames = merged(full);
+    deck.refresh({ frames }, { point, frameId: 'f016', unitSystem: 'metric', theme: 'paper', viewMode: '1d', totalFrames: 5, onFrame: vi.fn() });
+    expect(gaps()).toBe(0);
     deck.dispose();
   });
 

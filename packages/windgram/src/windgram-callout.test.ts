@@ -210,6 +210,12 @@ describe('Windgram callout', () => {
     t.paint(readWindgram(scene, 1, 2650), '1,150 m AGL', '2,650 m MSL');
     expect(t.texts('tile-climb-sub', 'tile-sky-code', 'tile-cloud-text', 'tile-hazard'))
       .toEqual(['☁ In Cu tower', 'SCT Cu', 'Cu ↕ 1,250 m', '⚠ Cloud suck']);
+    const reading = readWindgram(scene, 1, 2650);
+    const layer = { ...reading.activeCloudLayer!, coverPercent: 72.275390625, coverageCode: 'BKN' as const };
+    for (const activeCloudLayer of [layer, null]) {
+      t.paint({ ...reading, cloudLayers: [layer], activeCloudLayer, cloudCoverTotalPercent: 72, cloud: activeCloudLayer ? 'humidity' : null }, '', '');
+      expect(t.text('tile-sky-code')).toBe('BKN 72%');
+    }
     // e) Sheared thermal under high cirrus only; Sheared outranks neutral Warm aloft and gates on climb >= 0.2 m/s.
     const shearedReading = readWindgram(scene, 2, 1900);
     t.paint(shearedReading, '400 m AGL', '1,900 m MSL');

@@ -212,6 +212,16 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toMatch(/^Stars unavailable · storm, model lightning · /);
 });
 
+it('keeps the assessment on a partial sample until the profile arrives', () => {
+  const build = fixtureBuild({ layers: ['star-rating', 'wind-gust-10m'] });
+  const cell = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const frame = { ...build.manifest.frames[0]!, layers: { 'wind-gust-10m': cell(4) } };
+  expect(pointCardValues(frame, build).stars?.status).toBe('unavailable');
+  expect(pointCardValues({ ...frame, layers: { 'wind-gust-10m': cell(14) } }, build).stars?.status).toBe('hazard');
+  expect(pointCardValues({ ...frame, layers: { ...frame.layers, 'star-rating': cell(3) } }, build).stars?.stars).toBe(3);
+  expect(pointCardValues(frame, fixtureBuild({ layers: ['wind-gust-10m'] })).stars).toBeNull();
+});
+
 it('gives the point card the storm level: unknown where the build could not decide, absent on a build without it', () => {
   const build = fixtureBuild(), cell = (value: number | null, status = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const storm = (layers: Record<string, ReturnType<typeof cell>>) => pointCardValues({ ...build.manifest.frames[0]!, layers: { 'star-rating': cell(2), 'star-rating-reason': cell(3), ...layers } } as never).stars?.stormLevel;

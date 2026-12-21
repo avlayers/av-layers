@@ -315,7 +315,7 @@ export function paintSkyCell(
     if (inAnyCloudAtHeight) skyCodeClass = 'wg-tile-sky-code is-cloud';
     else if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (inSaturatedCloud) {
-    skyCode = activeLayer ? `${activeLayer.coverageCode} ${activeLayer.coverPercent}%` : 'OVC';
+    skyCode = activeLayer ? `${activeLayer.coverageCode} ${Math.round(activeLayer.coverPercent)}%` : 'OVC';
     skyCodeClass = 'wg-tile-sky-code is-cloud';
   } else if (inConvectiveTower && activeLayer) {
     skyCode = `${activeLayer.coverageCode} ${activeLayer.kind === 'overdeveloped' ? 'OD' : 'Cu'}`;
@@ -330,7 +330,7 @@ export function paintSkyCell(
     if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (effectiveCoverPct !== null) {
     const code = skyCoverageCode(effectiveCoverPct);
-    skyCode = code === 'CLR' ? 'CLR' : `${code} ${effectiveCoverPct}%`;
+    skyCode = code === 'CLR' ? 'CLR' : `${code} ${Math.round(effectiveCoverPct)}%`;
     if (code === 'CLR') skyCodeClass = 'wg-tile-sky-code is-muted';
   }
   setText(skyCodeEl, skyCode);
