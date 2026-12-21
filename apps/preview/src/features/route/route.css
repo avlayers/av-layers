@@ -155,6 +155,8 @@
     right: auto; width: clamp(268px, var(--route-room-x) - 276px, 380px);
   }
   [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: clamp(100px, var(--route-room-y) - 206px, 190px); }
+  .route-strip .route-step-btn, .route-strip .route-sens-pill { min-width: 44px; padding-inline: 4px; }
+  .route-strip .route-step-group { padding-right: 3px; }
   /* The panel's blur makes it the containing block. */
   .route-pop {
     position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px);
