@@ -46,34 +46,38 @@ export function cardPlacement(point: { x: number; y: number }, side: CardSide, v
   return { left: Math.round(left), top: Math.round(top), tail: Math.round(Math.max(18, Math.min(cardHeight - 18, point.y - top))) };
 }
 
-/**
- * Keeps the desktop point card beside its point while the map moves: the side is chosen once when
- * the card opens, and the card hides while the point is off screen. On a phone the card docks above the
- * controls and this does nothing.
- */
+/** Tracks the selected point, its return direction and the desktop card's screen position. */
 export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null, root: ParentNode) {
   let point: GeoPoint | null = null, side: CardSide | null = null, dockObserver: ResizeObserver | null = null;
   const sync = (): void => {
     const node = card();
     if (!node) return;
-    if (!point || isPhoneLayout(node.ownerDocument?.defaultView)) {
-      node.style.removeProperty('--card-at'); node.removeAttribute('data-side'); node.removeAttribute('data-offscreen'); node.removeAttribute('data-room-above');
-      return;
+    const phone = isPhoneLayout(node.ownerDocument?.defaultView);
+    if (!point || phone) {
+      if (node.hasAttribute('data-side')) {
+        node.style.removeProperty('--card-at'); node.removeAttribute('data-side'); node.removeAttribute('data-room-above');
+      }
+      if (!point) { node.removeAttribute('data-offscreen'); return; }
     }
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight, box = container.getBoundingClientRect();
     const projected = map.project([lonNear(point.lon, map.getCenter().lng), point.lat]);
+    const { x, y } = projected;
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
-    const edges = cardEdges(root, box), fit = cardRoom(projected.x, width, edges);
-    side ??= fit ?? 'right';
     const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
+    const away = x < 0 || x > width || y < 0 || y > height || (phone && y > bottom + 8) ||
+      !!node.ownerDocument.elementFromPoint?.(box.left + x, box.top + y)?.closest('#topbar, #right-rail, .sh-dock, .sh-clock, .sh-wind, .sh-float, #point-wind-ribbon');
+    node.toggleAttribute('data-offscreen', away);
+    if (away) node.style.setProperty('--pin-angle', `${Math.round(Math.atan2(y - (top + bottom) / 2, x - width / 2) * 180 / Math.PI)}deg`);
+    if (phone || away) return;
+    const edges = cardEdges(root, box), fit = cardRoom(projected.x, width, edges);
+    if (!side || (fit && fit !== side && (side === 'right' ? projected.x > lastRightFit(width, edges) : projected.x < edges.left + GAP + CARD_WIDTH))) side = fit ?? 'right';
     const cardHeight = node.offsetHeight || 132;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, cardHeight);
     node.dataset.side = side;
-    if (!place) { node.dataset.offscreen = ''; return; }
+    if (!place) return;
     const cardWidth = node.offsetWidth || CARD_WIDTH;
     const left = fit === null ? Math.max(edges.left, Math.min(place.left, width - edges.right - cardWidth)) : place.left;
-    node.removeAttribute('data-offscreen');
     node.toggleAttribute('data-room-above', place.top > height - place.top - cardHeight);
     node.style.setProperty('--card-at', `translate(${Math.round(left)}px, ${place.top}px)`);
     node.style.setProperty('--tail-y', `${place.tail}px`);

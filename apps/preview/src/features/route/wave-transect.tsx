@@ -5,6 +5,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectColumn, TransectResponse } from '@av/contracts/transect';
 import type { WindgramTheme } from '@av/windgram';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { online } from '../../platform/network';
 import { distanceText, type Turnpoint } from './route-model';
 
 const W_MASK_MPS = 0.5;
@@ -194,12 +195,13 @@ export function WaveTransect({ active = true, build, points, frameId, baseUrl, u
     [baseUrl, build, fetchImpl, frameId, points, retry]);
   const [result, setResult] = useState<{ request: typeof request; data: TransectResponse | null }>();
   const data = result?.request === request ? result.data : undefined;
+  const offline = active && !data && !online.value;
   const [hover, setHover] = useState<{ col: number; zM: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const activeScrub = useRef<typeof onScrub | null>(null);
 
   useLayoutEffect(() => {
-    if (!active || !request || data !== undefined) return;
+    if (!active || offline || !request || data !== undefined) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       ctrl.abort();
@@ -215,7 +217,7 @@ export function WaveTransect({ active = true, build, points, frameId, baseUrl, u
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [active, request, data]);
+  }, [active, offline, request, data]);
 
   useLayoutEffect(() => {
     setHover(null);
@@ -280,6 +282,7 @@ export function WaveTransect({ active = true, build, points, frameId, baseUrl, u
   }, [data]);
 
   if (!active) return null;
+  if (offline) return <div class="route-profile wave-empty" data-empty role="status">Offline</div>;
   if (data === null) {
     return (
       <div class="route-profile wave-empty" data-empty role="status">

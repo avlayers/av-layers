@@ -211,6 +211,8 @@
     position: static;
     flex: none;
   }
+  /* Keep the chart selector under the thumb when Models hides the key. */
+  .av-windgram-key-pop[hidden] { display: block; visibility: hidden; }
 
   .av-windgram-key-btn {
     display: inline-flex;

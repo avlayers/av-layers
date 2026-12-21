@@ -11,7 +11,7 @@ interface AirspaceScalePreset {
 
 /** Fixed altitude caps: 10,000 ft, FL180 (5,500 m MSL default), FL250 (7,620 m MSL). */
 export const SCALE_PRESETS: readonly AirspaceScalePreset[] = [
-  { id: '10k', label: '10k', ceilingM: 3048 },
+  { id: '10k', label: '10k ft', ceilingM: 3048 },
   { id: 'fl180', label: 'FL180', ceilingM: 5500 },
   { id: 'fl250', label: 'FL250', ceilingM: 7620 }
 ];

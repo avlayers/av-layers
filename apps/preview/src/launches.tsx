@@ -6,7 +6,7 @@ import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createDismissStack } from './app/dismiss-stack';
-import { LaunchDirectory } from './features/launches/launch-directory';
+import { LaunchDirectory, type DirectoryReturn } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute } from './features/launches/launch-route';
 import { hasPacks } from './features/packs/pack-flag';
@@ -109,15 +109,26 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     root.setAttribute('data-wg-theme', wgTheme);
   }, [root, wgTheme]);
 
-  const returning = useRef<LaunchRoute | null>(null);
+  const listingId = useRef(0);
+  const origin = useRef<{ url: string; listing: DirectoryReturn; directory?: string; page?: string | null } | null>(null);
+  const rememberComparison = useCallback((directory: string, page: string | null) => {
+    if (origin.current) Object.assign(origin.current, { directory, page });
+  }, []);
   useEffect(() => {
     const onPop = () => {
       let next = readRoute();
-      const comparison = returning.current;
-      returning.current = null;
-      if (comparison && next.kind === 'directory') {
-        next = { ...comparison, country: next.country, region: next.region, query: next.query };
-        syncBrowserPath(launchDirectoryUrl(next));
+      if (next.kind === 'directory') {
+        if (origin.current?.url !== window.location.href) origin.current = null;
+        if (origin.current?.directory) {
+          const selection = parseLaunchRoute('/launches', new URL(origin.current.directory, window.location.href).search, offlineFixture);
+          next = { ...selection, country: next.country, region: next.region, query: next.query };
+          syncBrowserPath(launchDirectoryUrl(next));
+          origin.current.url = window.location.href;
+        }
+      } else if (window.history.state?.fromDirectory === listingId.current && origin.current?.page) {
+        // Forward after a quick Back can still carry the hour before the last scrub.
+        syncBrowserPath(origin.current.page);
+        next = readRoute();
       }
       setRoute(next);
       setThemeState(resolveRouteTheme(next.theme));
@@ -158,17 +169,18 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     const next = parseLaunchRoute(pathname, search, offlineFixture);
     // Return through history for the filters, carrying even a just-scrubbed hour.
     if (next.kind === 'directory' && window.history.state?.fromDirectory) {
-      returning.current = next;
       window.history.back();
       return;
     }
+    if (next.kind === 'directory') origin.current = null;
     window.history.pushState(state ?? null, '', url);
     setRoute(next);
     window.scrollTo(0, 0);
   }, []);
 
-  const navigateFromDirectory = useCallback((url: string) => {
-    navigate(url, { fromDirectory: true });
+  const navigateFromDirectory = useCallback((url: string, listing: DirectoryReturn) => {
+    origin.current = { url: window.location.href, listing };
+    navigate(url, { fromDirectory: ++listingId.current });
   }, [navigate]);
 
   const toggleSaved = useCallback((place: SavedPlace) => {
@@ -220,6 +232,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         onThemeChange={setTheme}
         onWgThemeChange={setWgTheme}
         onUnitsChange={setUnits}
+        onDirectoryChange={window.history.state?.fromDirectory === listingId.current ? rememberComparison : undefined}
         onNavigate={navigate}
       />
     );
@@ -237,6 +250,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       onThemeChange={setTheme}
       onWgThemeChange={setWgTheme}
       onUnitsChange={setUnits}
+      resume={origin.current?.listing}
       onNavigate={navigateFromDirectory}
     />
   );

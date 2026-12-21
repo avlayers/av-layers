@@ -57,6 +57,9 @@
     background: color-mix(in srgb, var(--av-hazard) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-hazard) 45%, transparent);
     color: var(--av-hazard); font: inherit; line-height: 18px;
   }
+  .point-incomplete { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px dashed currentcolor; border-radius: 50%; font-size: var(--av-type-2); }
+  .point-rough { font-size: var(--av-type-1); font-weight: 750; }
+  .point-hazard:has(> .point-incomplete:only-child) { color: var(--av-text-soft); background: var(--av-surface-hover); box-shadow: none; }
   button.point-hazard { cursor: pointer; }
   .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
   .point-cue { left: 0; align-items: start; padding: 8px; font-size: 0.75rem; }
@@ -83,6 +86,7 @@
   .model-compare-body { font-size: 0.72rem; color: var(--av-text-muted); }
   .model-compare-modes { display: inline-flex; gap: 2px; margin: 0 5px 4px; padding: 2px; border: 1px solid var(--av-border); border-radius: 6px; }
   .model-compare-mode { font: inherit; font-size: 0.66rem; font-weight: 600; padding: 2px 7px; border: 0; border-radius: 4px; background: none; color: var(--av-text-muted); cursor: pointer; }
+  .av-windgram-compare :is(.model-compare-mode, summary.model-compare-summary-bar) { min-height: var(--av-hit); font-size: var(--av-type-2); }
   .model-compare-mode[aria-pressed="true"] { background: var(--av-surface-subtle); color: var(--av-text); }
   .model-compare-mode:disabled { opacity: 0.45; cursor: default; }
   .model-compare-summary { margin: 0 5px 5px; font-size: 0.68rem; }

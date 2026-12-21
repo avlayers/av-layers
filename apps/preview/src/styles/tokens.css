@@ -24,9 +24,6 @@
   --av-text-inverse: #f1f5f9;
   --av-border-inverse: #334155;
   --av-accent-inverse: #f59e0b;
-  /* A <kbd> keycap stays light in both themes. */
-  --av-keycap: #f8fafc;
-  --av-keycap-edge: #cbd5e1;
   --av-keycap-ink: #1c2a38;
   --av-accent: #16324f;
   --av-accent-border: #0f253c;

@@ -14,39 +14,124 @@
   .launch-wind-hours .point-hazard { max-width: 100%; flex-wrap: wrap; }
 
   .launch-previous { row-gap: 4px; margin-top: 16px; }
+  .launch-retry, .launch-fallback { color: var(--av-text-warn); }
+  .launch-fallback, .launch-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+    min-height: var(--av-hit);
+  }
+  .launch-copy {
+    max-width: 620px;
+    margin: 0 auto;
+    padding: 6px 12px;
+    color: var(--av-text-error);
+    font-size: .81rem;
+  }
+  .launch-copy input {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--av-hit);
+    border-radius: 8px;
+    border: 1px solid var(--av-border);
+    font-size: 1rem;
+    background: var(--av-surface);
+    color: var(--av-text);
+  }
 
   .launch-day-btn[data-unchecked] .launch-day-stars,
   .launch-peak-btn[data-unchecked] { opacity: 0.58; }
 
   /* Fit the summary in the space left by the time dock and browser bars. */
-  @media (not (orientation: landscape)) {
-    .launch-page { container-type: size; }
+  .launch-page { container-type: size; }
+  @container (max-height: 300px) or ((max-height: 480px) and (max-width: 480px)) {
+    .launch-head { display: flex; flex-direction: column; padding-block: 6px; }
+    .launch-identity-row { display: contents; }
+    .launch-primary-controls { order: 1; margin-top: 10px; }
+    .launch-summary { margin-top: 3px; padding-top: 3px; }
+    .launch-summary-metrics { gap: 4px; }
+    .launch-summary-hour { font-size: .94rem; }
+    .launch-kpi { padding-block: 4px; }
   }
 
-  @container (max-height: 480px) and (max-width: 560px) {
-    .launch-head { display: flex; flex-direction: column; }
-    .launch-identity-row, .launch-summary-metrics { display: contents; }
-    .launch-primary-controls { order: 1; margin-top: 12px; }
-    .launch-summary { margin-top: 8px; padding-top: 8px; }
+  @container (max-width: 400px) {
+    .launch-primary-controls { gap: 4px; }
+    .launch-seg-btn { padding-inline: 4px; }
+    .launch-control:not(:has(option[value="auto"]:checked)) { min-width: 5em; }
+    .launch-control > .launches-select { padding-inline: 5px; }
+  }
+  @container (max-height: 480px) and (max-width: 480px) {
+    .launch-summary-metrics { display: contents; }
     .launch-summary-hero { flex-flow: row wrap; gap: 8px 12px; }
     .launch-summary-hour { flex-grow: 1; }
     .launch-head:has(.launch-wind-hours) :is(.launch-sub, .launch-meta) { font-size: clamp(.68rem, 4.1cqw, .81rem); gap: 5px; }
     .launch-summary:has(.launch-wind-hours) .launch-previous { margin-top: 4px; row-gap: 0; }
-    .launch-summary:has(.launch-wind-hours) .point-rose { width: 68px; height: 68px; }
+    .launch-summary .point-rose { width: 68px; height: 68px; }
   }
 
+  /* Grow day targets upward to leave the first plotted hour free. */
+  .launch-wg-panel .launch-chart-host:has(.wg-day-banner) { padding-top: 30px; }
+  .launch-wg-panel .windgram-stitched { overflow: visible; }
+  .launch-wg-panel .wg-day-banner { transform: translateY(-9px); }
+  .launch-wg-panel .wg-day-banner-hit { y: -14px; height: 47px; }
+
   .launch-sticky-bar > .launch-keep { display: flex; width: fit-content; margin: 0 auto 4px; }
+
+  /* Full days plus a glimpse of the next day, regardless of the number of stars. */
+  @media (max-width: 520px), (max-height: 560px) {
+    .launch-dock-days { container: launch-days / inline-size; flex: 1; scroll-snap-type: x proximity; }
+    .launch-day-btn {
+      min-width: 4.25rem;
+      flex: 0 0 calc((100% - 12px) / var(--days, 1) - 5px);
+      padding: 3px 0;
+      align-content: center;
+      gap: 1px 4px;
+      flex-wrap: wrap;
+      scroll-snap-align: start;
+    }
+    .launch-day-date { flex-basis: 100%; }
+  }
+  @container launch-days (min-width: 158px) { .launch-day-btn { --days: 2; } }
+  @container launch-days (min-width: 231px) { .launch-day-btn { --days: 3; } }
+  @container launch-days (min-width: 304px) { .launch-day-btn { --days: 4; } }
+  @container launch-days (min-width: 377px) { .launch-day-btn { --days: 5; } }
+
+  @media (max-height: 560px) {
+    .launch-page .ceiling-levels :is(th, td) { padding-block: 1px; }
+    .launch-time-dock {
+      padding: 5px 8px;
+      margin-bottom: 4px;
+      flex-flow: row wrap;
+      gap: 4px 12px;
+    }
+    .launch-dock-top { flex: 1 1 298px; min-width: 0; flex-direction: row; align-items: center; gap: 8px; }
+    .launch-dock-now { max-width: calc(100% - 78px); gap: 4px; }
+    .launch-dock-days { justify-content: safe flex-end; }
+    .launch-dock-track { flex: .8 1 200px; }
+  }
 
   /* The bar's buttons scroll where they do not fit, while its menu is shut; the padding holds their pads. */
   @media (max-width: 520px) {
     .launch-sticky-right:not(:has([open])) { margin: -5px; padding: 5px; overflow-x: auto; scrollbar-width: none; }
-  }
-
-  /* Under 300 px its links show their glyphs and keep their names for screen readers. */
-  @media (max-width: 299px) {
-    .launch-sticky-inner, .launch-sticky-right { gap: 4px; }
+    .launch-sticky-inner, .launch-sticky-left, .launch-sticky-right { gap: 4px; }
     .launch-sticky-inner { padding-inline: 6px; }
-    .launch-back > span { display: inline-block; width: 1.1em; overflow: hidden; vertical-align: bottom; }
+    .launch-sticky-left { flex: 1; }
+    .launch-back { flex: none; min-width: var(--av-hit); text-align: center; }
+    .launch-back > span { display: inline-block; width: 1.1em; overflow: hidden; vertical-align: bottom; font-size: 1.13rem; }
+  }
+  @media (max-width: 400px) {
+    .launch-page { gap: 8px; }
+    .launch-card-panel { padding-block: 8px; }
+    .launch-map-btn { min-width: var(--av-hit); }
     .launch-map-btn > span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
+  @media (max-width: 299px) {
+    .launch-dock-now { max-width: 100%; }
+    .launch-dock-top { flex-wrap: wrap; }
+    .launch-dock-days { width: 100%; }
+    .launch-sticky-left { flex: none; margin-right: 5px; }
+    .launch-sticky-name { display: none; }
+    .launch-primary-controls { min-width: 0; }
   }
 }

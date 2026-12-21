@@ -60,7 +60,10 @@
     font-variant-numeric: tabular-nums;
   }
   .point-summary:not([hidden]) { display: flex; flex-direction: column; }
-  .point-summary[data-offscreen] { visibility: hidden; }
+  .point-summary:not([data-offscreen]) .point-return { display: none; }
+  .point-return svg { transform: rotate(var(--pin-angle)); }
+  .point-return.point-close { padding: 0; background: var(--av-accent); color: var(--av-accent-on); }
+  .point-summary[data-offscreen] .point-sky { width: 34px; }
   .point-summary-tail {
     position: absolute;
     top: calc(var(--tail-y, 53px) - 8px);
@@ -118,20 +121,25 @@
   .point-summary .point-line > .ceiling-terrain { order: -1; }
   .point-summary .point-line > :is(.point-line-lead, .term-tip:has(.tol-badge)) { order: -2; }
   .point-summary .point-stars { min-width: 36px; }
-  .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
+  .point-place-full { max-width: min(256px, 75vw); white-space: normal; overflow-wrap: anywhere; padding: 6px 10px; font-size: var(--av-type-2); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: var(--point-row); overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
-  .point-line:has(.point-sheared) .tier-pill { padding: 0 3px; font-size: min(0.74rem, var(--point-row)); }
   .point-summary .point-ref { font-size: calc(0.66 * var(--point-type)); }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   .point-line .tol-badge { min-width: 36px; display: flex; justify-content: center; }
   .point-line .tol-badge::before { z-index: 1; }
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
-  /* The box stands taller than the line it ends. */
-  .point-verdict { overflow: clip visible; }
+  .point-verdict { overflow: visible; flex-wrap: wrap; height: auto; min-height: var(--point-row); }
+  .point-verdict:has(button, summary) { min-height: var(--av-hit); row-gap: 24px; }
+  .point-verdict :is(button, summary) { min-width: 40px; justify-content: center; }
+  .point-verdict :is(button, summary)::before { inset-inline: -2px; }
+  .point-verdict .point-hazard { min-height: 24px; }
+  .point-verdict .point-airspace { margin-block: 0; }
+  .point-verdict:has(.parent-check, .point-airspace, .term-tip) .point-rough { display: none; }
+  .point-verdict .term-tip { display: flex; align-items: center; }
   .point-summary-failed { display: grid; flex: 1; min-width: 0; font-size: 0.81rem; }
   .point-summary-failed button { min-width: 0; min-height: var(--av-hit); white-space: nowrap; }
   .point-actions, .point-action-icons { display: grid; flex: none; gap: 4px; }

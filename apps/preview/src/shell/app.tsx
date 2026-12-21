@@ -196,7 +196,7 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
     void import('./sheet-drag').then(({ attachSheetDrag }) => {
       if (!live || !sheetRef.current) return;
       undoDrag = attachSheetDrag(sheetRef.current, {
-        handleSelector: '.sh-grip, .point-summary-head, .wg-head',
+        handleSelector: '.sh-grip, .point-summary-head, .point-head-drag, .point-card .ceiling-button',
         scrollSelector: '.av-windgram-compare, .av-windgram-meteogram, .wg-sounding-chart',
         enabled: () => !(window.matchMedia('(min-width: 761px)').matches && !stateRef.current.expanded),
         canStepUp: () => !stateRef.current.expanded,

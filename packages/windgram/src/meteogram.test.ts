@@ -86,6 +86,40 @@ describe('Meteogram', () => {
     expect(svg(draw(forecast(() => ({ precipitationMmHr: 0 })))).querySelector('.wg-mg-rain-label')).toBeNull();
   });
 
+  it('keeps trace precipitation and a fractional gust legible in imperial units', () => {
+    const fc = forecast(h => ({ precipitationMmHr: h === 13 ? 0.1143 : 0, windSpeedMps: 3, windGustMps: 6 }));
+    const drawn = draw(fc, { system: 'imperial' });
+    const cursor = parse(drawn.cursor(at(13)));
+    expect(cursor.querySelector('.wg-mg-val-rain')?.textContent).toBe('<0.01 in/h');
+    expect(cursor.querySelector('.wg-mg-val-wind')?.textContent).toContain('G14');
+    expect(drawn.readout(at(13))).toContain('precipitation <0.01 in/h');
+    expect(drawn.readout(at(13))).toContain('gusts 14 mph');
+    expect(drawn.readout(at(12))).toContain('precipitation 0.00 in/h');
+  });
+
+  it('distinguishes missing checks from dry sky, preserving positive weather and legacy samples', () => {
+    const missing = { status: 'missing', value: null };
+    const sky = (surface: Surface, cells: Record<string, Cell>) => {
+      const fc = forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0, ...surface }));
+      const drawn = draw(fc, { frames: () => cells });
+      return [...new Set([...svg(drawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky')))];
+    };
+    expect(sky({}, {})).toEqual(['clear']);
+    expect(sky({}, { 'storm-level': missing })).toEqual(['unknown']);
+    expect(sky({ precipitationMmHr: null }, { 'precip-rate': missing })).toEqual(['unknown']);
+    expect(sky({ precipitationMmHr: null }, { 'precip-rate': missing, 'storm-level': valid(2) })).toEqual(['storm']);
+    expect(sky({ precipitationMmHr: 0.5, temperatureC: 8 }, { 'storm-level': missing })).toEqual(['rain']);
+    expect(sky({ precipitationMmHr: 0.5, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['snow']);
+  });
+
+  it('marks a grouped dry slot with a missing check and keeps its known cloud reading', () => {
+    const fc = forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }));
+    const drawn = draw(fc, { width: 320, frames: h => h === 13 ? { 'storm-level': { status: 'missing', value: null } } : { 'storm-level': valid(0) } });
+    expect(svg(drawn).querySelectorAll('[data-sky="unknown"]')).toHaveLength(1);
+    expect(drawn.readout(at(13))).toContain('cloud 5%');
+    expect(drawn.readout(at(13))).toContain('weather unavailable');
+  });
+
   it('picks a weather symbol per slot: cloud by its mean cover, rain once a third is wet, snow when cold, thunder from the rating', () => {
     const skies = (surface: (h: number) => Surface, frames?: (h: number) => Record<string, Cell>) =>
       [...svg(draw(forecast(surface), frames ? { frames } : {})).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
@@ -779,5 +813,8 @@ describe('Meteogram', () => {
     expect(drawn.readout(at(12))).toContain(hour.windowTag);
     expect(parse(drawn.cursor(at(13))).querySelector('.wg-mg-val-rain')!.textContent).toContain(outlook.compactWindow);
     expect(drawn.readout(at(13))).toContain(outlook.windowTag);
+    const narrow = draw(fc, { width: 320, system: 'imperial' });
+    expect(parse(narrow.cursor(at(13))).querySelector('.wg-mg-val-rain')!.textContent).toBe('0.12 in/h · 3h outlook');
+    expect(narrow.readout(at(13))).toContain('0.35 in');
   });
 });

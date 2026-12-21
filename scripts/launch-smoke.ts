@@ -191,7 +191,7 @@ export async function checkLaunches(page: Page, base: string) {
   const response = await page.goto(`${base}/launches`);
   assert.ok(await response?.headerValue('content-security-policy'));
   await page.getByLabel('Country', { exact: true }).selectOption('MX');
-  await page.locator('.launches-region-pill').filter({ hasText: 'Jalisco' }).click();
+  await page.getByLabel('Region', { exact: true }).selectOption('Jalisco');
   const cards = page.locator('.launch-card-link');
   await cards.nth(1).waitFor();
   assert.equal(await page.locator('[data-directory-group]').count(), 1);

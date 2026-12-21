@@ -145,12 +145,11 @@ export function AirspaceInspector({
   const windAz = windFromDeg != null && Number.isFinite(windFromDeg) ? normalizeAzimuth(windFromDeg) : null;
   const azRad = azimuth * Math.PI / 180, axX = Math.sin(azRad) * 17, axY = -Math.cos(azRad) * 17;
   const cx = xOf(0);
-  const total = slice?.shelves.length ?? 0;
-  const count = visibleShelves.length === total ? total : `${visibleShelves.length}/${total}`;
-  const stripText = selectedShelf ? formatShelfStrip(selectedShelf, units)
-    : slice?.tileFailed ? 'Airspace unavailable'
-    : slice ? `${count} ${total === 1 ? 'zone' : 'zones'} · ${formatLateralDist(radiusM, units)}`
-    : 'Loading…';
+  const zones = (shelves: readonly SliceShelf[]) => new Set(shelves.map(s => s.id)).size;
+  const total = slice ? zones(slice.shelves) : 0, visible = zones(visibleShelves);
+  const count = `${visible === total ? '' : visible + '/'}${total} ${total === 1 ? 'zone' : 'zones'}`;
+  const stripText = !slice ? 'Loading…' : slice.tileFailed ? (total ? `Partial · ${count}` : 'Airspace unavailable')
+    : `${count} · ${formatLateralDist(radiusM, units)}`;
 
   return (
     <section ref={dialogRef} id="airspace-inspector" class="airspace-inspector" role="dialog" aria-label={`Airspace, ${title}`} onClick={e => e.stopPropagation()}>
@@ -257,7 +256,17 @@ export function AirspaceInspector({
 
       <div class="as-row airspace-strip">
         {visibleShelves.length > 0 && <button type="button" class="point-close" aria-label="Previous zone" onClick={() => stepZone(-1)}>‹</button>}
-        <span role="status">{stripText}</span>
+        <div class="as-picker">
+          <span role="status">{selectedShelf ? <>{slice?.tileFailed && 'Partial · '}{formatShelfStrip(selectedShelf, units)}</> : stripText}</span>
+          {visibleShelves.length > 0 && <>
+            <span aria-hidden="true"> ▾</span>
+            <select aria-label="Airspace zones" value={selectedShelf ? shelfKey(selectedShelf) : ''}
+              onChange={event => setSelectedKey(event.currentTarget.value || null)}>
+              <option value="">{stripText}</option>
+              {visibleShelves.map(s => <option key={shelfKey(s)} value={shelfKey(s)}>{formatShelfStrip(s, units)}</option>)}
+            </select>
+          </>}
+        </div>
         {visibleShelves.length > 0 && <button type="button" class="point-close" aria-label="Next zone" onClick={() => stepZone(1)}>›</button>}
       </div>
     </section>

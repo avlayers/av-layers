@@ -277,7 +277,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     expect(shards()).toBe(total);
   });
 
-  it('keeps a pinned comparison and filters when returning before the URL debounce', async () => {
+  it.each(['Back', 'Launches'])('keeps the comparison, filters and row on %s before the URL debounce', async action => {
     const build = makeBuild(), run = build.manifest.buildId;
     const [first, second] = build.manifest.frames;
     mocks.run.mockResolvedValue(build);
@@ -290,10 +290,13 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     mocks.deckMount.mock.lastCall![3].onFrame(second!.id);
     app.querySelector<HTMLButtonElement>('[aria-label="Altitude reference"] button:last-child')!.click();
     await flush();
+    const forward = { href: win!.location.href, state: win!.history.state };
     const back = vi.spyOn(win!.history, 'back');
-    link('.launch-back').click();
+    if (action === 'Back') win!.history.back();
+    else link('.launch-back').click();
     expect(back).toHaveBeenCalledOnce();
     await waitFor(() => expect(link('.launch-card-link')).toBeTruthy());
+    expect(document.activeElement).toBe(link('.launch-card-link'));
     expect(app.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('Forclaz');
     expect(new URLSearchParams(win!.location.search).get('t')).toBe(second!.validTime);
     for (const selector of ['.launch-map-btn', '.launch-card-map', '.launch-card-link']) {
@@ -302,6 +305,13 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       expect(params.has('q')).toBe(false);
     }
     expect(new URL(link('.launch-card-link').href).searchParams.get('span')).toBe('1d');
+    // happy-dom drops forward entries on replaceState. Replay the original popstate.
+    win!.history.pushState(forward.state, '', forward.href);
+    win!.dispatchEvent(new win!.PopStateEvent('popstate', { state: forward.state }));
+    await waitFor(() => expect(link('.launch-back')).toBeTruthy());
+    expect(Object.fromEntries(new URLSearchParams(win!.location.search))).toMatchObject({
+      model: 'gfs', run, t: second!.validTime, ref: 'msl', span: '1d'
+    });
   });
 
   it('renders /launches directory and toggles theme/units in-session when the localStorage getter throws', async () => {

@@ -46,20 +46,19 @@
   /* Map credits: under the model chip and the route button (44 px + 8 px gaps), opening rightwards, clear of both thumbs' controls. */
   .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 60px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }
   /* The map's own logo, above the bottom stack. */
-  .map .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left, 0px); bottom: calc(var(--dock-clearance, 0px) + 150px); }
   /* Fixed 24px box with expanded credits floating bottom-right, so auto-close does not resize the control or shift layout. */
-  .map .maplibregl-ctrl-attrib.maplibregl-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; box-sizing: border-box; margin: 0; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; right: auto; left: 0; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; top: 0; width: max-content; max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px)); min-height: 24px; box-sizing: border-box; background-color: var(--av-surface); color: var(--av-text); border-radius: 12px; right: auto; left: 0; padding: 2px 8px 2px 28px; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner a { color: inherit; }
+  .map .maplibregl-compact { width: 24px; height: 24px; }
+  .map .maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; }
+  .map .maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; top: 0; width: max-content; max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px)); min-height: 24px; box-sizing: border-box; background-color: var(--av-surface); color: var(--av-text); border-radius: 12px; left: 0; padding: 2px 8px 2px 28px; }
+  .map .maplibregl-compact .maplibregl-ctrl-attrib-inner a { color: inherit; }
   /* Open, the map's black mark is cut from the text colour, so it shows on a dark surface too. */
-  .map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button { background: var(--av-text); mask: var(--credit-icon); }
+  .map .maplibregl-compact-show .maplibregl-ctrl-attrib-button { background: var(--av-text); mask: var(--credit-icon); }
   /* Opened credits sit over the dock rather than behind it. */
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
   /* Under 300 px the right column is a row under the model: notices stand under it, and open credits hang under their button. */
   @media (max-width: 299px) {
     .toasts { top: calc(var(--rail-clearance) + 8px); }
-    .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { top: 28px; padding-left: 8px; }
+    .map .maplibregl-compact .maplibregl-ctrl-attrib-inner { top: 28px; padding-left: 8px; }
   }
 
   /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
@@ -69,7 +68,7 @@
   @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) {
     /* No room under the route button above peek: the credits stand beside the 224 px chip, clear of the notices below it. */
     .map .maplibregl-ctrl-bottom-right { inset: calc(max(12px, env(safe-area-inset-top)) + 10px) auto auto calc(max(var(--av-edge), env(safe-area-inset-left)) + 232px); }
-    .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px) - 232px); }
+    .map .maplibregl-compact .maplibregl-ctrl-attrib-inner { max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px) - 232px); }
     .topbar-row { flex-wrap: nowrap; align-self: stretch; max-width: 100%; pointer-events: none; }
     .topbar-row > * { pointer-events: auto; }
   }

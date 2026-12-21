@@ -417,6 +417,7 @@ function createPointWindgram(
       resolvedMapOffset,
     );
     time.hidden = !pointFrame || pointFrame.id === mapFrameId;
+    time.toggleAttribute('data-split-time', !!pointFrame && !!mapFrame && pointFrame.id !== mapFrameId);
 
     const outside = loadedFrame !== undefined && Object.values(loadedFrame.layers).length > 0 && Object.values(loadedFrame.layers).every(layer => layer.status === 'outside-domain');
     const pendingLift = loading && frameId !== null && mapFrames.has(frameId) && liftLayers.some(layer => !loadedFrame?.layers[layer]);
@@ -452,6 +453,8 @@ function createPointWindgram(
     chartHost.inert = showCompare || showSounding || showMeteogram;
     if (chartHost.inert) height.button.hidden = true;
     compareHost.hidden = !showCompare;
+    keyPop.hidden = showCompare;
+    if (showCompare) keyPop.open = false;
     soundingDom.host.hidden = !showSounding;
     meteogramDom.host.hidden = !showMeteogram;
     liftSummary.hidden = showChart || (!outside && liftLayers.length === 0);
@@ -462,18 +465,6 @@ function createPointWindgram(
 
     const southernHemisphere = options.point.lat < 0;
     const nextKeySig = `${units}|${theme}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
-    // The Windgram's key, with the marks the drawn chart carries.
-    const syncWindgramKey = (drawn: WindgramView | null) => {
-      if (showSounding || showMeteogram) return;
-      const marks = { usesDsm, southernHemisphere, storms, ...drawn && windgramKeyMarks(drawn) };
-      const sig = `${nextKeySig}|${marks.airspace}|${marks.noGo}|${marks.night}`;
-      if (keySignature === sig) return;
-      keyCard.innerHTML = renderWindgramKey(units, marks, theme);
-      keySummary.ariaLabel = 'Windgram key';
-      keySignature = sig;
-    };
-    // The last chart's marks now, so a draw that returns early (Compare) still leaves the Windgram key; redone once this draw's chart is built.
-    syncWindgramKey(mountedView);
     const dayForecastHours = dayHours.map(hour => forecastHourAt(hour.validAt));
     windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);
     soundingDom.button.ariaPressed = String(showSounding);
@@ -586,7 +577,15 @@ function createPointWindgram(
     if (mountedView !== view || wasInert) height.sync();
     mountedView = view;
     mountedTheme = theme;
-    syncWindgramKey(view);
+    if (!chartHost.inert) {
+      const marks = { usesDsm, southernHemisphere, storms, ...windgramKeyMarks(view) };
+      const sig = `${nextKeySig}|${marks.airspace}|${marks.noGo}|${marks.night}`;
+      if (keySignature !== sig) {
+        keyCard.innerHTML = renderWindgramKey(units, marks, theme);
+        keySummary.ariaLabel = 'Windgram key';
+        keySignature = sig;
+      }
+    }
     // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.
     const svg = chartHost.querySelector<SVGSVGElement>('svg.windgram'), scale = fit && heightPx ? Math.min(hostWidth / view.width, heightPx / view.height) : 0;
     if (svg) {
@@ -647,11 +646,13 @@ function createPointWindgram(
       const width = Math.floor(meteogramDom.host.clientWidth || chartWidth(false));
       const height = Math.max(180, Math.floor(keptPx || meteogramDom.host.clientHeight || 320));
       const span = dayKeys.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] })), hours = span.flatMap(day => day.hours);
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
       const frames = hours.map(hour => data.loaded.get(hour.id));
+      const pending = loading && frames.includes(undefined);
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}|${pending}`;
       if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,
+          loading: pending,
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
           timeZone, width, height, system: units, theme, southernHemisphere,

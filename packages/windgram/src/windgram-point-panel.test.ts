@@ -236,6 +236,7 @@ describe('Point windgram panel', () => {
     // The clock line shows at night even when the point frame is the map frame; the readout announces 22:00 with CAPE 0.
     expect(timeLine.hidden).toBe(false);
     expect(timeLine.textContent).toContain('22:00');
+    expect(timeLine.hasAttribute('data-split-time')).toBe(false);
     for (const text of ['22:00 (18:00 UTC)', 'CAPE 0 J/kg']) expect(srReadout.textContent).toContain(text);
     for (const text of ['16:00', 'CAPE 43 J/kg']) expect(srReadout.textContent).not.toContain(text);
     // ArrowRight at the end of the horizon is a no-op; ArrowLeft steps to f012.
@@ -245,7 +246,10 @@ describe('Point windgram panel', () => {
     expect(stepped).toEqual(['f012']);
     // Pre-sunrise f001: ArrowLeft is a no-op, ArrowRight advances to f006.
     stepped.length = 0;
+    handle('f001', 'metric', 'f018');
+    expect(timeLine.hasAttribute('data-split-time')).toBe(true);
     handle('f001', 'metric', 'f001');
+    expect(timeLine.hasAttribute('data-split-time')).toBe(false);
     expect(timeLine.hidden).toBe(false);
     expect(srReadout.textContent).toContain('05:00 (01:00 UTC)');
     press('ArrowLeft');
@@ -511,11 +515,38 @@ describe('Point windgram Sounding view', () => {
     expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });
 
+  it('distinguishes pending and failed hours and removes the gap after a successful retry', async () => {
+    const fix = fixture([14, 15, 16]), frames = merged(fix);
+    const root = document.createElement('div');
+    const render = (shown: typeof frames, loading: boolean) => renderPointWindgram(root, { frames: shown }, fix.build,
+      { point, frameId: 'f015', unitSystem: 'metric', viewMode: '1d', totalFrames: 3, loading, onFrame: vi.fn() });
+    const partial = frames.filter(frame => frame.id !== 'f015');
+    render(partial, true);
+    root.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+    await vi.dynamicImportSettled();
+    const readout = () => root.querySelector('.windgram-readout')?.textContent;
+    const gaps = () => root.querySelectorAll('[fill*="-mg-hatch"]').length;
+    expect(gaps()).toBe(1);
+    expect(readout()).toMatch(/loading$/);
+    render(partial, false);
+    await vi.dynamicImportSettled();
+    expect(readout()).toMatch(/unavailable$/);
+    render(frames, false);
+    await vi.dynamicImportSettled();
+    expect(readout()).toContain('temperature');
+    expect(gaps()).toBe(0);
+    disposePointWindgram(root);
+  });
+
   it('excludes Models, and leaves for a day view picked elsewhere', async () => {
     const compare = compareView(), view = panel(compare);
+    const key = view.key.closest('details')!;
+    key.open = true;
     view.button('models').click();
+    expect([key.hidden, key.open]).toEqual([true, false]);
     view.button('sounding').click();
     await vi.dynamicImportSettled();
+    expect([key.hidden, view.key.ariaLabel]).toEqual([false, 'Sounding key']);
     expect(compare.close).toHaveBeenCalledOnce();
     expect(view.sounding.hidden).toBe(false);
     view.button('models').click();
@@ -527,6 +558,7 @@ describe('Point windgram Sounding view', () => {
     // Models leaves the Meteogram too.
     view.button('meteogram').click();
     view.button('models').click();
+    expect(key.hidden).toBe(true);
     expect([view.root.querySelector<HTMLElement>('.av-windgram-meteogram')!.hidden, view.button('meteogram').ariaPressed]).toEqual([true, 'false']);
   });
 
@@ -556,4 +588,3 @@ describe('Point windgram Sounding view', () => {
     disposePointWindgram(root);
   });
 });
-

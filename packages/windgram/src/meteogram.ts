@@ -5,7 +5,7 @@
 import { assessHour, formatNumber, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
-import { displayedGustSpeed, KNOTS_PER_MPS } from '@av/contracts/units';
+import { displayedGustSpeed, formatPrecipitation, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
@@ -26,8 +26,9 @@ import './styles/windgram-meteogram.css';
 type Daylight = { readonly sunrise: number; readonly sunset: number } | null;
 
 export interface MeteogramInput {
-  /** The forecast's loaded hours in time order. */
+  /** The forecast hours in time order, including scheduled placeholders. */
   readonly hours: readonly PublishedForecastHour[];
+  readonly loading?: boolean;
   /** Every hour the chart spans (validAt, in order), loaded or not: it fixes the time axis. */
   readonly axis: readonly string[];
   /** The spanned local days (YYYY-MM-DD) and their sun times. */
@@ -68,7 +69,7 @@ const CALM_KMH = 5;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
 
-type Sky = 'clear' | 'partly' | 'cloudy' | 'rain' | 'heavy' | 'snow' | 'storm';
+type Sky = 'clear' | 'partly' | 'cloudy' | 'rain' | 'heavy' | 'snow' | 'storm' | 'unknown';
 
 interface Hour {
   readonly validAt: string;
@@ -78,6 +79,7 @@ interface Hour {
   readonly gapBefore: boolean;
   readonly hour: PublishedForecastHour | null;
   readonly storm: boolean;
+  readonly weatherUnknown: boolean;
   /** High, mid and low cover, %; null where unknown. */
   readonly clouds: readonly [number | null, number | null, number | null];
   /** The profile's cloud layers (heights MSL). */
@@ -102,7 +104,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const plotW = Math.max(1, W - L - R), x = (ms: number) => L + (Math.max(t0, Math.min(t1, ms)) - t0) / (t1 - t0) * plotW;
 
   // Spans come from the axis, so an hour keeps its place before and after it loads.
-  const loaded = new Map(input.hours.map(hour => [hour.validAt, hour]));
+  const loaded = new Map<string, PublishedForecastHour>();
+  for (const hour of input.hours) if (!hour.unsampled) loaded.set(hour.validAt, hour);
   const { step, gapBefore } = hourSteps(axisMs);
   const hours: Hour[] = input.axis.flatMap((validAt, i) => {
     const ms = axisMs[i]!;
@@ -110,10 +113,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? HOUR_MS, fwd ?? back ?? HOUR_MS);
     const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined;
+    const assessed = point ? assessHour(point, input.build) : null;
     const capeFactor = input.capeFactor ?? 1;
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
-      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null, capeFactor) : false,
+      storm: hour ? thundery(hour, assessed, capeFactor) : false,
+      weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
@@ -437,7 +442,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const hourLabel = (ms: number) => formatWindgramHourLabel(ms, hourFormat);
   const tickEvery = plotW / ((t1 - t0) / HOUR_MS) * 6 >= 26 ? 6 : 12;
   const byValidAt = new Map(hours.map(h => [h.validAt, h]));
-  const rainText = (mm: number) => { const v = rain(mm); return formatNumber(v, v >= 10 ? 0 : v >= 0.1 ? 1 : 2); };
+  const rainText = (mm: number) => `${formatPrecipitation(mm, system)} ${unitLabel('rainRate', system)}`;
+  const tagWidth = (text: string) => text.length * 5.4;
 
   const cursor = (validAt: string | null, hollow = false): string => {
     const c = validAt === null ? undefined : byValidAt.get(validAt);
@@ -457,7 +463,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     out.push(`<path class="wg-mg-cursor${hollow ? ' is-hollow' : ''}" d="M${fmt(cx)} ${plotTop}V${plotBottom}"/>`,
       `<rect class="wg-mg-pill${hollow ? ' is-hollow' : ''}" x="${fmt(pillX)}" y="${axisY + 1}" width="${fmt(pillW)}" height="14" rx="7"/>`,
       label(pillX + pillW / 2, axisY + 11, pill, 'middle', `wg-mg-pill-label${hollow ? ' is-hollow' : ''}`));
-    if (!c.hour) return out.join('');
+    if (!c.hour) return out.join('') + label(cx, symY + symH / 2 + 3, input.loading === false ? '–' : '…', 'middle', 'wg-mg-head');
     const s = c.hour.surface, tags: { y: number; text: string; className: string }[] = [];
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
     const t = temp(s.temperatureC), w = wind(s.windSpeedMps);
@@ -465,9 +471,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // A high or low named beside the cursor already reads its temperature.
     if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) {
-      const rateStr = `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`;
+      const rateStr = rainText(s.precipitationMmHr!);
       const interval = precipIntervalDetail(s.precipitationMmHr!, c.hour.precipWindowH, c.hour.outlook, system);
-      tags.push({ y: tempY[1] - 6, text: interval ? `${rateStr} (${interval.totalText} / ${interval.compactWindow})` : rateStr, className: 'wg-mg-val-rain' });
+      let text = rateStr;
+      if (interval) {
+        const room = Math.max(cx - L, W - R - cx) - 6;
+        text = [`${rateStr} (${interval.totalText} / ${interval.compactWindow})`, `${rateStr} · ${interval.compactWindow}`, `${rateStr} · ${interval.hoursText}h`]
+          .find(label => tagWidth(label) <= room) ?? rateStr;
+      }
+      tags.push({ y: tempY[1] - 6, text, className: 'wg-mg-val-rain' });
     }
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
@@ -478,11 +490,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, then up
     // a row at a time inside the chart, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
-    const free = (y: number, tw: number, onRight: boolean) => y - 5 >= plotTop && (onRight ? cx < W - R - 30 : cx > L + 30) &&
+    const free = (y: number, tw: number, onRight: boolean) => y - 5 >= plotTop && (onRight ? W - R - cx : cx - L) >= tw + 6 &&
       !placed.some(([py, r]) => r === onRight && Math.abs(py - y) < 11) &&
       !named.some(n => Math.abs(n.y - y) < 11 && (onRight ? n.x + n.hw > cx + 6 && n.x - n.hw < cx + 6 + tw : n.x - n.hw < cx - 6 && n.x + n.hw > cx - 6 - tw));
     for (const tag of tags) {
-      const tw = tag.text.length * 5.4;
+      const tw = tagWidth(tag.text);
       const spot = [0, 11, 22, 33].flatMap(up => [[tag.y - up, right], [tag.y - up, !right]] as [number, boolean][]).find(([y, r]) => free(y, tw, r));
       if (!spot) continue;
       placed.push(spot);
@@ -495,14 +507,14 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const c = byValidAt.get(validAt);
     if (!c) return '';
     const said = [`${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}`];
-    if (!c.hour) return [...said, 'loading'].join(', ');
+    if (!c.hour) return [...said, input.loading === false ? 'unavailable' : 'loading'].join(', ');
     const s = c.hour.surface, wUnit = unitLabel('wind', system), tUnit = unitLabel('temperature', system);
     const speed = (mps: number) => `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;
     const t = temp(s.temperatureC), td = temp(s.dewPointC);
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
     if (s.precipitationMmHr !== null) {
-      const rateStr = `${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`;
+      const rateStr = rainText(s.precipitationMmHr);
       const interval = precipIntervalDetail(s.precipitationMmHr, c.hour.precipWindowH, c.hour.outlook, system);
       said.push(interval ? `precipitation ${rateStr} (${interval.windowTag}, ${interval.totalText})` : `precipitation ${rateStr}`);
     }
@@ -518,6 +530,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (s.windGustMps !== null) said.push(`gusts ${formatGust(gustOf(c.hour), system)}`);
     }
     if (c.storm) said.push('thunderstorm');
+    else if (c.weatherUnknown && (s.precipitationMmHr ?? 0) < RAIN_MIN_MM) said.push('weather unavailable');
     return said.join(', ');
   };
 
@@ -614,6 +627,7 @@ function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
+  if (slot.some(h => h.weatherUnknown)) return 'unknown';
   const covers = slot.flatMap(({ hour }) => hour.surface.cloudCoverTotalPercent ?? []);
   if (!covers.length) return null;
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
@@ -633,7 +647,8 @@ function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): 
   };
   const cloud = (dy: number, dark = false) => `<path class="wg-mg-sym-cloud${dark ? ' is-dark' : ''}" transform="translate(0 ${dy})" d="${CLOUD}"/>`;
   const drops = (n: number) => `<path class="wg-mg-drop" d="${Array.from({ length: n }, (_, i) => `M${fmt((i - (n - 1) / 2) * 3.5 + 0.6)} 4.5l-1.2 3.4`).join('')}"/>`;
-  const body = sky === 'clear' ? orb(0, 0, 4.2)
+  const body = sky === 'unknown' ? label(0, 3, '–', 'middle', 'wg-mg-head')
+    : sky === 'clear' ? orb(0, 0, 4.2)
     : sky === 'partly' ? `${orb(-3, -3, 3.4)}${cloud(1.5)}`
     : sky === 'cloudy' ? cloud(0)
     : sky === 'rain' ? `${cloud(-2)}${drops(2)}`

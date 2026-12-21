@@ -123,7 +123,7 @@ function measureElementBox(el: unknown): ScreenBox | null {
 }
 
 /** Smoothly eases the camera so the selected Windgram dot sits in unobscured usable map space. */
-export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, point: GeoPoint): boolean {
+export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, point: GeoPoint, recenter = false): boolean {
   const container = map.getContainer() as { clientWidth?: number; clientHeight?: number; getBoundingClientRect?: () => DOMRect } | null;
   const containerBox = measureElementBox(container);
   const width = containerBox ? containerBox.right - containerBox.left : (container?.clientWidth ?? 0);
@@ -156,7 +156,9 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   // The world copy under the camera: a point across ±180° otherwise projects a whole world away.
   const lon = lonNear(point.lon, map.getCenter().lng);
   const projected = map.project([lon, point.lat]);
-  const target = computePointRevealTarget({
+  const target = recenter && width > PHONE_MAX_WIDTH
+    ? [Math.round(width / 2), Math.round((height - (bottomClearancePx ?? 0) + (topbarBottomPx ?? 0)) / 2)] as const
+    : computePointRevealTarget({
     pointPx: projected,
     viewport: { width, height },
     cardRect,
@@ -166,7 +168,7 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   });
   if (!target) return false;
 
-  const ownerDoc = 'ownerDocument' in root ? root.ownerDocument : null;
+  const ownerDoc = 'defaultView' in root ? root as Document : root.ownerDocument;
   const reducedMotion = prefersReducedMotion(ownerDoc?.defaultView);
   const offset: [number, number] = [target[0] - Math.round(width / 2), target[1] - Math.round(height / 2)];
   map.easeTo({ center: [lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });

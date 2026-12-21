@@ -2,7 +2,6 @@ import '../point/point-widgets.css';
 import '../../ui/key.css';
 import './launch-page.css';
 import {
-  checkedHour,
   ForecastClient,
   AUTO_MODEL_ID,
   formatAltitude,
@@ -81,6 +80,7 @@ export interface LaunchPageProps {
   readonly onThemeChange: (theme: MapTheme) => void;
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
   readonly onUnitsChange: (units: UnitSystem) => void;
+  readonly onDirectoryChange?: (directory: string, page: string | null) => void;
   readonly onNavigate: (url: string) => void;
   readonly now?: () => number;
 }
@@ -241,7 +241,7 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
             <td>
               <Verdict stars={stars} />
               {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
-              {!stars || checkedHour(stars) === 'unknown' || stars.boundaryIncomplete ? <span role="img" aria-label="Incomplete checks">?</span> : null}
+              {!stars || stars.boundaryIncomplete && !stars.missing.length ? <span role="img" aria-label="Incomplete checks">?</span> : null}
             </td>
           </tr>;
         })}
@@ -266,6 +266,7 @@ export function LaunchPage({
   onThemeChange,
   onWgThemeChange,
   onUnitsChange,
+  onDirectoryChange,
   onNavigate: navigate,
   now = Date.now
 }: LaunchPageProps) {
@@ -286,7 +287,10 @@ export function LaunchPage({
   const [airspace, setAirspace] = useState<readonly ChartAirspace[]>([]);
   const [canSnapTol, setCanSnapTol] = useState(false);
   const [hasSounding, setHasSounding] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'copied' | { manual: string } | null>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const manualLink = useRef<HTMLInputElement>(null);
+  const copyVersion = useRef<symbol | null>(null);
   const [parentClearKey, setParentClearKey] = useState('');
   const [windOpen, setWindOpen] = useState(false);
 
@@ -490,7 +494,6 @@ export function LaunchPage({
   }, []);
 
   useEffect(() => () => {
-    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     seriesCtrlRef.current?.dispose();
     seriesCtrlRef.current = null;
   }, []);
@@ -828,6 +831,7 @@ export function LaunchPage({
     }
     return map;
   }, [build, dates, pointHours, timeZone]);
+
   const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
@@ -865,6 +869,20 @@ export function LaunchPage({
     ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, pageUrlOptions)
     : null;
 
+  useLayoutEffect(() => {
+    setCopyState(null);
+    return () => {
+      copyVersion.current = null;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, [canonicalPath, copyBlock]);
+  useLayoutEffect(() => {
+    if (copyState && copyState !== 'copied') {
+      manualLink.current?.focus();
+      manualLink.current?.select();
+    }
+  }, [copyState]);
+
   const chartsReady = !offer && !!visibleDays?.length;
   useEffect(() => {
     if (chartsReady && content.current) return trackScroll(content.current);
@@ -872,14 +890,13 @@ export function LaunchPage({
 
   const isForecastLoading = forecastState.kind === 'loading' || isSwitching || refreshing;
 
-  // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
+  // Debounce address bar writes while scrubbing to stay within Safari's replaceState limit.
+  const pagePath = expired || offer || isForecastLoading ? null : canonicalPath;
   useEffect(() => {
-    if (!canonicalPath || expired || offer || isForecastLoading) return;
-    const timer = window.setTimeout(() => {
-      syncBrowserPath(canonicalPath);
-    }, 300);
+    if (!pagePath) return;
+    const timer = window.setTimeout(() => syncBrowserPath(pagePath), 300);
     return () => window.clearTimeout(timer);
-  }, [canonicalPath, expired, isForecastLoading, offer]);
+  }, [pagePath]);
 
   const isSaved = site !== null && saved(site);
   useEffect(() => {
@@ -894,6 +911,10 @@ export function LaunchPage({
   const mapBlock = expired ? unavailable : requestedTime && !hasMapFrame(build, frameId) ? 'Map unavailable' : null;
   const comparison = expired ? { ...pageUrlOptions, run: null } : pageUrlOptions;
   const dirUrl = launchDirectoryUrl({ ...comparison, country: site?.country, mapUnavailable: !!mapBlock });
+  // Browser Back can arrive before the address bar catches up with a scrub.
+  useLayoutEffect(() => {
+    onDirectoryChange?.(dirUrl, pagePath);
+  }, [dirUrl, onDirectoryChange, pagePath]);
 
   if (siteState === 'loading') {
     return (
@@ -936,16 +957,26 @@ export function LaunchPage({
 
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
-  const copyLink = () => {
+  const copyLink = async () => {
     if (copyBlock) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
+    const version = copyVersion.current = Symbol();
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
-    navigator.clipboard?.writeText(shareUrl).then(() => {
-      setCopied(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => { setCopied(false); copyTimerRef.current = null; }, 1800);
-    }, () => {});
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      if (version !== copyVersion.current) return;
+      setCopyState('copied');
+      copyTimerRef.current = window.setTimeout(() => setCopyState(null), 1800);
+    } catch {
+      if (version === copyVersion.current) setCopyState({ manual: shareUrl });
+    }
   };
+  const dismissCopy = () => {
+    setCopyState(null);
+    copyButton.current?.focus();
+  };
+  const copied = copyState === 'copied';
   const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
@@ -958,7 +989,7 @@ export function LaunchPage({
     sectorsEstimated: site.windEstimated,
     suppressAssessment: isSwitching
   });
-  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} cue={hour.stars && hazardCue(hour.stars, cardValues, units).text} />;
+  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough).text} />;
   const coveringModels = catalogModels
     .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
     .map(entry => entry.model);
@@ -1020,6 +1051,7 @@ export function LaunchPage({
             <button
               type="button"
               class="launch-icon-btn"
+              ref={copyButton}
               disabled={!!copyBlock}
               aria-label={copyLabel}
               title={copyLabel}
@@ -1048,6 +1080,15 @@ export function LaunchPage({
             </a>
           </div>
         </div>
+        {copyState && copyState !== 'copied' && !copyBlock && (
+          <div class="launch-copy" onKeyDown={event => { if (event.key === 'Escape') dismissCopy(); }}>
+            <span role="status">Couldn't copy</span>
+            <input ref={manualLink} readOnly value={copyState.manual} aria-label="Launch link" onClick={event => event.currentTarget.select()} />
+            <button type="button" class="launch-icon-btn" aria-label="Dismiss link" onClick={dismissCopy}>
+              <Glyph id="close" width={12} height={12} />
+            </button>
+          </div>
+        )}
         {sessionOnly && <span role="status" class="launch-keep"><Glyph id="warn" class="toast-glyph" width={15} height={15} />{UNSAVED_PLACES}</span>}
       </nav>
 
@@ -1068,6 +1109,15 @@ export function LaunchPage({
               ) : null}
               <p class="launch-meta" data-stale={staleAttr}>
                 {build ? <span>{expired ? `${modelDisplayName(build.manifest.model)} · ${revoked ? 'Withdrawn' : 'Expired'}` : `${modelDisplayName(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
+                {runFallbackNotice && (
+                  <span class="launch-fallback" role="status" title={runFallbackNotice}>
+                    <Glyph id="warn" width={15} height={15} />
+                    <span>Linked run expired · Latest</span>
+                    <button class="launch-icon-btn" type="button" aria-label="Dismiss" onClick={() => controller.dismissRunFallback()}>
+                      <Glyph id="close" width={12} height={12} />
+                    </button>
+                  </span>
+                )}
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
               </p>
             </div>
@@ -1185,11 +1235,6 @@ export function LaunchPage({
             <span>{update} {modelDisplayName(build.manifest.model)} run</span>
             {chip('Update', () => void updateRun(build))}
           </div>
-        ) : runFallbackNotice ? (
-          <div class="launches-notice-row" role="status">
-            <span>{runFallbackNotice}</span>
-            {chip('Dismiss', () => controller.dismissRunFallback())}
-          </div>
         ) : null}
 
         {outside ? null : offer && requestedTime ? !expired && (
@@ -1289,7 +1334,11 @@ export function LaunchPage({
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
               {verdict}
-              {activeDayPeakId && activeDayPeakId !== frameId ? (
+              {seriesError ? (
+                <button type="button" class="launch-chip launch-retry" title={seriesError} onClick={retryForecast}>
+                  <Glyph id="warn" width={14} height={14} />Retry
+                </button>
+              ) : activeDayPeakId && activeDayPeakId !== frameId ? (
                 <button type="button" class="launch-peak-btn" data-unchecked={activeDayPeakUnchecked ? '' : undefined}
                   title={activeDayPeakUnchecked ? 'Jump to unchecked peak' : 'Jump to peak hour'} onClick={() => selectFrame(activeDayPeakId)}>
                   Peak
@@ -1313,8 +1362,10 @@ export function LaunchPage({
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
                   >
-                    {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
-                    <span>{formatShortDayLabel(day)}</span>
+                    <span class="launch-day-date">
+                      {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
+                      {formatShortDayLabel(day)}
+                    </span>
                     {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
                     {count && <small aria-label={`${count} frames`}>{count}</small>}
                   </button>

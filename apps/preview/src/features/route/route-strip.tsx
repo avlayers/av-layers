@@ -1,9 +1,10 @@
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
 import { cardHour } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
+import { online } from '../../platform/network';
 import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
@@ -67,6 +68,7 @@ interface StripProps {
   readonly current: boolean;
   /** The turnpoint heights a task needs could not be read: .xctsk, CUP and XCTrack are off. */
   readonly taskBlocked: boolean;
+  readonly taskHeights?: readonly number[];
   readonly loading: boolean;
   readonly expired?: boolean;
   readonly speedKmh: number;
@@ -209,15 +211,16 @@ export function RouteStrip(props: StripProps) {
   const [WaveComp, setWaveComp] = useState<typeof WaveTransect | null>(null);
   const [waveLoadFailed, setWaveLoadFailed] = useState(false);
   const [waveRetry, setWaveRetry] = useState(0);
+  const loadWave = showWave && !WaveComp && online.value;
   useEffect(() => {
-    if (!showWave || WaveComp) return;
+    if (!loadWave) return;
     let active = true;
     setWaveLoadFailed(false);
     void import('./wave-transect')
       .then(mod => { if (active) setWaveComp(() => mod.WaveTransect); })
       .catch(() => { if (active) setWaveLoadFailed(true); });
     return () => { active = false; };
-  }, [showWave, WaveComp, waveRetry]);
+  }, [loadWave, waveRetry]);
   if (sheet !== 'peek') opened.current = sheet;
   const stripRef = useRef<HTMLElement>(null);
   const sheetRef = useRef(sheet);
@@ -267,7 +270,7 @@ export function RouteStrip(props: StripProps) {
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {mode === 'wave' && props.wave ? (
           WaveComp ? <WaveComp active={showWave} {...props.wave} points={props.points} units={units} theme={props.theme} onScrub={actions.scrub} />
-            : !showWave ? null : waveLoadFailed ? (
+            : !showWave ? null : !loadWave ? <div class="route-profile wave-empty" data-empty role="status">Offline</div> : waveLoadFailed ? (
               <div class="route-profile wave-empty" data-empty role="status">
                 <button type="button" class="route-ooh-action" aria-label="Retry wave view" onClick={() => setWaveRetry(r => r + 1)}>↻</button>
               </div>
@@ -305,7 +308,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          <Download start={start && `${start} ${tzAbbr}`} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
+          <Download start={start && `${start} ${tzAbbr}`} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
@@ -395,10 +398,14 @@ function routeLink() {
   return link.href;
 }
 
-/** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
-function Download({ start, actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
-  start: string; actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+type TaskProps = Pick<StripProps, 'points' | 'taskHeights' | 'actions' | 'taskBlocked'>;
+
+/** The route's Offline switch, file formats, link and XCTrack handoff. */
+function Download({ start, offlineSupported, offline, packable, offlinePack, ...task }: TaskProps & {
+  start: string; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
 }) {
+  const { actions, taskBlocked } = task;
+  const [open, setOpen] = useState(false);
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
   const [waiting, setWaiting] = useState(false);
@@ -406,16 +413,19 @@ function Download({ start, actions, taskBlocked, offlineSupported, offline, pack
     if (TASK_FORMATS.has(format)) setWaiting(true);
     void saveAs(format, actions).finally(() => setWaiting(false));
   };
-  const opened = (event: Event) => {
-    if (!(event.currentTarget as HTMLDetailsElement).open) return;
-    const link = routeLink();
-    void import('./route-export').then(({ qrSvg }) => setQr(qrSvg(link) ?? ''));
-  };
+  const link = open ? routeLink() : '';
+  useLayoutEffect(() => {
+    setQr(null);
+    if (!link) return;
+    let live = true;
+    void import('./route-export').then(({ qrSvg }) => { if (live) setQr(qrSvg(link)); });
+    return () => { live = false; };
+  }, [link]);
   const kept = offline && packable;
   const status = kept ? offlinePack?.status ?? null : null;
   const dot = offlineSupported && (status === 'whole' || status === 'stopped') ? status : null;
   return (
-    <details class="pop route-menu" onToggle={opened}>
+    <details class="pop route-menu" onToggle={event => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <summary class="route-tool" aria-label="Download or share" title="Download" aria-busy={waiting}>
         <Glyph id="download" width={18} height={18} />
         {dot ? <span class="route-offline-dot" data-status={dot} aria-hidden="true" /> : null}
@@ -457,59 +467,83 @@ function Download({ start, actions, taskBlocked, offlineSupported, offline, pack
           void navigator.clipboard?.writeText(routeLink()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
         }}><Glyph id="copy" width={16} height={16} />Copy link{start && <span class="route-times">Start {start}</span>}</button>
         <hr />
-        <XcTrack actions={actions} blocked={taskBlocked} />
+        {open ? <XcTrack {...task} /> : null}
       </div>
     </details>
   );
 }
 
-/**
- * Send to XCTrack, at the top of ⋯: a QR to scan on a desktop or an iPhone (XCTrack runs on Android); the app
- * link, the file to share and the QR on request on Android.
- */
-function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean }) {
-  const [open, setOpen] = useState(false), [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
-  // The task waits for the turnpoint heights, under the existing progress bar.
-  const [waiting, setWaiting] = useState(false);
-  // A tall menu scrolls: keep the button where the thumb left it as the body grows above.
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => { button.current?.scrollIntoView({ block: 'nearest' }); }, [open, qr, link]);
-  const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
-  const prepare = async (withQr: boolean) => {
-    setWaiting(true);
-    const waypoints = actions.waypoints(true), { qrSvg, xctrackLink, xctrackQrText } = await import('./route-export'), points = await waypoints;
-    setWaiting(false);
-    if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
-    setLink(xctrackLink(points));
-    const text = withQr ? xctrackQrText(points) : null;
-    if (text !== null) setQr(qrSvg(text) ?? '');
+async function prepareTask(actions: RouteActions) {
+  const points = actions.waypoints(true);
+  const { xctrackQrText, xctrackLink, qrSvg, routeFile, download } = await import('./route-export');
+  const waypoints = await points;
+  return waypoints && {
+    qr() {
+      const text = xctrackQrText(waypoints);
+      return text && (qrSvg(text) ?? '');
+    },
+    link: () => xctrackLink(waypoints),
+    file: () => routeFile('xctsk', waypoints),
+    download
   };
-  const share = async () => {
-    const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints(true)]);
-    if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
-    const file = routeFile('xctsk', points), shared = new File([file.text], file.name, { type: file.type });
-    // A wait for the heights can outlast the tap's activation, which share needs: download instead.
-    if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch((error: unknown) => {
-      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions);
+}
+
+/** Show the QR first on desktop and iPhone. Android can open the task directly. */
+function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskProps) {
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState<Awaited<ReturnType<typeof prepareTask>>>(null);
+  const waiting = open && !ready;
+  const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const [showQr, setShowQr] = useState(false);
+  const qr = useMemo(() => ready && (qrFirst || showQr) ? ready.qr() : null, [ready, qrFirst, showQr]);
+  // Link, QR and file must describe the same edit, even when terrain settles after Send opens.
+  useLayoutEffect(() => {
+    setReady(null);
+    if (!open || blocked) { setOpen(false); setShowQr(false); return; }
+    let live = true;
+    void prepareTask(actions).then(task => {
+      if (!live) return;
+      if (!task) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
+      setReady(task);
     });
-    else void saveAs('xctsk', actions);
+    return () => { live = false; };
+  }, [open, blocked, actions, points, taskHeights]);
+  // In a short menu, scroll the whole code into view when it arrives.
+  const handoff = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const target = image.current ?? handoff.current;
+    if (!target) return;
+    const reveal = () => target.scrollIntoView({ block: 'nearest' });
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
+  }, [qr, ready]);
+  const share = async () => {
+    if (!ready) return;
+    const { download } = ready;
+    const file = ready.file(), shared = new File([file.text], file.name, { type: file.type });
+    if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch((error: unknown) => {
+      if ((error as Error | null)?.name === 'NotAllowedError') download(file);
+    });
+    else download(file);
   };
   return (
     <>
-      {open && !waiting ? (
-        <div class="route-xctrack">
-          {qr ? <img class="route-qr" alt="XCTrack task QR code" width="200" height="200" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
-            : qr === '' ? <p class="route-pop-note">Too many turnpoints</p> : null}
-          {!qrFirst && link ? <a class="route-pop-action" href={link} target="_blank" rel="noopener noreferrer">Open in XCTrack</a> : null}
-          {!qrFirst ? <button type="button" class="route-pop-action" onClick={() => void share()}>Share .xctsk</button> : null}
-          {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}>QR code</button> : null}
-        </div>
-      ) : null}
-      <button ref={button} type="button" class="route-send" aria-expanded={open} aria-busy={waiting} disabled={blocked} data-tone={blocked ? 'warn' : undefined} title={blocked ? NO_HEIGHTS : undefined}
-        onClick={() => { const next = !open; setOpen(next); setQr(null); if (next) void prepare(qrFirst); }}>
+      <button type="button" class="route-send" aria-expanded={open} aria-busy={waiting} disabled={blocked} data-tone={blocked ? 'warn' : undefined} title={blocked ? NO_HEIGHTS : undefined}
+        onClick={() => setOpen(!open)}>
         <Glyph id="qr" width={18} height={18} /> Send to XCTrack
         {waiting ? <span class="route-progress" data-run /> : null}
       </button>
+      {open && ready ? (
+        <div ref={handoff} class="route-xctrack">
+          {qr ? <img ref={image} class="route-qr" alt="XCTrack task QR code" width="200" height="200" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
+            : qr === '' ? <p class="route-pop-note">Too many turnpoints</p> : null}
+          {!qrFirst ? <a class="route-pop-action" href={ready.link()} target="_blank" rel="noopener noreferrer">Open in XCTrack</a> : null}
+          {!qrFirst ? <button type="button" class="route-pop-action" onClick={() => void share()}>Share .xctsk</button> : null}
+          {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => setShowQr(true)}>QR code</button> : null}
+        </div>
+      ) : null}
     </>
   );
 }

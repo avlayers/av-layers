@@ -436,10 +436,12 @@ export function mountLaunchDeck(
       const span = windowDays.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] }));
       const hours = span.flatMap(day => day.hours);
       const frames = hours.map(hour => data.loaded.get(hour.id));
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
+      const loading = Boolean(opts.loading) && frames.includes(undefined);
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}|${loading}`;
       if (meteogramState?.key !== key || meteogramState.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
+          loading,
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
           timeZone, width, height, system: units, theme, southernHemisphere: southern,

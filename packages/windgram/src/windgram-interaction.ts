@@ -405,7 +405,7 @@ export function mountWindgramInspector(
       clear();
       return;
     }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     touchActive = false;
     hovering = true;
