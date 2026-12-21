@@ -52,13 +52,13 @@ class BelowFloor extends Error {}
 if (import.meta.env.DEV && location.pathname === '/glide' && !location.search) {
   history.replaceState(null, '', '/glide?lat=45.8142&lon=6.204&z=11&site=45.8142,6.247&field=0&wind=0&wheight=500&clouds=0&rain=0&convlines=0&units=metric');
 }
-void observeWorker();
-const params = new URLSearchParams(location.search);
-// A route link opens the planner at start: its chunk downloads beside the app's.
-const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));
-let routePlanner = params.has('route') ? loadRoutePlanner() : null;
-routePlanner?.catch(() => undefined);
-try {
+async function start(root: HTMLElement): Promise<void> {
+  if (await observeWorker()) return;
+  const params = new URLSearchParams(location.search);
+  // A route link opens the planner at start: its chunk downloads beside the app's.
+  const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));
+  let routePlanner = params.has('route') ? loadRoutePlanner() : null;
+  routePlanner?.catch(() => undefined);
   // Safari 17.4's AbortSignal.any is on the first-forecast path: without it the forecast would read as unreachable.
   if (typeof AbortSignal.any !== 'function') throw new BelowFloor('AbortSignal.any');
   const services = createServices();
@@ -83,7 +83,9 @@ try {
   render(<App store={app.store} commands={app.commands} />, root);
   app.start(root);
   if (params.has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
-} catch (error) { showError(error); }
+}
+
+await start(root).catch(showError);
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {

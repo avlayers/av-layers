@@ -1,11 +1,10 @@
-import { flagPacks, SHELL_CACHE } from './pack-shell';
+import { flagPacks, SHELL_CACHE, SHOWN_MS } from './pack-shell';
 
-/** How long after the page is shown a new worker's takeover still reloads it. */
-const SHOWN_MS = 3_000;
+interface Opening { activate(worker: ServiceWorker): void; reload(): void }
 
 let watch: AbortController | null = null, watched: ServiceWorkerRegistration | null = null, removed = false;
 
-function keepCurrent(registration: ServiceWorkerRegistration): void {
+function keepCurrent(registration: ServiceWorkerRegistration, opening?: Opening): void {
   if (registration === watched) return;
   // A first claim and a registration replacing one we removed both leave the page in place.
   let controlled = !removed && !watched && !!navigator.serviceWorker.controller;
@@ -13,7 +12,7 @@ function keepCurrent(registration: ServiceWorkerRegistration): void {
   watched = registration;
   const { signal } = watch;
   let replaced = false, shown = 0;
-  const reload = () => window.location.reload();
+  const reload = opening?.reload ?? (() => window.location.reload());
   const activate = () => registration.waiting?.postMessage('skip-waiting');
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     replaced = controlled; controlled = true;
@@ -34,22 +33,21 @@ function keepCurrent(registration: ServiceWorkerRegistration): void {
   installing();
   if (controlled && registration.waiting && performance.now() < SHOWN_MS) {
     shown = performance.now();
-    activate();
+    if (opening) opening.activate(registration.waiting);
+    else activate();
   } else installed();
 }
 
 /** Observe a shared registration without recreating one another tab removed. */
-export async function watchController(): Promise<void> {
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (registration && !removed && !watched) keepCurrent(registration);
+export function watchController(registration: ServiceWorkerRegistration, opening?: Opening): void {
+  if (!removed && !watched) keepCurrent(registration, opening);
 }
 
 /** A browser tab's own reload runs a waiting update, as it would without the worker: one more reload within 3 s of opening. */
-export async function adoptOnReload(): Promise<void> {
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration?.waiting || performance.now() >= SHOWN_MS) return;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (performance.now() < SHOWN_MS) window.location.reload(); }, { once: true });
-  registration.waiting.postMessage('skip-waiting');
+export function adoptOnReload(registration: ServiceWorkerRegistration, opening: Opening): void {
+  if (!registration.waiting || performance.now() >= SHOWN_MS) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (performance.now() < SHOWN_MS) opening.reload(); }, { once: true });
+  opening.activate(registration.waiting);
 }
 
 /** Removes the worker and its shell once packs are switched off. */

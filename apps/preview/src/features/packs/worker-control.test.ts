@@ -29,15 +29,17 @@ function page(packs = true) {
     registration.waiting = worker;
     worker.dispatchEvent(new Event('statechange'));
   };
-  return { service, registration, worker, reload, show, finish };
+  const watch = async () => (await import('./worker-control')).watchController(registration as unknown as ServiceWorkerRegistration);
+  return { service, registration, worker, reload, show, finish, watch };
 }
 
 it('picks up a waiting release in a pack holder\'s controlled tab before the first forecast', async () => {
   const { registration, service, worker, reload } = page();
   const now = vi.spyOn(performance, 'now').mockReturnValue(2_990);
   registration.waiting = worker;
+  await import('./worker-control');
   await observeWorker();
-  expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting');
+  expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting', [expect.any(MessagePort)]);
   expect(service.register).not.toHaveBeenCalled();
   now.mockReturnValue(3_010);
   service.dispatchEvent(new Event('controllerchange'));
@@ -45,10 +47,9 @@ it('picks up a waiting release in a pack holder\'s controlled tab before the fir
 });
 
 it.each(['installing', 'updatefound'])('adopts a hidden update and reloads on return (%s)', async stage => {
-  const { registration, service, worker, show, finish, reload } = page();
+  const { registration, service, worker, show, finish, reload, watch } = page();
   if (stage === 'installing') registration.installing = worker;
-  const { watchController } = await import('./worker-control');
-  await watchController();
+  await watch();
   show(false);
   if (stage === 'updatefound') {
     registration.installing = worker;
@@ -63,10 +64,9 @@ it.each(['installing', 'updatefound'])('adopts a hidden update and reloads on re
 });
 
 it('keeps a foreground map on its current release when an update finishes', async () => {
-  const { registration, worker, show, finish } = page();
+  const { registration, worker, show, finish, watch } = page();
   vi.spyOn(performance, 'now').mockReturnValue(100);
-  const { watchController } = await import('./worker-control');
-  await watchController();
+  await watch();
   registration.installing = worker;
   registration.dispatchEvent(new Event('updatefound'));
   finish();
@@ -76,9 +76,8 @@ it('keeps a foreground map on its current release when an update finishes', asyn
 });
 
 it.each([false, true])('only a restorable page activates on exit (persisted %s)', async persisted => {
-  const { registration, worker, service, show, reload } = page();
-  const { watchController } = await import('./worker-control');
-  await watchController();
+  const { registration, worker, service, show, reload, watch } = page();
+  await watch();
   registration.waiting = worker;
   window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
   show(false);
@@ -89,10 +88,10 @@ it.each([false, true])('only a restorable page activates on exit (persisted %s)'
 });
 
 it('stops observing new installs when packs are switched off', async () => {
-  const { registration, worker, show, finish } = page();
+  const { registration, worker, show, finish, watch } = page();
   vi.stubGlobal('caches', { delete: async () => true });
-  const { watchController, removeWorker } = await import('./worker-control');
-  await watchController();
+  const { removeWorker } = await import('./worker-control');
+  await watch();
   show(false);
   registration.installing = worker;
   registration.dispatchEvent(new Event('updatefound'));
@@ -171,11 +170,44 @@ it('runs a waiting update in a browser tab the pilot reloads', async () => {
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming]);
   registration.waiting = worker;
   const ready = vi.fn(async () => {});
-  await observeWorker();
+  const opening = observeWorker();
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
+  service.dispatchEvent(new Event('controllerchange'));
+  expect(await opening).toBe(true);
   await registerWorkerWhenPresented(ready);
   expect(ready).not.toHaveBeenCalled();
-  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting');
-  service.dispatchEvent(new Event('controllerchange'));
+  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting', [expect.any(MessagePort)]);
   expect(reload).toHaveBeenCalledOnce();
   expect(service.register).not.toHaveBeenCalled();
+});
+
+it('keeps requests off the old worker until another visible window refuses takeover', async () => {
+  const { registration, worker } = page();
+  vi.spyOn(performance, 'now').mockReturnValue(350);
+  registration.waiting = worker;
+  const start = vi.fn();
+  const ready = observeWorker().then(start);
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce());
+  expect(start).not.toHaveBeenCalled();
+  const reply = worker.postMessage.mock.calls[0]![1][0] as MessagePort;
+  reply.postMessage(false);
+  await ready;
+  expect(start).toHaveBeenCalledExactlyOnceWith(false);
+  reply.close();
+});
+
+it('resumes at the opening deadline when registration hangs', async () => {
+  const { service } = page();
+  vi.spyOn(performance, 'now').mockReturnValue(2_990);
+  vi.spyOn(service, 'getRegistration').mockReturnValue(new Promise(() => {}));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const start = vi.fn();
+    const ready = observeWorker().then(start);
+    await vi.advanceTimersByTimeAsync(9);
+    expect(start).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await ready;
+    expect(start).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
 });
