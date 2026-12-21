@@ -81,8 +81,8 @@ patched `minimatch` override.
 - `vite` dev runs without the worker or download button; `pnpm smoke:packs`
   exercises registration, offline drawing, and `/sw-off.json` in Chromium.
 - Code guards APIs missing before iOS 17 (`navigator.storage.estimate`, wake
-  lock, compression streams). Safari clears non-home-screen site storage after
-  7 days of inactivity.
+  lock, compression streams). The Home Screen app has its own storage.
+  [Download there](../../README.md#before-losing-signal) on iOS.
 
 ## Revisit when
 

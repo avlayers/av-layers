@@ -136,8 +136,8 @@ For structural changes, compare against a checkout of `main`:
   for the [fixture requests](../scripts/api-golden.ts).
 - `pnpm visual-check --baseline ../main --out output/visual`: compares map
   screenshots across all themes.
-- `pnpm preview:screens` compares controls and sheets with `origin/main`
-  at desktop and phone sizes. Both visual checks have a known
+- `pnpm preview:screens` compares controls and sheets at desktop and phone
+  sizes against the merge base of `HEAD` and `origin/main`. Both visual checks have a known
   [readiness timeout](https://github.com/avlayers/av-layers/issues/1385).
 
 After editing API schemas, product configs, or CLI flags, regenerate reference

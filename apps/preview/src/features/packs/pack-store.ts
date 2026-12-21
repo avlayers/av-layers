@@ -44,9 +44,9 @@ export interface Pack {
   readonly name: string;
   readonly launch?: { readonly slug: string; readonly version: string; readonly site: Site };
   readonly bounds: GeographicBounds;
-  /** Areas that also hold native wind: saved launches. */
+  /** Native wind boxes around saved launches or route turnpoints. */
   readonly detail: readonly GeographicBounds[];
-  /** Launches whose point forecasts the pack holds: the saved and lately opened ones inside it. */
+  /** Point forecasts for saved, recent and manually added places and selected turnpoints. */
   readonly points?: readonly PackPoint[];
   /** Pins added by hand survive changes to recent launches. */
   readonly added?: readonly PackPoint[];

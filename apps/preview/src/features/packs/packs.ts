@@ -45,7 +45,7 @@ export interface PackEstimate {
   readonly headroom: number;
 }
 
-/** What the pilot saved: each saved launch and the route get a pack of their own, kept as long as they stay saved. */
+/** Places and route used to reconcile the device’s packs. */
 export interface SavedPlaces {
   readonly launches: ReadonlyArray<PackPoint & { readonly name: string }>;
   /** Launches opened lately: their forecasts join the packs they lie in. */
@@ -74,10 +74,7 @@ const inRange = (site: PackPoint) => Math.abs(site.lat) < 84;
 const launchArea = (launch: SavedPlaces['launches'][number]): SavedPack =>
   ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] });
 
-/**
- * The newest saved launches and the route. The route gets a pack with full wind detail at
- * its turnpoints; a route longer than `ROUTE_MAX` gets none.
- */
+/** Up to `MAX_LAUNCH_PACKS` recent saves and a route when `routePackBounds` can cover it. */
 function savedPacks(launches: SavedPlaces['launches'], route: SavedPlaces['route']): SavedPack[] {
   const packs = launches.slice(0, MAX_LAUNCH_PACKS).map(launchArea);
   const bounds = route ? routePackBounds(route) : null;

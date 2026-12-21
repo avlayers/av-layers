@@ -204,8 +204,9 @@ vertical motion, so it omits convergence):
   ([`convergenceTopMps`](../packages/contracts/src/layers.ts)); grids > 12 km
   omit contour lines. Preview draws lines spanning >= 6 km and >= 3 texels
   ([`convergenceLines`](../apps/preview/src/features/lift-map/convergence-lines.ts)).
-- **Vertical velocity sources**: $\omega$ (GFS), `DZDT` (RRFS), native $w$
-  (WRF), averaged half-level `W` (ICON-EU / ICON).
+- **Vertical velocity.** GFS supplies $\omega$ in Pa/s. [WRF](../apps/batch/src/wrf-zarr/provider.ts)
+  supplies the hydrostatic proxy $-\rho g w$ in Pa/s. The GRIB adapters convert
+  RRFS `DZDT` and averaged ICON-EU / ICON half-level `W` to $\omega$.
 
 ## Star rating
 
@@ -262,7 +263,7 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 ### Hazards, night, and bit encoding
 
-- **Hazards** (0 stars, hatched):
+- **Hazards** (hatched, stored as 0★, `null` in point samples):
   - Rain >= 1 mm/h, showers, or storms (deep Cu + CAPE + rain, or
     [storm bolt](#storm-bolts), including dry RRFS lightning from v17).
   - Source gust >= 44 km/h.
@@ -272,7 +273,8 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
   `storm-nearby` within 15 km and cap at 1★ within 30 km. Daylight no-lift cells
   within 12 km of a `wind-aloft` cell inherit `wind-aloft` if their own wind
   meets the gale threshold at or below neighbors' climb top (starting 500 m
-  above ridges).
+  above ridges). The 30 km and 12 km searches always include the eight
+  adjacent cells. The 15 km hazard radius stays strict.
 - **Night**: dark hours keep rain, storm and wind hazards. Other dark hours
   score 0★ (`night`).
 - **`star-rating-reason` bitfield**: owned by
@@ -307,7 +309,9 @@ otherwise declared parcel CAPE × its factor.
   floor 12–14 km; native wet cells require >= 0.15 mm/h while level 1 renders
   dry). Point views read `storm-level` via
   [`assessHour`](../packages/client/src/client-assessment.ts) (point card,
-  Meteogram, Windgram sky strip, Sounding, red launch ring, and map readout).
+  Meteogram, Windgram sky strip, Sounding,
+  [launch markers](../apps/preview/src/features/sites/README.md#launch-wind-fit)
+  and map readout).
 
 ### GOES-19 GLM validation (summer 2026, US east of 105° W)
 

@@ -26,7 +26,8 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
   ground speed and sink = airspeed / glide ratio + extra sink. Instantaneous
   turns, discrete headings, and one altitude per cell.
 - **Wind** ([glide-forecast.ts](glide-forecast.ts)): samples overview levels on
-  a lattice around the launch.
+  a lattice around the launch. The [key](glide-panel.tsx) flags **Wind gap**
+  for incomplete wind and distinguishes small positive reach from zero.
 - **Inspection** ([glide-view.ts](glide-view.ts)): traces the track to the
   exact pin against cached DEM and local wind, using one forecast instant across
   the descent.

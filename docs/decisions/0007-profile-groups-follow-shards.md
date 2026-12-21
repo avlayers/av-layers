@@ -81,8 +81,8 @@ GETs with all native layers. Quantiles are linear p50.
 If either happens, regroup in finalize, the way
 [serving-groups.ts](../../apps/batch/src/serving-groups.ts) regroups scalars.
 `mergeShardedSamplePacks` already merges profile records. `writeServingGroups`
-assumes 4-byte cells, and the hour-pack `objects` filter in `finalizeBuild` must
-also drop profile packs. Adopt only if all of these hold:
+uses the scalar [CELL_BYTES](../../packages/contracts/src/format.ts). The
+hour-pack `objects` filter in `finalizeBuild` must also drop profile packs. Adopt only if all of these hold:
 
 - Transects stay within the read budget.
 - The measured finalize delta is 60 s or less.

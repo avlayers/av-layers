@@ -39,7 +39,10 @@ run when a model was unavailable.
 A star saves the place. Downloads for recent saved launches and routes
 with **Offline** on can still be waiting. Automatic downloads default to
 detected Wi-Fi. If the list shows **Manual**, start the transfer there.
-Check the places and hours you need on that device. The Ridge map and Wave cross-sections need a connection.
+
+Set the hour and expand the area in the list. For each Windgram, look for
+**Ready** beside the model. Use **Add point** for a missing location inside
+the area. The Ridge map and Wave cross-sections need a connection.
 
 ### Reports and privacy
 
@@ -48,9 +51,12 @@ with the place, time and model, or a [bug report](https://github.com/avlayers/av
 without map coordinates. Check the link before posting publicly.
 You can also email [contact@windmark.app](mailto:contact@windmark.app).
 
-The app uses Cloudflare Web Analytics and sets no cookies. **Clear location
-data** in About removes the saved location fix, last map view and recent
-launches from this browser. Saved places and offline areas stay.
+Point forecasts send coordinates to the forecast API. The app uses
+Cloudflare Web Analytics and sets no cookies. Links to uncatalogued launch
+pages include coordinates and open without visit analytics.
+
+**Clear location data** in About removes the saved location fix, last map
+view and recent launches from this browser. Saved places and offline areas stay.
 
 ## For developers
 

@@ -71,9 +71,10 @@ pnpm --filter @av/preview build
   long-press/right-click to append, double-click/Delete to remove, draw in one
   stroke, and undo (`Ctrl+Z`/`Cmd+Z`). XC samples the forecast at arrival.
   Air applies the wind triangle and Ground takes the entered ground average.
-  [Scenarios](src/features/route/route-sensitivity.ts) compare later starts or
-  slower flight. [Wave](src/features/route/wave-transect.tsx) shows one hour
-  across the route. Share a URL or export `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
+  A turnpoint opens its forecast at the nearest available arrival hour or
+  indicates **Map time** when arrival is unknown. [Wave](src/features/route/wave-transect.tsx)
+  uses one map hour across the route. [Scenarios](src/features/route/route-sensitivity.ts)
+  preview later starts or slower flight. **Copy link** keeps the planned start. Share a URL or export `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
 - **Offline**. Production builds use the service worker, Cache Storage and
   IndexedDB for saved places, the route's Offline switch and Settings → Offline
   areas. [Download policy](src/platform/network.ts) controls automatic sync.

@@ -182,7 +182,8 @@ descriptor), verifies remote receipts, and commits the pointer within the
 original deadline (or completes serving/maintenance checks if already
 committed).
 
-If publication stopped on a
+Resume runs on `main`. If the [producer recipe](../apps/batch/README.md#parallel-builds)
+changed, dispatch a fresh build. For a matching recipe, if publication stopped on a
 [`readerDigest`](../packages/contracts/src/reader-digest.ts) mismatch (which
 covers product config, planned grids, and descriptors, excluding manifest and
 artifact schemas), deploy the API from `main` first, then resume. Staging

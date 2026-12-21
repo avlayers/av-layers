@@ -123,7 +123,7 @@ plans.
 - **Europe** tops out at ICON-EU 7 km. Alpine tools run 1–2.5 km.
 - **No ECMWF** or sailplane polar. Stars rate paraglider thermals.
 - **Maps run 2–3½ days** from initialization. Only GFS points reach day 7.
-- **No verification** against flights or stations published yet.
+- **Ridge** still needs [flight-track calibration](https://github.com/avlayers/av-layers/issues/1149).
 - **No radiosondes** or live stations.
 - **Web app only**, English only.
 
