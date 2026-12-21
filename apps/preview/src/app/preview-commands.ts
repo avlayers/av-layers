@@ -1,6 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { FrameSample, PinnedBuild, GeoPoint, PointHorizon, UnitSystem } from '@av/client';
+import type { GeoPoint, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
@@ -78,7 +78,6 @@ export interface PreviewCommands {
   /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
   findSites(query: string, from?: GeoPoint): readonly SiteResultGroup[];
   /** The map's launch marks for the search results, or null without marks. */
-  compareSites(build: PinnedBuild, frame: string, points: readonly GeoPoint[], signal: AbortSignal): Promise<readonly (FrameSample | undefined)[]>;
   searchMarks(): SearchMarks | null;
   /** Answers with the pilot's position at once and again if a fresh fix moves it; null when unknown or denied. */
   locateForSearch(answer: (at: GeoPoint | null) => void): void;
@@ -94,7 +93,6 @@ export interface PreviewCommands {
   /** Opens or closes the route planner (X). */
   toggleRoute(): void;
   togglePacks(): void;
-  nearestOffline(at: GeoPoint, model: string, build: string, frame: string): ReturnType<typeof import('../features/packs/pack-panel').nearestOffline>;
   /** Retries offline downloads that stopped short. */
   retryPacks(): void;
   closePoint(): void;

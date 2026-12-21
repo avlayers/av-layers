@@ -7,8 +7,7 @@ import { decodeRoute, encodeRoute, MAX_TURNPOINTS } from '../features/route/rout
 import { createPreviewStore } from '../stores/app-store';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
-import { createGlideWiring } from './glide-wiring';
-import { glideRoute } from '../features/route/glide-route';
+import { createGlideWiring, glideRoute } from './glide-wiring';
 import { createStartup } from './startup';
 import { installMapWiring } from './map-wiring';
 import type { PointWiring } from './point-wiring';
@@ -259,8 +258,7 @@ it('hands off Glide to Route with routeSpeedMode set to air (#939)', () => {
     ]
   };
   const current = () => true;
-  const height = () => 500;
-  lastGlideDeps?.plan?.(flight, 36, current, height, 0);
-  expect(restore).toHaveBeenCalledExactlyOnceWith({ flight, height, minArrival: 0 }, true, { routeSpeed: 36, routeSpeedMode: 'air' }, current);
+  lastGlideDeps?.plan?.(flight, 36, current, () => 500, 0);
+  expect(restore).toHaveBeenCalledExactlyOnceWith(encodeRoute(glideRoute(flight, () => 500, 0)), true, { routeSpeed: 36, routeSpeedMode: 'air' }, current);
   lifecycle.abort();
 });

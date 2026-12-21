@@ -1,4 +1,4 @@
-import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
+import { activePalettes, formatClimbRate, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
@@ -71,7 +71,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
       stops,
       reference: '',
       noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',
-      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${sink} m/s` : ''
+      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${formatClimbRate(sink, units)}` : ''
     };
   }
   return {

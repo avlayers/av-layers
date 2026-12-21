@@ -19,7 +19,7 @@ const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
 /** The reason carries missing hazard inputs, so the storm level can replace CAPE within the five-layer budget. */
 const STORM_LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'storm-level'] as const;
-export const layersOf = (build: PinnedBuild) => build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
+const layersOf = (build: PinnedBuild) => build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
 const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
 /**
  * The map gust loads `GUST_SETTLE_MS` after a new hour or view (at once for an hour stepped to after a pause). Launches wait for it `GUST_WAIT_MS` from the hour's wind
@@ -51,7 +51,7 @@ function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   return [frame ? hazard(frame, build) : 'unknown', gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value) : undefined];
 }
 
-export function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
+function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
   const hour = assessHour(frame, build);
   if (hour.status === 'hazard' || hour.hazards.length) return 'hazard';
   if (hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length || hour.factor === 'hazard-data-missing') return 'unknown';

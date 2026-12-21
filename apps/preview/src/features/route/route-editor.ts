@@ -55,7 +55,6 @@ const colours = (theme: MapTheme) => themeOption(theme).darkChrome
  */
 export class RouteEditor implements MapChannel {
   private points: Turnpoint[] = [];
-  private readOnly = false;
   private selectedIndex: number | null = null;
   private cursor: { lat: number; lon: number } | null = null;
   private reading: GeoJSON.Feature[] = [];
@@ -97,8 +96,7 @@ export class RouteEditor implements MapChannel {
   }
 
   /** Shows `points`; ends a drag in progress. */
-  setPoints(points: readonly Turnpoint[], readOnly = false): void {
-    this.readOnly = readOnly;
+  setPoints(points: readonly Turnpoint[]): void {
     this.points = [...points];
     if (this.selectedIndex !== null && this.selectedIndex >= this.points.length) this.select(null);
     else if (this.bubble) this.showBubble();
@@ -432,7 +430,6 @@ export class RouteEditor implements MapChannel {
 
   /** The handle under a container point, turnpoints first. */
   private hitAt(x: number, y: number, radius: number): Hit | null {
-    if (this.readOnly) return null;
     const map = this.options.map;
     let best: Hit | null = null, bestD = radius;
     this.points.forEach((p, i) => {
@@ -450,7 +447,7 @@ export class RouteEditor implements MapChannel {
   /** Insert handles bisect the drawn Mercator line, in the camera's copy of the world. */
   private mids() {
     const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
-    if (this.readOnly || pts.length >= MAX_TURNPOINTS) return [];
+    if (pts.length >= MAX_TURNPOINTS) return [];
     const center = map.getCenter().lng;
     return pts.slice(1).flatMap((to, i) => {
       const from = pts[i]!, start = lonNear(from.lon, center), end = lonNear(to.lon, start);
@@ -467,7 +464,6 @@ export class RouteEditor implements MapChannel {
   }
 
   private readonly down = (event: PointerEvent): void => {
-    if (this.readOnly) return;
     // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
     if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
     this.lastPointer = event.pointerType;
@@ -588,7 +584,6 @@ export class RouteEditor implements MapChannel {
 
   /** Right-click: delete the turnpoint under the pointer, else append; a right-drag rotated the map instead. */
   private readonly context = (event: MapMouseEvent): void => {
-    if (this.readOnly) return;
     const start = this.rightDown;
     this.rightDown = null;
     event.originalEvent.preventDefault();

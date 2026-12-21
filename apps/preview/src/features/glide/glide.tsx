@@ -6,7 +6,7 @@ import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } fr
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
-import { defaultWing, GlidePanel } from './glide-panel';
+import { GlidePanel } from './glide-panel';
 import { createReach } from './glide-reach';
 import { loadTerrain, maxRadiusM, radiusM } from './glide-terrain';
 import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
@@ -43,7 +43,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<Mode>('Forecast');
-  const settings = signal<Settings>({ ...defaultWing, extraM: 10, extraSinkMs: 0, minArrival: 0 });
+  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 });
   const minArrival = computed(() => settings.value.minArrival ?? 0);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
@@ -385,14 +385,11 @@ export function installGlide(options: GlideHost, initial: Launch) {
       mode: mode.value, units: units.value, settings: settings.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),
       judgement: dragging.value ? undefined : judged.value?.get(frame.value ?? ''),
-      area, hit, pinned: pinned.value, arrival: pinned.value ? target.value ?? undefined : undefined
+      area, hit, pinned: pinned.value
     };
     overlay.ground(dragging.value ? props.ground : null, props.units);
     untracked(() => render(<GlidePanel {...props} onMode={value => { mode.value = value; }}
-      onChange={(next, to) => batch(() => {
-        settings.value = next;
-        if (to) pick(to);
-      })} onFit={fit} onClose={close}
+      onChange={next => { settings.value = next; }} onFit={fit} onClose={close}
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe}
       onForecast={options.forecast}

@@ -165,18 +165,6 @@ it('round-trips briefing departure and cruise independently of the scrubbed map 
   expect(previewQuery('?routeAt=garbage&routeSpeed=90&routeMode=ground', false)).toMatchObject({ routeAt: null, routeSpeed: null, routeSpeedMode: null });
 });
 
-it('opens Driver only with an explicit departure and valid speed', () => {
-  const state = { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route: '??????', routeAt: '2026-12-08T13:00:00.000Z', routeSpeed: 55 } as const;
-  const url = previewUrl('/', { ...state, routeDriver: true });
-  expect(previewQuery(url.slice(1), false).routeDriver).toBe(true);
-  expect(previewQuery(previewUrl('/', state).slice(1), false).routeDriver).toBe(false);
-  for (const param of ['routeAt', 'routeSpeed', 'routeDriver']) {
-    const query = new URLSearchParams(url.slice(1));
-    query.set(param, 'bad');
-    expect(previewQuery(query.toString(), false).routeDriver).toBe(false);
-  }
-});
-
 it('round-trips routeMode=ground with routeSpeed and defaults absent or unknown routeMode to air', () => {
   const route = '??????', routeSpeed = 25;
   const groundUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeSpeed, routeSpeedMode: 'ground' });

@@ -51,7 +51,7 @@ it('checks the active run and exact frame, skips a rounded self match and crosse
   const manifest = { frames: [{ id: 'f001', validTime: run.cycle }] };
   vi.stubGlobal('caches', { open: async () => ({ match: async () => Response.json({ manifest }) }) });
   try {
-    const rows = await inventory(area, new Date(run.cycle).toISOString(), 0, 'https://api.test');
+    const rows = await inventory(area, [area], new Date(run.cycle).toISOString(), 0, 'https://api.test');
     expect(rows[0]?.models[0]?.status).toBe('Ready');
   } finally { vi.unstubAllGlobals(); }
   expect((await find())?.point).toEqual(near);
@@ -63,5 +63,4 @@ it('checks the active run and exact frame, skips a rounded self match and crosse
   await store.put('meta', JSON.stringify([['held', run.throughMs]]), 'withdrawn');
   store.close();
   expect(await find()).toBeNull();
-  expect((await inventory(area, run.cycle, 0, 'https://api.test'))[0]?.models).toEqual([]);
 });

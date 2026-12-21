@@ -44,8 +44,7 @@ import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
-import { soundingClock } from './windgram-format.ts';
-import { daylightForDate } from './windgram-time-axis.ts';
+import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory, heightSwitch } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
@@ -66,6 +65,12 @@ function formatSplitClocks(
   const point = stamp(pointValidTime, pointOffsetMinutes);
   if (pointValidTime === mapValidTime && pointOffsetMinutes === mapOffsetMinutes) return point;
   return `${model}Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
+}
+
+/** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
+function soundingHourLabel(validAt: string, timeZone: string): string {
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
+  return `${weekday} ${formatWindgramClock(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }))}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
@@ -125,7 +130,6 @@ function createPointWindgram(
   build: PinnedBuild,
   options: PointWindgramOptions,
 ): PointWindgramState {
-  let hourLabel: Intl.DateTimeFormat | undefined;
   const owner = container.ownerDocument;
   const browser = owner.defaultView;
   const lift = pointLiftExpectation(build);
@@ -602,7 +606,7 @@ function createPointWindgram(
       const timeZone = data.forecast.site.timeZone;
       const present = hours.filter((hour): hour is PublishedForecastHour => hour !== undefined);
       const index = present.findIndex(hour => hour.validAt === selectedValidAt);
-      const label = selectedValidAt ? (hourLabel ??= soundingClock(timeZone)).format(Date.parse(selectedValidAt)) : '';
+      const label = selectedValidAt ? soundingHourLabel(selectedValidAt, timeZone) : '';
       soundingDom.hour.textContent = label;
       const width = Math.max(240, Math.floor(soundingDom.host.clientWidth || chartWidth(false)));
       const rows = soundingDom.head.offsetHeight + soundingDom.read.offsetHeight;

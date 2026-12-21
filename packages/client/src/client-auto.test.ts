@@ -150,21 +150,7 @@ it.each(['outside-domain', 'unavailable'] as const)('skips a rendered time hole 
     `/v1/models/icon-eu/runs/${regional.manifest.buildId}/sample`]);
 });
 
-it('probes native hours beyond the map horizon without clamping or fetching a future run', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
-  const outlook = autoBuild('gfs', REGION_A_BOUNDS, [1, 18, 36], 2);
-  const future = autoBuild('icon-eu', REGION_A_BOUNDS, [42, 48]);
-  const { api, paths } = autoFetch([autoCatalogRow(outlook.manifest, 27800), autoCatalogRow(future.manifest, 6500)], () => outlook);
-  const probe = vi.spyOn(api, 'sample');
-  expect(await resolveAt(api, {}, 36)).toBeNull();
-  expect((await resolveAt(api, { layers: 'native' }, 36))?.frame.id).toBe('f036');
-  expect(await resolveAt(api, { layers: 'native' }, 37)).toBeNull();
-  expect(paths()).not.toContain('/v1/models/icon-eu/latest');
-  expect(probe).toHaveBeenCalledOnce();
-  expect(probe.mock.calls[0]![1]).toMatchObject({ layers: ['precip-rate'], frames: ['f036'] });
-});
-
-it.each([{}, { layers: 'native' }] as const)('keeps the finest model when no probe can be read (%j)', async options => {
+it('keeps the finest model that reaches the center when no probe can be read', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
   const builds = new Map([regionA, regional, global].map(build => [build.manifest.model, build]));
   const fetchImpl = vi.fn<typeof fetch>(async input => {
@@ -174,11 +160,11 @@ it.each([{}, { layers: 'native' }] as const)('keeps the finest model when no pro
     return new Response(null, { status: 404 });
   });
   const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, retryDelayMs: 0 });
-  expect((await resolveAt(api, options))?.build.manifest.model).toBe(regionA.manifest.model);
+  expect((await resolveAt(api, {}))?.build.manifest.model).toBe(regionA.manifest.model);
   // A probe that answers still wins over one that cannot be read.
   const mixed = autoFetch(models.filter(row => builds.has(row.model)), model => builds.get(model)!);
   const failing = new ApiClient({ baseUrl: 'https://api.test', retryDelayMs: 0, fetchImpl: async (input, init) => pathOf(input).includes(`/${regionA.manifest.model}/runs/`) ? new Response(null, { status: 404 }) : mixed.fetchImpl(input, init) });
-  expect((await resolveAt(failing, options))?.build.manifest.model).toBe('icon-eu');
+  expect((await resolveAt(failing, {}))?.build.manifest.model).toBe('icon-eu');
 });
 
 it('skips a finer model whose layer grid misses the center and keeps the previous frame across a tail gap', async () => {

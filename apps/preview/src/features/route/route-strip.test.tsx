@@ -839,13 +839,6 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
   try {
     drawStrip();
 
-    drawStrip({ air: [{ plan: { available: false }, later: delay30 }] });
-    act(() => { host.querySelector<HTMLButtonElement>('.route-compare button[aria-label*="+30m"]')!.click(); });
-    expect(actions.scrub).toHaveBeenLastCalledWith(25_000, 'h2');
-    expect(actions.stepStart).not.toHaveBeenCalled();
-    drawStrip();
-    expect(actions.scrub).toHaveBeenLastCalledWith(null);
-
     // Sensitivity strip lives inside #route-profile, never in .route-summary.
     expect(host.querySelector('.route-summary .route-sensitivity')).toBeNull();
     expect(host.querySelector('#route-profile .route-sens-row > .route-pop-label')?.textContent).toBe('Preview');

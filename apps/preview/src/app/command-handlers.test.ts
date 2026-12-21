@@ -10,7 +10,6 @@ import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
 import { installMapWiring } from './map-wiring';
 import { packsOpen } from './pack-wiring';
-import { online } from '../platform/network';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
@@ -113,31 +112,6 @@ function setupFieldSwitch() {
   };
 }
 
-
-it('keeps held wind and lift when the other favourite is missing, then returns to one online batch', async () => {
-  const { ctx, commands } = setupFieldSwitch();
-  const build = fixtureBuild({ layers: ['usable-lift-agl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'precip-rate'] });
-  const native = build.manifest.surfaces.find(surface => surface.kind === 'native')!;
-  Object.assign(native, { profiles: { levelCount: 40, groups: [] } });
-  const frame = build.manifest.frames[0]!, signal = new AbortController().signal;
-  const hits = [{ lat: 45, lon: 6 }, { lat: 44, lon: 6 }];
-  const read = (layer: string, gust: number) => vi.fn().mockResolvedValueOnce({ frames: [{ ...frame, layers: { [layer]: { value: 5 }, 'wind-gust-10m': { value: gust } } }] })
-    .mockRejectedValueOnce(new Error('Missing point'));
-  const profile = read('wind-10m-u', 7), sample = read('usable-lift-agl', 9), samples = vi.fn().mockResolvedValue({ points: [] });
-  Object.assign(ctx, { services: { api: { profile, sample, samples } } });
-  const network = vi.spyOn(online, 'peek').mockReturnValueOnce(false);
-  try {
-    const compare = () => commands.compareSites(build, frame.id, hits, signal);
-    const [held, missing] = await compare();
-    expect(held?.layers).toMatchObject({ 'wind-10m-u': { value: 5 }, 'usable-lift-agl': { value: 5 }, 'wind-gust-10m': { value: 9 } });
-    expect(missing).toBeUndefined();
-    expect(profile.mock.calls[0]![1].layers).not.toContain('usable-lift-agl');
-    expect(sample.mock.calls[0]![1].layers).toContain('usable-lift-agl');
-    expect(samples).not.toHaveBeenCalled();
-    await compare();
-    expect(samples).toHaveBeenCalledExactlyOnceWith(build, expect.objectContaining({ points: hits, frames: [frame.id], signal }));
-  } finally { network.mockRestore(); vi.unstubAllGlobals(); }
-});
 
 it('copies coordinates as decimal degrees, latitude first, the way other map apps paste them', () => {
   expect(pointCoordsText({ lat: -45.031214, lon: 168.662699 })).toBe('-45.03121, 168.66270');

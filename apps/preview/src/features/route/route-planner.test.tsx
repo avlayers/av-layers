@@ -2,7 +2,7 @@ import { waitFor } from '~tests/wait-for.js';
 import { routeSampleValues, type RouteSampleValues } from '@av/client';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
-import { STAR_CHECK_BOUNDARY_INCOMPLETE, starReasonCode } from '@av/soaring';
+import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { ROUTE_KEY } from './route-key';
@@ -123,116 +123,6 @@ it('links only the selected finish to Maps and follows a moved pin', () => {
     expect(openPoint).not.toHaveBeenCalled();
   } finally {
     session.restore(null, false);
-  }
-});
-
-it.each([false, true])('opens Driver on the finish clock and clears weather on blocked or expired plans (profile %s)', async native => {
-  const store = createPreviewStore(createStartup('', null, false).initial);
-  const build = fixtureBuild({
-    model: 'av-wrf', frames: departureBuild.manifest.frames,
-    layers: ['usable-lift-msl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'precip-rate', 'star-rating', 'star-rating-reason', 'storm-level', 'cape-jkg']
-  });
-  store.writer.forecast({ build, selectedFrame: 'f5', timeZone: 'UTC' });
-  const ctx = routeContext(store, { ...mockMap(root), getCenter: () => ({ lng: 44 }) });
-  vi.spyOn(ctx.live.camera!, 'zoneAt').mockImplementation(lat => ({ timeZone: lat > 40.7 ? 'Asia/Yerevan' : 'UTC', fallback: false }));
-  if (native) Object.assign(build.manifest.surfaces.find(s => s.kind === 'native')!, { profiles: { levelCount: 40, groups: [] } });
-  const profile = vi.fn(async (_: unknown, { frames }: { frames: string[] }) => ({
-    frames: [{ ...build.manifest.frames.find(f => f.id === frames[0]), layers: {
-      'wind-gust-10m': { status: 'valid', value: 5 }, 'precip-rate': { status: 'valid', value: 1.3828125 }
-    } }]
-  }));
-  const sample = vi.fn(async (_: unknown, { frames }: { frames: string[]; signal: AbortSignal }) => {
-    const valid = (value: number) => ({ value, status: 'valid' });
-    return { frames: [{ ...build.manifest.frames.find(f => f.id === frames[0]), layers: {
-      'wind-10m-u': valid(0), 'wind-10m-v': valid(-4), 'wind-gust-10m': valid(7), ...(native ? {} : { 'precip-rate': valid(0.01) }),
-      'star-rating': { status: 'hazard' }, 'star-rating-reason': valid(starReasonCode({ status: 'hazard', stars: 0, factor: 'wind-aloft', checks: STAR_CHECK_BOUNDARY_INCOMPLETE, flags: 0 })!), 'storm-level': valid(0)
-    } }] };
-  });
-  Object.assign(ctx.services.api, { sample, profile });
-  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
-    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
-  });
-  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) =>
-    samples.map(s => ({ ...delayedStorm(s)!, windMps: 31 / 3.6, hazard: null })));
-  const ground = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
-    const high = new Float32Array(groundAt.length).fill(500);
-    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
-  });
-  const route = encodeRoute(northbound);
-  const link = { routeAt: build.manifest.frames[0]!.validTime, routeSpeed: 55, routeDriver: true };
-  try {
-    session.restore(route, false, link);
-    await waitFor(() => expect(host.textContent).toContain('Wind aloft'));
-    expect(sample).toHaveBeenCalledExactlyOnceWith(build, expect.objectContaining({ ...northbound[1], frames: ['f3'] }));
-    const badge = host.querySelector('.route-driver .route-verdict');
-    expect(badge?.getAttribute('aria-label')).toContain('Headwind');
-    expect(badge?.textContent).toBe('−31');
-    expect(host.textContent).toContain('12:30');
-    expect(host.textContent).toContain('13:00');
-    expect(host.textContent).toContain('N 14 G26 km/h');
-    expect(profile).toHaveBeenCalledTimes(native ? 1 : 0);
-    expect(host.textContent).toContain(native ? '1.4 mm/h' : '<0.1 mm/h');
-    store.writer.intent({ units: 'imperial-mps' });
-    await waitFor(() => expect(host.textContent).toContain(native ? '0.05 in/h' : '<0.01 in/h'));
-    expect(host.textContent).toContain('Edge');
-    expect(host.querySelector('.route-driver a')?.getAttribute('href')).toContain('40.84610%2C44.70000');
-    expect(host.querySelector('.route-summary')).toBeNull();
-    session.restore(route, false, { ...link, routeSpeed: 30 });
-    await waitFor(() => expect(host.textContent).not.toContain('Wind aloft'));
-    expect(sample.mock.calls[0]![1].signal.aborted).toBe(true);
-    await waitFor(() => expect(host.textContent).toContain('No ETA'));
-    expect(host.textContent).not.toContain('12:30');
-    expect(sample).toHaveBeenCalledOnce();
-    expect(host.querySelector('.route-driver a')).not.toBeNull();
-    store.writer.forecast({ expired: true });
-    await waitFor(() => expect(host.textContent).toContain('Forecast expired'));
-    expect(host.querySelector('.route-driver a')).not.toBeNull();
-    expect(session.escape()).toBe(true);
-    expect(session.briefing()).toEqual({ routeAt: link.routeAt, routeSpeed: 30, routeSpeedMode: 'air' });
-  } finally {
-    session.restore(null, false);
-    read.mockRestore(); ground.mockRestore();
-  }
-});
-
-it('copies only a complete Driver briefing for the current run', async () => {
-  const route = encodeRoute(northbound), { model, buildId, frames } = departureBuild.manifest;
-  const url = new URL('https://www.windmark.app/');
-  const routeAt = frames[0]!.validTime, routeSpeed = 55, writeText = vi.fn().mockResolvedValue(undefined);
-  url.search = new URLSearchParams({ model, run: buildId, route, routeSpeed: String(routeSpeed) }).toString();
-  vi.stubGlobal('location', url);
-  vi.stubGlobal('navigator', { clipboard: { writeText } });
-  const store = createPreviewStore(createStartup(url.search, null, false).initial);
-  const ctx = routeContext(store, mockMap(root)), hint = vi.fn();
-  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
-    root, hint, snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
-  });
-  try {
-    session.restore(route, false, { routeSpeed });
-    [...host.querySelectorAll('button')].find(b => b.textContent === 'Driver view')!.click();
-    const copy = () => host.querySelector<HTMLButtonElement>('[aria-label="Copy driver link"]');
-    await waitFor(() => expect(copy()).toBeTruthy());
-    copy()!.click();
-    expect(hint).toHaveBeenLastCalledWith('Link unavailable');
-    store.writer.forecast({ build: departureBuild, selectedFrame: 'f0', pendingModel: null });
-    url.searchParams.set('routeAt', routeAt);
-    copy()!.click();
-    url.searchParams.set('routeDriver', '1');
-    for (const [name, value] of Object.entries({ routeSpeed: '30', routeMode: 'ground', routeAt: frames[1]!.validTime, run: 'old', route: '??????' })) {
-      const before = url.search;
-      url.searchParams.set(name, value);
-      copy()!.click();
-      url.search = before;
-    }
-    store.writer.forecast({ pendingModel: 'gfs' });
-    copy()!.click();
-    expect(writeText).not.toHaveBeenCalled();
-    store.writer.forecast({ pendingModel: null });
-    copy()!.click();
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(url.href + '&routeFit=1');
-  } finally {
-    session.restore(null, false);
-    vi.unstubAllGlobals();
   }
 });
 
@@ -433,7 +323,9 @@ describe('route planner model switch and date shift', () => {
 
 it.each([
   ['metric', 'air', '55', 55, 56],
-  ['imperial', 'ground', '34', 54.7, 56.3]
+  ['imperial', 'ground', '34', 54.7, 56.3],
+  ['metric-fpm', 'ground', '55', 55, 56],
+  ['imperial-mps', 'air', '34', 54.7, 56.3]
 ] as const)('sets hang glider speed in %s and steps one shown unit', async (units, routeSpeedMode, label, preset, faster) => {
   const store = createPreviewStore(createStartup(`?units=${units}`, null, false).initial);
   const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
@@ -525,17 +417,6 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
   }
 });
 
-async function copiedAndScanned(writeText: ReturnType<typeof vi.fn>) {
-  const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
-  menu.open = true;
-  menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
-  await waitFor(() => expect(menu.querySelector('.route-qr')).not.toBeNull());
-  [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Copy link'))!.click();
-  const copied = new URL(writeText.mock.calls[0]![0]);
-  expect(decodeURIComponent(menu.querySelector('img')!.src)).toContain(routeExport.qrSvg(copied.href));
-  return copied;
-}
-
 it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
   const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
   const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
@@ -551,7 +432,13 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
   });
   try {
     session.restore(route, false, startup.query);
-    const copied = await copiedAndScanned(writeText);
+    const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
+    menu.open = true;
+    menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+    await waitFor(() => expect(menu.querySelector('.route-qr')).not.toBeNull());
+    [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Copy link'))!.click();
+    const copied = new URL(writeText.mock.calls[0]![0]);
+    expect(decodeURIComponent(menu.querySelector('img')!.src)).toContain(routeExport.qrSvg(copied.href));
     expect(createStartup(copied.search, null, false).query).toEqual({ ...startup.query, fitRoute: true });
     expect(startup.query.fitRoute).toBe(false);
     expect(location.href).toBe(link);
@@ -881,21 +768,10 @@ it.each(['flown', 'blocked', 'blocked origin', 'missing wind', 'past horizon', '
   }
 });
 
-it('maps the latest scenario storm hour while sharing the original time and departure', async () => {
-  const { frames, model, buildId } = departureBuild.manifest;
-  const route = encodeRoute(northbound), routeAt = frames[0]!.validTime, t = '2026-03-30T08:10:00.000Z';
-  const url = new URL('https://www.windmark.app/'), writeText = vi.fn().mockResolvedValue(undefined);
-  url.search = new URLSearchParams({ model, run: buildId, route, routeSpeed: '25', routeAt, t }).toString();
-  vi.stubGlobal('location', url);
-  vi.stubGlobal('navigator', { clipboard: { writeText } });
-  const store = createPreviewStore(createStartup(url.search, null, false).initial);
+it('maps the latest scenario tap at its storm hour without moving departure', async () => {
+  const selectFrame = vi.fn();
+  const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
-  const selectFrame = vi.fn((id: string) => {
-    const requestedTime = frames.find(f => f.id === id)!.validTime;
-    store.writer.forecast({ selectedFrame: id });
-    store.writer.intent({ requestedTime });
-    url.searchParams.set('t', requestedTime);
-  });
   const ctx = {
     store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
     services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
@@ -916,7 +792,7 @@ it('maps the latest scenario storm hour while sharing the original time and depa
     return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
   });
   try {
-    session.restore(route, false, { routeSpeed: 25, routeAt });
+    session.restore(encodeRoute(northbound), false, { routeSpeed: 25, routeAt: departureBuild.manifest.frames[0]!.validTime });
     const button = (delay: number) => root.querySelector<HTMLButtonElement>(`[data-scenario=delay${delay}]`)!;
     await waitFor(() => expect(button(60)?.getAttribute('aria-label')).toContain('Storm'));
     selectFrame.mockClear();
@@ -924,20 +800,6 @@ it('maps the latest scenario storm hour while sharing the original time and depa
     button(60).click();
     await waitFor(() => expect(selectFrame).toHaveBeenCalledExactlyOnceWith('f1'));
     expect(root.querySelector('.route-hour-chip')?.getAttribute('aria-pressed')).toBe('true');
-    const copied = await copiedAndScanned(writeText);
-    expect(copied.searchParams.get('t')).toBe(t);
-    expect(copied.searchParams.get('routeAt')).toBe(routeAt);
-    expect(url.searchParams.get('t')).toBe(frames[1]!.validTime);
-    button(60).click();
-    await waitFor(() => expect(selectFrame).toHaveBeenLastCalledWith('f2'));
-    expect(session.briefing().routeAt).toEqual(departureBuild.manifest.frames[0]!.validTime);
-    button(60).click();
-    await waitFor(() => expect(selectFrame).toHaveBeenLastCalledWith('f1'));
-    selectFrame('f3');
-    button(60).click();
-    await waitFor(() => expect(button(60).getAttribute('aria-pressed')).toBe('false'));
-    await new Promise(requestAnimationFrame);
-    expect(selectFrame).toHaveBeenLastCalledWith('f3');
   } finally {
     session.restore(null, false);
     read.mockRestore(); cached.mockRestore(); ground.mockRestore();

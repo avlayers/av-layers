@@ -1,5 +1,4 @@
-import { distanceText } from '../../ui/distance';
-import { windSpeedUnitLabel } from '@av/contracts/units';
+import { baseUnits, windSpeedUnitLabel } from '@av/contracts/units';
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
@@ -123,31 +122,30 @@ export function pointLaunchHref(
   });
 }
 
-type Alternate = NonNullable<Awaited<ReturnType<PreviewCommands['nearestOffline']>>>;
-const offset = (metres: number, units: UnitSystem) => metres < 1000 ? formatAltitude(metres, units) : distanceText(metres, units);
-
-function Nearest({ at, model, build, frame, units, open, commands }: {
+/** The card for the store's point while its Windgram is closed: place and height; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions. */
+function Nearest({ at, model, build, frame, units, open, list }: {
   at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
-  open(offer: Alternate): void; commands: PreviewCommands;
+  open(point: GeoPoint & { name: string }): void; list(): void;
 }) {
-  const [offer, setOffer] = useState<Alternate | null>(null);
+  const [offer, setOffer] = useState<Awaited<ReturnType<typeof import('../packs/pack-panel').nearestHeld>>>(null);
   useEffect(() => {
     let active = true;
-    void commands.nearestOffline(at, model, build, frame).then(result => {
+    void import('../packs/pack-panel').then(module => module.nearestHeld(at, model, build, frame, Date.now())).then(result => {
       if (active) setOffer(result);
     }, () => {});
     return () => { active = false; };
-  }, [at, model, build, frame, commands]);
-  useLayoutEffect(() => offer?.mark(), [offer]);
-  if (!offer) return <button type="button" class="point-action" onClick={commands.togglePacks}>Saved Windgrams</button>;
-  const { metres, to: { name }, letter } = offer, distance = offset(metres, units);
+  }, [at, model, build, frame]);
+  if (!offer) return <button type="button" class="point-action" onClick={list}>Saved Windgrams</button>;
+  const { metres, name } = offer;
+  const distance = metres < 1000
+    ? baseUnits(units) === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
+    : baseUnits(units) === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
     <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
-      onClick={() => open(offer)}>{letter} · <span class="point-summary-place">{name}</span> · {distance} →</button>
+      onClick={() => open({ ...offer.point, name })}><span class="point-summary-place">{name}</span> · {distance} →</button>
   );
 }
 
-/** The card for the open point while its Windgram is closed. */
 export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   store: PreviewStore;
   commands: PreviewCommands;
@@ -163,14 +161,13 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const { units, reference, theme } = intent;
   const ridgeMps = store.view.ridgeMps.value;
   const ridge = ridgeMps !== null && ridgeMps > 0 ? `Ridge +${formatClimbRate(ridgeMps, units, ridgeMps < 0.05 ? 2 : 1)}` : null;
-  const [back, setBack] = useState<Alternate | null>(null);
+  const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
   const destination = !!back && point.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon;
   useLayoutEffect(() => {
     if (arrived.current && !destination) setBack(null);
     arrived.current = destination;
-    if (destination) return back.mark(true);
-  }, [destination, back]);
+  }, [destination]);
   const miss = open && failed && !online.value && hasPacks();
   const at = point.at, model = forecast.build?.manifest.model, build = forecast.build?.manifest.buildId, frame = forecast.selectedFrame;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
@@ -318,13 +315,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           </svg>
         </label>
       ) : null}
-      {back && destination && (
-        <button type="button" class="point-action" aria-label="Back" title="Requested pin" onClick={() => {
-          setBack(null);
-          commands.openSite({ ...back.from, name: '' });
-        }}>← Requested pin · {offset(back.metres, units)} · <span class="point-summary-place">{back.letter} · {place || back.to.name}</span></button>
-      )}
       <header class="point-summary-head">
+        {back && destination ? (
+          <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
+        ) : null}
         {at && <button type="button" class="point-return point-close" title="Return to pin" aria-label={`Return to ${place || point.location || 'pin'}`} onClick={commands.revealPoint}>
           <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
             <path fill="currentColor" d="M17 6l8 7-8 7 2-7z" />
@@ -374,15 +368,19 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           </button>
         </span>
       </header>
+      {column && <div class="point-line" aria-label="Wind aloft">
+        <span class="point-line-lead"><Glyph id="wind-aloft" width={14} height={14} /></span>
+        {levelTitle(height, reference, units)} <b>{column.text}</b> {windSpeedUnitLabel(units)}
+      </div>}
       <div class="point-summary-body">
         <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
           showSurface={intent.windHeight !== 'surface'} expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />
         {failed ? (
           <div class="point-summary-failed" role="status">
             Forecast unavailable
-            {miss && !destination && !actionsOff && at && model && build && frame && (
+            {miss && at && model && build && frame && (
               <Nearest key={`${at.lat}:${at.lon}:${build}:${frame}`} at={at} model={model} build={build} frame={frame} units={units}
-                commands={commands} open={offer => { setBack(offer); commands.openSite(offer.to); }} />
+                list={commands.togglePacks} open={destination => { setBack({ from: at, to: destination }); commands.openSite(destination); }} />
             )}
           </div>
         ) : outside ? (
@@ -431,10 +429,6 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>
       </div>
-      {column && <div class="point-line" aria-label="Wind aloft">
-        <span class="point-line-lead"><Glyph id="wind-aloft" width={14} height={14} /></span>
-        {levelTitle(height, reference, units)} <b>{column.text}</b> {windSpeedUnitLabel(units)}
-      </div>}
       {cueOpen && cue ? (
         <div id="point-cue" class="point-cue pop-body" role="region" aria-label="Hazard" onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>

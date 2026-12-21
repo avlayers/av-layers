@@ -60,7 +60,7 @@ function pinnedBuild(waveCapable: boolean): PinnedBuild {
 
 function stubActions(overrides: Partial<RouteActions> = {}): RouteActions {
   return {
-    menu: vi.fn(), driver: vi.fn(), link: () => null, undo: vi.fn(), retry: vi.fn(), draw: vi.fn(), add: vi.fn(), recent: () => [], openRecent: vi.fn(),
+    undo: vi.fn(), retry: vi.fn(), draw: vi.fn(), add: vi.fn(), recent: () => [], openRecent: vi.fn(),
     closeLoop: vi.fn(), reverse: vi.fn(), clear: vi.fn(), fit: vi.fn(), speed: vi.fn(), scrub: vi.fn(),
     sheet: vi.fn(), startAt: vi.fn(), shiftDeparture: vi.fn(), close: vi.fn(), hint: vi.fn(),
     waypoints: async () => null, mode: vi.fn(), ...overrides

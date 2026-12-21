@@ -5,8 +5,7 @@ import {
 import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
-import { isUnreachable as unreachable } from './forecast-controller';
-import { modelDisplayName } from '../navigation/query-model';
+import { isUnreachable as unreachable, modelDisplayName } from './forecast-controller';
 import { deviceWithdrawals } from '../packs/pack-flag';
 import { keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
 import { committedFrame } from '../timeline/timeline-model';

@@ -4,7 +4,7 @@ import type { PreviewContext } from './context';
 import { createRouteWiring, routeOpen } from './route-wiring';
 
 const encoded = '_p~iF~ps|U_ulLnnqC';
-const link = { routeDriver: true, routeAt: '2026-12-19T02:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' as const, validTime: '2026-12-19T03:00:00.000Z' };
+const link = { routeAt: '2026-12-19T02:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' as const, validTime: '2026-12-19T03:00:00.000Z' };
 
 function setup() {
   let load!: (module: RoutePlannerModule) => void, fail!: () => void;
@@ -23,7 +23,7 @@ it('keeps a linked route and its briefing in the URL while the planner loads, th
   const { route, session, load } = setup();
   const restored = route.restore(encoded, false, link);
   expect(route.encoded()).toBe(encoded);
-  expect(route.briefing()).toEqual({ routeDriver: true, routeAt: link.routeAt, routeSpeed: 20, routeSpeedMode: 'air' });
+  expect(route.briefing()).toEqual({ routeAt: link.routeAt, routeSpeed: 20, routeSpeedMode: 'air' });
   load();
   await restored;
   expect(session.restore).toHaveBeenCalledWith(encoded, false, link);

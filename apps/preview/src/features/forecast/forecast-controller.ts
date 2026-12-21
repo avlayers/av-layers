@@ -16,8 +16,8 @@ import {
 } from '@av/client';
 import type { Decision } from '@av/client/rollback';
 import type { LayerId } from '@av/contracts/layers';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
-import { modelDisplayName } from '../navigation/query-model';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 
 export type ForecastApi = Pick<ForecastClient, 'catalog' | 'latest' | 'run' | 'sample' | 'rollbacks'>;
@@ -123,6 +123,10 @@ export interface ForecastController {
 }
 
 const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
+
+export function modelDisplayName(id: ModelId): string {
+  return id === AUTO_MODEL_ID ? 'Auto' : MODEL_OPTIONS.find(o => o.modelId === id)?.label ?? id.toUpperCase();
+}
 
 export function expiryMs(build: PinnedBuild): number {
   const published = Date.parse(build.manifest.expiresAt);

@@ -594,8 +594,6 @@ export function createPreviewApp(options: {
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map,
       pin: () => live.point?.at() ?? null,
-      buildId: () => view.forecast.value.expired ? undefined : ctx.build()?.manifest.buildId,
-      openChart: at => { void point.open(at, 'expanded'); },
       instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
       foreground: forecastScheduler.foregroundBusy,

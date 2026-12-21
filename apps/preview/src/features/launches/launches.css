@@ -716,7 +716,7 @@
     z-index: 1;
   }
 
-  .launch-kpi:not(:only-child):has(.ceiling-button, .ceiling-terrain) .launch-kpi-label .term-tip-trigger::before {
+  .launch-kpi:has(.ceiling-button, .ceiling-terrain) .launch-kpi-label .term-tip-trigger::before {
     bottom: -1px;
   }
 
@@ -1040,8 +1040,20 @@
   }
 
   @media (max-width: 520px) {
-    .launch-sticky-sep {
-      display: none;
+    .launch-sticky-sep { display: none; }
+
+    .launch-summary-hero {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+
+    .launch-summary-hour {
+      min-height: 56px;
+    }
+
+    .launch-summary-metrics {
+      width: 100%;
     }
   }
 }

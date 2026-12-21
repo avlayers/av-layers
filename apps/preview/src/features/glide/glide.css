@@ -47,7 +47,6 @@
     background: var(--av-surface-hover); border-radius: 9px; padding: 2px;
   }
   .glide-modes button { flex: 1; min-height: 28px; }
-  .glide-modes .glide-recall { flex: 2; text-wrap: balance; }
   .glide-modes span { display: grid; place-items: center; width: 30px; }
   .glide-modes [data-mark="hazard"] { color: var(--av-halo); background: var(--av-hazard-fill); border-radius: 4px; }
   @media (hover: hover) {

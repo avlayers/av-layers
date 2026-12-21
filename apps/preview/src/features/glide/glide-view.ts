@@ -1,6 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import { clearanceM } from './glide-clearance';
-import { glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
+import { clearanceM, glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';

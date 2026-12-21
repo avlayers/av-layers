@@ -52,10 +52,6 @@ pnpm --filter @av/preview build
   preset resets climb. Saved `av.units` takes precedence over an explicit
   `units` link, then locale. [Unit values](../../packages/contracts/src/units.ts)
   travel on links that already carry units. Screenshots use the displayed units.
-- **Compare favourites**. In Search, select a pair to keep both places on
-  the map while the Clock moves. Each settled hour reads both points in
-  one request online. Offline, each saved hour stands on its own. Reopen
-  Search or close the comparison to clear it.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.
@@ -74,11 +70,7 @@ pnpm --filter @av/preview build
   At a numeric wind height the card adds that wind to the surface rose.
   The open strip shows the selected hour's wind beside both levels and SFC.
   Open Windgram, Sounding or Meteogram from the card and Models from `⋯`.
-  A named launch links to its forecast page. There, tap the rose for wind,
-  signed ceiling, gust and peak net for that hour and the next two steps.
-  **Nearby launches → Compare wind** reads the nearest three launches
-  for the same hour and pins their links to the sampled run. The surface rows
-  retain warnings. Open a launch for its rating and wind above the crest.
+  A named launch links to its forecast page.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
   Tap, hover or focus it for net climb, even with the Ridge field off.
   The Windgram pre-renders at idle behind the card. On touch, a center reticle reads
@@ -92,20 +84,15 @@ pnpm --filter @av/preview build
   A turnpoint’s **Forecast here** opens the nearest available arrival hour or
   shows **Map time** when arrival is unknown. [Wave](src/features/route/wave-transect.tsx)
   uses one map hour across the route. [Scenarios](src/features/route/route-sensitivity.ts)
-  preview later starts or slower flight. **⋯ → Air** compares finish times
-  and limiting legs at three speeds using loaded packs. Tap a speed to set it or a leg to preview it.
-  **Download or share → Driver view** shows the finish flag, arrival and
-  nearest weather hour on the finish clock. **Driver link** opens that view.
-  **Copy link** and the route QR code keep the planned start and fit the task
-  on the receiving map. Export
+  preview later starts or slower flight. **Copy link** and the route QR code
+  keep the planned start and fit the task on the receiving map. Export
   `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
-- **Offline**. Production builds use the service worker, Cache Storage and
-  IndexedDB for saved places, the route's Offline switch and Settings → Offline
-  areas. [Download policy](src/platform/network.ts) controls automatic sync.
+- **Offline**. Open **Settings → Offline areas** on the map in a production
+  build (`pnpm --filter @av/preview preview`). The service worker, Cache
+  Storage and IndexedDB support saved places, areas and offline routes.
+  [Download policy](src/platform/network.ts) controls automatic sync.
   [Pack status](src/features/packs/pack-store.ts) distinguishes usable data from
-  a complete download. Letters identify saved points on the map and in
-  the list. The nearest alternative keeps a return to the requested pin.
-  Packs omit Ridge tiles and Wave transects.
+  a complete download. Packs omit Ridge tiles and Wave transects.
 - **Feature guides**:
   - [Glide reach](src/features/glide/README.md): opened from the point card wing
     icon or a route turnpoint.

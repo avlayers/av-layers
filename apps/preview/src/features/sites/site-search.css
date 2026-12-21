@@ -7,36 +7,36 @@
     overflow: hidden;
     right: 52px;
   }
-  .site-pair { top: 52px; width: min(340px, 100vw - 132px); }
-  .site-pair .site-result { gap: 4px; min-height: 42px; padding: 2px 6px; }
-  .site-pair .site-result-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .site-search-panel input, .site-result {
+  .site-search-panel input {
+    display: block;
     width: 100%;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
-  }
-  /* Under 16 px an iPhone zooms the page on focus. */
-  .site-search-panel input {
-    display: block;
-    font-size: 1rem;
     height: 44px;
     padding: 0 16px;
+    /* Under 16 px an iPhone zooms the page on focus. */
+    font-size: 1rem;
   }
   .site-search-panel input::-webkit-search-cancel-button { display: none; }
   .site-search-results { max-height: min(420px, calc(100dvh - 140px)); overflow-y: auto; padding: 0 6px 6px; }
-  .site-search-results:has(*), .site-search-none { border-top: 1px solid var(--av-border-subtle); }
+  .site-search-results:has(*) { border-top: 1px solid var(--av-border-subtle); }
   .site-search-title { margin: 0; }
   .site-search-hour { white-space: nowrap; }
   .site-search-title b { text-transform: none; }
-  .site-search-none { margin: 0; padding: 10px 12px; color: var(--av-text-muted); font-size: 0.81rem; }
+  .site-search-none { margin: 0; border-top: 1px solid var(--av-border-subtle); padding: 10px 12px; color: var(--av-text-muted); font-size: 0.81rem; }
   .site-result {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    width: 100%;
     padding: 5px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
     text-align: left;
     cursor: pointer;
     min-height: 44px;
@@ -54,6 +54,7 @@
   .site-result small { display: block; font-size: var(--av-type-1); color: var(--av-text-muted); font-weight: 400; }
   .site-result-away { flex: none; font-variant-numeric: tabular-nums; text-align: right; }
   .site-search-panel :focus-visible { outline-offset: var(--av-focus-inset); }
+  .site-search-retry { margin-left: 8px; padding: 2px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font: inherit; font-weight: 700; cursor: pointer; }
   .site-result-hazard { display: inline-block; margin-right: 4px; color: var(--av-text-muted); }
   .site-result-hazard[data-hazard="hazard"] { color: var(--av-text-error); }
 }

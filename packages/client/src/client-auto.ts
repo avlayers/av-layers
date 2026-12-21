@@ -192,8 +192,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   globe?: boolean;
   validTimeMs?: number;
   now?: () => number;
-  /** Map Lift layers, or a native-grid probe across the full point forecast. */
-  layers: readonly LayerId[] | 'native';
+  layers: readonly LayerId[];
   /**
    * The chosen Field. A build whose manifest lists it outranks a finer build of the same tier that does not, when its
    * spacing is at most twice the finer one's; a coarser grid (GFS behind HRDPS) leaves the finer build, and Lift draws.
@@ -208,12 +207,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
 }): Promise<AutoForecastSelection | null> {
   const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, mapDataLift = true, currentBuild = null, signal } = options;
   const point = finitePoint(lat, lon);
-  const native = layers === 'native';
-  const liftLayer = (build: PinnedBuild): LayerId | undefined => {
-    if (!native) return layers.find(id => mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id));
-    const ids = build.manifest.surfaces.find(surface => surface.kind === 'native')?.layers;
-    return ids?.includes('star-rating') ? 'star-rating' : ids?.[0];
-  };
+  const liftLayer = (build: PinnedBuild): LayerId | undefined =>
+    layers.find(id => mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id));
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
   try { models = await api.catalog({ signal }); }
@@ -225,7 +220,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   const deferredFutureOnly = new Set<string>();
 
   const runPass = async (clampTime: boolean, onlyKeys?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
-    const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime: clampTime || native, currentBuild });
+    const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
     const tried = new Set<string>();
     const fallbacks: { selection: AutoForecastSelection; tier: number; late: boolean; spacing: number }[] = [];
     const confirmed: ProbedCandidate[] = [];
@@ -248,14 +243,13 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
-      if (native && validTimeMs !== undefined && entry.freshness?.earliestValidTime && validTimeMs < Date.parse(entry.freshness.earliestValidTime)) continue;
       if (onlyKeys && !onlyKeys.has(key)) continue;
       if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) {
         deferredFutureOnly.add(key);
         continue;
       }
       refreshBest(clock());
-      if (best && !native) {
+      if (best) {
         if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
         if (!best.late) {
           if (tier > best.tier || late || spacing > 2 * best.spacing) break;
@@ -270,7 +264,6 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         if (!build || build.expiresAtMs <= clock()) {
           if (heldBuild) continue;
           build = await api.latest(model, { signal });
-          signal.throwIfAborted();
           fetchedBuilds.set(model, build);
         }
         const now = clock();
@@ -282,7 +275,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         if (!match) continue;
         const [centerMatch, viewportMatch, fallbackMatch] = match;
         const layer = field && build.manifest.layers.includes(field) ? field : liftLayer(build);
-        const frames = native ? build.manifest.frames : renderedFrames(build.manifest);
+        const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
         if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) {
           deferredFutureOnly.add(key);

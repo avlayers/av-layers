@@ -32,7 +32,8 @@ const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGu
 export function gustWindowLabel(hours: number | null | undefined): string | null {
   if (hours == null || !Number.isFinite(hours) || hours < 0) return null;
   if (hours === 0) return 'instant';
-  return `${Math.round(hours * 10) / 10}h max`;
+  const rounded = Math.round(hours * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
 }
 
 /** Liquid-equivalent precipitation rate with interval length and total amount when known. */
@@ -44,12 +45,15 @@ function precipCueText(
 ): string {
   const unit = baseUnits(units) === 'imperial' ? 'in' : 'mm';
   const rate = `${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
-  if (windowH == null || !Number.isFinite(windowH) || windowH < 0) return `Precip ${rate}`;
+  if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
   if (windowH === 0) return `Precip ${rate} (instant)`;
-  const h = Math.round(windowH * 10) / 10;
+  if (windowH <= 0) return `Precip ${rate}`;
+  const roundedH = Math.round(windowH * 10) / 10;
+  const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
   const totalMm = mmPerHour * windowH;
   const total = `${formatPrecipitation(totalMm, units)} ${unit}`;
-  return `Precip ${rate} (${h}h${windowH > 1 && outlook ? ' outlook' : ''} mean, ${total})`;
+  const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
+  return `Precip ${rate} (${kind}, ${total})`;
 }
 /** A height that may sit below its reference, with a true minus. */
 const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
@@ -99,7 +103,7 @@ export const modelGround = (
   forecast?: boolean
 ): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && (point.series.siteTerrain?.status !== 'valid' || point.series.siteTerrain.elevationM !== point.elevationM)));
 
-export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, signed, select }: {
+export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;
   values?: PointCardValues | null;
   units: UnitSystem;
@@ -109,24 +113,21 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   ground?: number | null;
   /** The ground is the model's (`PointView.elevationModel`): heights over it are not offered. */
   approx?: boolean;
-  signed?: boolean;
-  select: ((reference: 'agl' | 'msl') => void) | null;
+  select(reference: 'agl' | 'msl'): void;
 }) {
   const msl = approx || reference === 'msl';
   const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
   const below = clearance !== null && clearance < 0;
-  const above = !pending && clearance !== null && clearance > 0;
   const fromLaunch = launch != null || pending;
   const height = msl ? values?.liftMslM : pending ? null : fromLaunch ? clearance : values?.liftAglM;
   const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
   const model = values?.modelGroundM;
   const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
-  const reading = () => <span data-below-launch={below ? '' : undefined} title={over}>{signed && above && !msl ? '+' : ''}{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? above ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>;
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       approx ? <span>{signedAltitude(height ?? null, units)} <span class="point-ref">MSL</span></span> :
-      select === null ? reading() : <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
-        {reading()}
+      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
       </button>}
     {mismatch && <Terrain id={id} units={units} launch={launch} ground={ground} model={model} />}
   </>;
@@ -137,29 +138,25 @@ const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', ca
 const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh;
 const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
 
-/** Wind supporting the hour's hazard or star limit. A nearby donor can flag wind absent at the point. */
-export function bandWindCue(id: 'wind-low' | 'wind-aloft', stars: PointCardStars, values: PointCardValues | null, units: UnitSystem, rough = false) {
-  const hazard = stars.hazards.some(h => h.id === id);
-  const crest = id === 'wind-aloft' && rough && !hazard && values?.aloft;
-  if (!crest && !hazard && stars.limit !== id) return null;
-  const reading = id === 'wind-low'
-    ? values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null)
-    : !crest && values?.aloftBandWind || (values?.aloft && { ...values.aloft, aglM: ALOFT_M });
-  if (!reading) return { hazard, detail: null };
-  const kmh = reading.mps * KPH_PER_MPS;
-  if (!crest && (hazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6)) return { hazard, detail: null };
-  const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
-  const from = reading.fromDeg != null ? ` ${compassPoint(reading.fromDeg)}` : '';
-  return { hazard, detail: `${level} ${speed(reading.mps, units)} ${windSpeedUnitLabel(units)}${from}` };
-}
-
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
 export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric', rough = false) {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
-  for (const id of ['wind-low', 'wind-aloft'] as const) {
-    const detail = bandWindCue(id, stars, values, units, rough)?.detail;
-    if (detail) details.push(detail);
+  const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
+  const addBandWind = (id: 'wind-low' | 'wind-aloft', reading: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number } | null) => {
+    const isHazard = stars.hazards.some(h => h.id === id);
+    if ((!isHazard && stars.limit !== id) || !reading) return;
+    const kmh = reading.mps * KPH_PER_MPS;
+    if (isHazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6) return;
+    const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
+    details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
+  };
+  addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
+  const crest = values?.aloft;
+  if (rough && crest && !stars.hazards.some(h => h.id === 'wind-aloft')) {
+    details.push(`${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
+  } else {
+    addBandWind('wind-aloft', values?.aloftBandWind ?? (crest ? { ...crest, aglM: ALOFT_M } : null));
   }
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
@@ -183,12 +180,12 @@ export function verdictItems(stars: PointCardStars) {
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, rough, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = verdictItems(stars);
   const stormOnly = stars.windChecks === 'read' && stars.hazardInputs === 'read' && stars.missing.length === 1 &&
     items.some(item => item.word === NO_STORM_DATA);
-  const incomplete = (inlineEdge && stars.boundaryIncomplete) || (checkedHour(stars) === 'unknown' && !stormOnly);
+  const incomplete = checkedHour(stars) === 'unknown' && !stormOnly;
   const aloft = rough && !items.some(item => item.glyph === 'wind-aloft');
   const words = [...items.map(item => item.word), aloft && 'Rough aloft', incomplete && 'Incomplete checks'].filter(Boolean).join(' · ');
   const glyphs = <>
@@ -196,18 +193,15 @@ export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }:
     {aloft && <><Glyph id="wind-aloft" width={14} height={14} /><span class="point-rough">Rough aloft</span></>}
     {incomplete && <b class="point-incomplete">?</b>}
   </>;
-  const rating = !hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null;
-  const limit = cue && rating && stars.limit && !words;
   return (
     <>
-      {!limit && rating}
-      {words || limit ? cue ? (
+      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
+      {words ? cue ? (
         <details class="pop" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
-          {limit ? <summary class="point-rating">{rating}</summary> :
-            <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>}
-          <div class="point-cue pop-body" role="region" aria-label={limit ? 'Rating' : 'Hazard'}>{cue}</div>
+          <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
+          <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
         </details>
-      ) : !import.meta.env.LAUNCHES && onToggleCue ? (
+      ) : onToggleCue ? (
         <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
           aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
           onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
@@ -332,13 +326,16 @@ function sectorPath(index: number): string {
 }
 
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
-export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false, fit = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated })): string {
-  const { from, mps, gust, gustWindow, tail, lee, rough } = fit;
+export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
-  const aloft = values?.aloft;
-  const high = lee ? 'Lee' : rough ? 'Rough' : '';
+  const site = { wind: sectors, windEstimated: sectorsEstimated }, aloft = values?.aloft;
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
   const above = high && aloft ? `. ${high} aloft ${speed(aloft.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft.fromDeg) ?? ''}` : '';
   return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
 }
@@ -349,25 +346,24 @@ export function assessedHourPresentation(options: {
   readonly units: UnitSystem;
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
+  readonly suppressAssessment?: boolean;
 }) {
-  const { values, units, sectors, sectorsEstimated = false } = options;
-  const stars = values?.stars ?? null;
+  const { values, units, sectors, sectorsEstimated = false, suppressAssessment = false } = options;
+  const stars = suppressAssessment ? null : values?.stars ?? null;
   const status = stars?.status ?? null;
-  const fit = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
-  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || fit.lee;
-  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated, fit);
-  return { stars, status, hazard, ariaLabel, rough: fit.rough } as const;
+  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
+  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
+  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated);
+  const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
+  return { stars, status, hazard, ariaLabel, rough } as const;
 }
 
 /** Whether the dial reads off (strong wind or gust, lee or tailwind) and whether the launch is in the 750 m lee. */
-export function roseFit(values: PointCardValues | null, site: { wind?: number; windEstimated?: boolean }) {
+export function roseFit(values: PointCardValues | null, site: { wind?: number; windEstimated?: boolean }): { off: boolean; lee: boolean } {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const lee = leeSide(site, values?.aloft);
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
-  const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
-  const gust = values?.gustMps == null ? null : Math.max(values.gustMps, mps ?? 0);
-  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
-  return { from, mps, gust, gustWindow, lee, tail, rough, off: (mps ?? 0) >= STRONG_MPS || (values?.launchGustKmh ?? 0) >= GUST_OFF_KMH || lee || tail };
+  return { lee, off: mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail };
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
@@ -383,10 +379,12 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   loading?: boolean;
   onToggle?: (() => void) | null;
 }) {
-  const { from, mps, gust, gustWindow, off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
-  const surface = !import.meta.env.LAUNCHES && showSurface;
-  const label = (surface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
-  const face = off ? HAZARD_SWATCH : windSwatch(mps === null ? null : gust ?? mps);
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
+  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
+  const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
+  const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   const interactive = Boolean(onToggle);
   const svg = (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
@@ -403,7 +401,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
-      {surface && <text x="4" y="5" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor">SFC</text>}
+      {showSurface && <text x="4" y="5" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor">SFC</text>}
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}

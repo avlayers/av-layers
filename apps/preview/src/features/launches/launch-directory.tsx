@@ -1,9 +1,8 @@
-import { AUTO_MODEL_ID, formatAltitude, formatNumber, formatZoneTime, shortTimeZoneNameAt, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatAltitude, formatNumber, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
-import { modelDisplayName } from '../navigation/query-model';
 import { spotKey, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { directorySites, fold, prepareSearch } from '../sites/site-search';
@@ -76,7 +75,6 @@ export function LaunchDirectory({
   const [country, setCountry] = useState(initialCountry ?? 'US');
   const [selectedRegion, setSelectedRegion] = useState<string | null>(initialRegion);
   const [query, setQuery] = useState(initialQuery);
-  const [zones, setZones] = useState<typeof import('@av/client/timezone') | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const pendingFocusRef = useRef<{ readonly scope: string; readonly index: number } | null>(null);
@@ -84,13 +82,6 @@ export function LaunchDirectory({
   useEffect(() => {
     document.title = 'Launches · AV Layers';
   }, []);
-
-  useEffect(() => {
-    if (!route.validTime || zones) return;
-    let active = true;
-    void import('@av/client/timezone').then(module => { if (active) setZones(module); }, () => {});
-    return () => { active = false; };
-  }, [route.validTime, zones]);
 
   useEffect(() => {
     if (catalog.worldLoaded) { setLoaded(true); setFailed(false); return; }
@@ -291,12 +282,6 @@ export function LaunchDirectory({
     setSelectedRegion(null);
   };
 
-  const validMs = route.validTime && Date.parse(route.validTime);
-  const zone = (site?: Site) => site && zones ? zones.resolveSiteTimeZone(site.lat, site.lon).timeZone : 'UTC';
-  const primaryZone = zone(pagedGroups[0]?.sites[0] ?? savedPlaces[0]);
-  const stamp = (tz: string) => typeof validMs === 'number' && <time dateTime={route.validTime!}>
-    {formatZoneTime(validMs, tz, 'local')} {shortTimeZoneNameAt(validMs, tz)}
-  </time>;
   const renderCard = (site: Site, showLocation: boolean, savedName?: string) => {
     const row = (savedName ? 'saved-' : '') + spotKey(site);
     const slug = site.name ? slugIndex?.slugFor(site) ?? site : site;
@@ -306,7 +291,6 @@ export function LaunchDirectory({
     const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
     const alt = site.altitude ? formatAltitude(site.altitude, units) : null;
-    const local = route.validTime && zone(site);
     return (
       <article key={`${site.lat},${site.lon}`} class="launch-card">
         <a class="launch-card-link" href={href} data-row={row} onClick={event => openLaunch(event, href, row)}>
@@ -314,7 +298,6 @@ export function LaunchDirectory({
             <span class="launch-card-name">{savedName && savedName !== title ? `${savedName} · ${title}` : title}</span>
             {isSaved ? <Glyph id="star" width={12} height={12} class="launch-card-star" /> : null}
           </span>
-          {local && local !== primaryZone && <span class="launch-card-meta">{stamp(local)}</span>}
           {alt || location ? (
             <span class="launch-card-meta">
               {alt ? (
@@ -390,11 +373,6 @@ export function LaunchDirectory({
               </select>
             </label>
           </div>
-
-          {route.validTime && <div class="launch-meta" aria-label="Forecast time">
-            <strong>{stamp(primaryZone)}</strong>
-            <span>{modelDisplayName(linkOpts.model)}</span>
-          </div>}
 
           <div class="launches-search-wrap">
             <Glyph id="search" width={16} height={16} />

@@ -125,6 +125,8 @@ it('notes a chosen Field the build lacks and convergence lines too coarse to tra
 it('labels both dry-top references and keeps the no-lift key aligned with each theme', () => {
   const build = fixtureBuild();
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+    expect(legendModel(build, layer, 'metric-fpm')!.cutoff).toBe('Lift: updraft > 235 ft/min');
+    expect(legendModel(build, layer, 'imperial-mps')!.cutoff).toBe('Lift: updraft > 1.2 m/s');
     expect(legendModel(build, layer, 'metric', 'stone')).toMatchObject({ title: `Dry top (m ${layer.endsWith('msl') ? 'MSL' : 'AGL'})`, noLift: 'No lift: clear' });
   }
 

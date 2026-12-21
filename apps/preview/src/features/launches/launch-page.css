@@ -1,35 +1,5 @@
 /* The forecast page at large text or zoom (#1064), loaded with the page. */
 @layer features {
-  .launch-compass-wrap .point-rose-btn { position: relative; width: auto; height: auto; }
-  .launch-wind-hours { width: min(100%, 32rem); font-size: .81rem; text-align: left; font-variant-numeric: tabular-nums; }
-  .launch-wind-hours thead, .launch-wind-hours small { color: var(--av-text-muted); font-size: .69rem; }
-  .launch-wind-hours td { font-weight: 650; padding: 2px 0; }
-  .launch-wind-hours tbody tr:nth-child(odd) { background: var(--av-surface-subtle); }
-  .launch-wind-hours small { display: block; }
-  .launch-wind-hours .point-stars { display: none; }
-  .launch-wind-hours .point-hazard { max-width: 100%; flex-wrap: wrap; }
-
-  .launch-reading { min-width: 0; }
-  .point-rating { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-  .launch-wind-limit {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
-    color: var(--av-text); font-size: .81rem; font-variant-numeric: tabular-nums;
-  }
-  .launch-wind-limit .glyph { vertical-align: middle; }
-  .launch-wind-limit[data-hazard] { color: var(--av-text-error); }
-  .launch-previous { row-gap: 4px; margin-top: 12px; }
-
-  .launch-kpi:only-child {
-    grid-column: 1 / -1; flex-flow: row wrap; align-items: center; gap: 4px 12px; padding-block: 0;
-  }
-  .launch-kpi:only-child .launch-kpi-val { min-height: var(--av-hit); }
-
-  .launch-day-btn[data-unchecked] .launch-day-stars,
-  .launch-peak-btn[data-unchecked] { opacity: 0.58; }
-  .launch-day-gap {
-    display: flex; align-items: center; gap: 4px; min-height: var(--av-hit);
-    color: var(--av-text-warn); font-size: .81rem; font-weight: 650;
-  }
   .launch-retry, .launch-fallback { color: var(--av-text-warn); }
   .launch-fallback, .launch-copy {
     display: flex;
@@ -56,41 +26,35 @@
     color: var(--av-text);
   }
 
+  .launch-day-btn[data-unchecked] .launch-day-stars,
+  .launch-peak-btn[data-unchecked] { opacity: 0.58; }
+
+  /* Centring the first chart heading leaves one full control clear of the sticky bar. */
+  .launch-wg-panel .launch-panel-title { scroll-margin-block-start: calc(2 * var(--av-hit)); }
+
+  /* Fit the summary in the space left by the time dock and browser bars. */
   .launch-page { container-type: size; }
   @container (max-height: 300px) or ((max-height: 480px) and (max-width: 480px)) {
-    .launch-head { padding-block: 6px; }
+    .launch-head { display: flex; flex-direction: column; padding-block: 6px; }
+    .launch-identity-row { display: contents; }
+    .launch-primary-controls { order: 1; margin-top: 10px; }
+    .launch-summary { margin-top: 3px; padding-top: 3px; }
     .launch-summary-metrics { gap: 4px; }
     .launch-summary-hour { font-size: .94rem; }
     .launch-kpi { padding-block: 4px; }
   }
-  .launch-day-gap .launch-chip { margin-left: auto; }
-  .launch-chart-skeleton { width: 100%; }
 
-  /* Use the same space before the dock arrives. */
-  @media (max-width: 520px) {
-    /* Keep the preceding controls clear of the sticky bar when a chart heading takes focus. */
-    .launch-panel-title { scroll-margin-block-start: var(--av-hit); }
-    .launch-head { display: flex; flex-direction: column; }
-    .launch-identity-row, .launch-summary-metrics { display: contents; }
-    .launch-primary-controls { order: 1; margin-top: 12px; }
-    .launch-summary { margin-top: 8px; padding-top: 8px; }
-    .launch-summary-hero { flex-wrap: wrap; gap: 8px 12px; }
-    .launch-reading { flex: 1 1 9rem; }
-    .launch-head :is(.launch-sub, .launch-meta) { font-size: .75rem; gap: 4px 6px; }
-    .launch-identity .launch-meta { min-height: 1.25rem; }
-    .launch-summary .point-rose { width: 80px; height: 80px; }
-    .launch-kpi-grid:has(.launch-kpi + .launch-kpi) { min-height: 5rem; }
-    .launch-head .launch-previous { margin-top: 6px; row-gap: 0; }
-    .launch-wind-hours { font-size: .75rem; }
-    .launch-wind-hours td { padding-block: 0; }
-    .launch-wind-hours small { display: inline; }
-    .launch-wind-hours tbody tr { height: 1.35rem; }
-  }
   @container (max-width: 400px) {
     .launch-primary-controls { gap: 4px; }
     .launch-seg-btn { padding-inline: 4px; }
     .launch-control:not(:has(option[value="auto"]:checked)) { min-width: 5em; }
     .launch-control > .launches-select { padding-inline: 5px; }
+  }
+  @container (max-height: 480px) and (max-width: 480px) {
+    .launch-summary-metrics { display: contents; }
+    .launch-summary-hero { flex-flow: row wrap; gap: 8px 12px; }
+    .launch-summary-hour { flex-grow: 1; }
+    .launch-summary .point-rose { width: 68px; height: 68px; }
   }
 
   /* Grow day targets upward to leave the first plotted hour free. */
@@ -137,7 +101,6 @@
   /* The bar's buttons scroll where they do not fit, while its menu is shut; the padding holds their pads. */
   @media (max-width: 520px) {
     .launch-sticky-right:not(:has([open])) { margin: -5px; padding: 5px; overflow-x: auto; scrollbar-width: none; }
-    .launch-panel-tools > .term-tip .launch-chip { min-width: var(--av-hit); }
     .launch-sticky-inner, .launch-sticky-left, .launch-sticky-right { gap: 4px; }
     .launch-sticky-inner { padding-inline: 6px; }
     .launch-sticky-left { flex: 1; }
@@ -148,16 +111,9 @@
     .launch-page { gap: 8px; }
     .launch-card-panel { padding-block: 8px; }
     .launch-map-btn { min-width: var(--av-hit); }
-    .launch-kpi-grid { gap: 4px; }
-    .launch-kpi .tier-pill { padding: 0 4px; }
-    .launch-kpi { padding-inline: 5px; }
-    .launch-kpi-val { font-size: .75rem; }
     .launch-map-btn > span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
   }
   @media (max-width: 299px) {
-    .launch-day-gap { flex-wrap: wrap; }
-    .launch-kpi-grid { grid-template-columns: 1fr 1fr; }
-    .launch-kpi-grid .launch-kpi:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
     .launch-dock-now { max-width: 100%; }
     .launch-dock-top { flex-wrap: wrap; }
     .launch-dock-days { width: 100%; }

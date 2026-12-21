@@ -189,39 +189,3 @@ it('shows the low clearance and distance with the arrival, and probes that pass'
     await win.happyDOM.close();
   }
 });
-
-it('recalls only the saved wing, adding its pin only at that summit with no explicit destination', async () => {
-  const win = new Window();
-  vi.stubGlobal('document', win.document);
-  vi.stubGlobal('localStorage', win.localStorage);
-  const host = document.createElement('div'), onChange = vi.fn();
-  const arrival = reachableHit.at;
-  const click = async (label: string) => {
-    [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(label))!.click();
-    await Promise.resolve();
-  };
-  try {
-    render(<GlidePanel {...baseProps({ settings: { ...baseSettings, ratio: 7, speedKmh: 42, extraM: 800 }, pinned: true, arrival })} />, host);
-    await click('Wing');
-    await click('Save + pin');
-    render(null, host);
-    const props = baseProps({ onChange });
-    for (const override of [{}, { at: arrival }, { pinned: true, arrival: { lat: 47, lon: 5 } }, { returning: true }]) {
-      render(<GlidePanel {...props} {...override} />, host);
-      expect(host.textContent).toContain('Wing · 8:1');
-      expect(onChange).not.toHaveBeenCalled();
-      const target = Object.keys(override).length ? undefined : arrival;
-      expect(host.textContent?.includes('Pin ')).toBe(!!target);
-      await click('Recall');
-      expect(onChange).toHaveBeenCalledWith({ ...baseSettings, ratio: 7, speedKmh: 42 }, target);
-      onChange.mockClear();
-      render(null, host);
-    }
-    win.localStorage.setItem('av.wing.v1', '7.2 90');
-    render(<GlidePanel {...props} />, host);
-    expect(host.textContent).not.toContain('Recall');
-  } finally {
-    render(null, host);
-    await win.happyDOM.close();
-  }
-});

@@ -9,11 +9,10 @@ import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdi
 
 export type SensitivityId = 'delay30' | 'delay60' | 'slower';
 
-export type SensitivityScenario = { readonly id: SensitivityId } & Preview;
-
-export type Preview =
-  | { readonly available: false }
+export type SensitivityScenario =
+  | { readonly id: SensitivityId; readonly available: false }
   | {
+    readonly id: SensitivityId;
     readonly available: true;
     readonly verdict: Verdict;
     readonly startMs: number;
@@ -40,84 +39,51 @@ export function evaluateSensitivity(
   frames: readonly RouteFrame[],
   lost?: ReadonlySet<string>
 ): SensitivityScenario[] {
-  const read = previewFlight(forecast, build, profile, frames, lost);
-  const { startMs, speedMps } = profile;
-  return [
-    { id: 'delay30', ...read(startMs + HOUR_MS / 2, speedMps) },
-    { id: 'delay60', ...read(startMs + HOUR_MS, speedMps) },
-    { id: 'slower', ...read(startMs, speedMps - MIN_MPS) }
-  ];
-}
-
-export const AIR_SPEEDS = [30, 40, 55] as const;
-
-/** The selected speed keeps the actual profile. Other flights use only its loaded packs. */
-export function compareAir(
-  forecast: Pick<RouteForecast, 'readIfLoaded'>, build: PinnedBuild, profile: RouteProfile, frames: readonly RouteFrame[]
-) {
-  const read = previewFlight(forecast, build, profile, frames);
-  return AIR_SPEEDS.map(kmh => ({
-    plan: read(profile.startMs, kmh / 3.6),
-    later: read(profile.startMs + HOUR_MS / 2, kmh / 3.6)
-  }));
-}
-
-function previewFlight(
-  forecast: Pick<RouteForecast, 'readIfLoaded'>, build: PinnedBuild, profile: RouteProfile, frames: readonly RouteFrame[],
-  lost?: ReadonlySet<string>
-) {
-  const speedMode = profile.speedMode ?? 'air', length = profile.cumulative.at(-1) ?? 0;
+  const speedMode: SpeedMode = profile.speedMode ?? 'air', length = profile.cumulative.at(-1) ?? 0;
   const byFrame = warnedParentByFrame(profile.samples, profile.parent);
-  return (startMs: number, speedMps: number): Preview => {
-    if (speedMps < MIN_MPS - 1e-6 || profile.points.length < 2 || length <= 0) return { available: false };
-    if (startMs === profile.startMs && speedMps === profile.speedMps) return describe(profile, profile, frames, startMs, speedMps);
+  const specs: readonly [SensitivityId, number, number][] = [
+    ['delay30', profile.startMs + 1_800_000, profile.speedMps],
+    ['delay60', profile.startMs + HOUR_MS, profile.speedMps],
+    ['slower', profile.startMs, profile.speedMps - MIN_MPS]
+  ];
+
+  return specs.map(([id, startMs, speedMps]) => {
+    if (speedMps < MIN_MPS - 1e-6 || profile.points.length < 2 || length <= 0) return { id, available: false };
     const plan = planFlight(build, profile.points, frames, startMs, speedMps, speedMode);
-    if (!plan.samples.length || !plan.samples[0]?.frame) return { available: false };
+    if (!plan.samples.length || !plan.samples[0]?.frame) return { id, available: false };
 
     const flight = integrateRouteSync(profile.points, plan, plan.samples, s => forecast.readIfLoaded(build, s, lost));
-    if (!flight) return { available: false };
+    if (!flight) return { id, available: false };
 
     const traversal = traverseRouteHazardCells(build, profile.points, { ...plan, ...flight });
     const crossed: (RouteSampleValues | null)[] = [];
     for (const s of traversal.samples) {
       const hit = forecast.readIfLoaded(build, s, lost, routePackHazardValues);
-      if (!hit.hit) return { available: false };
+      if (!hit.hit) return { id, available: false };
       crossed.push(hit.value);
     }
 
     const checks = flightHazards(traversal, flight, crossed);
+    const { values, hazardSpans } = checks;
     const parent = byFrame.size ? flight.samples.map(s => (s.frame ? byFrame.get(s.frame) : undefined)) : undefined;
-    return describe(profile, { ...flight, ...checks, parent }, frames, startMs, speedMps);
-  };
-}
+    const { shown } = flightScore(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
+    const least = crux(profile, flight.samples, values);
+    const blocked = flight.blockedAtM != null || flight.legSpeedMps.includes(null);
+    const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
+    const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
+    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
+    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM);
+    const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
+    const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
+    const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
+      ? shown.leg
+      : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
 
-function describe(
-  profile: RouteProfile,
-  flight: Parameters<typeof flightScore>[1] & Pick<RouteProfile, 'speedSpans' | 'unforecastM'>,
-  frames: readonly RouteFrame[], startMs: number, speedMps: number
-): Preview {
-  const { values, hazardSpans = [], parent } = flight;
-  const speedMode = profile.speedMode ?? 'air', length = profile.cumulative.at(-1) ?? 0;
-  const { shown } = flightScore(profile, flight, speedMps, speedMode);
-  const least = crux(profile, flight.samples, values);
-  const blocked = flight.blockedAtM != null || flight.legSpeedMps.includes(null);
-  const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
-  const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
-  const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM ?? null, flight.legSpeedMps, parent);
-  const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM);
-  const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
-  const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
-  // Frame-wide parent warnings and advisory fallbacks can focus the profile without locating the cause.
-  const located = shown.kind === 'hazard' ? span || flight.samples.some((s, i) => s.atM === atM && values[i]?.hazard === shown.factor)
-    : shown.kind === 'low' && shown.clearanceM !== null || shown.kind === 'nolift' && flight.samples.some((s, i) => s.atM === atM && (values[i]?.noLift || values[i]?.night));
-  const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
-    ? shown.leg
-    : located && atM !== null ? pointAlong(profile.points, profile.cumulative, atM).leg : null;
-
-  return {
-    available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusFrame, limitingLeg, unforecastM: flight.unforecastM ?? 0, blocked, speedMode,
-    ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
-  };
+    return {
+      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, focusFrame, limitingLeg, unforecastM: flight.unforecastM, blocked, speedMode,
+      ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
+    };
+  });
 }
 
 function focusAtM(

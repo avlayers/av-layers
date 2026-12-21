@@ -70,7 +70,7 @@ hills, 6 returns to one, 7 teaches, 11 audits the weather and 13 opens a link.
 | Choose a day or peak | 6,7 · 0 · 4,11 | Dock days, counts, peak jump and time strip | Keep one tap, local date, strongest hour, unchecked peaks and gaps. |
 | Read a launch window | 6,7 · 1 · 1,4 | Selected hour, stars, rose, wind and gust period | Revisit hourly comparison. Show limits, climb and hazards together. Separate gentle air from missing values. |
 | Check clearance | 7,11 · 1 · 1,9 | Ceiling, peak net, shear, airspace and terrain detail | Keep base vs top of lift, launch vs ground, AGL/MSL and units. |
-| Audit the forecast | 11 · 2 · 2,8 | Model, run age, edge and parent checks, prior values, updates and retry | Keep provenance, previous run, expiry, withdrawal, missing hours and explicit replacement. |
+| Audit the forecast | 11 · 2 · 2,8 | Model, run age, edge and parent checks, updates and retry | Keep provenance, expiry, withdrawal, missing hours and explicit replacement. |
 | Follow a day in depth | 6,11 · 2 · 2,4 | Windgram, Meteogram, forecast Sounding, keys and term tips | Keep 1d/3d, common hour, profiles and vertical scrolling. Revisit one chart at a time. |
 | Check disagreement | 3,11 · 2 · 3,8 | Models table and header picker | Keep hour vs daily peak, resolution, families and hazard split. Revisit single-tap switching, aligned axes, linked cursor and hourly table. |
 | Compare hills and plan | 3 · 2–3 · 2,3,6 | Nearby distance and bearing, directory, Map and coordinate links | Keep the selected instant and settings across places. |

@@ -106,27 +106,6 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(target.searchParams.has('map')).toBe(false);
   });
 
-  it('shows the restored model and date before opening a result, with a separate stamp across midnight', async () => {
-    const sites = [{ name: 'Crown Terrace', lat: -44.98, lon: 168.86, country: 'NZ' }];
-    const catalog = makeCatalog(sites);
-    const savedPlaces = [{ name: 'Mt. Wilson', lat: 34.22, lon: -118.065 }];
-    for (const day of [22, 23]) {
-      const t = `2026-12-${day}T01:00:00.000Z`;
-      win.history.replaceState(null, '', `?model=gfs&t=${t}`);
-      mountDirectory(catalog, { savedPlaces, initialCountry: 'NZ' });
-      await flush();
-      await vi.dynamicImportSettled();
-      await flush();
-      const header = host.querySelector('[aria-label="Forecast time"]')!;
-      expect(header.textContent).toContain('GFS');
-      expect(header.querySelector('time')?.textContent).toContain(`Dec ${day} 14:00`);
-      expect(host.querySelector('[aria-label="Saved places"] time')?.textContent).toContain(`Dec ${day - 1} 17:00`);
-      for (const link of host.querySelectorAll<HTMLAnchorElement>('.launch-card-link')) {
-        expect(new URL(link.href).searchParams.get('t')).toBe(t);
-      }
-    }
-  });
-
   it('keeps saved launches ahead of the compact region selector and out of unrelated results', async () => {
     win.history.replaceState(null, '', '?country=FR&model=gfs&t=2026-12-22T12:00Z');
     const regions = Array.from({ length: 92 }, (_, i) => `Region ${i}`);

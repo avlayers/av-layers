@@ -69,15 +69,10 @@ export function chartGround({ groundAt, ground, approach, turnpointGround }: Gro
 type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
 type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
-export function roundedClockMs(ms: number, coarse: boolean): number {
-  const step = coarse ? 3_600_000 : 60_000;
-  return Math.round(ms / step) * step;
-}
-
 /** A route time, `—` when never reached; one on a later local day than `fromMs` leads with its weekday: `Wed 07:14`. */
 export function clockText(ms: number, timeZone: string, fromMs?: number, coarse = false): string {
   if (!Number.isFinite(ms)) return '—';
-  const shown = roundedClockMs(ms, coarse);
+  const shown = coarse ? Math.round(ms / 3_600_000) * 3_600_000 : Math.round(ms / 60_000) * 60_000;
   const time = coarse ? `≈${cardHour(shown, timeZone).slice(0, 2)}h` : cardHour(shown, timeZone), day = cardWeekday(shown, timeZone);
   return fromMs !== undefined && day !== cardWeekday(fromMs, timeZone) ? `${day} ${time}` : time;
 }

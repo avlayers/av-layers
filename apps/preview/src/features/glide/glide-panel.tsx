@@ -1,10 +1,6 @@
 import { formatAltitude, formatClimbRate, windFromComponents, type UnitSystem } from '@av/client';
 import { baseUnits, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
-import { readStored, writeStored } from '../../platform/storage';
-import { distanceM } from '../map/mercator';
-import { parseSite } from '../navigation/url-state';
-import { spotKey } from '../sites/saved-places';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
 import { distanceText } from '../../ui/distance';
@@ -25,9 +21,8 @@ interface PanelProps {
   area?: ReturnType<typeof footprint>;
   units: UnitSystem;
   hit: ReturnType<typeof inspectGlide> | null;
-  arrival?: Launch;
   onMode(mode: Mode): void;
-  onChange(settings: Settings, target?: Launch): void;
+  onChange(settings: Settings): void;
   onRelease(): void;
   onFit(): void;
   onClose(): void;
@@ -37,18 +32,6 @@ interface PanelProps {
   onProbe(at: Launch | null, label?: string): void;
   returning: boolean;
   pending: boolean;
-}
-
-export const defaultWing = { ratio: 8, speedKmh: 36 };
-const WING_KEY = 'av.wing.v1';
-const ratioRange = [4, 14, 0.5] as const, speedRange = [20, 60, 1] as const;
-const inRange = (value: number, min: number, max: number, step: number) => value >= min && value <= max && Number.isInteger(value / step);
-function savedWing() {
-  const text = readStored(WING_KEY);
-  const [glide, speed, from, to] = (text ?? '').split(' ');
-  const ratio = Number(glide), speedKmh = Number(speed);
-  return inRange(ratio, ...ratioRange) && inRange(speedKmh, ...speedRange)
-    ? { ratio, speedKmh, from, to: parseSite(to ?? null), text } : null;
 }
 
 const speed = (ms: number, units: UnitSystem) => displayedWindSpeed(ms, units) + ' ' + windSpeedUnitLabel(units);
@@ -160,20 +143,6 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 export function GlidePanel(props: PanelProps) {
   const { settings, mode, at, wind, status, ground, units, area, judgement } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
-  const [wing, setWing] = useState(savedWing);
-  const [failed, setFailed] = useState(false);
-  const pin = props.returning ? undefined : props.arrival;
-  const target = wing && !props.returning && !props.pinned && wing.from === spotKey(at) ? wing.to : null;
-  const recall = wing && (target || wing.ratio !== settings.ratio || wing.speedKmh !== settings.speedKmh);
-  const activeWing = settings.ratio + ' ' + settings.speedKmh + (adjust && pin ? ' ' + spotKey(at) + ' ' + pin.lat + ',' + pin.lon : '');
-  const saved = wing?.text === activeWing;
-  function save() {
-    const text = saved ? null : activeWing;
-    writeStored(WING_KEY, text);
-    const next = savedWing();
-    setFailed((next?.text ?? null) !== text);
-    setWing(next);
-  }
   const start = ground === null ? null : ground + settings.extraM;
   const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string, term?: 'agl' | 'extra-sink') =>
     <div class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
@@ -206,25 +175,16 @@ export function GlidePanel(props: PanelProps) {
           {icon('wind', 16)}{windText(wind, units)}</b> : <span>{airspeed}</span>}
         {icon(adjust ? 'minus' : 'plus', 13)}
       </button>
+      {adjust && <>
+        {range('Min arrival', 'minArrival', 0, 750, 50, formatAltitude(minArrival, units))}
+        {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units), 'agl')}
+        {range('Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1')}
+        {range('Airspeed', 'speedKmh', 20, 60, 1, airspeed)}
+        {range('Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink')}
+        <div class="glide-row glide-details"><span>Launch {formatAltitude(start, units)} MSL</span>
+          <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
+      </>}
     </div>
-    {(adjust || recall) && <div class="glide-modes">
-      <button type="button" onClick={() => props.onChange({ ...settings, ...defaultWing })}>Default</button>
-      {recall && <button type="button" class="glide-recall" onClick={() => {
-        props.onChange({ ...settings, ratio: wing.ratio, speedKmh: wing.speedKmh }, target ?? undefined);
-        setAdjust(false);
-      }}>Recall · {wing.ratio}:1 · {speed(wing.speedKmh / 3.6, units)}
-        {target && ' · Pin ' + distanceText(distanceM(at, target), units)}</button>}
-      {adjust && <button type="button" onClick={save}>{failed ? 'Retry' : saved ? 'Forget' : pin ? 'Save + pin' : 'Save wing'}</button>}
-    </div>}
-    {adjust && <div class="glide-adjust">
-      {range('Min arrival', 'minArrival', 0, 750, 50, formatAltitude(minArrival, units))}
-      {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units), 'agl')}
-      {range('Glide ratio', 'ratio', ...ratioRange, settings.ratio + ':1')}
-      {range('Airspeed', 'speedKmh', ...speedRange, airspeed)}
-      {range('Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink')}
-      <div class="glide-row glide-details"><span>Launch {formatAltitude(start, units)} MSL</span>
-        <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
-    </div>}
     {!area && (status || props.pending) && <div class="glide-status" role={status ? 'status' : undefined} aria-hidden={status ? undefined : 'true'}>{status}
       {status?.startsWith('No ') && <button type="button" onClick={props.onRetry}>Retry</button>}
     </div>}

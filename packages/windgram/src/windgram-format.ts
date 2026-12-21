@@ -6,9 +6,6 @@ import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
 import { baseUnits, climbUnits, compassPoint, displayedGustSpeed, formatPrecipitation, KPH_PER_MPS, MM_PER_INCH, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
-export const soundingClock = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
 const METRES_PER_FOOT = 0.3048;
 const FEET_PER_METRE = 1 / METRES_PER_FOOT;
 export const METRES_PER_THOUSAND_FEET = 1000 * METRES_PER_FOOT;
