@@ -142,6 +142,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, []);
 
   const navigate = useCallback((url: string, state?: unknown) => {
+    // A visit script loaded by a named launch observes same-document navigation.
+    if ((!url.startsWith('/launches/') || url.startsWith('/launches/@')) && document.querySelector('link[rel="canonical"]')) {
+      return window.location.assign(url);
+    }
     window.history.pushState(state ?? null, '', url);
     setRoute(readRoute());
     window.scrollTo(0, 0);

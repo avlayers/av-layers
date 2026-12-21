@@ -63,6 +63,8 @@ export default {
       `<meta property="og:description" content="${description}">`,
       `<meta property="og:url" content="${canonical}">`
     ];
-    return html(shell.replace(/<meta name="description"[^>]*>/, '').replace(/<title>.*?<\/title>/, () => tags.join('\n')));
+    // Only a public launch may load the visit script. The cached shell also serves private links.
+    return html(shell.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
+      .replace(/<meta name="description"[^>]*>/, '').replace(/<title>.*?<\/title>/, () => tags.join('\n')));
   }
 };

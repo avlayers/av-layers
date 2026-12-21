@@ -176,7 +176,7 @@ describe('About', () => {
     const rows = [...host.querySelectorAll('.about-sources dt')].map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
     expect(rows).toEqual(expect.arrayContaining([
       'Privacy: No cookies · No ad tracking',
-      'Location: This device only',
+      'Location: Saved on device',
       'Visits: Cloudflare Web Analytics',
       'Contact: contact@windmark.app'
     ]));
