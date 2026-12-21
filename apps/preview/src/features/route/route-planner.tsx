@@ -19,7 +19,7 @@ import { applyHazardSpans } from './route-hazards';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour, warnedParentByFrame } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
-import { loadSection, type RouteProfile } from './route-profile';
+import { arrivalCoverage, loadSection, type RouteProfile } from './route-profile';
 import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
 import { readStored, writeStored } from '../../platform/storage';
@@ -205,7 +205,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     map: host.map, theme: view.intent.value.theme, snap: host.snap,
     onEdit: next => commit(next),
     onSelect: index => { selected.value = index; },
-    onForecast: at => host.openPoint(at),
+    onForecast(index) {
+      const point = points.peek()[index];
+      if (!point) return;
+      if (!followArrival(profile.peek()?.cumulative[index])) host.hint('Map time');
+      host.openPoint(point);
+    },
     onGlide: host.openGlide,
     onFull: full,
     onMapTap: host.closePoint
@@ -225,6 +230,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     }
     points.value = kept;
     host.changed(edited);
+  }
+
+  /** The flag and the profile use the same flight clock, before opening a point suspends the planner. */
+  function followArrival(atM: number | undefined, scenario?: string | null): boolean {
+    const p = profile.peek();
+    if (!p || atM === undefined || !complete.peek() || (mode.peek() === 'wave' && waveAvailable.peek())) return false;
+    let at = scenario;
+    if (at === undefined) {
+      if (atM > 0 && arrivalCoverage(p, failed.peek() === 'forecast').unknownEnd) return false;
+      const eta = atM === 0 ? p.startMs : etaAt(p.samples, atM, p.speedSpans, p.startMs, p.stallAtM);
+      at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
+    }
+    if (!at) return false;
+    if (at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
+    return true;
   }
 
   let scrubAt: number | null = null, scenarioFrame: string | null | undefined, scrubFrame = 0;
@@ -277,15 +297,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         scrubFrame = 0;
         const p = points.value, ready = profile.value?.points === p && !profile.value.pending ? profile.value : null;
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
-        if (mode.peek() === 'wave') return;
-        // The app's time follows the pilot along the route.
-        let at = scenarioFrame;
-        if (scrubAt === null || !ready) return;
-        if (at === undefined) {
-          const eta = etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM);
-          at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
-        }
-        if (at && at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
+        if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
     close() { host.closed(); },
@@ -328,7 +340,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         ]);
         heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
       }
-      const out = (await module).waypoints(p, heights, heights.every(Number.isFinite) ? undefined : { launch: host.launch });
+      const out = (await module).waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
       if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
       return out;
     }
@@ -724,6 +736,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, launch: deps.launch, hint: deps.hint,
+      launchName: at => ctx.live.sites?.launchAt(at)?.name,
       zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
       zoneReady: ctx.live.camera?.zoneReady,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),

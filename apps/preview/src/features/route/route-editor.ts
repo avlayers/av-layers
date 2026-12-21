@@ -29,7 +29,7 @@ interface EditorOptions {
   /** A tap selected a turnpoint, or cleared the selection. */
   onSelect(index: number | null): void;
   /** The selected turnpoint's forecast: the point card there. */
-  onForecast(point: Turnpoint): void;
+  onForecast(index: number): void;
   onGlide?(from: Turnpoint, to: Turnpoint): void;
   /** Add mode met the most turnpoints a route holds. */
   onFull(): void;
@@ -166,7 +166,7 @@ export class RouteEditor implements MapChannel {
       else if (act === 'glide') {
         const leg = Math.min(index, this.points.length - 2);
         this.options.onGlide?.(this.points[leg]!, this.points[leg + 1]!);
-      } else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
+      } else if (act === 'forecast') { this.select(null); this.options.onForecast(index); }
     });
     this.container.appendChild(bubble);
     this.bubble = bubble;

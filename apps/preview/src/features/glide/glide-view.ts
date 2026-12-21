@@ -30,7 +30,7 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival = 0) {
   }
   const clipped = !left || !top || right === size - 1 || bottom === size - 1;
   const extentM = Math.max(half - left, right - half, half - top, bottom - half) * stepM;
-  return { image, limit: clipped ? half * stepM : null, extentM, areaM2: count * stepM ** 2,
+  return { image, limit: clipped ? half * stepM : null, extentM, missingWind: reach.missingWind, areaM2: count * stepM ** 2,
     sw: terrain.at(bottom * size + left), ne: terrain.at(top * size + right) };
 }
 

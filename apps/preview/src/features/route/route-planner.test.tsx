@@ -11,6 +11,7 @@ import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';
 import { createHistoryController } from '../navigation/history-controller';
+import { SiteCatalog } from '../sites/site-catalog';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { encodeRoute } from './route-model';
@@ -280,6 +281,37 @@ describe('route planner model switch and date shift', () => {
   });
 });
 
+it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
+  const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
+  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
+  url.searchParams.set('route', route);
+  const link = url.href, writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('location', url);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const startup = createStartup(url.search, null, false);
+  const ctx = routeContext(createPreviewStore(startup.initial), mockMap(root));
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    session.restore(route, false, startup.query);
+    const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
+    menu.open = true;
+    menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+    await waitFor(() => expect(menu.querySelector('.route-qr')).not.toBeNull());
+    [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Copy link'))!.click();
+    const copied = new URL(writeText.mock.calls[0]![0]);
+    expect(decodeURIComponent(menu.querySelector('img')!.src)).toContain(routeExport.qrSvg(copied.href));
+    expect(createStartup(copied.search, null, false).query).toEqual({ ...startup.query, fitRoute: true });
+    expect(startup.query.fitRoute).toBe(false);
+    expect(location.href).toBe(link);
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('route planner export elevation provenance', () => {
   it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
     const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
@@ -340,6 +372,23 @@ describe('route planner export elevation provenance', () => {
       expect(hint).not.toHaveBeenCalledWith('No ground heights');
       const xctsk = JSON.parse(downloadSpy.mock.calls[0]![0].text);
       expect(xctsk.turnpoints.map((tp: { waypoint: { altSmoothed?: number } }) => tp.waypoint.altSmoothed)).toEqual([1570, 900]);
+
+      // An incoming route carries coordinates alone. Recover only public catalogue labels, even with full DEM.
+      const catalog = new SiteCatalog(async () => ({
+        pge: { name: [cliffLaunch.name], lat: [4584270], lon: [623000], alt: [cliffLaunch.altitude] }
+      }));
+      await catalog.loadWorld();
+      ctx.live.sites = catalog;
+      const own = { lat: 45.86, lon: 6.24, name: 'Private field', own: true as const };
+      catalog.setSaved([own]);
+      groundSpy.mockImplementation(async points => new Float32Array(points.length).fill(761));
+      downloadSpy.mockClear();
+      session.restore(encodeRoute([cliffLaunch, { ...cliffLaunch, lat: cliffLaunch.lat + 0.00001 }, own, cliffLaunch]), false);
+      button('.xctsk').click();
+      await waitFor(() => expect(downloadSpy).toHaveBeenCalledOnce());
+      const loop = JSON.parse(downloadSpy.mock.calls[0]![0].text);
+      expect(loop.turnpoints).toMatchObject(['Cliff Launch', 'TP02', 'TP03', 'Cliff Launch']
+        .map(name => ({ radius: 400, waypoint: { name, altSmoothed: 761 } })));
 
       session.restore(null, false);
     } finally {
@@ -429,6 +478,58 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
       groundSpy.mockRestore();
     }
   });
+});
+
+it.each(['flown', 'stalled', 'stalled origin', 'missing wind', 'past horizon', 'pending', 'expired', 'speed change'] as const)('opens a turnpoint at its committed hour or identifies map time (%s)', async scenario => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const ctx = routeContext(store, { ...mockMap(root), getCenter: () => ({ lng: 44.7 }) });
+  const hint = vi.fn(), openPoint = vi.fn(), selectFrame = vi.fn((id: string) => {
+    store.writer.forecast({ selectedFrame: id });
+    store.writer.intent({ requestedTime: departureBuild.manifest.frames.find(f => f.id === id)!.validTime });
+  });
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint, snap: () => null, launch: () => null, selectFrame, openPoint, closePoint: vi.fn(), opened: vi.fn()
+  });
+  const stalled = scenario === 'stalled' || scenario === 'stalled origin';
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(sample => {
+    const value = delayedStorm(sample);
+    return value && { ...value, windMps: scenario === 'missing wind' ? null : stalled ? 20 : 0 };
+  }));
+  const ground = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    const high = new Float32Array(groundAt.length).fill(500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
+  });
+  const pin = northbound[0]!, route = encodeRoute(scenario === 'stalled origin' ? northbound : [...northbound, pin]);
+  // The late departure reaches the goal after the last frame with most of the flight still covered.
+  const routeAt = scenario === 'past horizon' ? '2026-03-30T11:45:00.000Z' : '2026-03-30T06:45:00.000Z';
+  try {
+    session.restore(route, false, { routeAt, routeSpeed: 40 });
+    if (scenario !== 'pending') {
+      const end = scenario === 'past horizon' ? '≈16:45' : stalled || scenario === 'missing wind' ? '—' : '11:45';
+      await waitFor(() => expect(root.querySelector('.route-times')?.textContent).toContain(`→ ${end}`));
+    }
+    if (scenario === 'expired') store.writer.forecast({ expired: true });
+    if (scenario === 'speed change') session.restore(route, false, { routeSpeed: 60 });
+    for (const type of ['pointerdown', 'pointerup']) {
+      root.dispatchEvent(new win.PointerEvent(type, { pointerType: 'touch', bubbles: true, clientX: pin.lon * 10, clientY: pin.lat * 10 }) as unknown as Event);
+    }
+    root.querySelector<HTMLButtonElement>('[data-act="forecast"]')!.click();
+    expect(openPoint).toHaveBeenCalledExactlyOnceWith(pin);
+    if (scenario === 'flown' || scenario === 'stalled origin') {
+      expect(selectFrame).toHaveBeenCalledExactlyOnceWith(scenario === 'flown' ? 'f4' : 'f1');
+      expect(selectFrame).toHaveBeenCalledBefore(openPoint);
+      expect(hint).not.toHaveBeenCalled();
+    } else {
+      expect(selectFrame).not.toHaveBeenCalled();
+      expect(hint).toHaveBeenCalledWith('Map time');
+    }
+    expect(session.briefing().routeAt).toBe(routeAt);
+    expect(session.encoded()).toBe(route);
+  } finally {
+    session.restore(null, false);
+    read.mockRestore(); ground.mockRestore();
+  }
 });
 
 it('maps the latest scenario tap at its storm hour without moving departure', async () => {
@@ -838,7 +939,7 @@ describe('route planner parent warnings and known hazards across pack failures (
         expect(chips()[0]!.dataset.condition).toBe('good');
         const delay30 = root.querySelector<HTMLButtonElement>('.route-sens-pill[data-scenario="delay30"]');
         expect(delay30?.dataset.tone).toBe('hazard');
-        expect(delay30?.getAttribute('aria-label')).toBe('+30m: RRFS Storm');
+        expect(delay30?.getAttribute('aria-label')).toBe('Preview +30m: RRFS Storm');
       });
     } finally {
       session.restore(null, false);
