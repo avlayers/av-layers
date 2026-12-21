@@ -616,8 +616,8 @@ it('keeps the ground height under the launch name or selected hour', () => {
   expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
 
   const site = { lat: -44.633, lon: 168.896 };
-  for (const altitudePending of [true, false]) {
-    store.writer.point({ site: { ...site, altitudePending } });
+  for (const state of [{ ...site, altitudePending: true }, site] as const) {
+    store.writer.point({ site: state });
     render(<PointCard store={store} commands={commands} />, host);
     expect(title.querySelector('.point-summary-elev')?.textContent).toBe('Ground 1,260 m MSL');
   }
