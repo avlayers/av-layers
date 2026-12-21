@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { observeWorker } from './worker-observation';
 import { registerWorkerWhenPresented } from './worker-registration';
 
 function page(packs = true) {
@@ -35,12 +36,9 @@ it('picks up a waiting release in a pack holder\'s controlled tab before the fir
   const { registration, service, worker, reload } = page();
   const now = vi.spyOn(performance, 'now').mockReturnValue(2_990);
   registration.waiting = worker;
-  let presented = false;
-  await registerWorkerWhenPresented(async () => {
-    expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting');
-    presented = true;
-  });
-  expect(presented).toBe(true);
+  await observeWorker();
+  expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting');
+  expect(service.register).not.toHaveBeenCalled();
   now.mockReturnValue(3_010);
   service.dispatchEvent(new Event('controllerchange'));
   expect(reload).toHaveBeenCalledOnce();
@@ -109,6 +107,9 @@ it('registers a browser tab without packs on Wi-Fi only after its first forecast
   const { service } = page(false);
   service.controller = null;
   vi.stubGlobal('navigator', { serviceWorker: service, connection: { type: 'wifi' } });
+  const read = vi.spyOn(service, 'getRegistration');
+  await observeWorker();
+  expect(read).not.toHaveBeenCalled();
   const off = vi.fn(async () => Response.json({ off: false }));
   vi.stubGlobal('fetch', off);
   let presented = false;
@@ -124,6 +125,7 @@ it('registers a browser tab without packs on Wi-Fi only after its first forecast
   vi.spyOn(performance, 'now').mockReturnValue(100);
   next.registration.waiting = next.worker;
   const ready = vi.fn(async () => {});
+  await observeWorker();
   await registerWorkerWhenPresented(ready);
   expect(ready).not.toHaveBeenCalled();
   next.show(false);
@@ -169,6 +171,7 @@ it('runs a waiting update in a browser tab the pilot reloads', async () => {
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming]);
   registration.waiting = worker;
   const ready = vi.fn(async () => {});
+  await observeWorker();
   await registerWorkerWhenPresented(ready);
   expect(ready).not.toHaveBeenCalled();
   expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting');

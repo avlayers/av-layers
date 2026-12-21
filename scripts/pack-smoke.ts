@@ -23,7 +23,15 @@ const check = (name: string, ok: boolean, detail?: string) => { checks.push({ na
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 const waiting = (page: Page) => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting);
 async function checkReload(page: Page, name: string, selector: string) {
-  await page.addInitScript(() => navigator.serviceWorker?.addEventListener('controllerchange', () => performance.mark('smoke:takeover')));
+  await page.addInitScript(() => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => performance.mark('smoke:takeover'));
+    ServiceWorker.prototype.postMessage = new Proxy(ServiceWorker.prototype.postMessage, {
+      apply(post, worker, args) {
+        if (args[0] === 'skip-waiting') performance.mark('smoke:activate');
+        return Reflect.apply(post, worker, args);
+      }
+    });
+  });
   const snapshot = () => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     return {
@@ -31,6 +39,8 @@ async function checkReload(page: Page, name: string, selector: string) {
       waiting: registration?.waiting?.state ?? null,
       active: registration?.active?.state ?? null,
       controller: navigator.serviceWorker.controller?.state ?? null,
+      visibility: document.visibilityState,
+      activateMs: performance.getEntriesByName('smoke:activate')[0]?.startTime ?? null,
       takeoverMs: performance.getEntriesByName('smoke:takeover')[0]?.startTime ?? null
     };
   });

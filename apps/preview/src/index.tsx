@@ -3,6 +3,7 @@ import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
+import { observeWorker } from './features/packs/worker-observation';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryCamera, queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
@@ -51,6 +52,7 @@ class BelowFloor extends Error {}
 if (import.meta.env.DEV && location.pathname === '/glide' && !location.search) {
   history.replaceState(null, '', '/glide?lat=45.8142&lon=6.204&z=11&site=45.8142,6.247&field=0&wind=0&wheight=500&clouds=0&rain=0&convlines=0&units=metric');
 }
+void observeWorker();
 const params = new URLSearchParams(location.search);
 // A route link opens the planner at start: its chunk downloads beside the app's.
 const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));
