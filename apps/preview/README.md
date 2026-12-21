@@ -28,6 +28,7 @@ pnpm --filter @av/preview build
   model. Coordinate URLs (`/launches/@lat,lon`) stay unindexed.
   [launch-worker.ts](launch-worker.ts) names the selected hour in launch time
   in public Open Graph previews. The canonical URL stays with the launch.
+  [Launch page jobs](../../docs/research/launch-workflows.md) lists the club pilot checks and phone baseline.
   [public/_routes.json](public/_routes.json) keeps static assets direct.
 - **`/windgram-fixtures.html`** renders synthetic and recorded forecasts.
   Try `?height=full&units=imperial` or change the theme in the gallery.
