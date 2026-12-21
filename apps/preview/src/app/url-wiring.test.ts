@@ -5,6 +5,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { keptRequest } from '../features/forecast/forecast-model';
 import { committedFrame } from '../features/timeline/timeline-model';
+import { pointLaunchHref } from '../features/point/point-card';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
@@ -195,16 +196,16 @@ it('preserves Auto and unpinned live runs across route history entries without r
   expect(ctx.state.routeRun).toBe(true);
 });
 
-it('omits units= from default shared URLs even after the sender toggles or saves units', () => {
+it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through map URL writes and the point card', units => {
   const test = setup();
   const storage = new Map<string, string>([['av.units', 'imperial']]);
-  const startup = createStartup('', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
+  const startup = createStartup(units ? `?units=${units}` : '', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
   const store = createPreviewStore(startup.initial);
   store.writer.forecast({ build: test.build, selectedFrame: test.build.manifest.frames[0]!.id, mapReady: true });
-  store.writer.intent({ units: 'imperial' });
+  expect(store.view.intent.value.units).toBe('imperial');
   const ctx = {
     store, startup, history: test.history,
-    live: { point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    live: { map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10 } },
     state: { pendingSite: null, arriving: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
@@ -214,8 +215,20 @@ it('omits units= from default shared URLs even after the sender toggles or saves
   const ops = {} as PreviewOps;
   Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
 
+  store.writer.point({ site });
+  const checkLinks = (expected: string | null) => {
+    expect(new URLSearchParams(test.location.search).get('units')).toBe(expected);
+    const href = pointLaunchHref(store.view.point.value, store.view.forecast.value, store.view.intent.value)!;
+    expect(new URL(href, 'https://preview.test').searchParams.get('units')).toBe(expected);
+  };
   ops.writeUrl('replace');
-  expect(new URLSearchParams(test.location.search).has('units')).toBe(false);
+  checkLinks(units);
+  ops.updateScale = vi.fn();
+  const display = createDisplayOps(ctx, ops);
+  display.setUnits('metric');
+  checkLinks(units && 'metric');
+  display.setUnits('imperial');
+  checkLinks(units && 'imperial');
 });
 
 function framesFor(model: ModelId, times: readonly string[]) {

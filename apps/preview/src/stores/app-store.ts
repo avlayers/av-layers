@@ -26,6 +26,8 @@ export interface PreviewIntent {
   readonly opacity: number;
   readonly opacityChoices: OpacityChoices;
   readonly units: UnitSystem;
+  /** Only explicit URL units travel to another device. */
+  readonly linkedUnits?: UnitSystem | null;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
   /** Ridge (features/ridge) draws in place of the chosen Field, which stays chosen and returns when another Field is picked. */
