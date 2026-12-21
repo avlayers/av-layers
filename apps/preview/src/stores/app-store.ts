@@ -33,6 +33,9 @@ export interface PreviewIntent {
   /** Ridge (features/ridge) draws in place of the chosen Field, which stays chosen and returns when another Field is picked. */
   readonly ridge: boolean;
   readonly ridgeHatches: boolean;
+  readonly stormMarks: boolean;
+  readonly windMarks: boolean;
+  readonly gustMarks: boolean;
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
@@ -59,7 +62,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'stormMarks' | 'windMarks' | 'gustMarks' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
@@ -249,6 +252,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     liftVisible: true,
     ridge: false,
     ridgeHatches: false,
+    stormMarks: true, windMarks: false, gustMarks: false,
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,

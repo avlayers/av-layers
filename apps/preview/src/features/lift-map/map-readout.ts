@@ -44,9 +44,9 @@ const STAR = glyphHtml('star', { width: 14, height: 14 });
 export type HazardLookup = (readout: NumericReadout) => readonly GlyphId[] | null;
 const ROW_GLYPH = { width: 15, height: 15, 'stroke-width': '2.2' } as const, READOUT_GLYPH = { ...ROW_GLYPH, class: 'readout-glyph' };
 const RIDGE_GLYPH = glyphHtml(fieldButton('ridge').glyph!, READOUT_GLYPH);
-/** The map's hazard hatch as a chip, holding the hazards' glyphs once they are known. */
+const warning = glyphHtml('warn', ROW_GLYPH);
 const hazardBadge = (glyphs: readonly GlyphId[] | null): string =>
-  `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, ROW_GLYPH)).join('')}</span>`;
+  `<span class="readout-hazard">${glyphs?.length ? glyphs.map(id => glyphHtml(id, ROW_GLYPH)).join('') : warning}</span>`;
 
 /** `StarHazards` as a lookup that loads it with the first hatched cell; `repaint` runs when hazards land. */
 export function lazyHazardLookup(api: Pick<ApiClient, 'samples'>, repaint: () => void, signal: AbortSignal): HazardLookup {
@@ -81,10 +81,13 @@ function stormChip({ level, coarse }: NonNullable<NumericReadout['storm']>): str
 function fieldHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ Dry top</span>${readout.status === 'no-lift' ? '0' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
-    return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
+    return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? `<span class="readout-chip">${warning} Nearby</span>` : ''}`;
   }
   // The storm chip carries the storm on a hazard cell, so the badge drops its own.
-  if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(stormless(hazards?.(readout) ?? null, readout.storm));
+  if (readout.layer === 'star-rating' && readout.status === 'no-lift') {
+    const causes = readout.hazardCell ? hazards?.(readout) : null;
+    return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(stormless(causes ?? null, readout.storm));
+  }
   if (readout.cloudTier !== undefined) return glyphHtml('cloud-base', READOUT_GLYPH) + cloudReadout(readout, units);
   const glyph = fieldButton(readout.layer).glyph;
   const lead = readout.layer === 'thermal-velocity' ? '<span class="tol-badge">Dry climb</span>' : glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';

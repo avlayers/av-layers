@@ -80,7 +80,7 @@ export interface NumericReadout {
   /** A coarse star cell holds a hazard among rated cells. */
   readonly hazardNearby?: true;
   /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
-  readonly hazardCell?: { readonly key: string; readonly lat: number; readonly lon: number };
+  readonly hazardCell?: { readonly cause?: number; readonly key: string; readonly lat: number; readonly lon: number };
   /** Cloud base: the tier drawn under the point (`CLOUD_TIER_SHIFT` values) and the hilltop mark; `value` is the base, null on blue. */
   readonly cloudTier?: number;
   readonly hills?: boolean;
@@ -534,7 +534,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (!drawn || !this.visible || this.disposed) return null;
     const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
-    const geometry = this.geometryOf(grid), base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
+    const geometry = this.geometryOf(grid), base = { build, layer, frame, coarse: drawn.coarse || (layer === 'star-rating' && drawn.mosaic.stride > 1) }, outside = { ...base, value: null, status: 'outside' as const };
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
     // Area averages cannot supply a point ceiling, even when this level fills the settled view.
     if (isLiftLayer(layer) && stride > 1) return null;
@@ -558,8 +558,8 @@ export class LiftMapOverlay implements LiftSurface {
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) {
-      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
-      return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
+      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare && !base.coarse ? geometry.gridToGeographic(cx, cy) : null;
+      return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { cause: sample.cause, key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
     }
     // A max-pooled level holds each block's peak: read the block under the point, unblended, and mark it.
     const peak = stride > 1 && FIELD_ENCODINGS[layer]?.aggregate === 'max' ? pooledPeak(picture, x, y) : null;
@@ -1012,7 +1012,13 @@ export class LiftMapOverlay implements LiftSurface {
     const ready = frames.filter(frame => !!this.mosaicFor(frame));
     const previewed = frames.filter(frame => !!this.mosaicFor(frame) || this.previews.has(frame));
     const prepared = frames.filter(frame => !!this.mosaicFor(frame) || this.previews.has(frame) || this.warmed.has(frame));
+    const mosaic = this.drawn?.mosaic;
+    const marks = this.displayed?.layer === 'star-rating' && mosaic?.stride === 1 && (
+      ('starMarks' in mosaic && mosaic.starMarks)
+      || (import.meta.env.DEV && import.meta.env.VITE_STAR_REVIEW === 'true' && !this.displayed.build.fromDevice && this.displayed.build.manifest.layers.includes('star-rating-reason'))
+    );
     const next: OverlayState = {
+      ...marks ? { starMarks: true } : {},
       displayed: this.displayed, requested: this.requested,
       // The view's own level is its full detail; a preview mosaic standing in for it is `overview`.
       quality: this.drawn ? this.drawn.coarse ? 'overview' : 'detail' : null,

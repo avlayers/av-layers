@@ -43,7 +43,7 @@ export function bandSwatches(theme: MapTheme, { stops, bandLabels, veil }: Scala
     return rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]);
   });
   const line = veil && rgba(veil[theme]);
-  return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}` : null };
+  return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 7px), ${landCss}` : null };
 }
 
 /** Shown stars as the legend writes them: `3½`, `½`, `5`. */

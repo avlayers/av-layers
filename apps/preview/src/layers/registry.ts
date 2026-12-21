@@ -47,7 +47,7 @@ export interface ScalarLayerRecord {
   readonly bandUnit?: string;
   /** Word for veiled cells in the legend and readout; 'not evaluated' when absent. */
   readonly veilLabel?: string;
-  /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band, and values blend over rated cells only. */
+  /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as dots over the band, and values blend over rated cells only. */
   readonly hazardShare?: true;
   /** Draws the Cloud base tiers and hilltop hatch from the field's cloud bits (`prepareCloudPlanes`), with its own labelled lines. */
   readonly cloudTiers?: true;

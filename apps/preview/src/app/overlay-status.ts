@@ -18,6 +18,7 @@ export function overlayUiChanged(prev: OverlayState, next: OverlayState): boolea
   return !(
     sameSelection(prev.displayed, next.displayed)
     && sameSelection(prev.requested, next.requested)
+    && prev.starMarks === next.starMarks
     && prev.quality === next.quality
     && prev.viewLoading === next.viewLoading
     && prev.overviewReady === next.overviewReady

@@ -1,6 +1,6 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
 import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { CLOUD_CUMULUS, CLOUD_SPREADS, LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, CLOUD_SPREADS, LIFT_VALUE_OFFSET, STAR_CAUSE_SHIFT, STAR_HAZARD_SHIFT, STAR_STORM } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sampleCloud, type CloudPlanes, type CloudSample } from './cloud-base-prep';
@@ -31,8 +31,8 @@ export interface NumericPicture {
   readonly clearNoLift?: boolean;
   readonly noLift: Rgba;
   /**
-   * No-lift texels draw `noLift` as a cross-hatch (`hatchLine`) over a faint wash of it, and valid texels carry a
-   * hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as the hatch's lines over the band. The value blends
+   * No-lift texels draw `noLift` as a stripe (`hatchLine`) over a faint wash of it, and valid texels carry a
+   * hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as dots over the band. The value blends
    * over valid texels only, so a hazard never lowers its neighbours' rating.
    */
   readonly hazardShare?: boolean;
@@ -47,12 +47,18 @@ export interface NumericPicture {
   readonly cloud?: CloudPlanes;
 }
 
-/** A texel's hazard line alpha as a fraction of the hatch's own: none without a share, else at least half, full from half. */
-const texelLines = (flag: number): number => { const share = ((flag >> STAR_HAZARD_SHIFT) & 15) / 15; return share > 0 ? Math.max(0.5, Math.min(1, share / 0.5)) : 0; };
+/** Give storms full-strength dots and keep a visible minimum when a legacy tile cannot rule out storms. */
+function texelLines(flag: number): number {
+  const share = ((flag >> STAR_HAZARD_SHIFT) & 15) / 15;
+  if (!share) return 0;
+  const cause = flag >> STAR_CAUSE_SHIFT;
+  return cause === STAR_STORM ? 1 : Math.min(1, Math.max(cause ? 0 : 0.5, share * 2));
+}
 /** Hatch wash between the lines, as a fraction of the line alpha. */
 export const HATCH_WASH = 0.2;
-/** Both diagonals, 2 px lines every 8 CSS px, at CSS pixel (`x`, `y`) counted from the bottom left as `gl_FragCoord` is. */
-export const hatchLine = (x: number, y: number): boolean => ((x + y) & 7) < 2 || ((x - y) & 7) < 2;
+/** Blocked cells have a single diagonal stripe. Mixed cells keep their rating under a sparse dot pattern. */
+export const hatchLine = (x: number, y: number): boolean => ((x + y) & 15) < 2;
+const mixedDot = (x: number, y: number): boolean => (x & 7) < 3 && (y & 7) < 3;
 
 const CLEAR: Rgba = [0, 0, 0, 0];
 
@@ -95,6 +101,8 @@ export interface TexelSample {
   share: number;
   /** On a `nearestStatus` `hazardShare` picture, a valid nearest texel with a hazard among the blended ones. */
   hazardNearby: boolean;
+  /** Primary cause only on a blocked texel. */
+  cause?: number;
 }
 
 /**
@@ -106,7 +114,7 @@ export interface TexelSample {
  */
 export function sampleTexel(picture: NumericPicture, x: number, y: number, out: TexelSample): boolean {
   const { values: raw, flags, width, height, zeroNoLift } = picture;
-  out.share = 0; out.hazardNearby = false;
+  out.share = 0; out.hazardNearby = false; out.cause = undefined;
   if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
   // The nearest corner, as the point API picks it: the lower one up to and on the half.
@@ -132,12 +140,16 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   }
   if (gap) {
     const i = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width), status = flags[i]! & STATUS_MASK;
+    nearIndex = i;
     out.status = status;
     if (status >= STATUS_UNAVAILABLE) return false;
     const noLiftNearest = status === STATUS_NO_LIFT;
     value = noLiftNearest && zeroNoLift ? 0 : raw[i]! - picture.offset;
     noLiftWeight = noLiftNearest ? 1 : 0;
     out.share = picture.hazardShare && status === STATUS_VALID ? texelLines(flags[i]!) : 0;
+  }
+  if (picture.hazardShare && noLiftWeight > 0.5 && (flags[nearIndex]! & STATUS_MASK) === STATUS_NO_LIFT) {
+    out.cause = flags[nearIndex]! >> STAR_CAUSE_SHIFT;
   }
   out.value = value; out.noLiftWeight = noLiftWeight;
   return true;
@@ -206,8 +218,8 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   // Linear ramp lookup at t × 1023, as `texture()` filters the 1024-texel ramp.
   const position = Math.min(1, Math.max(0, (value - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   const alpha = ramp[low * 4 + 3]! + (ramp[high * 4 + 3]! - ramp[low * 4 + 3]!) * t;
-  if (share > 0 && hatchLine(px, py)) {
-    // The hatch line over the band, straight alpha.
+  if (share > 0 && mixedDot(px, py)) {
+    // A mixed-area dot over the band, straight alpha.
     const veil = noLift[3] / 255 * share, band = alpha / 255, total = veil + band * (1 - veil);
     for (let channel = 0; channel < 3; channel++) {
       const bandColour = (ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t) / 255;

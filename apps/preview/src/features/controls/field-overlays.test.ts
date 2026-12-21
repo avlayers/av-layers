@@ -27,7 +27,7 @@ it('carries isobars over from the per-Field sets stored before the Layers switch
 });
 
 it('starts with terrain and wave, ascent only and convergence lines on, and Ridge hatching and airspace off', () => {
-  expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false });
+  expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, stormMarks: true, windMarks: false, gustMarks: false, airspace: false });
 });
 
 it('names the Field of a drawn layer, and the layer Convergence draws', () => {

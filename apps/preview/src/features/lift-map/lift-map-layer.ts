@@ -3,7 +3,7 @@ import type { Texture } from '@luma.gl/core';
 import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
-import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
+import { STAR_CAUSE_SHIFT, STAR_HAZARD_SHIFT, STAR_STORM } from '@av/contracts/wind-data';
 import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_DOT_LIGHT, CLOUD_HILLS_LINE, CLOUD_STIPPLE_LIGHT_M, HATCH_WASH, type NumericPicture } from './lift-colour';
 import type { CloudPlanes } from './cloud-base-prep';
 import { lonNear, MAX_LAT } from '../map/mercator';
@@ -115,12 +115,6 @@ precision highp float;
 in vec2 positions;
 in vec2 texCoords;
 out vec2 v_tex;
-// texelLines (lift-colour.ts).
-float texelLines(uint flag) {
-  float share = float((flag >> ${STAR_HAZARD_SHIFT}u) & 15u) / 15.0;
-  return share > 0.0 ? max(0.5, min(1.0, share / 0.5)) : 0.0;
-}
-
 void main(void) {
   vec4 commonPosition;
   gl_Position = project_position_to_clipspace(vec3(positions, 0.0), vec3(0.0), vec3(0.0), commonPosition);
@@ -175,13 +169,19 @@ vec4 cloudColour() {
 // hatchLine (lift-colour.ts) at this fragment's CSS pixel.
 bool hatchLine() {
   ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
-  return ((q.x + q.y) & 7) < 2 || ((q.x - q.y) & 7) < 2;
+  return ((q.x + q.y) & 15) < 2;
+}
+bool mixedDot() {
+  ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
+  return (q.x & 7) < 3 && (q.y & 7) < 3;
 }
 
 // texelLines (lift-colour.ts).
 float texelLines(uint flag) {
   float share = float((flag >> ${STAR_HAZARD_SHIFT}u) & 15u) / 15.0;
-  return share > 0.0 ? max(0.5, min(1.0, share / 0.5)) : 0.0;
+  if (share == 0.0) return 0.0;
+  uint cause = flag >> ${STAR_CAUSE_SHIFT}u;
+  return cause == ${STAR_STORM}u ? 1.0 : clamp(share * 2.0, cause == 0u ? 0.5 : 0.0, 1.0);
 }
 
 void main(void) {
@@ -239,8 +239,8 @@ void main(void) {
   if (liftMap.hideNonPositive > 0.5 && value <= 0.0) discard;
   float t = clamp((value - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
   vec4 c = texture(u_ramp, vec2(t * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5));
-  if (share > 0.0 && hatchLine()) {
-    // The hatch line over the band, straight alpha.
+  if (share > 0.0 && mixedDot()) {
+    // A mixed-area dot over the band, straight alpha.
     float veil = liftMap.noLift.a * share, total = veil + c.a * (1.0 - veil);
     fragColor = vec4((liftMap.noLift.rgb * veil + c.rgb * c.a * (1.0 - veil)) / total, total * liftMap.opacity);
     return;

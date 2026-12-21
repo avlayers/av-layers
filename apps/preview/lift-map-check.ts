@@ -7,7 +7,7 @@ import { Deck, MapView } from '@deck.gl/core';
 import type { FieldMapSource, FieldMosaic, LiftLayer, LiftMosaic } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wind-data';
+import { CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, STAR_CAUSE_SHIFT, STAR_STORM, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wind-data';
 import { colourTexel, liftPicture, liftRamp, type NumericPicture, type Rgba } from './src/features/lift-map/lift-colour';
 import { LiftMapLayer } from './src/features/lift-map/lift-map-layer';
 import { fieldKind } from './src/features/lift-map/numeric-kinds';
@@ -49,6 +49,7 @@ function syntheticStars(): FieldMosaic {
     const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
     flags[i] = block === 2 ? STATUS_NO_LIFT : block === 4 ? STATUS_UNAVAILABLE : block === 5 ? STATUS_OUTSIDE : STATUS_VALID;
     values[i] = flags[i] === STATUS_VALID ? Math.round(((x * 7 + y * 3) % 21) * 0.25 * scale) + offset : offset;
+    if (block === 3) flags[i] |= (STAR_STORM << STAR_CAUSE_SHIFT) | (1 << STAR_HAZARD_SHIFT);
     if (block === 6) flags[i] |= ((x + y) % 16) << STAR_HAZARD_SHIFT;
   }
   return { buildId: 'check', frame: 'f', layer: 'star-rating', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };

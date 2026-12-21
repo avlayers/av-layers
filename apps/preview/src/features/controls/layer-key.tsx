@@ -68,9 +68,6 @@ function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
           </div>
         ))}
       </div>
-      {props.model.veil ? (
-        <p class="key-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
-      ) : null}
       {props.model.marks ? (
         <div class="key-veil mini-scale-row">{props.model.marks.map(mark => {
           const term = mark.term ?? (mark.label === 'spreads out' ? 'spreads-out' : mark.label === 'base near hilltops' ? 'base-near-hilltops' : undefined);

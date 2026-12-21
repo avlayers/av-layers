@@ -1,3 +1,4 @@
+import { STAR_GUST, STAR_STORM, STAR_WIND } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
@@ -19,8 +20,15 @@ export interface OverlaySet {
   readonly rain: boolean;
 }
 
-/** The Layers switches; one set for every Field. */
-export interface MoreSet {
+export const STAR_MARKS = [
+  { id: 'stormMarks', label: 'Storms', glyph: 'storm', cause: STAR_STORM },
+  { id: 'windMarks', label: 'Wind', glyph: 'wind', cause: STAR_WIND },
+  { id: 'gustMarks', label: 'Gusts', glyph: 'gust', cause: STAR_GUST }
+] as const;
+export type StarMark = typeof STAR_MARKS[number]['id'];
+
+/** The Layers switches shared by every Field. */
+export interface MoreSet extends Pick<PreviewIntent, StarMark> {
   readonly isobars: boolean;
   readonly convergenceLines: boolean;
   /** Convergence draws terrain flow and wave in. */
@@ -40,7 +48,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   'surface-lcl-msl': { wind: true, clouds: false, rain: true }
 };
 
-export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false };
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, stormMarks: true, windMarks: false, gustMarks: false, airspace: false };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
@@ -118,5 +126,6 @@ export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVi
 /** Dock toggles and Layers switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
-export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible'> =>
-  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | StarMark | 'airspaceVisible'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches,
+    stormMarks: more.stormMarks, windMarks: more.windMarks, gustMarks: more.gustMarks, airspaceVisible: more.airspace });

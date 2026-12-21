@@ -53,7 +53,7 @@ it('labels every convergence band apart in ft/min on a coarse grid, and keys its
   const labels = model.stops.map(stop => stop.label);
   expect(new Set(labels).size).toBe(labels.length);
   expect(model.noLift).not.toMatch(/lines/);
-  expect(model.veil).toMatchObject({ color: expect.stringMatching(/^rgb\(/), label: 'not evaluated' });
+  expect(model.marks?.[0]).toMatchObject({ color: expect.stringMatching(/^rgb\(/), label: 'not evaluated' });
 });
 
 it('keys convergence line levels only while lines draw, and says what each grid removes', () => {
@@ -83,7 +83,8 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
     // Each swatch reads its band's lower edge: 3½★ sits in the swatch labelled 3½.
     expect(model.stops.map(stop => stop.label)).toEqual(['½', '1½', '2½', '3½', '4½']);
     expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
-    expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
+    expect(model.marks?.[1]).toMatchObject({ color: expect.stringMatching(/^radial-gradient/), label: 'Hazard nearby' });
+    expect(model.marks?.[0]).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
     expect(model).toMatchObject({ noLift: '', cutoff: 'Gust limit 36 km/h', banded: true });
   }
   // Derived from STAR_GUST_ANCHORS[2] ([36, 1]) via displayedGustSpeed (rounds up: 36 km/h -> 23 mph).
@@ -97,7 +98,7 @@ it('keys CAPE by band in J/kg and names the model\'s parcel', () => {
   const key = (model: 'gfs' | 'icon-eu') => legendModel(fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'cape-jkg'] }), 'cape-jkg', 'imperial')!;
   expect(key('gfs')).toMatchObject({ title: 'CAPE (J/kg)', reference: 'Convective energy, surface parcel', banded: true });
   expect(key('gfs').stops.map(stop => stop.label)).toEqual(['250', '500', '1k', '1.5k', '2k', '3k', '4k']);
-  expect(key('gfs').veil).toBeUndefined();
+  expect(key('gfs').marks).toBeUndefined();
   expect(key('icon-eu').reference).toBe('Convective energy, mixed-layer');
 });
 

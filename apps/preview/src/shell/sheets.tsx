@@ -8,7 +8,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, LAYER_FIELDS, STAR_MARKS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
@@ -128,6 +128,17 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
         })}
       </div>
       <div class="more-divider" role="separator" />
+      {shown === 'star-rating' && !intent.ridge && store.view.overlay.value.starMarks ? (
+        <div class="more-row" role="group" aria-label="Hazard marks">
+          <Glyph id="warn" width={20} height={20} /><span class="more-row-label">Hazards</span>
+          <span class="more-choices">
+            {STAR_MARKS.map(({ id: mark, label, glyph }) =>
+              <button key={mark} type="button" aria-pressed={intent[mark]} title={label} aria-label={label} onClick={() => commands.setStarMark(mark, !intent[mark])}>
+                <Glyph id={glyph} width={18} height={18} />
+              </button>)}
+          </span>
+        </div>
+      ) : null}
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
       {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'), commands.hint)}

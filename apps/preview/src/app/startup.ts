@@ -58,7 +58,7 @@ interface Preferences {
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'stormMarks' | 'windMarks' | 'gustMarks' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
@@ -88,6 +88,9 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
     ascentOnly: query.ascentOnly ?? base.ascentOnly,
     ridgeHatches: query.ridgeHatches ?? fields.more.ridgeHatches,
+    stormMarks: query.stormMarks ?? fields.more.stormMarks,
+    windMarks: query.windMarks ?? fields.more.windMarks,
+    gustMarks: query.gustMarks ?? fields.more.gustMarks,
     // A link can only turn airspace on; old links lack the flag.
     airspace: query.airspaceVisible ?? fields.more.airspace,
     terrainWave: fieldOf(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave

@@ -315,6 +315,16 @@ export function createPreviewApp(options: {
       const storm = live.sky?.stormAt(reading.build, reading.frame, lat, lon);
       return storm ? { ...reading, storm } : reading;
     };
+    // Only Stars uses cause glyphs. Keep their code and styles out of the first forecast.
+    const watchStars = computed(() => view.overlay.value.starMarks);
+    ctx.lifecycle.signal.addEventListener('abort', effect(() => {
+      if (!watchStars.value) return;
+      let active = true, stop: (() => void) | undefined;
+      void import('../features/lift-map/star-marks').then(({ followStarMarks }) => {
+        if (active) stop = followStarMarks(map, view, (lat, lon) => overlay.readAt(lat, lon), services.api);
+      }, () => undefined);
+      return () => { active = false; stop?.(); };
+    }), { once: true });
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, refreshReadouts, ctx.lifecycle.signal);
     /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
