@@ -99,26 +99,32 @@ function screenCases(): Case[] {
 /** Screenshots of `cases`; with `misses`, also each case's `missedTargets`. */
 async function capture(browser: Browser, baseUrl: string, cases: readonly Case[], now: number, themeParam: (theme: string) => string, jobs: number, misses?: Map<string, string[]>): Promise<Map<string, Buffer>> {
   const shots = new Map<string, Buffer>(), queue = [...cases];
-  const settle = async (page: Page, ms: number) => {
-    await page.waitForLoadState('networkidle');
-    // The map has drawn the selection (`av:presented`, platform/trace.ts); bounded for views without one.
-    await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 10_000 }).catch(() => undefined);
-    await page.waitForTimeout(ms);
-  };
   const worker = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
       const { width, height, touch = false } = c.viewport;
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-GB' });
-      // Date stays at `now` while timers run, so relative ages cannot drift between runs.
-      await context.clock.setFixedTime(now);
+      // Playwright's clock also replaces performance, hiding the real presentation marks.
+      await context.addInitScript(time => {
+        Date.now = () => time;
+        globalThis.Date = new Proxy(Date, {
+          apply: Target => new Target(time).toString(),
+          construct: (Target, args, ctor) => Reflect.construct(Target, args.length ? args : [time], ctor)
+        });
+      }, now);
       const page = await context.newPage();
       await page.goto(`${baseUrl}/?${c.query}&theme=${themeParam(c.theme)}`, { waitUntil: 'networkidle' });
       if (c.hideMap) await page.addStyleTag({ content: HIDE_MAP });
-      await page.waitForTimeout(2_500);
-      await settle(page, 1_000);
+      // Only a visible Field emits a presentation mark. Actions may leave that Field unchanged.
+      if (new URLSearchParams(c.query).get('lift') !== '0') {
+        await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 30_000 })
+          .catch((error: unknown) => { throw new Error(`${c.name}: missing av:presented`, { cause: error }); });
+      }
+      // The credits collapse on a timer and can otherwise change between the two captures.
+      await page.locator('.maplibregl-compact-show').waitFor({ state: 'hidden', timeout: 10_000 });
       if (c.state?.act) {
         await c.state.act(page, c.viewport);
-        await settle(page, 2_500);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(2_500);
       }
       // Two equal shots in a row: the camera and late layout have settled.
       const shoot = () => page.screenshot({ animations: 'disabled', caret: 'hide' });
