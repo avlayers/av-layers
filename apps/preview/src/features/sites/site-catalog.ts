@@ -1,35 +1,10 @@
 import type { GeoPoint } from '@av/client';
+import { decodeIndex, eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILE_MASK, SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
 
-/** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
-interface SiteSection {
-  readonly name: readonly string[];
-  /** 1e-5° integers, each the difference from the previous row. */
-  readonly lat: readonly number[];
-  readonly lon: readonly number[];
-  /** Tiles: wind directions, see `Site.wind`. */
-  readonly wind?: readonly number[];
-  /** Tiles: 1 where the wind directions are estimated from terrain. */
-  readonly est?: readonly number[];
-  /** Tiles: the launch's ParaglidingEarth site number, or 0. */
-  readonly ref?: readonly number[];
-  /** Index: row of the file's `regions`, or -1. */
-  readonly rg?: readonly number[];
-  /** Index: metres above sea level, or 0 where unknown. */
-  readonly alt?: readonly number[];
-  /** Index: the English name where it differs, else ''. */
-  readonly en?: readonly string[];
-}
-
-/** The search index: a section per source, the regions their `rg` columns point into, and towns with a launch nearby. */
-interface SiteIndex {
-  readonly regions?: readonly (readonly [name: string, country: string, english?: string])[];
-  readonly places?: SiteSection;
-  readonly pge?: SiteSection;
-  readonly osm?: SiteSection;
-}
+export { decodeIndex, type Site } from '@av/client/sites';
 
 /** A tile's launches from every source, as columns. */
 interface SiteTile {
@@ -39,26 +14,6 @@ interface SiteTile {
   readonly wind: Uint16Array;
   readonly est: Uint8Array;
   readonly ref: Uint32Array;
-}
-
-export interface Site extends GeoPoint {
-  readonly name: string;
-  /** From a loaded tile: two bits per compass sector from N clockwise, 2 good and 1 possible; 0 or absent where unknown. */
-  readonly wind?: number;
-  /** From a loaded tile: `wind` is the slope the launch faces, estimated from terrain. */
-  readonly windEstimated?: true;
-  /** From a loaded tile: the launch's ParaglidingEarth site number, where it has one. */
-  readonly ref?: number;
-  /** From the search index: the first-level division (state, canton, département), its English name where that differs, and the ISO 3166-1 alpha-2 country code. */
-  readonly region?: string;
-  readonly regionEnglish?: string;
-  readonly country?: string;
-  /** From the search index: metres above sea level. */
-  readonly altitude?: number;
-  /** From the search index: the English name where it differs. */
-  readonly english?: string;
-  /** True for a pilot-saved point that is not in the launch catalog. */
-  readonly own?: true;
 }
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
@@ -100,18 +55,8 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
   return [...keys].sort((a, b) => a[1] - b[1]).slice(0, MAX_TILES).map(([key]) => key);
 }
 
-const sound = (section: SiteSection | undefined): section is SiteSection =>
-  !!section && Array.isArray(section.name) && section.name.length === section.lat?.length && section.name.length === section.lon?.length
-  && section.name.every(name => typeof name === 'string');
-
-/** Calls `row` with each launch of `section` and its coordinates in degrees. */
-function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number) => void): void {
-  let y = 0, x = 0;
-  for (let i = 0; i < section.name.length; i++) { y += section.lat[i]!; x += section.lon[i]!; row(i, y / 1e5, x / 1e5); }
-}
-
 function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
-  const sections = [body.pge, body.osm].filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
+  const sections = [body.pge, body.osm].filter(validSection), size = sections.reduce((sum, section) => sum + section.name.length, 0);
   const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
@@ -120,23 +65,6 @@ function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
     });
   }
   return tile;
-}
-
-export function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
-  const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
-  const area = (section: SiteSection, i: number) => {
-    const [region, country, regionEnglish] = regions[section.rg?.[i] ?? -1] ?? [];
-    return { ...(region ? { region } : {}), ...(regionEnglish ? { regionEnglish } : {}), ...(country ? { country } : {}) };
-  };
-  for (const section of [body.pge, body.osm].filter(sound)) {
-    eachRow(section, (i, lat, lon) => {
-      const altitude = section.alt?.[i], english = section.en?.[i];
-      sites.push({ name: section.name[i]!, lat, lon, ...area(section, i), ...(altitude ? { altitude } : {}), ...(english ? { english } : {}) });
-    });
-  }
-  const towns = body.places;
-  if (sound(towns)) eachRow(towns, (i, lat, lon) => places.push({ name: towns.name[i]!, lat, lon, ...area(towns, i) }));
-  return { sites, places };
 }
 
 const siteAt = (tile: SiteTile, i: number): Site =>

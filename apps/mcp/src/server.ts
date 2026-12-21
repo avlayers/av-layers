@@ -4,6 +4,7 @@ import { ApiError, isGoneRun, type ApiClient } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
 import { LedgerUnavailableError } from './gate.ts';
+import { resolveName, SiteIndexUnavailable } from './resolve.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
@@ -30,9 +31,9 @@ const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.loose
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
 const PINNED = { message: 'run needs model: name the model the run belongs to', path: ['run'] };
 
-/** Empty fields (null, []) are left out: a 7-day answer stays small enough to compare several places. */
+/** Compact forecast answers. An empty candidates list explicitly means no match. */
 function result(value: object) {
-  const text = JSON.stringify(value, (_key, field: unknown) => field === null || (Array.isArray(field) && !field.length) ? undefined : field);
+  const text = JSON.stringify(value, (key, field: unknown) => field === null || (key !== 'candidates' && Array.isArray(field) && !field.length) ? undefined : field);
   return { content: [{ type: 'text' as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
@@ -40,6 +41,7 @@ const failure = (text: string) => ({ content: [{ type: 'text' as const, text }],
 /** An error as the assistant can act on it; every one is logged. A latest run gone means publishing stalls: busy. */
 function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
+  if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again or ask the pilot for coordinates';
   if (error instanceof UpstreamLimitError) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
@@ -67,6 +69,20 @@ export function createServer(deps: ToolDeps): McpServer {
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => catalogAnswer(api, args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, { now: deps.now, signal: ctx.mcpReq.signal })));
+
+  server.registerTool('resolve', {
+    title: 'Launches and towns',
+    description: 'Find named launches and towns near flying sites. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
+    inputSchema: z.strictObject({
+      name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name'),
+      country: z.string().regex(/^[A-Za-z]{2}$/).optional().describe('ISO 3166-1 two-letter country code')
+    }),
+    outputSchema: z.looseObject({
+      candidates: z.array(z.looseObject({ kind: z.enum(['launch', 'town']), name: z.string(), lat: LAT, lon: LON, country: z.string().optional(), region: z.string().optional() })),
+      truncated: z.boolean(), similar: z.boolean(), attribution: z.string()
+    }),
+    annotations: READ_ONLY
+  }, (args, ctx) => run(() => resolveName(deps.appOrigin, args, ctx.mcpReq.signal)));
 
   server.registerTool('point', {
     title: 'Forecast at a place',

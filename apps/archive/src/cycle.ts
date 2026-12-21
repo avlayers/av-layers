@@ -233,14 +233,15 @@ async function putZstdJsonVerifiedByContentHash(
 }
 
 async function readPinnedSiteTilesVersion(sitesRootDir: string): Promise<string | null> {
-  const siteTilesPath = resolve(sitesRootDir, '../../src/features/sites/site-tiles.ts');
-  try {
-    const text = await readFile(siteTilesPath, 'utf8');
-    return /version:\s*'([a-f0-9]+)'/.exec(text)?.[1] ?? null;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+  for (const path of ['../../../../packages/client/src/site-version.ts', '../../src/features/sites/site-tiles.ts']) {
+    try {
+      const text = await readFile(resolve(sitesRootDir, path), 'utf8');
+      return /version:\s*'([a-f0-9]+)'/.exec(text)?.[1] ?? null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
+  return null;
 }
 
 async function loadOptionalSitesIndexFromDir(sitesRootDir: string): Promise<unknown | null> {

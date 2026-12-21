@@ -400,7 +400,7 @@ export async function verifyPublishedForecast(options: RetryOptions & { baseUrl:
 }
 
 /** The tools a deployed MCP Worker must list; `apps/mcp/src/server.ts` registers them. */
-const MCP_TOOLS = ['catalog', 'column', 'point'] as const;
+const MCP_TOOLS = ['catalog', 'column', 'point', 'resolve'] as const;
 
 /** One JSON-RPC result from the MCP endpoint, read from a JSON body or the first SSE `data:` line. */
 async function mcpCall(origin: string, method: string, params: Record<string, unknown>, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown>> {
