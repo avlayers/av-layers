@@ -32,6 +32,7 @@ it('applies the minimum arrival to the footprint and keeps missing cells transpa
   expect([...area.image.data.filter((_, i) => i % 4 === 3)].map(Boolean))
     .toEqual([false, false, true, true, true, false, false, false, false]);
   const partial = footprint(grid, { ...wind, missingWind: true }, 150);
+  expect(partial.missingWind).toBe(true);
   expect(partial.areaM2).toBe(area.areaM2);
   expect(partial.image.data[35]).toBe(0);
   const empty = footprint(grid, wind, 450);
