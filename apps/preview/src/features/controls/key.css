@@ -12,7 +12,8 @@
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
   .mini-line { width: 18px; height: 4px; overflow: visible; }
-  .mini-line line { stroke: var(--swatch-bg); stroke-linecap: round; }
+  .mini-line line { stroke: var(--swatch-bg); }
+  .mini-line[data-tier] line { stroke-linecap: round; }
   .mini-line .mini-line-halo { stroke: var(--swatch-ink); }
 
   /* Opacity and Ascent only: 48 px rows, the second a switch. */

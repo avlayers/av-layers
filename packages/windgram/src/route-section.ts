@@ -225,8 +225,13 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
     // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
     '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
-    '<pattern id="route-section-airspace-ctl" class="wg-as" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--wg-as)" fill-opacity="0.12"/><path d="M2 0V7" stroke="var(--wg-plot)" stroke-opacity="0.45" stroke-width="2.5"/><path d="M2 0V7" stroke="var(--wg-as)" stroke-opacity="0.7" stroke-width="1.3"/></pattern>',
-    '<pattern id="route-section-airspace-nogo" class="wg-as" data-nogo="" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="6" height="6" fill="var(--wg-as)" fill-opacity="0.18"/><path d="M2 0V6" stroke="var(--wg-plot)" stroke-opacity="0.5" stroke-width="2.6"/><path d="M2 0V6" stroke="var(--wg-as)" stroke-opacity="0.82" stroke-width="1.45"/></pattern>',
+    ...([
+      ['ctl', '', 7, 45, 0.12, 0.45, 2.5, 0.7, 1.3],
+      ['nogo', ' data-nogo=""', 6, -45, 0.18, 0.5, 2.6, 0.82, 1.45],
+      ['caution', ' data-caution=""', 10, -45, 0.08, 0.45, 2.4, 0.72, 1.2]
+    ] as const).map(([id, attr, s, rot, fill, halo, hw, op, sw]) =>
+      `<pattern id="route-section-airspace-${id}" class="wg-as"${attr} width="${s}" height="${s}" patternUnits="userSpaceOnUse" patternTransform="rotate(${rot})"><rect width="${s}" height="${s}" fill="var(--wg-as)" fill-opacity="${fill}"/><path d="M2 0V${s}" stroke="var(--wg-plot)" stroke-opacity="${halo}" stroke-width="${hw}"/><path d="M2 0V${s}" stroke="var(--wg-as)" stroke-opacity="${op}" stroke-width="${sw}"/></pattern>`
+    ),
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,

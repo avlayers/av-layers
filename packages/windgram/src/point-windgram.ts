@@ -579,7 +579,7 @@ function createPointWindgram(
     mountedTheme = theme;
     if (!chartHost.inert) {
       const marks = { usesDsm, southernHemisphere, storms, ...windgramKeyMarks(view) };
-      const sig = `${nextKeySig}|${marks.airspace}|${marks.noGo}|${marks.night}`;
+      const sig = `${nextKeySig}|${Object.values(marks).join()}`;
       if (keySignature !== sig) {
         keyCard.innerHTML = renderWindgramKey(units, marks, theme);
         keySummary.ariaLabel = 'Windgram key';

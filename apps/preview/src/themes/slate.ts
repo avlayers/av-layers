@@ -1,7 +1,7 @@
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { MAX_LIFT_M, type ThemeRecord } from './theme';
 
-export const slateChrome = { id: 'slate', label: 'Dark Slate', darkChrome: true, basemap: { airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5' } } as const;
+export const slateChrome = { id: 'slate', label: 'Dark Slate', darkChrome: true, basemap: { airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5', airspaceCaution: '#c084fc' } } as const;
 
 export const slateLift = {
   remap: true,

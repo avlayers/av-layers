@@ -3,7 +3,7 @@
 import { formatNumber } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { CLIMB_BANDS } from '@av/contracts/units';
-import { isNoGo } from './airspace-limit.ts';
+import { isCaution, isNoGo } from './airspace-limit.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, unitLabel, type UnitSystem } from './windgram-format.ts';
@@ -25,19 +25,22 @@ interface WindgramKeyMarks {
   readonly southernHemisphere?: boolean;
   /** The build publishes `storm-level`, so storm hours carry a bolt. */
   readonly storms?: boolean;
-  /** Airspace over the point: any, and any no-go. */
+  /** Airspace over the point: controlled/radio, caution/conditional, and hard no-go. */
   readonly airspace?: boolean;
+  readonly caution?: boolean;
   readonly noGo?: boolean;
   /** Folded nights between day panels. */
   readonly night?: boolean;
 }
 
 /** What the chart in `view` draws that the key lists only when present. */
-export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanels'>): Pick<WindgramKeyMarks, 'airspace' | 'noGo' | 'night'> {
+export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanels'>): Pick<WindgramKeyMarks, 'airspace' | 'caution' | 'noGo' | 'night'> {
+  const zones = view.airspace ?? [];
   return {
-    airspace: !!view.airspace?.some(zone => !isNoGo(zone) || zone.equipment),
-    // Equipment zones (TMZ, RMZ) draw without the no-go hue (windgram-airspace.ts).
-    noGo: !!view.airspace?.some(zone => isNoGo(zone) && !zone.equipment),
+    airspace: zones.some(zone => (!isNoGo(zone) && !isCaution(zone)) || zone.equipment),
+    // Equipment zones (TMZ, RMZ) draw without the no-go or caution hue (windgram-airspace.ts).
+    caution: zones.some(zone => isCaution(zone) && !zone.equipment),
+    noGo: zones.some(zone => isNoGo(zone) && !zone.equipment),
     night: !!view.dayPanels?.some(panel => panel.seamX !== null && panel.seamWidth > 0),
   };
 }
@@ -53,11 +56,9 @@ function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks
   const line = 'M1 6H21';
   const series = windgramSeriesDefinitions();
   // The chart's height lines (windgram-chart.ts) in their stroke and dash, so theme overrides keyed on the stroke apply; thicker, so a short sample reads.
-  const guideLine = (color: string, dash: string | null) =>
-    `<path d="${line}" fill="none" stroke="${color}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ''} opacity="0.5"/>`;
   const guide = (key: string, title?: string) => {
     const [, label, color, dash] = series.find(([id]) => id === key)!;
-    return row(guideLine(color, dash), label, title);
+    return row(`<path d="${line}" fill="none" stroke="${color}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ''} opacity="0.5"/>`, label, title);
   };
   // A cloud run as windgram-cloud-svg.ts draws it: body, then the base, which an OD draws heavy with a plot-coloured core.
   const cumulus = (kind: 'cu' | 'od', glaciated = false) => {
@@ -66,8 +67,8 @@ function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks
     `<path d="M2 11H21" fill="none" stroke-width="${od ? 2.4 : 1.4}"/>${od ? '<path d="M2 11H21" fill="none" stroke="var(--wg-plot)" stroke-width=".8"/>' : ''}</g>`;
   };
   const deck = (tier: 'sct' | 'bkn') => `<rect y="2" width="22" height="8" class="wg-cloud-deck-${tier}" fill="url(#wg-key-cloud-${tier})"/>`;
-  const airspace = (nogo: boolean) =>
-    `<g class="wg-as"${nogo ? ' data-nogo=""' : ''}><path d="M0 3H22" class="wg-as-line" data-ceiling=""/><path d="M0 9H22" class="wg-as-line"/></g>`;
+  const airspace = (attr: string, dashFloor = false) =>
+    `<g class="wg-as"${attr}><path d="M0 3H22" class="wg-as-line" data-ceiling=""/><path d="M0 9H22" class="wg-as-line"${dashFloor ? ' data-ceiling=""' : ''}/></g>`;
   return [
     keyGroup('Lift', [
       row(`${tolPathMarkup(line, 1.9)}<circle cx="11" cy="6" r="2.2" class="wg-tol-node"/>`, 'Top of lift'),
@@ -105,8 +106,9 @@ function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks
     keyGroup('Ground and limits', [
       guide('modelTerrainM'),
       ...marks.usesDsm ? [guide('terrainM', 'Includes trees and buildings')] : [],
-      ...marks.airspace ? [row(airspace(false), 'Airspace', 'Floor solid, ceiling dashed; TMZ and RMZ both dashed')] : [],
-      ...marks.noGo ? [row(airspace(true), 'No-go airspace', 'Floor solid, ceiling dashed')] : [],
+      ...marks.airspace ? [row(airspace(''), 'Airspace', 'Floor solid, ceiling dashed; TMZ and RMZ both dashed')] : [],
+      ...marks.caution ? [row(airspace(' data-caution=""', true), 'Caution airspace', 'Both dashed · conditional')] : [],
+      ...marks.noGo ? [row(airspace(' data-nogo=""'), 'No-go airspace', 'Floor solid, ceiling dashed')] : [],
       ...marks.night ? [row('<rect x="7" width="8" height="12" class="wg-night-seam-fill"/><path d="M11 0V12" class="wg-night-seam-line"/>', 'Night')] : [],
       row(`<defs>${missingDataPattern('wg-key-missing')}</defs><rect width="22" height="12" fill="url(#wg-key-missing)"/>`, 'No data'),
     ]),

@@ -36,9 +36,9 @@ const shelfKey = (s: SliceShelf) => `${s.id}:${Math.round(s.fromM)}`;
 /** Plot y for `m` metres MSL on a chart spanning `floorM`..`ceilingM`, clamped to the plot. */
 const yAt = (m: number, floorM: number, ceilingM: number) => B - ((Math.max(floorM, Math.min(ceilingM, m)) - floorM) / (ceilingM - floorM)) * PH;
 
-function shelfPaint(kind: SliceShelf['kind'], ctl: string, nogo: string, sel: boolean) {
+function shelfPaint(kind: SliceShelf['kind'], ctl: string, nogo: string, caution: string, sel: boolean) {
   if (kind === 'nogo') return { c: nogo, op: sel ? 0.34 : 0.18, d: undefined, w: sel ? 2 : 1.2 };
-  if (kind === 'danger') return { c: nogo, op: sel ? 0.28 : 0.11, d: '4 2', w: sel ? 2 : 1.2 };
+  if (kind === 'danger') return { c: caution, op: sel ? 0.26 : 0.12, d: '5 3', w: sel ? 2 : 1.2 };
   if (kind === 'ctl') return { c: ctl, op: sel ? 0.30 : 0.14, d: undefined, w: sel ? 2 : 1.2 };
   if (kind === 'radio') return { c: ctl, op: sel ? 0.22 : 0.08, d: '4 2', w: sel ? 1.8 : 1.1 };
   return { c: 'var(--av-text-muted)', op: sel ? 0.18 : 0.06, d: '2 2', w: sel ? 1.5 : 0.9 };
@@ -94,7 +94,7 @@ export function AirspaceInspector({
   }, [request]);
 
   const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? DEFAULT_SLICE_RADIUS_M;
-  const { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
+  const { airspaceControl, airspaceNoGo, airspaceCaution } = themeOption(theme).basemap;
   const floorM = useMemo(() => chartFloorM(scale, units, terrainMinM(ground, elevationM)), [scale, units, ground, elevationM]);
   const ticks = useMemo(() => altitudeTicks(scale, units, floorM), [scale, units, floorM]);
   const axis = azimuthAxisLabels(azimuth);
@@ -126,6 +126,7 @@ export function AirspaceInspector({
     return segs.join(' ');
   }, [ground, floorM, ceilingM]);
 
+  const shelfLabel = (s: SliceShelf) => `${s.kind === 'danger' ? 'Caution ' : ''}${formatShelfStrip(s, units)}`;
   const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => s.terrainMissing || ((s.floorM ?? 0) < ceilingM && (s.ceilingM ?? ceilingM) > floorM)), [slice, floorM, ceilingM]);
   const selectedShelf = useMemo(() => (selectedKey ? visibleShelves.find(s => shelfKey(s) === selectedKey) ?? null : null), [selectedKey, visibleShelves]);
 
@@ -176,7 +177,7 @@ export function AirspaceInspector({
           <line stroke="var(--av-text-muted)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65" x1={cx} y1={T} x2={cx} y2={B} />
           <g clip-path="url(#as-above-floor)">{visibleShelves.map(s => {
             const key = shelfKey(s), sel = s === selectedShelf;
-            const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, sel);
+            const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, airspaceCaution, sel);
             const x1 = xOf(s.fromM), x2 = xOf(s.toM);
             const y1 = s.terrainMissing && s.ceilingM === null ? T : yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM));
             const y2 = s.terrainMissing && s.floorM === null ? B : yOf(s.floorM ?? floorM);
@@ -187,7 +188,7 @@ export function AirspaceInspector({
                 x={x1} y={y1} width={Math.max(3, x2 - x1)} height={Math.max(3, y2 - y1)}
                 fill={s.terrainMissing ? 'url(#as-hatch)' : pt.c} fill-opacity={s.terrainMissing ? (sel ? 0.85 : 0.5) : pt.op}
                 stroke={pt.c} stroke-width={pt.w} stroke-dasharray={s.terrainMissing ? '3 3' : pt.d}
-                tabIndex={0} role="button" aria-label={formatShelfStrip(s, units)} aria-pressed={sel ? 'true' : 'false'}
+                tabIndex={0} role="button" aria-label={shelfLabel(s)} aria-pressed={sel ? 'true' : 'false'}
                 onClick={e => { e.stopPropagation(); setSelectedKey(sel ? null : key); }}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setSelectedKey(sel ? null : key); } }} />
             );
@@ -233,9 +234,9 @@ export function AirspaceInspector({
             <circle fill="var(--av-surface-subtle)" stroke="var(--av-border)" stroke-width="1" cx="0" cy="0" r="18" />
             <g clip-path="url(#airspace-compass-clip)">
               {slice?.footprints.map(poly => {
-                const c = poly.kind === 'nogo' || poly.kind === 'danger' ? airspaceNoGo : poly.kind === 'notice' ? 'var(--av-text-muted)' : airspaceControl;
+                const caution = poly.kind === 'danger', { c } = shelfPaint(poly.kind, airspaceControl, airspaceNoGo, airspaceCaution, false);
                 const d = poly.rings.map(ring => ring.map(([ex, ny], i) => `${i ? 'L' : 'M'}${((ex / (radiusM / 1000)) * 17.5).toFixed(1)} ${((-ny / (radiusM / 1000)) * 17.5).toFixed(1)}`).join(' ') + 'Z').join(' ');
-                return <path key={poly.id} d={d} fill={c} fill-opacity="0.16" stroke={c} stroke-width="0.6" />;
+                return <path key={poly.id} d={d} fill={c} fill-opacity={caution ? '0.11' : '0.16'} stroke={c} stroke-width="0.6" stroke-dasharray={caution ? '2 1.5' : undefined} />;
               })}
             </g>
             <line stroke="var(--av-accent)" stroke-width="1.4" x1={-axX} y1={-axY} x2={axX} y2={axY} />
@@ -257,13 +258,13 @@ export function AirspaceInspector({
       <div class="as-row airspace-strip">
         {visibleShelves.length > 0 && <button type="button" class="point-close" aria-label="Previous zone" onClick={() => stepZone(-1)}>‹</button>}
         <div class="as-picker">
-          <span role="status">{selectedShelf ? <>{slice?.tileFailed && 'Partial · '}{formatShelfStrip(selectedShelf, units)}</> : stripText}</span>
+          <span role="status">{selectedShelf ? <>{selectedShelf.kind === 'danger' && <><span class="as-caution-icon" style={{ '--swatch-bg': airspaceCaution }}><Glyph id="warn" width={12} height={12} /></span><span class="sr-only">Caution </span></>}{slice?.tileFailed && 'Partial · '}{formatShelfStrip(selectedShelf, units)}</> : stripText}</span>
           {visibleShelves.length > 0 && <>
             <span aria-hidden="true"> ▾</span>
             <select aria-label="Airspace zones" value={selectedShelf ? shelfKey(selectedShelf) : ''}
               onChange={event => setSelectedKey(event.currentTarget.value || null)}>
               <option value="">{stripText}</option>
-              {visibleShelves.map(s => <option key={shelfKey(s)} value={shelfKey(s)}>{formatShelfStrip(s, units)}</option>)}
+              {visibleShelves.map(s => <option key={shelfKey(s)} value={shelfKey(s)}>{shelfLabel(s)}</option>)}
             </select>
           </>}
         </div>

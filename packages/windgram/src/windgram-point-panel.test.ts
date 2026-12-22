@@ -204,11 +204,15 @@ describe('Point windgram panel', () => {
   });
 
   it('reads the key marks off the drawn chart', () => {
-    expect(windgramKeyMarks({})).toEqual({ airspace: false, noGo: false, night: false });
-    const zone = (kind: 'ctl' | 'nogo') => ({ tag: 'X', kind, cls: 'D', floor: null, ceiling: null });
-    expect(windgramKeyMarks({ airspace: [zone('ctl')] })).toEqual({ airspace: true, noGo: false, night: false });
-    expect(windgramKeyMarks({ airspace: [zone('nogo')] })).toEqual({ airspace: false, noGo: true, night: false });
-    expect(windgramKeyMarks({ airspace: [{ ...zone('nogo'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, noGo: false });
+    expect(windgramKeyMarks({})).toEqual({ airspace: false, caution: false, noGo: false, night: false });
+    const zone = (kind: 'ctl' | 'nogo' | 'danger') => ({ tag: 'X', kind, cls: 'D', floor: null, ceiling: null });
+    expect(windgramKeyMarks({ airspace: [zone('ctl')] })).toEqual({ airspace: true, caution: false, noGo: false, night: false });
+    expect(windgramKeyMarks({ airspace: [zone('danger')] })).toEqual({ airspace: false, caution: true, noGo: false, night: false });
+    expect(windgramKeyMarks({ airspace: [zone('nogo')] })).toEqual({ airspace: false, caution: false, noGo: true, night: false });
+    expect(windgramKeyMarks({ airspace: [{ ...zone('nogo'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, caution: false, noGo: false });
+    expect(windgramKeyMarks({ airspace: [{ ...zone('danger'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, caution: false, noGo: false });
+    expect(renderWindgramKey('metric', { caution: true })).toContain('Caution airspace');
+    expect(renderWindgramKey('metric', { caution: true })).toContain('data-caution=""');
     expect(windgramKeyMarks({ dayPanels: [{ seamX: null, seamWidth: 0 }, { seamX: 40, seamWidth: 6 }] as never })).toMatchObject({ night: true });
     expect(windgramKeyMarks({ dayPanels: [{ seamX: 40, seamWidth: 0 }] as never })).toMatchObject({ night: false });
   });

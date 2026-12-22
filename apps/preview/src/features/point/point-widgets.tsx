@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import type { CardAirspace } from '@av/windgram/airspace';
@@ -13,9 +14,7 @@ import { cautionItems, hazardItems } from './hazard-items';
 import type { PointHour } from './point-session';
 import { gustSwatch, HAZARD_SWATCH, type Swatch } from './tier-colours';
 
-const COMPASS_WORDS: Record<string, string> = {
-  N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
-};
+const COMPASS_WORDS: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
 
 /** The card's hour, "15:00", on the site's clock. */
 export function cardHour(validMs: number, timeZone: string): string {
@@ -27,32 +26,20 @@ export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDA
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
+const formatHours = (hours: number) => String(Math.round(hours * 10) / 10);
 /** Short label for a gust's time support (`1h max`, `3h max`, or `instant`), or null when unknown. */
 export function gustWindowLabel(hours: number | null | undefined): string | null {
   if (hours == null || !Number.isFinite(hours) || hours < 0) return null;
-  if (hours === 0) return 'instant';
-  const rounded = Math.round(hours * 10) / 10;
-  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
+  return hours === 0 ? 'instant' : `${formatHours(hours)}h max`;
 }
 
 /** Liquid-equivalent precipitation rate with interval length and total amount when known. */
-function precipCueText(
-  mmPerHour: number,
-  windowH: number | null | undefined,
-  outlook: boolean | undefined,
-  units: UnitSystem,
-): string {
+function precipCueText(mmPerHour: number, windowH: number | null | undefined, outlook: boolean | undefined, units: UnitSystem): string {
   const unit = units === 'imperial' ? 'in' : 'mm';
-  const rate = `${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
-  if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
-  if (windowH === 0) return `Precip ${rate} (instant)`;
-  if (windowH <= 0) return `Precip ${rate}`;
-  const roundedH = Math.round(windowH * 10) / 10;
-  const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
-  const totalMm = mmPerHour * windowH;
-  const total = `${formatPrecipitation(totalMm, units)} ${unit}`;
-  const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
-  return `Precip ${rate} (${kind}, ${total})`;
+  const rate = `Precip ${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
+  if (windowH == null || !Number.isFinite(windowH) || windowH < 0) return rate;
+  if (windowH === 0) return `${rate} (instant)`;
+  return `${rate} (${formatHours(windowH)}h ${windowH > 1 && outlook ? 'outlook ' : ''}mean, ${formatPrecipitation(mmPerHour * windowH, units)} ${unit})`;
 }
 /** A height that may sit below its reference, with a true minus. */
 const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
@@ -139,7 +126,8 @@ const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', ca
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
 export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric', rough = false) {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
-  const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id) || (stars.cautions as readonly string[] | undefined)?.includes(id) === true;
+  const flagged = (id: HazardId) => stars.hazards.some(h => h.id === id) || (stars.cautions as readonly string[] | undefined)?.includes(id) === true;
+  const has = (id: HazardId) => stars.limit === id || flagged(id);
   const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
   const addBandWind = (id: 'wind-low' | 'wind-aloft', reading: PointCardValues['lowBandWind']) => {
     if (!has(id)) return;
@@ -152,7 +140,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   };
   addBandWind('wind-low', values?.lowBandWind);
   const crest = values?.aloft;
-  if (rough && crest && !stars.hazards.some(h => h.id === 'wind-aloft') && !(stars.cautions as readonly string[] | undefined)?.includes('wind-aloft')) {
+  if (rough && crest && !flagged('wind-aloft')) {
     details.push(`${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
   } else {
     addBandWind('wind-aloft', values?.aloftBandWind);
@@ -197,20 +185,20 @@ export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }:
   </>;
   const pureCaution = !hasHazard && Boolean(stars.cautions?.length);
   const badgeLabel = words ? (pureCaution && stars.stars === 0 ? `Caution: ${words}` : words) : '';
-  const cautionAttr = pureCaution ? '' : undefined;
+  const badgeAttrs = { class: 'point-hazard', 'data-hazard': hazard ? '' : undefined, 'data-caution': pureCaution ? '' : undefined };
   return (
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {words ? cue ? (
         <details class="pop" onToggle={event => revealLaunchPanel(event.currentTarget.lastElementChild)}>
-          <summary class="point-hazard" data-hazard={hazard ? '' : undefined} data-caution={cautionAttr} aria-label={badgeLabel}>{glyphs}</summary>
+          <summary {...badgeAttrs} aria-label={badgeLabel}>{glyphs}</summary>
           <div class="point-cue pop-body" role="region" aria-label={hasHazard ? 'Hazard' : 'Caution'}>{cue}</div>
         </details>
       ) : onToggleCue ? (
-        <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} data-caution={cautionAttr} aria-label={badgeLabel} title={badgeLabel}
+        <button type="button" {...badgeAttrs} aria-label={badgeLabel} title={badgeLabel}
           aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
           onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
-      ) : <span class="point-hazard" data-hazard={hazard ? '' : undefined} data-caution={cautionAttr} role="img" aria-label={badgeLabel} title={badgeLabel}>{glyphs}</span> : null}
+      ) : <span {...badgeAttrs} role="img" aria-label={badgeLabel} title={badgeLabel}>{glyphs}</span> : null}
     </>
   );
 }
@@ -232,15 +220,21 @@ export function EdgeBadge() {
   );
 }
 
+function airspaceButton(cls: string, title: string, label: string, swatch: string, onOpen: (() => void) | null, content: ComponentChildren) {
+  const shared = { class: cls, title, 'aria-label': label, style: { '--swatch-bg': swatch } };
+  if (!onOpen) return <span {...shared} role="img" aria-disabled="true" onClick={event => event.stopPropagation()}>{content}</span>;
+  return <button type="button" {...shared} onClick={event => { event.stopPropagation(); onOpen(); }}>{content}</button>;
+}
+
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
-  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeChrome(theme).basemap;
+  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo, airspaceCaution } = themeChrome(theme).basemap;
   const limit = airspace.unknown ? (
     <span class="point-airspace-badge">?</span>
   ) : kind === 'radio' ? null : (
     <>
       <span class="point-airspace-badge" data-inside={inside ? '' : undefined} data-kind={kind}>
-        {kind === 'ctl' ? cls : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
+        {kind === 'ctl' ? cls : kind === 'danger' ? <Glyph id="warn" width={11} height={11} /> : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
       </span>
       <span class="point-airspace-box"><span>{top}</span><span>{bottom}</span></span>
       {tags.length > 1 ? <span class="point-airspace-more">+{tags.length - 1}</span> : null}
@@ -252,33 +246,16 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
   )}</>;
   const names = [...tags, ...equipment.map(item => item.tag)];
   const title = airspace.unknown ? "Airspace didn't load" : names.join('\n');
-  const label = airspace.unknown ? title : `Airspace ${top ? `${top} over ${bottom}: ` : ''}${names.join(', ')}`;
-  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'ctl' || kind === 'radio' ? airspaceControl : airspaceNoGo;
-  if (!onOpen) {
-    return <span class="point-airspace" title={title} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': swatch }} onClick={event => event.stopPropagation()}>{content}</span>;
-  }
-  return (
-    <button type="button" class="point-airspace" title={title} aria-label={label}
-      style={{ '--swatch-bg': swatch }} onClick={event => { event.stopPropagation(); onOpen(); }}>
-      {content}
-    </button>
-  );
+  const label = airspace.unknown ? title : `${kind === 'danger' ? 'Caution airspace' : 'Airspace'} ${top ? `${top} over ${bottom}: ` : ''}${names.join(', ')}`;
+  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'nogo' ? airspaceNoGo : kind === 'danger' ? airspaceCaution : airspaceControl;
+  return airspaceButton('point-airspace', title, label, swatch, onOpen, content);
 }
 
 /** Muted hollow nearby-airspace badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
 export function AirspaceNearbyBadge({ units, onOpen }: { units: UnitSystem; onOpen: (() => void) | null }) {
   const dist = formatLateralDist(5000, units);
-  const badge = <span class="point-airspace-badge">&lt;{dist}</span>;
   const label = `Airspace within ${dist}`;
-  if (!onOpen) {
-    return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => event.stopPropagation()}>{badge}</span>;
-  }
-  return (
-    <button type="button" class="point-airspace point-airspace-nearby" title={label} aria-label={label}
-      style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen(); }}>
-      {badge}
-    </button>
-  );
+  return airspaceButton('point-airspace point-airspace-nearby', label, label, 'var(--av-text-muted)', onOpen, <span class="point-airspace-badge">&lt;{dist}</span>);
 }
 
 /** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
@@ -330,14 +307,16 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
+const effectiveGust = (values: PointCardValues | null) =>
+  values?.gustMps == null ? null : values.windMps == null ? values.gustMps : Math.max(values.gustMps, values.windMps);
+
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
-  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
-    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
+    : `Wind ${point ? `from the ${[...point].map(c => COMPASS_WORDS[c]).join('-')}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
   const site = { wind: sectors, windEstimated: sectorsEstimated }, aloft = values?.aloft;
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
   const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
@@ -384,13 +363,11 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   loading?: boolean;
   onToggle?: (() => void) | null;
 }) {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
-  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
-  const dialSpeed = mps === null || gust === null ? mps : Math.max(mps, gust);
-  const face = off ? HAZARD_SWATCH : gustSwatch(dialSpeed, values?.launchGustKmh, GUST_CROSS_KMH);
+  const face = off ? HAZARD_SWATCH : gustSwatch(mps === null ? null : gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
   const interactive = Boolean(onToggle);
   const svg = (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"

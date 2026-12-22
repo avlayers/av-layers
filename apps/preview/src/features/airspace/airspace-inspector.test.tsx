@@ -293,4 +293,30 @@ describe('AirspaceInspector component', () => {
     expect(labels()).toContain('TOL');
     expect(labels()).not.toContain('Base');
   });
+
+  it('draws conditional/caution (danger) shelves and footprints in violet dashed style with a warn glyph in the strip', async () => {
+    const dropzone = {
+      id: 'pje-1', kind: 'danger' as const, cls: '', name: 'PARACHUTING SKYDIVE', shortName: 'PARACHUTING SKYDIVE',
+      limitsText: 'SFC–FL150', fromM: -2000, toM: 2000, floorM: null, ceilingM: 4500, lateralDistM: 0
+    };
+    const loadSlice = vi.fn(async () => ({
+      radiusM: 20_000, azimuthDeg: 90, shelves: [dropzone],
+      footprints: [{ id: 'pje-1', kind: 'danger' as const, rings: [[[-2, -2], [2, -2], [2, 2], [-2, 2]]] }],
+      tileFailed: false
+    }));
+    mount({ loadSlice: loadSlice as never });
+    await waitFor(() => expect(shelves()).toHaveLength(1));
+    const shelf = shelves()[0]!;
+    expect(shelf.getAttribute('stroke')).toBe('#6d28d9');
+    expect(shelf.getAttribute('stroke-dasharray')).toBe('5 3');
+    expect(shelf.getAttribute('aria-label')).toContain('Caution PARACHUTING SKYDIVE');
+    const footprint = host.querySelector('.as-ring path')!;
+    expect(footprint.getAttribute('stroke')).toBe('#6d28d9');
+    expect(footprint.getAttribute('stroke-dasharray')).toBe('2 1.5');
+    shelf.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(host.querySelector('[role="status"] .as-caution-icon svg')).not.toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Caution PARACHUTING SKYDIVE');
+    expect(host.querySelectorAll('select option')[1]?.textContent).toContain('Caution PARACHUTING SKYDIVE');
+  });
 });

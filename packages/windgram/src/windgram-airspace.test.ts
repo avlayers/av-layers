@@ -117,7 +117,7 @@ describe('charts', () => {
       const { shade, line } = routeAirspaceMarkup(scale, x, [cta, nzd]);
       const yNzdTop = 141.4; // 210 - (1372 / 4000) * 200
       const yCtaFloor = 65.2; // 210 - (2896 / 4000) * 200
-      expect(shade).toContain('fill="url(#route-section-airspace-nogo)" class="wg-as wg-as-shade" data-nogo="" data-surface=""');
+      expect(shade).toContain('fill="url(#route-section-airspace-caution)" class="wg-as wg-as-shade" data-caution="" data-surface=""');
       expect(shade).toContain('fill="url(#route-section-airspace-ctl)" class="wg-as wg-as-shade"');
       // NZD821 closes [SFC, 4500 ft] (y=210..141.4) with a dashed ceiling.
       expect(line).toContain(`M43 210V${yNzdTop}M116 210V${yNzdTop}`);
@@ -142,7 +142,16 @@ describe('charts', () => {
       const nogoOverCtl = routeAirspaceMarkup(scale, x, [zone('R', 'nogo', 0, 9000, 1000, 2000), zone('TMA', 'ctl', 0, 9000, 1000, 3000)]).line;
       expect(nogoOverCtl.indexOf('<g class="wg-as">')).toBeLessThan(nogoOverCtl.indexOf('<g class="wg-as" data-nogo="">'));
       const ctlOverDanger = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1000, 3000), zone('DNG', 'danger', 0, 9000, 1000, 2000)]).line;
-      expect(ctlOverDanger.indexOf('<g class="wg-as" data-nogo="">')).toBeLessThan(ctlOverDanger.indexOf('<g class="wg-as">'));
+      expect(ctlOverDanger.indexOf('<g class="wg-as" data-caution="">')).toBeLessThan(ctlOverDanger.indexOf('<g class="wg-as">'));
+    });
+
+    it('renders caution (danger) airspace on Windgram with data-caution and both floor and ceiling dashed', () => {
+      const dropzone = { tag: 'PJE SKYDIVE SFC–FL150', kind: 'danger', cls: '', floor: { m: 500, text: '500m' }, ceiling: { m: 3000, text: '3000m' } } as const;
+      const svg = airspaceLinesMarkup(scale, [dropzone], [[{ x: 0, hour: undefined }, { x: 100, hour: undefined }]]);
+      expect(svg).toContain('<g class="wg-as" data-caution="">');
+      expect(svg.match(/data-ceiling=""/g)).toHaveLength(2);
+      const { markup } = airspaceRows(pointZonesAt(scale, [dropzone], undefined), 0, 200, 40);
+      expect(markup).toContain('class="wg-as-tag" data-caution=""');
     });
 
     it('treats a floor below the chart floor as the surface, with no floor line', () => {
@@ -214,6 +223,7 @@ describe('charts', () => {
         });
         expect(svg, theme).toContain('id="route-section-airspace-ctl"');
         expect(svg, theme).toContain('id="route-section-airspace-nogo"');
+        expect(svg, theme).toContain('id="route-section-airspace-caution"');
         expect(svg.indexOf('wg-climb-'), theme).toBeLessThan(svg.indexOf('wg-as-shade'));
         expect(svg.indexOf('wg-as-shade'), theme).toBeLessThan(svg.indexOf('class="wg-as-line"'));
         expect(svg.indexOf('class="wg-as-line"'), theme).toBeLessThan(svg.indexOf('route-section-ground'));

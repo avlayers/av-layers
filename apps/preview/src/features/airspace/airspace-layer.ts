@@ -24,7 +24,7 @@ const GRID_FRACS = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
 const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
 
 const kind = ['get', 'k'] as ExpressionSpecification;
-const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpecification;
+const loud = ['==', kind, 'nogo'] as ExpressionSpecification;
 /** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
 const surfaces = (['ft', 'm'] as const).flatMap(u => (['GND', 'MSL'] as const).map(d => limitKey({ v: 0, u, d })));
 const fromGround = ['in', ['get', 'f'], ['literal', surfaces]] as ExpressionSpecification;
@@ -53,7 +53,7 @@ function strongStyle(floorM: number) {
     bandQuietFilter: area(['all', tinted, ['!', banded]]),
     lineLabelFilter: ['all', ['==', ['geometry-type'], 'LineString'], strong] as FilterSpecification,
     pointLabelFilter: ['all', ['==', ['geometry-type'], 'Point'], strong] as FilterSpecification,
-    edgeWidth: ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.0, 0.75]), FULL_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification,
+    edgeWidth: ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['match', kind, ['nogo', 'danger'], 1.0, 0.75]), FULL_ZOOM, width(['match', kind, 'nogo', 1.2, 'danger', 1.1, 0.9]), 12, width(1.6)] as ExpressionSpecification,
     edgeOpacity: ['step', ['zoom'], ['case', tinted, 1, 0], FULL_ZOOM, ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35]] as ExpressionSpecification
   };
 }
@@ -89,8 +89,8 @@ function band(scale: number): ExpressionSpecification {
 const bandPx = (zoom: number) => zoom < FULL_ZOOM ? 2 : Math.min(9, 3 + 1.5 * (zoom - FULL_ZOOM));
 
 function colours(theme: MapTheme) {
-  const { airspaceControl, airspaceNoGo, textHalo } = themeOption(theme).basemap;
-  return { hue: ['match', kind, ['nogo', 'danger'], airspaceNoGo, airspaceControl] as ExpressionSpecification, halo: textHalo };
+  const { airspaceControl, airspaceNoGo, airspaceCaution, textHalo } = themeOption(theme).basemap;
+  return { hue: ['match', kind, 'nogo', airspaceNoGo, 'danger', airspaceCaution, airspaceControl] as ExpressionSpecification, halo: textHalo };
 }
 
 /** z7 tiles whose last load failed (not those dropped as they left the view), and who to tell when that changes. */
@@ -307,9 +307,9 @@ export class AirspaceLayer {
     } catch { return; }
     const { bandFilter, bandQuietFilter, lineLabelFilter, pointLabelFilter, edgeWidth, edgeOpacity } = strongStyle(this.floorM);
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
-    // No-go, caution and ground-up areas carry it from z7; the rest from z10, with the labels.
-    // Notice areas (MATZ, gliding, free-flight) carry none.
-    const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': 0.22 };
+    // No-go and ground-up areas carry it from z7; the rest (including aloft caution) from z10, with the labels.
+    // Caution areas draw at half opacity so they stay airy; notice areas (MATZ, gliding, free-flight) carry none.
+    const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': ['match', kind, 'danger', 0.11, 0.22] as ExpressionSpecification };
     map.addLayer({
       id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: bandFilter,
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
@@ -324,7 +324,7 @@ export class AirspaceLayer {
     }, before);
     map.addLayer({
       id: DASH, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['any', ['match', kind, ['radio', 'danger', 'notice'], true, false], legacyNzMbz]),
-      layout: { visibility }, paint: { 'line-color': hue, 'line-width': edgeWidth, 'line-opacity': edgeOpacity, 'line-dasharray': [3, 2] }
+      layout: { visibility }, paint: { 'line-color': hue, 'line-width': edgeWidth, 'line-opacity': edgeOpacity, 'line-dasharray': ['match', kind, 'danger', ['literal', [5, 3]], ['literal', [3, 2]]] as ExpressionSpecification }
     }, before);
     const text: SymbolLayerSpecification['layout'] = {
       visibility, 'text-field': ['get', 'lab'], 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], LABEL_ZOOM, 10.5, 14, 12],
