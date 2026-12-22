@@ -50,6 +50,10 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(maptilerOnly.ok && maptilerOnly.catalog?.tileSize).toBe(512);
     expect(maptilerOnly.ok && maptilerOnly.catalog?.seasons).toBe(false);
 
+    // When both MAPBOX_ACCESS_TOKEN and MAPTILER_API_KEY are set, Mapbox leads and cascades to MapTiler on failure.
+    const dualBase = resolveCatalog({ MAPBOX_ACCESS_TOKEN: 'mb-key', MAPTILER_API_KEY: 'mt-key', AV_REGIONAL_ORTHO: 'off' });
+    expect(dualBase.ok && dualBase.catalog?.sources.map(s => s.id)).toEqual(['mapbox', 'maptiler']);
+
     // Rejects SSRF private/http URLs, subdomain authority smuggle, trailing-dot localhost, CGNAT, and invalid keyEnv.
     for (const bad of [
       { rules: [{ id: 'http', url: 'http://169.254.169.254/latest/{z}/{x}/{y}', attribution: 'x' }] },

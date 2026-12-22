@@ -569,34 +569,37 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
     }, env, localDev, () => env.SATELLITE_API_KEY ?? '');
     if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
     rules.push(compiled);
-  } else if (env.MAPTILER_API_KEY) {
+  } else if (env.MAPBOX_ACCESS_TOKEN || env.MAPTILER_API_KEY) {
     globalTileSize = 512;
-    const compiled = compileStaticRule({
-      id: 'maptiler',
-      url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.webp?key={key}',
-      attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">© MapTiler</a>',
-      minZoom: 0,
-      maxZoom: 20,
-      priority: 10,
-      keyEnv: 'MAPTILER_API_KEY',
-      fallback: false
-    }, env, localDev);
-    if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
-    rules.push(compiled);
-  } else if (env.MAPBOX_ACCESS_TOKEN) {
-    globalTileSize = 512;
-    const compiled = compileStaticRule({
-      id: 'mapbox',
-      url: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.webp?access_token={key}',
-      attribution: '<a href="https://www.mapbox.com/about/maps/" target="_blank">© Mapbox</a> © Maxar',
-      minZoom: 0,
-      maxZoom: 20,
-      priority: 10,
-      keyEnv: 'MAPBOX_ACCESS_TOKEN',
-      fallback: false
-    }, env, localDev);
-    if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
-    rules.push(compiled);
+    const both = Boolean(env.MAPBOX_ACCESS_TOKEN && env.MAPTILER_API_KEY);
+    if (env.MAPBOX_ACCESS_TOKEN) {
+      const compiled = compileStaticRule({
+        id: 'mapbox',
+        url: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.webp?access_token={key}',
+        attribution: '<a href="https://www.mapbox.com/about/maps/" target="_blank">© Mapbox</a> © Maxar',
+        minZoom: 0,
+        maxZoom: 20,
+        priority: both ? 12 : 10,
+        keyEnv: 'MAPBOX_ACCESS_TOKEN',
+        fallback: both
+      }, env, localDev);
+      if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
+      rules.push(compiled);
+    }
+    if (env.MAPTILER_API_KEY) {
+      const compiled = compileStaticRule({
+        id: 'maptiler',
+        url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.webp?key={key}',
+        attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">© MapTiler</a>',
+        minZoom: 0,
+        maxZoom: 20,
+        priority: 10,
+        keyEnv: 'MAPTILER_API_KEY',
+        fallback: false
+      }, env, localDev);
+      if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
+      rules.push(compiled);
+    }
   } else if (localDev) {
     const compiled = compileStaticRule({
       id: 'local-world-imagery',

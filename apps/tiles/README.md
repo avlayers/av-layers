@@ -19,7 +19,7 @@ pnpm --filter @av/tiles build
 
 ### Environment presets
 
-- **Global base (`priority: 10`)**: `SATELLITE_TILE_URL` (optional `SATELLITE_API_KEY`, `SATELLITE_MAX_ZOOM`, `SATELLITE_TILE_SIZE`, `SATELLITE_ATTRIBUTION`), `MAPTILER_API_KEY` (`satellite-v2`), `MAPBOX_ACCESS_TOKEN` (`mapbox.satellite`), or ArcGIS World Imagery when `AV_LOCAL_DEVELOPMENT=true`.
+- **Global base (`priority: 10–12`)**: `SATELLITE_TILE_URL` (optional `SATELLITE_API_KEY`, `SATELLITE_MAX_ZOOM`, `SATELLITE_TILE_SIZE`, `SATELLITE_ATTRIBUTION`), `MAPBOX_ACCESS_TOKEN` (`mapbox.satellite`), `MAPTILER_API_KEY` (`satellite-v2`, chained as fallback when both commercial keys are present), or ArcGIS World Imagery when `AV_LOCAL_DEVELOPMENT=true`. `.github/workflows/deploy.yml` syncs configured GitHub environment secrets into `@av/tiles` via `wrangler deploy --secrets-file`.
 - **Regional orthophotos (`priority: 40–50`)**: `LINZ_API_KEY` enables cloud-free LINZ Basemaps Aerial WebP over New Zealand (`z8–z19`, also active in `AV_LOCAL_DEVELOPMENT=true`). `AV_REGIONAL_ORTHO=on` (default in local dev and when `LINZ_API_KEY` is set; `off` disables) adds Swisstopo SWISSIMAGE (`z14–z19`), IGN BD ORTHO (`z14–z19`), and USGS ImageryOnly (`z13–z16`). Out-of-coverage responses cascade automatically across borders and coastlines.
 - **Seasonal mosaics (`q1`–`q4`, `priority: 75–80`)**: `SATELLITE_SEASONAL_URL` (supports `{season}`, `{SEASON}`, `{quarter}`, `{month}`, `{year}`, `{z}`, `{x}`, `{y}`, `{-y}`, `{q}`, `{s}`, `{key}`), `CDSE_WMTS_INSTANCE_ID` (Copernicus Data Space Sentinel-2 quarterly cloudless WMTS, `z0–z14`), or `AV_SEASONAL_PRESET=open` (MODIS L3 8-day surface reflectance `z0–z8` + Sentinel-2 L2A seasonal low-cloud mosaics `z9–z14`, enabled by default in local dev).
 
