@@ -639,6 +639,22 @@ describe('lift pyramid', () => {
     expect(at(4, 1, 0)).toEqual({ stored: 20_000, status: STATUS_VALID });
   });
 
+  it('packs Cloud cover mean and peak percent with ±1e-4 GRIB quantization clamping across pyramid strides', async () => {
+    const { view } = await writeMockedField('cloud-cover-total', FIELD_ENCODINGS['cloud-cover-total']!, (cover, coverage) => {
+      cover.values.fill(-5e-5);
+      const o1 = sparseCoverageLookup(coverage, 0, 0)!.offset;
+      const o2 = sparseCoverageLookup(coverage, 1, 1)!.offset;
+      cover.values[o1] = 100.00004;
+      cover.values[o2] = 20;
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y);
+    // Native: 100.00004 clamps to 100 (mean 100, peak 100), -5e-5 clamps to 0 (mean 0, peak 0), full 63/63 share.
+    expect(at(0, 0, 0)).toEqual({ stored: 100 | (100 << 8), status: STATUS_VALID | (63 << 2) });
+    expect(at(0, 1, 0)).toEqual({ stored: 0, status: STATUS_VALID | (63 << 2) });
+    // Stride 2 (chunk 4) cell (0,0) covers (100, 0, 0, 20): mean = 30, peak = 100, share = 63.
+    expect(at(4, 0, 0)).toEqual({ stored: 30 | (100 << 8), status: STATUS_VALID | (63 << 2) });
+  });
+
   it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {
     const tier = (t: number) => t << CLOUD_TIER_SHIFT;
     const { view } = await writeMockedField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, (lcl, coverage) => {

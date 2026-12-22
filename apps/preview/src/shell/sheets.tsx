@@ -9,7 +9,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
@@ -163,8 +163,9 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
   const activeField = fieldButton(intent.ridge ? 'ridge' : intent.requestedLayer ?? 'lift');
   const title = channel ? channel.title ?? channel.shortLabel : activeField.title;
-  const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
-  const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
+  const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
+  const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
+  const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
     <Sheet id="key-sheet" title={title} badge={!overlay && activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>

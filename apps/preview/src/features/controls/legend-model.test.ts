@@ -181,3 +181,20 @@ it('keys Visibility with 3 distance bands in km or mi, omitting the clear band a
   const dark = legendModel(build, 'visibility', 'metric', 'slate')!;
   expect(dark.stops.map(s => s.color)).not.toEqual(metric.stops.map(s => s.color));
 });
+
+it('keys Cloud cover from 0 to 100% without 100+, blended over land across all 4 themes', () => {
+  const build = fixtureBuild({ model: 'icon-eu', layers: ['usable-lift-msl', 'usable-lift-agl', 'cloud-cover-total'] });
+  const stone = legendModel(build, 'cloud-cover-total', 'metric', 'stone')!;
+  expect(stone).toMatchObject({
+    title: 'Cloud cover (%)',
+    reference: 'Total sky cover, low to high',
+    note: 'High cirrus and low overcast both read high',
+    noLift: 'Clear: < 10%'
+  });
+  expect(stone.stops.map(s => s.label)).toEqual(['0', '20', '40', '60', '80', '100']);
+  const classic = legendModel(build, 'cloud-cover-total', 'imperial', 'classic')!;
+  const slate = legendModel(build, 'cloud-cover-total', 'imperial', 'slate')!;
+  expect(classic.stops.map(s => s.label)).toEqual(['0', '20', '40', '60', '80', '100']);
+  expect(classic.stops[5]!.color).not.toBe(stone.stops[5]!.color);
+  expect(slate.stops[5]!.color).not.toBe(stone.stops[5]!.color);
+});

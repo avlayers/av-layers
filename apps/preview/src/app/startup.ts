@@ -83,8 +83,9 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
   const stored = fields.sets[field], legacyWind = fresh ? preferences.wind()?.visible : undefined;
   const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
     : { ...stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) }, ...fields.more };
+  const fieldShown = (query.liftVisible ?? true) && !(query.ridge && RIDGE_BUILD !== '');
   return {
-    wind: query.windVisible ?? base.wind, clouds: query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
+    wind: query.windVisible ?? base.wind, clouds: fieldShown && field === 'cloud-cover-total' ? false : query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
     ascentOnly: query.ascentOnly ?? base.ascentOnly,
     ridgeHatches: query.ridgeHatches ?? fields.more.ridgeHatches,

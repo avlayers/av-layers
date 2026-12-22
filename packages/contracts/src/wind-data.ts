@@ -47,8 +47,11 @@ export const FIELD_TILE_SIZE = 64;
 /** uint16 stored value, uint8 flags (status bits 0–1, support bits 2–7). */
 export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
-/** Most scalar fields one frame descriptor carries: room past the published layers, so clients already installed read a build that adds one. */
-const MAX_FRAME_FIELDS = 12;
+/**
+ * Most scalar fields one frame descriptor carries: room past the published layers, so clients already installed read a build that adds one.
+ * Binding build caps past 12 fields: HRDPS `WIND_FRAME_LIMIT` (31,752 / 32,768 B, 1 slot left) and RRFS `BUILD_BUDGETS.numericBytes` (123.79 / 128 GiB).
+ */
+const MAX_FRAME_FIELDS = 16;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
 
@@ -112,6 +115,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' },
   // 1 m, −1,000 … 64,535 m MSL: the surface LCL, with the cloud tier and hilltop bits (`CLOUD_TIER_SHIFT`). The Cloud base Field draws it.
   'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' },
+  // 1%, 0 … 100% mean (low byte) and peak (high byte), with valid share in support bits 2–7.
+  'cloud-cover-total': { scale: 1, offset: 0, aggregate: 'cover' },
+  'cloud-cover-low': { scale: 1, offset: 0, aggregate: 'cover' },
   // 1 m, 0 … 60,000 m; `min` preserves valley fog when zoomed out.
   visibility: { scale: 1, offset: 0, aggregate: 'min' }
 };

@@ -13,12 +13,6 @@ import { BUILD_BUDGETS, MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from 
 import { readLocalFile, sha256 } from './local-file.js';
 
 type WindGrids = Pick<WholeDomainGrid, 'native' | 'fine'>;
-const cover: FieldEncoding = { scale: 1, offset: 0, aggregate: 'cover' };
-function fieldEncodings() {
-  return process.env.AV_CLOUD_FIELDS === 'true'
-    ? { ...FIELD_ENCODINGS, 'cloud-cover-total': cover, 'cloud-cover-low': cover }
-    : FIELD_ENCODINGS;
-}
 
 /** `shardMapFrames` (default `mapFrames`) bounds the map frames one shard receipt lists. */
 interface WindCapacity { mapFrames: number; shardMapFrames?: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
@@ -74,7 +68,7 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   });
   const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
   // Every published scalar field is counted, plus the overview terrain datum, whether or not the product carries each layer.
-  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(fieldEncodings()).length + 1;
+  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length + 1;
   const fieldChunks = fieldLevels.reduce((sum, sel) => sum + sel.count, 0);
   const fieldBytes = fieldCount * fieldChunks * (FIELD_CHUNK_BYTES + 32), fieldPages = fieldCount * Math.ceil(fieldChunks / WIND_INDEX_ENTRIES);
   const fieldMasks = fieldCount * fieldLevels.reduce((sum, sel) => sum + (sel.mask?.length ?? 0), 0);
@@ -283,8 +277,9 @@ function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCove
       const cell = sparseCoverageLookup(coverage, x, y);
       if (!cell?.output) continue;
       covered = true;
-      const at = field.coverage ? cell.offset : y * native.width + x, value = field.values[at]!;
-      if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(value >= 0 && value <= 100)) continue;
+      const at = field.coverage ? cell.offset : y * native.width + x, raw = field.values[at]!;
+      if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(raw >= -1e-4 && raw <= 100 + 1e-4)) continue;
+      const value = Math.min(100, Math.max(0, raw));
       sum += value; max = Math.max(max, value); count++;
     }
     const pos = i * FIELD_CELL_BYTES;
@@ -788,7 +783,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
       }
       for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask && stride !== 2 ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
-      for (const [layer, encoding] of Object.entries(fieldEncodings())) {
+      for (const [layer, encoding] of Object.entries(FIELD_ENCODINGS)) {
         const field = native?.[layer];
         if (field) fields.push({ layer, scale: encoding.scale, offset: encoding.offset, ...await writeField(layer, field, encoding) });
       }

@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { asStartField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, LAYER_FIELDS, otherRowLayers, parseStoredFields, referenceOff, ROW_FIELDS } from './field-overlays';
+import { asStartField, cloudsPrecluded, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, LAYER_FIELDS, otherRowLayers, parseStoredFields, referenceOff, ROW_FIELDS } from './field-overlays';
 
 vi.mock('../ridge/ridge-release', () => ({ RIDGE_BUILD: '' }));
 
 it('keeps Dry top first in both pickers when no Ridge build is pinned', () => {
   expect(ROW_FIELDS).toEqual(['lift', 'thermal-velocity', 'bl-convergence', 'star-rating']);
-  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl', 'visibility']);
+  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl', 'cloud-cover-total', 'visibility']);
 });
 
 it('reads stored row toggles and Layers switches flag by flag over the defaults, and drops anything malformed', () => {
@@ -53,4 +53,14 @@ it('lists the layers the other row Fields draw, past Lift and the Field shown', 
   expect(otherRowLayers('bl-convergence', true)).toEqual(['thermal-velocity', 'star-rating']);
   expect(otherRowLayers('star-rating', false)).toEqual(['thermal-velocity', 'bl-convergence']);
   expect(otherRowLayers('cape-jkg', false)).toEqual(['thermal-velocity', 'bl-convergence', 'star-rating']);
+});
+
+it('precludes the Clouds overlay while Cloud cover draws as the Field and clamps stored Cloud cover clouds off', () => {
+  expect(cloudsPrecluded({ liftVisible: true, ridge: false, customLayer: 'cloud-cover-total' })).toBe(true);
+  expect(cloudsPrecluded({ liftVisible: false, ridge: false, customLayer: 'cloud-cover-total' })).toBe(false);
+  expect(cloudsPrecluded({ liftVisible: true, ridge: true, customLayer: 'cloud-cover-total' })).toBe(false);
+  expect(cloudsPrecluded({ liftVisible: true, ridge: false, customLayer: null })).toBe(false);
+  expect(parseStoredFields(JSON.stringify({ sets: { 'cloud-cover-total': { wind: true, clouds: true, rain: false } } })).sets['cloud-cover-total']).toEqual({
+    wind: true, clouds: false, rain: false
+  });
 });

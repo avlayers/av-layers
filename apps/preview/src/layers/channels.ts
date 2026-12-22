@@ -25,7 +25,7 @@ export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'
   // Lines only: the convergence fill is the Convergence Field.
   convergenceLines: { id: 'toggle-convergence-lines', shortLabel: 'Convergence lines', shortcut: 'N', glyph: 'convergence-lines', experimental: true },
   wind: { id: 'toggle-wind', shortLabel: 'Wind', title: 'Wind', shortcut: 'W', glyph: 'wind', styleGlyphs: { barbs: 'wind-barbs', hybrid: 'wind-hybrid' } },
-  clouds: { id: 'toggle-clouds', shortLabel: 'Clouds', title: 'Cloud cover', shortcut: 'O', glyph: 'clouds' },
+  clouds: { id: 'toggle-clouds', shortLabel: 'Clouds', shortcut: 'O', glyph: 'clouds' },
   rain: { id: 'toggle-rain', shortLabel: 'Precip', title: 'Precip and storms', shortcut: 'R', glyph: 'rain' },
   isobars: { id: 'toggle-isobars', shortLabel: 'Isobars', shortcut: 'I', glyph: 'isobars' }
 };
@@ -49,6 +49,7 @@ const FIELD_GLYPHS: Partial<Record<LayerId, GlyphId>> = {
   'star-rating': 'star-outline',
   'cape-jkg': 'parcel',
   'surface-lcl-msl': 'cloud-base',
+  'cloud-cover-total': 'cloud-cover',
   visibility: 'visibility'
 };
 

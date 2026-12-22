@@ -25,16 +25,20 @@ export async function loadCloudCover(source: FieldMapSource, grid: Grid, build: 
   const bounds: [number, number, number, number] = span >= 359.5 ? [-180, south, 180, north] : [normalizeLon(west), south, normalizeLon(east), north];
   const metresPerPixel = span * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360) / width;
   const read = (layer: string) => source.load({ build, frame, layer, bounds, metresPerPixel, priority: 'foreground', signal });
-  const total = await read('cloud-cover-total');
-  if (total === 'unavailable') return null;
-  let low: FieldMosaic | undefined;
+  const [totRes, lowRes] = await Promise.allSettled([
+    read('cloud-cover-total'),
+    build.manifest.layers.includes('cloud-cover-low') ? read('cloud-cover-low') : Promise.resolve('unavailable' as const)
+  ]);
+  const free = (res: PromiseSettledResult<FieldMosaic | 'unavailable'>) => { if (res.status === 'fulfilled' && res.value !== 'unavailable') res.value.release(); };
+  if (totRes.status === 'rejected' || lowRes.status === 'rejected') {
+    free(totRes); free(lowRes);
+    throw totRes.status === 'rejected' ? totRes.reason : (lowRes as PromiseRejectedResult).reason;
+  }
+  const total = totRes.value, lowPart = lowRes.value;
+  if (total === 'unavailable') { if (lowPart !== 'unavailable') lowPart.release(); return null; }
+  const low: FieldMosaic | undefined = lowPart === 'unavailable' ? undefined : lowPart;
   const release = () => { total.release(); low?.release(); };
   try {
-    signal.throwIfAborted();
-    if (build.manifest.layers.includes('cloud-cover-low')) {
-      const part = await read('cloud-cover-low');
-      if (part !== 'unavailable') low = part;
-    }
     signal.throwIfAborted();
     const geometry = prepareGridGeometry(grid);
     return {

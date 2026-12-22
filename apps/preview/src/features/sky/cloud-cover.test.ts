@@ -25,14 +25,18 @@ it('reads model cells across the dateline and keeps zero, missing low and masked
   expect(release).toHaveBeenCalledOnce();
 });
 
-it('releases the first mosaic on cancellation during the second read', async () => {
-  const request = new AbortController(), release = vi.fn();
+it('releases the first mosaic on cancellation or rejection during the parallel second read', async () => {
+  const request = new AbortController(), release = vi.fn(), releaseReject = vi.fn();
   const load = vi.fn().mockResolvedValueOnce({ release }).mockImplementationOnce(async () => {
     request.abort();
     return 'unavailable';
   });
   await expect(loadCloudCover({ load } as unknown as FieldMapSource, grid, build, 'f', view, 352, request.signal)).rejects.toThrow();
   expect(release).toHaveBeenCalledOnce();
+
+  const failingLoad = vi.fn().mockResolvedValueOnce({ release: releaseReject }).mockRejectedValueOnce(new Error('network boom'));
+  await expect(loadCloudCover({ load: failingLoad } as unknown as FieldMapSource, grid, build, 'f', view, 352, new AbortController().signal)).rejects.toThrow('network boom');
+  expect(releaseReject).toHaveBeenCalledOnce();
 });
 
 it.each([0, 0.37])('draws a 20 km patch at longitude %s, with stipple only for a higher peak tier', offset => {

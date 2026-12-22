@@ -153,7 +153,7 @@ planes (~25% smaller gzip); version 4 stores cells interleaved.
 | `wind` (`WND2`) | `16 × 16` | 10 m surface vector + ascending upper-air `(heightMsl, u, v, status)` columns |
 | `fine` | `64 × 64` | Fine-grid DEM elevation, MSL/AGL lift, and status/support flags |
 | `lift-{stride}` | `32 × 32` | Recursive 2 × 2 lift pyramid (doubling strides from 2; stride 2 shares `fineMask`). Status precedence: `outside` if `outside > covered`; else `unavailable` if `unavailable > valid + noLift`; else `valid` if `valid > 0 && valid >= noLift`; else `no-lift` |
-| `field-{layer}` | `64 × 64` | Native scalar pyramids per `FIELD_ENCODINGS`. Continuous fields aggregate 2 × 2 by `mean` or `max` (`precip-rate` carries [storm levels](science.md#storm-bolts) in flags); `star-rating` and `surface-lcl-msl` aggregate directly from native cells ([cloud base](science.md#cloud-base)) |
+| `field-{layer}` | `64 × 64` | Native scalar pyramids per `FIELD_ENCODINGS`. Continuous fields aggregate 2 × 2 by `mean`, `max`, or `min` (`precip-rate` carries [storm levels](science.md#storm-bolts) in flags; `visibility` min-pools fog pockets); `cloud-cover-total` and `cloud-cover-low` (`cover`) pack native mean and peak `%` into low and high bytes with 6-bit valid share ([cloud cover](science.md#cloud-cover)); `star-rating` and `surface-lcl-msl` aggregate directly from native cells ([cloud base](science.md#cloud-base)) |
 | `field-overview-terrain-m` | `64 × 64` | Terrain elevation in metres MSL under the AGL wind overview |
 | `overview-{stride}` | `32 × 32` | Per-height planar `i16` wind chunks (`mode × tiles + tile`). v4–5 carry 12 modes (surface, 10 AGL, top of lift); v6 appends 12 MSL heights (24 total) aggregated from exact native counts |
 

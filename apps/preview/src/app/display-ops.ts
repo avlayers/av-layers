@@ -4,6 +4,7 @@ import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { cloudsPrecluded } from '../features/controls/field-overlays';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
@@ -77,9 +78,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
       const intent = ctx.intent();
-      // Ridge draws in the chosen Field's place, so the Field's channels see it hidden.
+      // Ridge draws in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
-        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent.ridge ? { ...intent, liftVisible: false } : intent;
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false }
+        : intent.ridge ? { ...intent, liftVisible: false }
+        : cloudsPrecluded(intent) ? { ...intent, cloudsVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
@@ -199,7 +202,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;
       try {
-        // Before select: Lift may reveal the new hour synchronously and advance sky through beforeReveal.
+        // Sync visibility first so precluded channels (Clouds over Cloud cover) clear before select reveals the new hour.
+        ops.syncChannels();
         ops.syncSky();
         live.overlay!.select(current, selected, frame);
         live.clock?.sync();

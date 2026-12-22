@@ -9,8 +9,8 @@ import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
-const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
-const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
+const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', HALO = 'av-airspace-halo', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
+const LAYERS = [BAND, BAND_QUIET, HALO, EDGE, DASH, LINE_LABEL, POINT_LABEL];
 /** Nothing draws below z7; z7 shows strong non-notice overview, z8 adds full edges, z10 adds quiet bands and floor labels. */
 const MIN_ZOOM = AIRSPACE_MIN_ZOOM, FULL_ZOOM = 8, LABEL_ZOOM = 10;
 /** Floors above this height above local terrain (or sea level when unknown) are subdued: a faint edge, no band, no label. */
@@ -48,12 +48,14 @@ function strongStyle(floorM: number) {
   const tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;
   // Notice areas (MATZ, gliding, free-flight) and high floors: suppressed below z8, then a thin edge.
   const width = (strongPx: ExpressionSpecification | number) => ['case', tinted, strongPx, 0.8] as ExpressionSpecification;
+  const haloW = (strongPx: ExpressionSpecification | number) => ['case', tinted, strongPx, 1.8] as ExpressionSpecification;
   return {
     bandFilter: area(['all', tinted, banded]),
     bandQuietFilter: area(['all', tinted, ['!', banded]]),
     lineLabelFilter: ['all', ['==', ['geometry-type'], 'LineString'], strong] as FilterSpecification,
     pointLabelFilter: ['all', ['==', ['geometry-type'], 'Point'], strong] as FilterSpecification,
     edgeWidth: ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['match', kind, ['nogo', 'danger'], 1.0, 0.75]), FULL_ZOOM, width(['match', kind, 'nogo', 1.2, 'danger', 1.1, 0.9]), 12, width(1.6)] as ExpressionSpecification,
+    haloWidth: ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, haloW(['match', kind, ['nogo', 'danger'], 2.4, 2.0]), FULL_ZOOM, haloW(['match', kind, 'nogo', 2.8, 'danger', 2.6, 2.2]), 12, haloW(3.2)] as ExpressionSpecification,
     edgeOpacity: ['step', ['zoom'], ['case', tinted, 1, 0], FULL_ZOOM, ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35]] as ExpressionSpecification
   };
 }
@@ -180,6 +182,7 @@ export class AirspaceLayer {
     if (!this.map.getLayer(EDGE)) return;
     const { hue, halo } = colours(theme);
     for (const id of [BAND, BAND_QUIET, EDGE, DASH]) this.map.setPaintProperty(id, 'line-color', hue);
+    this.map.setPaintProperty(HALO, 'line-color', halo);
     for (const id of [LINE_LABEL, POINT_LABEL]) { this.map.setPaintProperty(id, 'text-color', hue); this.map.setPaintProperty(id, 'text-halo-color', halo); }
   }
 
@@ -220,6 +223,8 @@ export class AirspaceLayer {
     this.map.setFilter(BAND_QUIET, style.bandQuietFilter);
     this.map.setFilter(LINE_LABEL, style.lineLabelFilter);
     this.map.setFilter(POINT_LABEL, style.pointLabelFilter);
+    this.map.setPaintProperty(HALO, 'line-width', style.haloWidth);
+    this.map.setPaintProperty(HALO, 'line-opacity', style.edgeOpacity);
     for (const id of [EDGE, DASH]) {
       this.map.setPaintProperty(id, 'line-width', style.edgeWidth);
       this.map.setPaintProperty(id, 'line-opacity', style.edgeOpacity);
@@ -305,7 +310,7 @@ export class AirspaceLayer {
         attribution: `© <a href="https://www.openaip.net" target="_blank" rel="noopener noreferrer">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
       });
     } catch { return; }
-    const { bandFilter, bandQuietFilter, lineLabelFilter, pointLabelFilter, edgeWidth, edgeOpacity } = strongStyle(this.floorM);
+    const { bandFilter, bandQuietFilter, lineLabelFilter, pointLabelFilter, edgeWidth, haloWidth, edgeOpacity } = strongStyle(this.floorM);
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
     // No-go and ground-up areas carry it from z7; the rest (including aloft caution) from z10, with the labels.
     // Caution areas draw at half opacity so they stay airy; notice areas (MATZ, gliding, free-flight) carry none.
@@ -317,6 +322,10 @@ export class AirspaceLayer {
     map.addLayer({
       id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: bandQuietFilter,
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
+    }, before);
+    map.addLayer({
+      id: HALO, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['match', kind, ['ctl', 'nogo', 'radio', 'danger', 'notice'], true, false]),
+      layout: { visibility, 'line-join': 'round' }, paint: { 'line-color': halo, 'line-width': haloWidth, 'line-opacity': edgeOpacity }
     }, before);
     map.addLayer({
       id: EDGE, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', ['match', kind, ['ctl', 'nogo'], true, false], ['!', legacyNzMbz]]),
