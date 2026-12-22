@@ -11,11 +11,12 @@ import { downloadPoints } from './pack-points';
 import { boxRoutePackUrls, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
+import { terrariumPixels } from '../map/dem-decode';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
-import { airspaceIndexUrl, packAssets, packAssetUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
+import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -465,7 +466,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
 
 /** An area or asset update still in progress needs the old generation until its replacement is complete. */
 async function dropAssets(cache: Cache, packs: readonly Pack[], origin: string, tiles?: string, airspace?: ReadonlySet<number>) {
-  if (!tiles || packs.some(pack => pack.moved || (packMap(pack) && !packAssetsCurrent(pack)))) return;
+  if (!tiles || packs.some(pack => pack.moved || (packBasemap(pack) && !packAssetsCurrent(pack)))) return;
   const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, origin, airspace)).map(assetKey));
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
 }
@@ -489,20 +490,40 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
   if (stored?.ok) {
     try { return parse(await stored.json()); } catch { /* corrupt cached copy: re-fetch */ }
   }
+  return fetchAsset(deps, cache, key, { url: indexUrl, required: true }, signal, undefined, parse);
+}
+
+// A device failure (e.g. no canvas) cannot diagnose damaged terrain. Repeating that request cannot help.
+async function validTerrain(response: Response | undefined) {
+  const blob = response?.ok && await response.blob().catch(() => null);
+  try { return blob && await terrariumPixels(blob); }
+  catch { throw new PackAssetError('Terrain unavailable'); }
+}
+
+/** Retry a failed host or interrupted read. Store only a validated file under its canonical key. */
+async function fetchAsset(deps: PackDownloadDeps, cache: Cache, key: string, { url, required }: PackAsset, signal: AbortSignal,
+  damaged?: Set<string>, parse?: (value: unknown) => ReadonlySet<number>) {
   for (let attempt = 1; ; attempt++) {
+    signal.throwIfAborted();
     try {
-      const response = await reach(deps, indexUrl, {}, signal);
-      if (response.status === 404 || response.status === 204) {
-        void response.body?.cancel().catch(() => {});
-        throw new PackAssetError(`${response.status} ${indexUrl}`);
-      }
-      if (response.ok) {
-        const keys = parse(await response.clone().json());
+      // Workers may see a normal request even with no-store. Only a repair needs a distinct lookup key.
+      const repair = damaged?.has(key);
+      const response = await reach(deps, repair ? `${url}?repair` : url, repair ? FRESH : {}, signal);
+      if (response.ok && response.status !== 204) {
+        const index = parse?.(await response.clone().json());
+        if (damaged && !await validTerrain(response.clone())) {
+          damaged.add(key);
+          throw new Error(`invalid ${url}`);
+        }
+        signal.throwIfAborted();
         await cache.put(key, response).catch(quota);
-        return keys;
+        damaged?.delete(key);
+        return index;
       }
       void response.body?.cancel().catch(() => {});
-      if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${indexUrl}`);
+      // Open-sea tiles and sparse font ranges can answer 404 or 204. A known bad tile still needs a replacement.
+      if (!required && !repair && (response.status === 404 || response.status === 204)) return;
+      if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
     } catch (error) {
       if (signal.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error;
     }
@@ -510,12 +531,8 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
   }
 }
 
-/**
- * Lists the basemap, terrain, launch and font files `pack` needs that are not stored. `basemap` stores
- * all but the terrain, then the basemap document that names the tiles: small files from other hosts than
- * the forecasts', so it runs beside them. `terrain` stores the terrain and drops stored files no pack needs.
- */
-async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void>; prune(): Promise<void> }> {
+/** Basemap files download beside forecasts. Terrain follows, checking even a held tile before counting it complete. */
+async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal) {
   const cache = await deps.caches.open(ASSET_CACHE);
   let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
@@ -535,40 +552,39 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
   // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
   // This pack's files only: OpenFreeMap takes each area as its own download (pack-assets.ts). Other packs fetch theirs on their own turn.
   const needed = new Map(packAssets(pack.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles).map(asset => [assetKey(asset.url), asset]));
-  // By key, the address each file is stored under: a build before keys stored tiles under their dated one, and they stay there.
-  const stored = new Map((await cache.keys()).map(({ url }) => [assetKey(url), url]));
-  const missing = [...needed].filter(([key]) => !stored.has(key));
+  // Older builds stored vector tiles under dated URLs. They stay there.
+  const stored = new Set((await cache.keys()).map(({ url }) => assetKey(url)));
+  const basemap = [...needed].filter(([key]) => !isTerrain(key) && !stored.has(key));
+  const terrain = [...needed].filter(([key]) => isTerrain(key));
+  const damaged = new Set<string>();
   const download = (files: ReadonlyArray<[string, PackAsset]>, step: () => void, signal: AbortSignal) => pool(files, ASSET_LANES, signal, async ([key, asset], lane) => {
-    const { url } = asset;
-    // A host that fails once is asked again, and a file that stalls part way read again: one tile in two thousand must not fail the area.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const response = await reach(deps, url, {}, lane);
-        // Open-sea tiles and sparse font ranges legitimately answer 404 or 204; known-required static and index-listed assets must not.
-        if (response.status === 404 || response.status === 204) {
-          void response.body?.cancel().catch(() => {});
-          if (!asset.required) break;
-          throw new PackAssetError(`${response.status} ${url}`);
-        }
-        if (response.ok) { await cache.put(key, response).catch(quota); break; }
-        void response.body?.cancel().catch(() => {});
-        if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
-      } catch (error) { if (lane.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error; }
-      await pause(deps, 2 ** attempt, lane);
+    if (stored.has(key)) {
+      if (await validTerrain(await cache.match(key, { ignoreVary: true }))) return step();
+      damaged.add(key);
     }
+    await fetchAsset(deps, cache, key, asset, lane, isTerrain(key) ? damaged : undefined);
     step();
   });
   return {
-    count: missing.length,
-    async basemap(step, signal) {
-      await download(missing.filter(([, asset]) => !isTerrain(asset.url)), step, signal);
+    count: basemap.length + terrain.length,
+    async basemap(step: () => void, signal: AbortSignal) {
+      await download(basemap, step, signal);
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
       const maxzoom = vectorZoom(packs, pack);
       if (fresh || tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(quota);
     },
-    async terrain(step) {
-      await download(missing.filter(([, asset]) => isTerrain(asset.url)), step, signal);
+    async terrain(step: () => void) {
+      try { await download(terrain, step, signal); }
+      finally {
+        // The pool has drained, even on cancellation. A shared failure affects every area still needing that tile.
+        if (damaged.size) {
+          const tx = deps.store.transaction('packs', 'readwrite');
+          const areas = await tx.store.getAll();
+          await Promise.all([tx.done, ...areas.map(area => terrainUrls(area.bounds).some(key => damaged.has(key))
+            && tx.store.put({ ...area, whole: false, map: false }))]).catch(quota);
+        }
+      }
     },
     async prune() {
       await dropAssets(cache, await deps.store.getAll('packs'), deps.origin, tileJson.tiles[0], airspaceTiles);
@@ -789,7 +805,7 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
 const vectorZoom = (packs: readonly Pack[], extra?: Pack) => Math.min(
   ...(extra ? [vectorMaxZoom(extra.bounds)] : []),
   ...packs.flatMap(item => item.id === extra?.id ? [] : [
-    ...(packMap(item) ? [vectorMaxZoom(item.bounds)] : []),
+    ...(packBasemap(item) ? [vectorMaxZoom(item.bounds)] : []),
     ...(item.moved && item.covered && item.builds.some(b => b.held) ? [vectorMaxZoom(item.covered)] : [])
   ])
 );

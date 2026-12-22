@@ -3,10 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
-import { isTerrain } from '../map/dem';
+import { DEM_TILE_SIZE, isTerrain } from '../map/dem';
 import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
 import { SITE_TILES } from '../sites/site-tiles';
-import { estimateAssetBytes, packAssetUrls, vectorMaxZoom } from './pack-assets';
+import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './pack-store';
 
@@ -24,7 +24,21 @@ const INITIAL_SITE_VERSION = SITE_TILES.version;
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
 // Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
-beforeEach(async () => { vi.stubGlobal('CompressionStream', undefined); db = await openPackStore(); });
+beforeEach(async () => {
+  vi.stubGlobal('CompressionStream', undefined);
+  // The fake host sends 'asset' for each valid tile. Exercise the real shape and opacity checks.
+  const data = new Uint8ClampedArray(4 * DEM_TILE_SIZE ** 2).fill(255);
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+    const body = await blob.text();
+    if (body === 'device') throw new DOMException('decoder unavailable', 'NotSupportedError');
+    if (body === 'broken') throw new DOMException('image', 'InvalidStateError');
+    return { width: body === 'asset' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
+  });
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext() { return { drawImage() {}, getImageData: () => ({ data }) }; }
+  });
+  db = await openPackStore();
+});
 afterEach(async () => { airspaceRelease.tag = ''; siteRelease.version = INITIAL_SITE_VERSION; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
@@ -101,6 +115,150 @@ it('downloads the basemap beside the forecasts, and holds both when the terrain 
   expect([whole.whole, packMap(whole)]).toEqual([true, true]);
 }, 20_000);
 
+it('repairs only damaged terrain, including a changed body behind valid headers', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const cache = await env.caches.open(ASSET_CACHE);
+  const [good, small, broken] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
+  await cache.put(good!, new Response('asset'));
+  await cache.put(small!, new Response('small'));
+  await cache.put(broken!, new Response('broken'));
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  expect(net.seen).not.toContain(good);
+  for (const tile of [small!, broken!]) {
+    expect(net.past.filter(url => url === `${tile}?repair`)).toHaveLength(1);
+    expect(await (await cache.match(tile))!.text()).toBe('asset');
+  }
+
+  const idle = network({ buildId: A });
+  await syncPack(deps(idle.fetchImpl, env.caches), pack.id, live);
+  expect(idle.seen.filter(isTerrain)).toEqual([]);
+
+  await cache.put(good!, new Response('wrong', await cache.match(good!)));
+  const retry = network({ buildId: A });
+  expect((await syncPack(deps(retry.fetchImpl, env.caches), pack.id, live)).whole).toBe(true);
+  expect(retry.seen.filter(isTerrain)).toEqual([`${good}?repair`]);
+  expect(await (await cache.match(good!))!.text()).toBe('asset');
+});
+
+it('rejects corrupt new terrain, keeps damaged entries retryable across a sparse answer and restores the pack', async () => {
+  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', 'https://app.test').find(isTerrain)!;
+  let invalid = true, reads = 0;
+  const env = deps(async (input, init) => {
+    if (invalid && String(input).startsWith(tile)) { reads++; return new Response('wrong'); }
+    return net.fetchImpl(input, init);
+  });
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const cache = await env.caches.open(ASSET_CACHE);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow();
+  expect(reads).toBe(3);
+  expect(await cache.match(tile)).toBeUndefined();
+  expect((await db.get('packs', pack.id))?.whole).toBe(false);
+
+  invalid = false;
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  await cache.put(tile, new Response('broken'));
+  for (const status of [404, 204]) {
+    const absent = network({ buildId: A, status: url => url === `${tile}?repair` ? status : undefined });
+    await expect(syncPack(deps(absent.fetchImpl, env.caches), pack.id, live)).rejects.toThrow(String(status));
+    expect(absent.past.filter(isTerrain)).toEqual([`${tile}?repair`]);
+    expect(await db.get('packs', pack.id)).toMatchObject({ map: false, whole: false, builds: [{ held: true }] });
+  }
+  invalid = true;
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow();
+  expect(reads).toBe(6);
+  expect(await (await cache.match(tile))!.text()).toBe('broken');
+  invalid = false;
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  expect(await (await cache.match(tile))!.text()).toBe('asset');
+});
+
+it('withholds a previously whole pack if a newly needed tile is corrupt, even when the next answer is sparse', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const tile = net.seen.find(isTerrain)!, cache = await env.caches.open(ASSET_CACHE);
+  await cache.delete(tile);
+  const broken = deps(async (input, init) => {
+    if (String(input) === tile) return new Response('small');
+    if (String(input) === `${tile}?repair`) return new Response(null, { status: 404 });
+    return net.fetchImpl(input, init);
+  }, env.caches);
+  await expect(syncPack(broken, pack.id, live)).rejects.toThrow('404');
+  expect(await db.get('packs', pack.id)).toMatchObject({ map: false, whole: false, builds: [{ held: true }] });
+  expect(await cache.match(tile)).toBeUndefined();
+});
+
+it('keeps the old bytes on quota failure and lets a shared pack recover the same key', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const peer = await createPack(db, { id: 'launch', name: 'Launch', bounds: BOUNDS }, NOW);
+  const far = await createPack(db, { id: 'far', name: 'Far', bounds: [9, 45, 10, 46] }, NOW);
+  expect((await syncPack(env, peer.id, live)).whole).toBe(true);
+  expect((await syncPack(env, far.id, live)).whole).toBe(true);
+  const tile = net.seen.find(url => isTerrain(url) && url.includes('/10/'))!, cache = await env.caches.open(ASSET_CACHE);
+  await cache.put(tile, new Response('broken'));
+  const put = cache.put;
+  cache.put = async (key, response) => {
+    if (String(key) === tile) throw new DOMException('full', 'QuotaExceededError');
+    return put(key, response);
+  };
+  const full = { ...env, caches: { ...env.caches, open: (name: string) => name === ASSET_CACHE ? Promise.resolve(cache) : env.caches.open(name) } };
+  await expect(syncPack(full, pack.id, live)).rejects.toBeInstanceOf(PackQuotaError);
+  expect(await (await cache.match(tile))!.text()).toBe('broken');
+  for (const id of [pack.id, peer.id]) expect(await db.get('packs', id)).toMatchObject({ map: false, whole: false, builds: [{ held: true }] });
+  expect(await db.get('packs', far.id)).toMatchObject({ map: true, whole: true });
+
+  net.seen.length = 0;
+  expect((await syncPack(env, peer.id, live)).whole).toBe(true);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  expect(net.seen.filter(isTerrain)).toEqual([`${tile}?repair`]);
+  expect(await (await cache.match(tile))!.text()).toBe('asset');
+  expect(await cache.match(`${tile}?repair`)).toBeUndefined();
+});
+
+it.each([false, true])('stops after one successful response if the device cannot decode it (repair %s)', async repair => {
+  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', 'https://app.test').find(isTerrain)!;
+  const reads: string[] = [];
+  const env = deps(async (input, init) => {
+    if (String(input).startsWith(tile)) { reads.push(String(input)); return new Response('device'); }
+    return net.fetchImpl(input, init);
+  });
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const cache = await env.caches.open(ASSET_CACHE);
+  if (repair) await cache.put(tile, new Response('broken'));
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow();
+  expect(reads).toEqual([repair ? `${tile}?repair` : tile]);
+  expect(await (await cache.match(tile))?.text()).toBe(repair ? 'broken' : undefined);
+  expect((await db.get('packs', pack.id))?.whole).toBe(false);
+});
+
+it('does not refetch held terrain on a device error or write a repair after cancellation', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const cache = await env.caches.open(ASSET_CACHE), tile = net.seen.find(isTerrain)!;
+  await cache.put(tile, new Response('asset'));
+  net.seen.length = 0;
+  const canvas = OffscreenCanvas;
+  vi.stubGlobal('OffscreenCanvas', class { getContext() { return null; } });
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow();
+  vi.stubGlobal('OffscreenCanvas', canvas);
+  expect(net.seen.filter(isTerrain)).toEqual([]);
+  expect((await db.get('packs', pack.id))?.whole).toBe(true);
+
+  const controller = new AbortController();
+  await cache.put(tile, new Response('broken'));
+  const stop = deps(async (input, init) => {
+    if (String(input) === `${tile}?repair`) controller.abort();
+    return net.fetchImpl(input, init);
+  }, env.caches);
+  await expect(syncPack(stop, pack.id, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await (await cache.match(tile))!.text()).toBe('broken');
+  expect((await db.get('packs', pack.id))?.whole).toBe(false);
+});
+
 it('keeps the map when its host dates a new version, counts tiles stored under a dated address, and asks a failed tile again', async () => {
   const net = network({ buildId: A }), dated = (version: string) => `https://tiles.test/planet/${version}/{z}/{x}/{y}.pbf`;
   let version = '20261122_124456_pt', failures = 3, down = false;
@@ -149,6 +307,15 @@ it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted',
   expect(vectorMaxZoom(wideBounds)).toBe(10);
   const wide = await createPack(db, { id: 'wide', name: 'Wide', bounds: wideBounds }, NOW);
   await syncPack(env, wide.id, live);
+  expect((await tileJson()).maxzoom).toBe(10);
+
+  // A damaged DEM outside the launch leaves the wide pack's vector coverage intact.
+  const tile = terrainUrls(wideBounds).find(url => url.includes('/10/') && !terrainUrls(BOUNDS).includes(url))!;
+  await (await env.caches.open(ASSET_CACHE)).put(tile, new Response('broken'));
+  const miss = network({ buildId: A, status: url => url === `${tile}?repair` ? 404 : undefined });
+  await expect(syncPack(deps(miss.fetchImpl, env.caches), wide.id, live)).rejects.toThrow('404');
+  expect(await db.get('packs', wide.id)).toMatchObject({ map: false, whole: false });
+  await syncPack(env, launch.id, live);
   expect((await tileJson()).maxzoom).toBe(10);
 
   // Deleting the wide pack restores z13 maxzoom for the surviving launch pack.
@@ -422,6 +589,11 @@ it('keeps old generation assets in ASSET_CACHE while another pack has not yet up
 
   // Upgrade SITE_TILES.version and sync only the first pack: v1 assets stay cached while the second pack lags.
   siteRelease.version = 'site-v2-multi';
+  const tile = terrainUrls(farBounds).find(url => url.includes('/10/'))!;
+  await (await caches.open(ASSET_CACHE)).put(tile, new Response('broken'));
+  const miss = network({ buildId: A, area: { bounds: farBounds, detail: [] }, status: url => url === `${tile}?repair` ? 404 : undefined });
+  await expect(syncPack(deps(miss.fetchImpl, caches), far.id, live)).rejects.toThrow('404');
+  expect(await db.get('packs', far.id)).toMatchObject({ siteVersion: INITIAL_SITE_VERSION, map: false, whole: false });
   await syncPack(deps(network({ buildId: A }).fetchImpl, caches), alps.id, live);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has('https://app.test/sites/site-v2-multi/index.json')).toBe(true);
