@@ -1,5 +1,4 @@
 import {
-  baseUnitSystem, resolvedClimbUnit, resolvedWindUnit,
   type ClimbUnit, type DisplayUnits, type UnitPreferences, type UnitSystem, type WindSpeedUnit,
 } from '@av/client';
 import type { StorageLike } from './storage';
@@ -79,12 +78,6 @@ export function toUnitPreferences(units: DisplayUnits): UnitPreferences {
   const climb = units.climb && units.climb !== (system === 'imperial' ? 'ft/min' : 'm/s') ? units.climb : undefined;
   const wind = units.wind && units.wind !== (system === 'imperial' ? 'mph' : 'km/h') ? units.wind : undefined;
   return { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
-}
-
-export function isMixedUnits(units: DisplayUnits): boolean {
-  const system = baseUnitSystem(units);
-  return resolvedClimbUnit(units) !== (system === 'imperial' ? 'ft/min' : 'm/s')
-    || resolvedWindUnit(units) !== (system === 'imperial' ? 'mph' : 'km/h');
 }
 
 export function withBaseSystem(current: UnitPreferences, system: UnitSystem): UnitPreferences {

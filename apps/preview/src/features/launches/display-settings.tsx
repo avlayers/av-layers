@@ -1,6 +1,6 @@
 import { baseUnitSystem, resolvedClimbUnit, resolvedWindUnit, type DisplayUnits, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import { isMixedUnits, toUnitPreferences } from '../../platform/units';
+import { toUnitPreferences } from '../../platform/units';
 import { AirspaceCredit } from '../airspace/airspace-credit';
 import { THEME_PICKER, type MapTheme } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
@@ -28,9 +28,9 @@ export function DisplaySettingsPopover({
 }: DisplaySettingsPopoverProps) {
   const prefs = toUnitPreferences(units);
   const system = baseUnitSystem(prefs), wind = resolvedWindUnit(prefs), climb = resolvedClimbUnit(prefs);
-  const seg = (label: string, aria: string, opts: readonly (readonly [string, boolean, () => void])[], extra?: preact.ComponentChildren) => (
+  const seg = (label: string, aria: string, opts: readonly (readonly [string, boolean, () => void])[]) => (
     <div class="launch-display-row">
-      <span class="launch-display-label">{label}{extra}</span>
+      <span class="launch-display-label">{label}</span>
       <div class="launch-seg" role="group" aria-label={aria}>
         {opts.map(([text, on, pick]) => <button key={text} type="button" class="launch-seg-btn" aria-pressed={on ? 'true' : 'false'} onClick={pick}>{text}</button>)}
       </div>
@@ -45,11 +45,7 @@ export function DisplaySettingsPopover({
         {seg('Units', 'Units', [
           ['km · m', system === 'metric', () => onUnitsChange(toUnitPreferences({ ...prefs, system: 'metric' }))],
           ['mi · ft', system === 'imperial', () => onUnitsChange(toUnitPreferences({ ...prefs, system: 'imperial' }))],
-        ], isMixedUnits(prefs) ? <> · <button type="button" class="launch-display-reset" aria-label={`Reset wind and climb to ${system === 'imperial' ? 'mi · ft' : 'km · m'}`} onClick={event => {
-          const row = (event.currentTarget as HTMLButtonElement).closest('.launch-display-row');
-          onUnitsChange({ system });
-          row?.querySelector<HTMLButtonElement>('.launch-seg-btn[aria-pressed="true"]')?.focus();
-        }}>Reset</button></> : null)}
+        ])}
         {seg('Wind', 'Wind units', [
           ['km/h', wind === 'km/h', () => onUnitsChange(toUnitPreferences({ ...prefs, wind: 'km/h' }))],
           ['mph', wind === 'mph', () => onUnitsChange(toUnitPreferences({ ...prefs, wind: 'mph' }))],

@@ -1,6 +1,5 @@
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { ComponentChildren } from 'preact';
-import { isMixedUnits } from '../platform/units';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
@@ -186,9 +185,9 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
   const wind = resolvedWindUnit(u), climb = resolvedClimbUnit(u);
-  const seg = (label: string, aria: string, opts: readonly (readonly [string, string, boolean, () => void])[], extra?: ComponentChildren) => (
+  const seg = (label: string, aria: string, opts: readonly (readonly [string, string, boolean, () => void])[]) => (
     <div class="more-row" role="group" aria-label={aria}>
-      <span class="more-row-label">{label}{extra}</span>
+      <span class="more-row-label">{label}</span>
       <span class="more-choices">{opts.map(([id, text, on, pick]) => <button key={id} id={id} type="button" aria-pressed={on} onClick={pick}>{text}</button>)}</span>
     </div>
   );
@@ -197,7 +196,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
       {seg('Units', 'Units', [
         ['units-metric', 'km · m', u.system === 'metric', () => commands.setUnits({ ...u, system: 'metric' })],
         ['units-imperial', 'mi · ft', u.system === 'imperial', () => commands.setUnits({ ...u, system: 'imperial' })],
-      ], isMixedUnits(u) ? <> · <button id="units-reset" type="button" class="about-clear" aria-label={`Reset wind and climb to ${u.system === 'imperial' ? 'mi · ft' : 'km · m'}`} onClick={() => { commands.setUnits({ system: u.system }); document.getElementById(`units-${u.system}`)?.focus(); }}>Reset</button></> : null)}
+      ])}
       {seg('Wind', 'Wind units', [
         ['wind-kmh', 'km/h', wind === 'km/h', () => commands.setUnits({ ...u, wind: 'km/h' })],
         ['wind-mph', 'mph', wind === 'mph', () => commands.setUnits({ ...u, wind: 'mph' })],
