@@ -21,7 +21,7 @@ Three pins lacked a valid centre. Two more had a valid centre and partial
 coverage. At Coronet Peak and Pukerua Bay, 44 of 2,337 and 225 of 2,173
 grid cells touched gaps. Retain GLO-30 for the entire window in these cases.
 
-**Height.** No independent reference favours a switch. At Skyline,
+**Height.** The takeoff evidence is insufficient to switch. At Skyline,
 820 m became 810 m after terrain rounding, but the supplied 780 m still won.
 The intact replay in [#1491](https://github.com/avlayers/av-layers/issues/1491) used the [catalogue builder](../../scripts/sites.ts)
 with the [structured-tag fix](https://github.com/avlayers/av-layers/issues/1494).
@@ -34,6 +34,51 @@ Three of 28 displaced masks differed between sources after widening. One
 of the 20 estimated cases changed. Moving the Mt Dick pin 30 m north added SE as
 possible on the lidar grid.
 An independent direction check must resolve that change before adoption.
+
+## Repeat flights at the pins
+
+[Survey comparison and replay](https://github.com/avlayers/av-layers/issues/1502).
+Five of 12 pin tiles listed multiple survey vintages. At two pins the
+national mosaic matched a newer flight at every 1 m cell contributing
+to the interpolated height. Compare against the older flight at the same
+coordinates. Signed differences in metres use whole-metre terrain minus
+the unrounded older height, all in EGM2008.
+
+| Pin | Reference → newer survey | GLO-30 | Matched grid | Native 1 m |
+| --- | --- | ---: | ---: | ---: |
+| Pukerua Bay | Wellington 2013–14 → Porirua 2023 | +3.0 | +2.0 | +1.0 |
+| Karioitahi E | Auckland South 2016–17 → Auckland 2024 | −4.5 | −4.5 | −0.5 |
+
+The matched-grid median absolute difference fell from 3.7 to 3.2 m.
+Pukerua Bay fails the full-window check. Karioitahi E, the sole reserved
+pair, tied at 78 m. All three methods give 70 m and 80 m respectively
+after 10 m terrain rounding. The flights can share survey control
+and terrain can change between flights. Takeoff locations and usable
+directions still need field checks.
+
+## Surveyed ground away from launches
+
+The [Ōpōtiki replay](https://github.com/avlayers/av-layers/issues/1502)
+uses 19 [LINZ survey marks](https://www.arcgis.com/home/item.html?id=c44618bf8a47432ebcafb295db764e48)
+outside the 12 launch areas. Correct each ellipsoid height for the
+documented mark offset and EGM2008 undulation. Reserve the final nine by code.
+Matching grid spacing leaves a physical difference. Copernicus measures the
+surface including trees and buildings. LINZ classifies ground returns.
+
+| Absolute error (m) | GLO-30 | Matched LINZ | Native 1 m |
+| --- | ---: | ---: | ---: |
+| Median at whole metres | 0.79 | 0.70 | 0.32 |
+| Median on reserved marks | 0.68 | 0.52 | 0.45 |
+| Median after 10 m rounding | 3.40 | 3.48 | 3.40 |
+| Worst underestimate after rounding | 6.16 | 8.55 | 4.90 |
+
+The arithmetic includes rounded zeroes. Search hides them as unknown
+at two GLO-30 and four LINZ marks. On the 15 shared nonzero outputs the
+rounded medians are 1.79, 2.22 and 1.79 m respectively.
+At mark 1500, 374 m on the matched grid rounds to 370 m against a
+378.55 m reference. Neither finer source improved the 10 m median.
+The nominal matched-grid gain is smaller than the marks’ 0.35 m
+vertical tier tolerance. Survey control may be shared with the lidar.
 
 ## Repeat
 
