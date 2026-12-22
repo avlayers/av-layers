@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { waitFor } from '~tests/wait-for.js';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { render } from 'preact';
+import { options, render, type VNode } from 'preact';
+import { act } from 'preact/test-utils';
 import { renderToString } from 'preact-render-to-string';
 import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
@@ -1101,4 +1102,63 @@ it('renders softened wind/gust cautions as tinted pills without red WindRose rin
   const offCard: PointCardValues = { ...card, windMps: 18 / 3.6, gustMps: 37 / 3.6, launchGustKmh: 37 };
   render(<WindRose values={offCard} units="metric" hazard={false} />, host);
   expect(host.querySelector('.rose-face')?.getAttribute('style')).toContain('var(--av-hazard-fill)');
+});
+
+it('short-circuits expensive work and skips re-renders while closed or expanded', () => {
+  const counts = new Map<string, number>();
+  const opts = options as unknown as { __r?: (vnode: VNode) => void };
+  const prev = opts.__r;
+  opts.__r = (vnode: VNode) => {
+    if (typeof vnode.type === 'function' && vnode.type.name) {
+      counts.set(vnode.type.name, (counts.get(vnode.type.name) ?? 0) + 1);
+    }
+    prev?.(vnode);
+  };
+  try {
+    const store = createPreviewStore(createStartup('', null).initial);
+    const pointElsewhere = vi.fn(() => null);
+    act(() => render(<PointCard store={store} commands={{ pointElsewhere } as never} />, host));
+    const summary = host.querySelector<HTMLElement>('#point-summary');
+    expect(summary).not.toBeNull();
+    expect(summary!.hidden).toBe(true);
+    expect(pointElsewhere).not.toHaveBeenCalled();
+
+    counts.clear();
+    act(() => {
+      store.writer.forecast({ selectedFrame: 'f002', mapCenter: { lat: 46, lng: 7 } });
+      store.writer.intent({ requestedTime: '2026-10-30T14:00:00Z' });
+      store.writer.ridgeMps(1.4);
+      store.writer.point({ open: true, expanded: true, card: { ...values, climbMps: 2 } });
+    });
+    expect(counts.get('PointCard') ?? 0).toBe(0);
+    expect(pointElsewhere).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLElement>('#point-summary')!.hidden).toBe(true);
+  } finally {
+    opts.__r = prev;
+  }
+});
+
+it('preserves the #point-summary DOM node and resets moreOpen across open/collapse/close transitions', () => {
+  const store = createPreviewStore(createStartup('', null).initial);
+  const commands = { pointElsewhere: () => null } as never;
+  act(() => render(<PointCard store={store} commands={commands} />, host));
+  const initialSummary = host.querySelector<HTMLElement>('#point-summary')!;
+  initialSummary.style.setProperty('--card-at', 'translate(100px, 200px)');
+
+  act(() => store.writer.point({ open: true, expanded: false, location: 'Planfait', card: values }));
+  const openSummary = host.querySelector<HTMLElement>('#point-summary')!;
+  expect(openSummary).toBe(initialSummary);
+  expect(openSummary.style.getPropertyValue('--card-at')).toBe('translate(100px, 200px)');
+
+  const more = host.querySelector<HTMLDetailsElement>('.point-more')!;
+  more.open = true;
+  act(() => { more.dispatchEvent(new Event('toggle')); });
+
+  // Collapse to Windgram and return: same DOM node, desktop anchor style preserved, moreOpen cleared.
+  act(() => store.writer.point({ expanded: true }));
+  expect(host.querySelector<HTMLElement>('#point-summary')).toBe(initialSummary);
+  act(() => store.writer.point({ expanded: false }));
+  expect(host.querySelector<HTMLElement>('#point-summary')).toBe(initialSummary);
+  expect(host.querySelector<HTMLElement>('#point-summary')!.style.getPropertyValue('--card-at')).toBe('translate(100px, 200px)');
+  expect(host.querySelector<HTMLDetailsElement>('.point-more')!.open).toBe(false);
 });

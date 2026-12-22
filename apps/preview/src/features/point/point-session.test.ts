@@ -20,7 +20,7 @@ function harness(withPrevious?: PointSessionOptions['previous']) {
     current: context as PointSeriesContext | null, frameId: 'f024', pending: false, open: vi.fn(), close: vi.fn(), followMapFrame: vi.fn(),
     focus: vi.fn((id: string) => { series.frameId = id; }),
     selectFrame: vi.fn((_context: PointSeriesContext, id: string) => { series.frameId = id; return true; }),
-    async load(_horizon: unknown, _frame: string | null, view: { prepare?: () => Promise<void>; onProgress(payload: unknown, total: number, loading: boolean): void }) {
+    async load(_horizon: unknown, _frame: string | null, view: { prepare?: () => Promise<void>; onProgress(payload: unknown, total: number, loading: boolean): void; onError(detail: string): void }) {
       await view.prepare?.();
       view.onProgress({}, 8, false);
     }
@@ -600,6 +600,72 @@ describe('point card values', () => {
     expect(render.mock.calls.length).toBe(renderCallsBeforeAgreeDem);
     expect((render.mock.calls.at(-1)?.[1] as { siteTerrain?: object }).siteTerrain).toBe(originalTerrain);
 
+    session.dispose();
+  });
+
+  it('skips hidden Windgram updates while collapsed and syncs on expand', async () => {
+    const test = harness();
+    const update = vi.fn();
+    render.mockClear();
+    render.mockReturnValue(update as never);
+    let isExpanded = false;
+    let units: 'metric' | 'imperial' = 'metric';
+    const idle: Array<() => void> = [];
+    const session = createPointSession({
+      ...test.options,
+      getExpanded: () => isExpanded,
+      getUnits: () => units,
+      idle: task => { idle.push(task); return () => {}; },
+    });
+    await session.open({ lat: 40, lon: -100 });
+    expect(idle).toHaveLength(1);
+    idle[0]!();
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1), { interval: 1 });
+    expect(update).not.toHaveBeenCalled();
+
+    // Scrubbing hours and changing units while collapsed does not touch the hidden Windgram.
+    test.series.frameId = 'f027';
+    units = 'imperial';
+    session.updateSelection();
+    expect(update).not.toHaveBeenCalled();
+
+    // Expanding syncs the preloaded Windgram to the latest selection immediately.
+    isExpanded = true;
+    await session.expand();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenLastCalledWith('f027', 'imperial', 'f024', undefined, 0, 'paper');
+
+    // A view-mode change while collapsed defers re-render until expand.
+    isExpanded = false;
+    session.syncViewMode?.();
+    expect(render).toHaveBeenCalledTimes(1);
+    isExpanded = true;
+    await session.expand();
+    expect(render).toHaveBeenCalledTimes(2);
+    session.dispose();
+  });
+
+  it('clears progress.loading on partial error while collapsed so expanding does not stick in loading', async () => {
+    const test = harness();
+    render.mockClear();
+    let isExpanded = false;
+    test.series.load = async (_h, _f, view) => {
+      view.onProgress({ layers: [], frames: [] }, 4, true);
+      view.onError('Network stalled');
+    };
+    const session = createPointSession({
+      ...test.options,
+      getExpanded: () => isExpanded,
+      idle: () => () => {},
+    });
+    await session.open({ lat: 40, lon: -100 });
+    expect(render).not.toHaveBeenCalled();
+
+    isExpanded = true;
+    await session.expand();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect((render.mock.calls[0]?.[3] as { loading?: boolean }).loading).toBe(false);
     session.dispose();
   });
 });

@@ -220,7 +220,7 @@ interface FieldNotes {
  * Notes for the pinned `build`. A Field the build lacks stays chosen; lines on a grid too coarse stay on
  * and say why nothing draws. `fixture` names the offline fixture's model, or null.
  */
-export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fixture: ModelId | null, resolving = false): FieldNotes {
+export function fieldNotes(intent: Pick<PreviewIntent, 'requestedLayer' | 'customLayer'> & Partial<PreviewIntent>, build: PinnedBuild | null, fixture: ModelId | null, resolving = false): FieldNotes {
   const convergence = !!build && drawable(build, 'bl-convergence');
   const label = fixture ? 'This fixture' : build ? modelLabel(build.manifest.model) : '';
   const km = build && !fixture ? formatModelResolutionKm(build.manifest.model) : null;

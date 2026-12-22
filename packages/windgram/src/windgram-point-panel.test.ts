@@ -93,6 +93,35 @@ describe('Point windgram panel', () => {
     disposePointWindgram(container);
   });
 
+  it('reuses .wg-axis-pin when scrubbing hours within the same day and view', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '620px', maxWidth: 'none' }) as never);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    container.setAttribute('data-wg-fit', '');
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const update = renderPointWindgram(container, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', onFrame: vi.fn(),
+    });
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    const pin = host.querySelector('.wg-axis-pin');
+    expect(pin).not.toBeNull();
+
+    // Scrubbing to another hour on the same day keeps the exact same .wg-axis-pin element.
+    update('f015');
+    expect(host.querySelector('.wg-axis-pin')).toBe(pin);
+    update('f016');
+    expect(host.querySelector('.wg-axis-pin')).toBe(pin);
+
+    // Changing theme recreates .wg-axis-pin with the new theme.
+    update('f016', 'metric', undefined, undefined, undefined, 'navy');
+    const nextPin = host.querySelector('.wg-axis-pin');
+    expect(nextPin).not.toBeNull();
+    expect(nextPin).not.toBe(pin);
+    expect(nextPin?.getAttribute('data-wg-theme')).toBe('navy');
+    disposePointWindgram(container);
+  });
+
   it('draws a launch elevation that arrives after the first draw on a full-screen chart', () => {
     const other = new Window();
     vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px', maxWidth: '900px' }) as never);

@@ -284,8 +284,10 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
   const { writer, view } = ctx.store;
   const disposers = [
     effect(() => {
-      root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light';
-      root.dataset.wgTheme = view.intent.value.windgramTheme;
+      const chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light';
+      if (root.dataset.chrome !== chrome) root.dataset.chrome = chrome;
+      const wgTheme = view.intent.value.windgramTheme;
+      if (root.dataset.wgTheme !== wgTheme) root.dataset.wgTheme = wgTheme;
     }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {

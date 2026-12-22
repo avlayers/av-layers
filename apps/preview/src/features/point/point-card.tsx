@@ -1,6 +1,7 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
+import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
@@ -152,25 +153,105 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   ribbonMounted?: boolean;
   ribbonLoading?: boolean;
 }) {
-  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
-  const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
-  const glide = commands.glideFromHere;
-  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
-  const approx = modelGround(point), mslOnly = modelGround(point, true);
-  const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
-  const { units, reference, theme } = intent;
-  const ridgeMps = store.view.ridgeMps.value;
-  const ridge = ridgeMps !== null && ridgeMps > 0 ? `Ridge +${formatClimbRate(ridgeMps, units, ridgeMps < 0.05 ? 2 : 1)}` : null;
+  const open = useComputed(() => Boolean(store.view.point.value.open && !store.view.point.value.expanded)).value;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
-  const destination = !!back && point.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon;
+  const point = open || back ? store.view.point.value : null;
+  const destination = Boolean(back && point?.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon);
   useLayoutEffect(() => {
     if (arrived.current && !destination) setBack(null);
     arrived.current = destination;
   }, [destination]);
-  const miss = open && failed && !online.value && hasPacks();
-  const at = point.at, model = forecast.build?.manifest.model, build = forecast.build?.manifest.buildId, frame = forecast.selectedFrame;
-  const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
+
+  const [cueAt, setCueAt] = useState('');
+  const [parentClearKey, setParentClearKey] = useState('');
+  const summaryRef = useRef<HTMLElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [inspectorAt, setInspectorAt] = useState('');
+  const [Inspector, setInspector] = useState<ComponentType<AirspaceInspectorProps> | null>(null);
+  const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
+
+  const forecast = open ? store.view.forecast.value : null;
+  const intent = open ? store.view.intent.value : null;
+  const place = open && point?.site ? point.location : '';
+  const validMs = open ? point?.validMs ?? null : null;
+  const values = open ? point?.card ?? null : null;
+  const failed = open ? point?.failed ?? false : false;
+  const outside = open ? point?.outside ?? false : false;
+  const at = open ? point?.at : undefined;
+  const hour = open && intent ? assessedHourPresentation({ values, units: intent.units, sectors: point?.site?.wind, sectorsEstimated: point?.site?.windEstimated }) : null;
+  const stars = hour?.stars ?? null;
+  const build = forecast?.build?.manifest.buildId;
+  const actionsOff = forecast?.expired ? 'This run has expired' : forecast?.pendingModel != null ? 'Loading the model' : null;
+  const pointFrame = point && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
+  const vis = !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? pointFrame?.layers.visibility : undefined;
+  const visibility = intent && vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
+    ? `Surface visibility ${formatVisibility(vis.value, intent.units).text}` : null;
+  const cueKey = open && !failed ? `${build}/${validMs}/${at?.lat}/${at?.lon}/${place}/${stars?.text}/${visibility}` : '';
+  const cueOpen = !!cueKey && cueAt === cueKey;
+  useLayoutEffect(() => {
+    if (!open) {
+      if (moreOpen) setMoreOpen(false);
+      if (press.current) { clearTimeout(press.current.timer); press.current = null; }
+    }
+  }, [open, moreOpen]);
+  useLayoutEffect(() => () => { if (press.current) { clearTimeout(press.current.timer); press.current = null; } }, []);
+  useLayoutEffect(() => {
+    const el = summaryRef.current;
+    if (!open || !el || !(cueOpen || moreOpen)) return;
+    const trigger = el.querySelector(moreOpen ? '.point-more summary' : '.point-hazard');
+    const body = el.querySelector(moreOpen ? '.point-more-body' : '#point-cue');
+    const position = () => positionTip(trigger, body);
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [open, cueOpen, moreOpen, place]);
+  const inspectorKey = open && at && (point?.airspace || point?.airspaceNearby) ? `${at.lat},${at.lon}` : '';
+  const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
+  useLayoutEffect(() => {
+    if (inspectorAt && inspectorAt !== inspectorKey) setInspectorAt('');
+  }, [inspectorAt, inspectorKey]);
+  useLayoutEffect(() => {
+    if (cueAt && cueAt !== cueKey) return setCueAt('');
+    const el = summaryRef.current;
+    return cueOpen && el ? register(el, () => {
+      setCueAt('');
+      if (document.activeElement?.closest('#point-cue')) el.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
+    }) : undefined;
+  }, [cueAt, cueKey, cueOpen]);
+  const seriesBuild = open ? point?.seriesBuild ?? forecast?.build ?? null : null;
+  const pointSeries = point?.series, pointElevationModel = point?.elevationModel, pointElevationM = point?.elevationM, pointSite = point?.site;
+  const forecastTimeZone = forecast?.timeZone, selectedFrame = forecast?.selectedFrame;
+  const ambientDayKey = open && forecastTimeZone && !failed && !outside && validMs !== null ? zoneDateKey(validMs, forecastTimeZone) : '';
+  const ambient = useMemo(() => ambientDayKey && forecastTimeZone
+    ? buildAmbientHorizonSeries({
+      series: pointSeries,
+      build: seriesBuild,
+      dayKey: ambientDayKey,
+      timeZone: forecastTimeZone,
+      point: at,
+      elevationM: pointElevationModel ? null : pointElevationM,
+      site: pointSite
+    })
+    : null, [ambientDayKey, pointSeries, seriesBuild, forecastTimeZone, at, pointElevationModel, pointElevationM, pointSite]);
+  const ambientDot = useMemo(
+    () => ambient && selectedFrame !== undefined ? resolveAmbientPlayhead(ambient, selectedFrame, validMs) : null,
+    [ambient, selectedFrame, validMs]
+  );
+
+  if (!open || !point || !forecast || !intent || !hour) {
+    return <><section ref={summaryRef} id="point-summary" class="point-summary" aria-label="Point forecast" hidden tabIndex={-1} /></>;
+  }
+
+  const saved = point.saved ?? false;
+  const glide = commands.glideFromHere;
+  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
+  const approx = modelGround(point), mslOnly = modelGround(point, true);
+  const { units, reference, theme } = intent;
+  const ridgeMps = store.view.ridgeMps.value;
+  const ridge = ridgeMps !== null && ridgeMps > 0 ? `Ridge +${formatClimbRate(ridgeMps, units, ridgeMps < 0.05 ? 2 : 1)}` : null;
+  const miss = failed && !online.value && hasPacks();
+  const model = forecast.build?.manifest.model, frame = forecast.selectedFrame;
   const child = forecast.build;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const agl = reference === 'agl' && !mslOnly;
@@ -184,36 +265,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
     {fallback && <span aria-hidden={approx}>Ground </span>}
     <span>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
   </>;
-  const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
-  const { stars } = hour;
-  const pointFrame = open && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
-  const vis = !actionsOff && child && point.seriesBuild?.manifest.buildId === build
-    ? pointFrame?.layers.visibility : undefined;
-  const visibility = vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
-    ? `Surface visibility ${formatVisibility(vis.value, units).text}` : null;
   const cue = stars ? hazardCue(stars, values, units, hour.rough) : null;
-  const cueKey = open && !failed ? `${build}/${validMs}/${at?.lat}/${at?.lon}/${place}/${stars?.text}/${visibility}` : '';
-  const [cueAt, setCueAt] = useState('');
-  const [parentClearKey, setParentClearKey] = useState('');
-  const parentKey = open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
+  const parentKey = values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
     ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
-  const cueOpen = !!cueKey && cueAt === cueKey;
-  const summaryRef = useRef<HTMLElement>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  useLayoutEffect(() => {
-    const el = summaryRef.current;
-    if (!open || !el || !(cueOpen || moreOpen)) return;
-    const trigger = el.querySelector(moreOpen ? '.point-more summary' : '.point-hazard');
-    const body = el.querySelector(moreOpen ? '.point-more-body' : '#point-cue');
-    const position = () => positionTip(trigger, body);
-    position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
-  }, [open, cueOpen, moreOpen, place]);
-  const inspectorKey = open && at && (point.airspace || point.airspaceNearby) ? `${at.lat},${at.lon}` : '';
-  const [inspectorAt, setInspectorAt] = useState('');
-  const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
-  const [Inspector, setInspector] = useState<ComponentType<AirspaceInspectorProps> | null>(null);
   const openChart = () => { setCueAt(''); setInspectorAt(''); commands.pointAction('windgram'); };
   const openInspector = () => {
     setCueAt('');
@@ -230,42 +284,13 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
     setInspectorAt('');
     if (document.activeElement?.closest('#airspace-inspector')) summaryRef.current?.querySelector<HTMLButtonElement>('.point-airspace')?.focus();
   };
-  useLayoutEffect(() => {
-    if (inspectorAt && inspectorAt !== inspectorKey) setInspectorAt('');
-  }, [inspectorAt, inspectorKey]);
-  useLayoutEffect(() => {
-    if (cueAt && cueAt !== cueKey) return setCueAt('');
-    const el = summaryRef.current;
-    return cueOpen && el ? register(el, () => {
-      setCueAt('');
-      if (document.activeElement?.closest('#point-cue')) el.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
-    }) : undefined;
-  }, [cueAt, cueKey, cueOpen]);
-  const launchHref = open && place && !canRename ? pointLaunchHref(point, forecast, intent) : null;
-  const seriesBuild = point.seriesBuild ?? forecast.build;
-  const ambientDayKey = open && !failed && !outside && validMs !== null ? zoneDateKey(validMs, forecast.timeZone) : '';
-  const ambient = useMemo(() => ambientDayKey
-    ? buildAmbientHorizonSeries({
-      series: point.series,
-      build: seriesBuild,
-      dayKey: ambientDayKey,
-      timeZone: forecast.timeZone,
-      point: at,
-      elevationM: point.elevationModel ? null : point.elevationM,
-      site: point.site
-    })
-    : null, [ambientDayKey, point.series, seriesBuild, forecast.timeZone, at, point.elevationModel, point.elevationM, point.site]);
-  const ambientDot = useMemo(
-    () => resolveAmbientPlayhead(ambient, forecast.selectedFrame, validMs),
-    [ambient, forecast.selectedFrame, validMs]
-  );
+  const launchHref = place && !canRename ? pointLaunchHref(point, forecast, intent) : null;
   const toggleWind = !failed && !outside && (!actionsOff || point.windOpen) && commands.togglePointWind
     ? () => { setCueAt(''); setInspectorAt(''); commands.togglePointWind!(); }
     : null;
   // Rebuilt with each render, so the links follow the hour, model and wind height.
-  const links = open ? commands.pointElsewhere() : null;
+  const links = commands.pointElsewhere();
   // A long press on an icon action names it; the click after it is dropped.
-  const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
   const actionButton = (action: (typeof POINT_ACTIONS)[number]) => {
     const tip = actionsOff ? (action.icon ? `${action.label}: ${actionsOff}` : actionsOff) : action.hint;
     return (
