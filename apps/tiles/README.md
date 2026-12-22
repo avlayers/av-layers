@@ -1,6 +1,6 @@
 # `@av/tiles`
 
-First-party Cloudflare Worker router (`tiles.windmark.app`) for regional, seasonal, and global Web Mercator satellite imagery tiles ([ADR 0011](../../docs/decisions/0011-satellite-tile-proxy.md)). Enforces `Origin` allowlists, per-IP/IPv6-`/64` rate limiting (`2,400 req / 60 s`), SSRF-validated upstream streaming (`2 MiB`, `8 s` timeout, `32` concurrent cold cascades and `128` coalesced waiters per isolate), and programmatic Workers Cache storage (`Cloudflare-CDN-Cache-Control: no-store`).
+First-party Cloudflare Worker router (`tiles.windmark.app`) for regional, seasonal, and global Web Mercator satellite imagery tiles ([ADR 0011](../../docs/decisions/0011-satellite-tile-proxy.md)). Enforces `Origin` allowlists, per-IP/IPv6-`/64` rate limiting (`2,400 req / 60 s`), per-request `IoContext`-isolated upstream streaming (`1 MiB` tile cap, `8 s` timeout, `96` self-expiring active miss leases and per-source `401`/`403`/`429`/`5xx` cooldown circuit breakers per isolate), and programmatic Workers Cache storage (`Cloudflare-CDN-Cache-Control: no-store`).
 
 ```sh
 pnpm --filter @av/tiles dev
@@ -20,7 +20,7 @@ pnpm --filter @av/tiles build
 ### Environment presets
 
 - **Global base (`priority: 10–12`)**: `SATELLITE_TILE_URL` (optional `SATELLITE_API_KEY`, `SATELLITE_MAX_ZOOM`, `SATELLITE_TILE_SIZE`, `SATELLITE_ATTRIBUTION`), `MAPBOX_ACCESS_TOKEN` (`mapbox.satellite`), `MAPTILER_API_KEY` (`satellite-v2`, chained as fallback when both commercial keys are present), or ArcGIS World Imagery when `AV_LOCAL_DEVELOPMENT=true`. `.github/workflows/deploy.yml` syncs configured GitHub environment secrets into `@av/tiles` via `wrangler deploy --secrets-file`.
-- **Regional orthophotos (`priority: 40–50`)**: `LINZ_API_KEY` enables cloud-free LINZ Basemaps Aerial WebP over New Zealand (`z8–z19`, also active in `AV_LOCAL_DEVELOPMENT=true`). `AV_REGIONAL_ORTHO=on` (default in local dev and when `LINZ_API_KEY` is set; `off` disables) adds Swisstopo SWISSIMAGE (`z14–z19`), IGN BD ORTHO (`z14–z19`), and USGS ImageryOnly (`z13–z16`). Out-of-coverage responses cascade automatically across borders and coastlines.
+- **Regional orthophotos (`priority: 40–50`)**: `LINZ_API_KEY` (`c`/`d` 27-character LINZ Basemaps ULID, falling back automatically to a deterministic daily client ULID when an incompatible key format is supplied) enables cloud-free LINZ Basemaps Aerial WebP over New Zealand (`z8–z19`, also active in `AV_LOCAL_DEVELOPMENT=true`). `AV_REGIONAL_ORTHO=on` (default in local dev and when `LINZ_API_KEY` is set; `off` disables) adds Swisstopo SWISSIMAGE (`z14–z19`), IGN BD ORTHO (`z14–z19`), and USGS ImageryOnly (`z13–z16`). Out-of-coverage responses cascade automatically across borders and coastlines.
 - **Seasonal mosaics (`q1`–`q4`, `priority: 75–80`)**: `SATELLITE_SEASONAL_URL` (supports `{season}`, `{SEASON}`, `{quarter}`, `{month}`, `{year}`, `{z}`, `{x}`, `{y}`, `{-y}`, `{q}`, `{s}`, `{key}`), `CDSE_WMTS_INSTANCE_ID` (Copernicus Data Space Sentinel-2 quarterly cloudless WMTS, `z0–z14`), or `AV_SEASONAL_PRESET=open` (MODIS L3 8-day surface reflectance `z0–z8` + Sentinel-2 L2A seasonal low-cloud mosaics `z9–z14`, enabled by default in local dev).
 
 ### Declarative `SATELLITE_CONFIG` JSON

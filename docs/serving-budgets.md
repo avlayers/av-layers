@@ -89,11 +89,11 @@ or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 667,000 B minified `dist/index.js`
 (the MCP SDK brings classic zod).
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
-[apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 2 MiB,
-concurrent cold cascades at 32 and total coalesced waiters at 128 per isolate
-(64 MiB worst-case buffer envelope, HTTP 503 `tile-busy` past either cap),
-per-attempt upstream fetches at 8 s, and `TILE_RATE_LIMITER` at 2,400 requests
-per 60 s per client IPv4 or IPv6 `/64`.
+[apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
+concurrent cold-miss leases at 96 per isolate under per-request `IoContext`
+execution (96 MiB worst-case buffer envelope, HTTP 503 `tile-busy` past the
+cap), per-attempt upstream fetches at 8 s, and `TILE_RATE_LIMITER` at 2,400
+requests per 60 s per client IPv4 or IPv6 `/64`.
 
 ## Runtime and load checks
 

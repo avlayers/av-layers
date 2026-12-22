@@ -106,6 +106,8 @@ const SATELLITE_MODES: ReadonlySet<string> = new Set<SatelliteMode>(['base', 'q1
 const ARCGIS_MISSING_ETAG = 'vvvvvvvvvvvvf';
 /** LINZ Basemaps Aerial's fixed ETag for its empty transparent offshore WebP tile. */
 const LINZ_EMPTY_ETAG = 'HN2F15LHPwQz47oodeENHj4QFvEUrg6zTCsJfLwNNuCF';
+/** LINZ Basemaps API key grammar (`c` or `d` prefix + 26 Crockford Base32 characters). */
+const LINZ_BASEMAPS_KEY_RE = /^[cd][0-9a-hjkmnp-tv-z]{26}$/i;
 const CROCKFORD_BASE32 = '0123456789abcdefghjkmnpqrstvwxyz';
 const PC_REGISTER_URL = 'https://planetarycomputer.microsoft.com/api/data/v1/mosaic/register';
 const PC_TTL_MS = 6 * 3600_000;
@@ -180,7 +182,7 @@ function modisEightDayDate(season: SatelliteSeason, nowMs = Date.now()): string 
   return new Date(Date.UTC(year, 0, dayOfYear)).toISOString().slice(0, 10);
 }
 
-/** Deterministic daily client ULID (`c` + 26 Crockford Base32 chars) accepted by LINZ Basemaps in local dev. */
+/** Deterministic daily client ULID (`c` + 26 Crockford Base32 chars) accepted by LINZ Basemaps. */
 function linzDailyClientKey(nowMs = Date.now()): string {
   let dayMs = Math.floor(nowMs / 86_400_000) * 86_400_000;
   let timePart = '';
@@ -189,6 +191,17 @@ function linzDailyClientKey(nowMs = Date.now()): string {
     dayMs = Math.floor(dayMs / 32);
   }
   return `c${timePart}0123456789abcdef`;
+}
+
+/**
+ * Normalizes a LINZ Basemaps ULID key (`c`/`d` + 26 Crockford Base32 chars), returning null when
+ * an incompatible key format (such as a 32-hex-character `data.linz.govt.nz` key) was supplied.
+ * @internal
+ */
+export function normalizeLinzApiKey(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return LINZ_BASEMAPS_KEY_RE.test(trimmed) ? trimmed.toLowerCase() : null;
 }
 
 function clampZoom(raw: string | number | undefined, fallback: number): number {
@@ -376,7 +389,7 @@ function compileStaticRule(
       return `Rule "${config.id}" keyEnv must name a *_KEY or *_TOKEN secret`;
     }
     const secret = (env as Record<string, unknown>)[config.keyEnv];
-    staticKey = typeof secret === 'string' ? secret : '';
+    staticKey = typeof secret === 'string' ? secret.trim() : '';
   }
   const etagSet = config.missingEtags?.length ? new Set(config.missingEtags.map(e => cleanEtag(e))) : null;
   const minBytes = typeof config.minBytes === 'number' && config.minBytes > 0 ? config.minBytes : 0;
@@ -418,7 +431,7 @@ interface MosaicSearchCacheEntry {
   readonly expiresAt: number;
 }
 
-const pcSearchCache = new Map<string, Promise<MosaicSearchCacheEntry>>();
+const pcSearchCache = new Map<string, MosaicSearchCacheEntry>();
 
 function seasonWindow(season: SatelliteSeason, year: number): { readonly interval: readonly [string, string]; readonly maxCloud: number } {
   switch (season) {
@@ -453,18 +466,6 @@ async function readSmallJson(response: Response, maxBytes: number): Promise<unkn
   return JSON.parse(new TextDecoder().decode(buf.subarray(0, offset)));
 }
 
-function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      val => { signal.removeEventListener('abort', onAbort); resolve(val); },
-      err => { signal.removeEventListener('abort', onAbort); reject(err); }
-    );
-  });
-}
-
 async function resolvePlanetaryComputerSearchId(
   season: SatelliteSeason,
   fetchImpl: typeof fetch,
@@ -475,57 +476,47 @@ async function resolvePlanetaryComputerSearchId(
   const cacheKey = `${year}:${season}`;
   const existing = pcSearchCache.get(cacheKey);
   if (existing) {
-    const entry = await raceWithSignal(existing, callerSignal);
-    if (entry.expiresAt > nowMs) return entry.searchId;
+    if (existing.expiresAt > nowMs) return existing.searchId;
     pcSearchCache.delete(cacheKey);
   }
-  if (pcSearchCache.size >= 16) {
+  const { interval, maxCloud } = seasonWindow(season, year);
+  // Perform registration inside the current request's own IoContext and cache only the plain resolved searchId value.
+  const response = await fetchImpl(PC_REGISTER_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-agent': 'WindmarkTiles/1.0 (+https://www.windmark.app)'
+    },
+    redirect: 'manual',
+    body: JSON.stringify({
+      collections: ['sentinel-2-l2a'],
+      'filter-lang': 'cql2-json',
+      filter: {
+        op: 'and',
+        args: [
+          { op: '=', args: [{ property: 'collection' }, 'sentinel-2-l2a'] },
+          { op: 'anyinteracts', args: [{ property: 'datetime' }, { interval }] },
+          { op: '<=', args: [{ property: 'eo:cloud_cover' }, maxCloud] }
+        ]
+      },
+      sortby: [{ field: 'eo:cloud_cover', direction: 'asc' }]
+    }),
+    signal: AbortSignal.any([callerSignal, AbortSignal.timeout(PC_TIMEOUT_MS)])
+  });
+  if (!response.ok) {
+    void response.body?.cancel?.().catch(() => {});
+    throw new Error(`Mosaic register status ${response.status}`);
+  }
+  const payload = await readSmallJson(response, PC_MAX_JSON_BYTES) as { searchid?: unknown };
+  if (typeof payload.searchid !== 'string' || !/^[a-z0-9._-]{8,96}$/i.test(payload.searchid)) {
+    throw new Error('Invalid mosaic searchid');
+  }
+  if (!pcSearchCache.has(cacheKey) && pcSearchCache.size >= 16) {
     const oldest = pcSearchCache.keys().next().value;
     if (oldest !== undefined) pcSearchCache.delete(oldest);
   }
-  const { interval, maxCloud } = seasonWindow(season, year);
-  // Shared registration uses its own bounded timeout so one aborted tile never aborts sibling viewport tiles.
-  const pending = (async (): Promise<MosaicSearchCacheEntry> => {
-    const response = await fetchImpl(PC_REGISTER_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': 'WindmarkTiles/1.0 (+https://www.windmark.app)'
-      },
-      redirect: 'manual',
-      body: JSON.stringify({
-        collections: ['sentinel-2-l2a'],
-        'filter-lang': 'cql2-json',
-        filter: {
-          op: 'and',
-          args: [
-            { op: '=', args: [{ property: 'collection' }, 'sentinel-2-l2a'] },
-            { op: 'anyinteracts', args: [{ property: 'datetime' }, { interval }] },
-            { op: '<=', args: [{ property: 'eo:cloud_cover' }, maxCloud] }
-          ]
-        },
-        sortby: [{ field: 'eo:cloud_cover', direction: 'asc' }]
-      }),
-      signal: AbortSignal.timeout(PC_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-      void response.body?.cancel?.().catch(() => {});
-      throw new Error(`Mosaic register status ${response.status}`);
-    }
-    const payload = await readSmallJson(response, PC_MAX_JSON_BYTES) as { searchid?: unknown };
-    if (typeof payload.searchid !== 'string' || !/^[a-z0-9._-]{8,96}$/i.test(payload.searchid)) {
-      throw new Error('Invalid mosaic searchid');
-    }
-    return { searchId: payload.searchid, expiresAt: nowMs + PC_TTL_MS };
-  })();
-  void pending.catch(() => {});
-  pcSearchCache.set(cacheKey, pending);
-  try {
-    return (await raceWithSignal(pending, callerSignal)).searchId;
-  } catch (error) {
-    if (!callerSignal.aborted && pcSearchCache.get(cacheKey) === pending) pcSearchCache.delete(cacheKey);
-    throw error;
-  }
+  pcSearchCache.set(cacheKey, { searchId: payload.searchid, expiresAt: nowMs + PC_TTL_MS });
+  return payload.searchid;
 }
 
 function createOpenSentinelSeasonalRule(): SatelliteRule {
@@ -557,7 +548,12 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
   const localDev = env.AV_LOCAL_DEVELOPMENT === 'true';
   const rules: SatelliteRule[] = [];
   let globalTileSize: 256 | 512 = 256;
-  const regionalEnabled = env.AV_REGIONAL_ORTHO !== 'off' && (env.AV_REGIONAL_ORTHO === 'on' || localDev || Boolean(env.LINZ_API_KEY));
+  const regionalEnabled = env.AV_REGIONAL_ORTHO !== 'off' && (
+    env.AV_REGIONAL_ORTHO === 'on' ||
+    env.AV_REGIONAL_ORTHO === 'linz-only' ||
+    localDev ||
+    Boolean(env.LINZ_API_KEY)
+  );
   const seasonalEnabled = Boolean(
     env.SATELLITE_SEASONAL_URL ||
     env.CDSE_WMTS_INSTANCE_ID ||
@@ -577,7 +573,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       maxZoom: clampZoom(env.SATELLITE_MAX_ZOOM, 20),
       priority: 10,
       fallback: false
-    }, env, localDev, () => env.SATELLITE_API_KEY ?? '');
+    }, env, localDev, () => env.SATELLITE_API_KEY?.trim() ?? '');
     if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
     rules.push(compiled);
   } else if (env.MAPBOX_ACCESS_TOKEN || env.MAPTILER_API_KEY) {
@@ -630,7 +626,8 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
   if (rules.length === 0) return { rules: [], preferredTileSize: 256 };
 
   // 2. Open high-resolution national orthophoto overrides (priority 40..50), cascading to global base at borders/offshore.
-  if (env.LINZ_API_KEY || (localDev && env.AV_REGIONAL_ORTHO !== 'off')) {
+  if (regionalEnabled) {
+    const validLinzKey = normalizeLinzApiKey(env.LINZ_API_KEY);
     const linz = compileStaticRule({
       id: 'linz-nz',
       url: 'https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api={key}',
@@ -641,7 +638,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       priority: 50,
       missingEtags: [LINZ_EMPTY_ETAG],
       fallback: true
-    }, env, localDev, (nowMs) => env.LINZ_API_KEY || linzDailyClientKey(nowMs));
+    }, env, localDev, (nowMs) => validLinzKey ?? linzDailyClientKey(nowMs));
     if (typeof linz === 'string') return { rules: [], preferredTileSize: 256, error: linz };
     rules.push(linz);
   }
@@ -697,16 +694,17 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       seasons: seasonalSeasons,
       priority: 80,
       fallback: true
-    }, env, localDev, () => env.SATELLITE_SEASONAL_KEY ?? env.SATELLITE_API_KEY ?? '');
+    }, env, localDev, () => env.SATELLITE_SEASONAL_KEY?.trim() ?? env.SATELLITE_API_KEY?.trim() ?? '');
     if (typeof seasonal === 'string') return { rules: [], preferredTileSize: 256, error: seasonal };
     rules.push(seasonal);
-  } else if (env.CDSE_WMTS_INSTANCE_ID) {
-    if (!/^[a-f0-9-]{16,64}$/i.test(env.CDSE_WMTS_INSTANCE_ID)) {
+  } else if (env.CDSE_WMTS_INSTANCE_ID?.trim()) {
+    const cdseInstance = env.CDSE_WMTS_INSTANCE_ID.trim();
+    if (!/^[a-f0-9-]{16,64}$/i.test(cdseInstance)) {
       return { rules: [], preferredTileSize: 256, error: 'Invalid CDSE_WMTS_INSTANCE_ID' };
     }
     const cdse = compileStaticRule({
       id: 'cdse-s2-quarterly',
-      url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${env.CDSE_WMTS_INSTANCE_ID}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
+      url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${cdseInstance}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
       attribution: 'Contains modified Copernicus Sentinel data',
       minZoom: 0,
       maxZoom: 14,
@@ -817,9 +815,16 @@ function envMemoSignature(env: TilesEnv): string {
 
 function secretFingerprintSalt(env: TilesEnv): string {
   const entries = Object.entries(env)
-    .filter(([k, v]) => SECRET_ENV_RE.test(k) && typeof v === 'string' && v.length > 0)
+    .filter(([k, v]) => SECRET_ENV_RE.test(k) && typeof v === 'string')
+    .map(([k, v]) => {
+      const raw = String(v).trim();
+      if (!raw) return null;
+      const effective = k === 'LINZ_API_KEY' ? (normalizeLinzApiKey(raw) ?? 'linz-daily-ulid') : raw;
+      return [k, effective] as const;
+    })
+    .filter((item): item is readonly [string, string] => item !== null)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=${fnv1aHex(String(v))}`);
+    .map(([k, effective]) => `${k}=${fnv1aHex(effective)}`);
   return entries.join('&');
 }
 

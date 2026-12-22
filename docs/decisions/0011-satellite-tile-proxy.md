@@ -27,18 +27,21 @@ composites stop at `z14` (`z8` for MODIS) and return `404` over open water.
   `keyEnv`. Upstream URLs and redirects (`<= 2` hops) are validated against
   HTTPS and public-host rules.
 - Coverage misses (`404`, `204`, WMTS `400`, or provider placeholder `ETag`s)
-  cascade to the next matching rule and cache in programmatic `caches.default`
-  for seven days under a fingerprint that hashes the active catalog and secret
-  bindings. Transient upstream failures (`5xx`, timeouts, oversized responses)
-  still cascade when a lower-priority rule matches, returning a five-minute
-  `Cache-Control` with `X-Av-Tile-Degraded: 1` while skipping the seven-day
-  Workers Cache.
+  and peer global-base failovers cascade to the next matching rule and cache in
+  programmatic `caches.default` for seven days under a fingerprint that hashes
+  the active catalog and secret bindings. Upstream `401`, `403`, and `429`
+  responses trip a five-minute per-source cooldown when a fallback exists;
+  repeated transient errors trip a fifteen-second cooldown. Transient regional
+  or seasonal failures (`5xx`, timeouts, oversized responses) return a
+  five-minute `Cache-Control` with `X-Av-Tile-Degraded: 1` while skipping the
+  seven-day Workers Cache.
 - Seasonal modes (`q1`–`q4`) cap tile requests at `seasonalMaxZoom` (`z14` by
   default) so MapLibre overzooms seasonal snow and foliage at `z15+` while
   keeping `z0–z14` ocean and coverage fallback to `base`.
-- Each isolate coalesces concurrent cold misses for the same tile (up to `32`
-  active cascades and `128` total waiters, `2 MiB` contiguous body cap, `8 s`
-  per-attempt timeout).
+- Each cold miss runs inside its own request `IoContext` under a self-expiring
+  lease (`96` concurrent active misses per isolate, `1 MiB` contiguous body cap,
+  `8 s` per-attempt timeout), releasing capacity immediately on completion or
+  client disconnect.
 - `GET /v1/satellite/meta` is the single owner of `{ maxZoom, seasonalMaxZoom,
   tileSize, seasons, attribution, sources }`. `@av/preview` requires only
   `VITE_SATELLITE_TILES`, validates and HTML-sanitizes `/v1/satellite/meta` at

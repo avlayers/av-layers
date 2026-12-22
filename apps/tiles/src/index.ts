@@ -22,20 +22,17 @@ const META_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=600';
 const MISSING_CACHE_CONTROL = 'public, max-age=3600';
 /** Disables Cloudflare Front Cache so every request passes through `authorizeOrigin` and `TILE_RATE_LIMITER`. */
 const NO_FRONT_CACHE = 'no-store';
-/**
- * Hard upper bound per upstream tile payload (`2 MiB`), keeping 32 in-flight misses within a 64 MiB buffer envelope.
- * @internal
- */
-export const MAX_TILE_BYTES = 2 * 1024 * 1024;
-/**
- * Maximum concurrent cold upstream cascades per Worker isolate; excess callers receive uncached HTTP 503.
- * @internal
- */
-export const MAX_INFLIGHT_MISSES = 32;
-const MAX_TOTAL_WAITERS = 128;
+/** Hard upper bound per upstream tile payload (`1 MiB`), keeping 96 active misses under `96 MiB` within a `128 MiB` isolate. */
+const MAX_TILE_BYTES = 1024 * 1024;
+/** Maximum concurrent cold upstream cascades per Worker isolate; excess callers receive uncached HTTP 503. */
+const MAX_INFLIGHT_MISSES = 96;
 const MAX_STREAM_CHUNKS = 2048;
 const MAX_REDIRECT_HOPS = 2;
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 8_000;
+const AUTH_QUOTA_COOLDOWN_MS = 5 * 60_000;
+const TRANSIENT_COOLDOWN_MS = 15_000;
+const TRANSIENT_BREAKER_THRESHOLD = 3;
+const MAX_BREAKER_ENTRIES = 64;
 const CANONICAL_UINT = /^(0|[1-9][0-9]{0,6})$/;
 const LEGACY_TILE_ROUTE = /^\/v1\/satellite\/([^/]+)\/([^/]+)\/([^/.]+)(?:\.(?:webp|jpg|jpeg|png))?$/;
 const MODE_TILE_ROUTE = /^\/v1\/satellite\/([^/]+)\/([^/]+)\/([^/]+)\/([^/.]+)(?:\.(?:webp|jpg|jpeg|png))?$/;
@@ -111,7 +108,7 @@ function corsHeaders(corsOrigin: string | null): Record<string, string> {
   return corsOrigin
     ? {
         'access-control-allow-origin': corsOrigin,
-        'access-control-expose-headers': 'ETag, X-Av-Tile-Cache, X-Av-Tile-Source, X-Av-Tile-Mode, X-Av-Tile-Coalesced, X-Av-Tile-Degraded',
+        'access-control-expose-headers': 'ETag, X-Av-Tile-Cache, X-Av-Tile-Source, X-Av-Tile-Mode, X-Av-Tile-Degraded',
         'cloudflare-cdn-cache-control': NO_FRONT_CACHE,
         vary: 'Origin'
       }
@@ -250,6 +247,23 @@ type CascadeOutcome =
   | { readonly kind: 'missing' }
   | { readonly kind: 'error'; readonly code: string; readonly message: string };
 
+interface BreakerState {
+  consecutiveTransient: number;
+  cooldownUntil: number;
+}
+
+interface BreakerHooks {
+  isCoolingDown(ruleId: string, nowMs: number): boolean;
+  recordSuccess(ruleId: string): void;
+  recordAuthOrQuotaFailure(ruleId: string, nowMs: number): void;
+  recordTransientFailure(ruleId: string, nowMs: number): void;
+}
+
+/** True for regional (`bounds`) or seasonal (`q1`..`q4`) rules whose transient outage must use short `DEGRADED_CACHE_CONTROL`. */
+function isSpecializedRule(rule: SatelliteRule): boolean {
+  return Boolean(rule.bounds?.length || (rule.seasons && rule.seasons.some(s => s !== 'base')));
+}
+
 async function fetchCascade(
   candidates: readonly SatelliteRule[],
   mode: SatelliteMode,
@@ -259,10 +273,11 @@ async function fetchCascade(
   localDev: boolean,
   upstreamOrigin: string | null,
   upstreamFetch: typeof fetch,
-  sharedSignal: AbortSignal,
+  callerSignal: AbortSignal,
   timeoutMs: number,
   maxBytes: number,
-  nowMs: number
+  nowMs: number,
+  breaker: BreakerHooks
 ): Promise<CascadeOutcome> {
   let degraded = false;
   let lastError: { code: string; message: string } | null = null;
@@ -270,15 +285,26 @@ async function fetchCascade(
   for (let i = 0; i < candidates.length; i++) {
     const rule = candidates[i]!;
     const hasNext = rule.fallback && i + 1 < candidates.length;
-    const attemptSignal = AbortSignal.any([sharedSignal, AbortSignal.timeout(timeoutMs)]);
+    const specialized = isSpecializedRule(rule);
+
+    if (hasNext && breaker.isCoolingDown(rule.id, nowMs)) {
+      if (specialized) degraded = true;
+      continue;
+    }
+
+    const attemptSignal = AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]);
 
     let targetUrl: string;
     try {
       targetUrl = await rule.resolveUrl(mode, z, x, y, upstreamFetch, attemptSignal, nowMs);
     } catch (error) {
-      if (sharedSignal.aborted) throw error;
+      if (callerSignal.aborted) throw error;
       lastError = { code: 'upstream-unreachable', message: `Failed to resolve ${rule.id}` };
-      if (hasNext) { degraded = true; continue; }
+      if (hasNext) {
+        breaker.recordTransientFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
       return { kind: 'error', ...lastError };
     }
 
@@ -287,27 +313,51 @@ async function fetchCascade(
       const fetched = await fetchValidatedUpstream(targetUrl, localDev, upstreamOrigin, upstreamFetch, attemptSignal);
       if (!fetched.ok) {
         lastError = { code: fetched.code, message: fetched.message };
-        if (hasNext) { degraded = true; continue; }
+        if (hasNext) {
+          breaker.recordTransientFailure(rule.id, nowMs);
+          if (specialized) degraded = true;
+          continue;
+        }
         return { kind: 'error', ...lastError };
       }
       upstream = fetched.response;
     } catch (error) {
-      if (sharedSignal.aborted) throw error;
+      if (callerSignal.aborted) throw error;
       lastError = { code: 'upstream-unreachable', message: 'Satellite upstream unreachable' };
-      if (hasNext) { degraded = true; continue; }
+      if (hasNext) {
+        breaker.recordTransientFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
       return { kind: 'error', ...lastError };
     }
 
-    if (upstream.status === 404 || upstream.status === 204 || upstream.status === 400 || rule.isMissingTile(upstream)) {
+    if (upstream.status === 404 || upstream.status === 204 || (upstream.status === 400 && Boolean(rule.bounds?.length)) || rule.isMissingTile(upstream)) {
+      breaker.recordSuccess(rule.id);
       void upstream.body?.cancel?.().catch(() => {});
       if (hasNext) continue;
       return { kind: 'missing' };
     }
 
+    if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429) {
+      void upstream.body?.cancel?.().catch(() => {});
+      lastError = { code: 'upstream-error', message: `Upstream status ${upstream.status}` };
+      if (hasNext) {
+        breaker.recordAuthOrQuotaFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
+      return { kind: 'error', ...lastError };
+    }
+
     if (!upstream.ok) {
       void upstream.body?.cancel?.().catch(() => {});
       lastError = { code: 'upstream-error', message: `Upstream status ${upstream.status}` };
-      if (hasNext) { degraded = true; continue; }
+      if (hasNext) {
+        breaker.recordTransientFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
       return { kind: 'error', ...lastError };
     }
 
@@ -316,25 +366,35 @@ async function fetchCascade(
     if (!contentType.startsWith('image/')) {
       void upstream.body?.cancel?.().catch(() => {});
       lastError = { code: 'upstream-invalid-type', message: 'Upstream returned non-image payload' };
-      if (hasNext) { degraded = true; continue; }
+      if (hasNext) {
+        breaker.recordTransientFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
       return { kind: 'error', ...lastError };
     }
 
     const bodyResult = await readBoundedBytes(upstream, maxBytes);
     if (!bodyResult.ok) {
-      if (sharedSignal.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (callerSignal.aborted) throw new DOMException('Aborted', 'AbortError');
       lastError = bodyResult.reason === 'too-large'
         ? { code: 'upstream-too-large', message: 'Upstream tile exceeded size budget' }
         : { code: 'upstream-unreachable', message: 'Upstream body stream failed' };
-      if (hasNext) { degraded = true; continue; }
+      if (hasNext) {
+        breaker.recordTransientFailure(rule.id, nowMs);
+        if (specialized) degraded = true;
+        continue;
+      }
       return { kind: 'error', ...lastError };
     }
 
     if (bodyResult.bytes.byteLength === 0 || rule.isMissingTile(upstream, bodyResult.bytes.byteLength)) {
+      breaker.recordSuccess(rule.id);
       if (hasNext) continue;
       return { kind: 'missing' };
     }
 
+    breaker.recordSuccess(rule.id);
     return {
       kind: 'tile',
       bytes: bodyResult.bytes,
@@ -348,14 +408,6 @@ async function fetchCascade(
   return lastError ? { kind: 'error', ...lastError } : { kind: 'missing' };
 }
 
-interface InflightEntry {
-  readonly promise: Promise<CascadeOutcome>;
-  readonly controller: AbortController;
-  waiters: number;
-  settled: boolean;
-  cacheClaimed: boolean;
-}
-
 /** @internal */
 export interface WorkerOptions {
   readonly fetchImpl?: typeof fetch;
@@ -363,7 +415,6 @@ export interface WorkerOptions {
   readonly upstreamTimeoutMs?: number;
   readonly maxTileBytes?: number;
   readonly maxInflightMisses?: number;
-  readonly maxTotalWaiters?: number;
   readonly now?: () => number;
 }
 
@@ -372,10 +423,10 @@ export function createTilesWorker(options: WorkerOptions = {}) {
   const timeoutMs = options.upstreamTimeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   const maxBytes = options.maxTileBytes ?? MAX_TILE_BYTES;
   const maxInflight = options.maxInflightMisses ?? MAX_INFLIGHT_MISSES;
-  const maxWaiters = options.maxTotalWaiters ?? MAX_TOTAL_WAITERS;
   const now = options.now ?? (() => Date.now());
-  const inflight = new Map<string, InflightEntry>();
-  let totalWaiters = 0;
+  // Self-expiring per-request leases ensure cancelled Cloudflare Worker IoContexts release capacity even when `finally` skips.
+  const activeLeases = new Map<symbol, number>();
+  const breakers = new Map<string, BreakerState>();
 
   const resolveCache = (env: TilesEnv): Pick<Cache, 'match' | 'put'> | null => {
     if (env.AV_TILE_CACHE === 'off') return null;
@@ -384,79 +435,61 @@ export function createTilesWorker(options: WorkerOptions = {}) {
     return storage?.default ?? null;
   };
 
-  function awaitCoalesced(
-    key: string,
-    start: (signal: AbortSignal) => Promise<CascadeOutcome>,
-    callerSignal: AbortSignal
-  ): { promise: Promise<{ outcome: CascadeOutcome; coalesced: boolean; claimCache: () => boolean }> } | null {
-    if (totalWaiters >= maxWaiters) return null;
-    let entry = inflight.get(key);
-    let coalesced = false;
-    if (entry) {
-      entry.waiters += 1;
-      totalWaiters += 1;
-      coalesced = true;
-    } else {
-      if (inflight.size >= maxInflight) return null;
-      const controller = new AbortController();
-      const created: InflightEntry = {
-        controller,
-        waiters: 1,
-        settled: false,
-        cacheClaimed: false,
-        promise: Promise.resolve({ kind: 'missing' })
-      };
-      totalWaiters += 1;
-      const run = start(controller.signal).finally(() => {
-        created.settled = true;
-        if (inflight.get(key) === created) inflight.delete(key);
-      });
-      (created as { promise: Promise<CascadeOutcome> }).promise = run;
-      void run.catch(() => {});
-      inflight.set(key, created);
-      entry = created;
+  function acquireLease(nowMs: number, leaseMs: number, signal: AbortSignal): (() => void) | null {
+    for (const [token, expiresAt] of activeLeases) {
+      if (expiresAt <= nowMs) activeLeases.delete(token);
     }
+    if (activeLeases.size >= maxInflight) return null;
+    const token = Symbol();
+    activeLeases.set(token, nowMs + leaseMs);
+    const onAbort = () => { activeLeases.delete(token); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    return () => {
+      signal.removeEventListener('abort', onAbort);
+      activeLeases.delete(token);
+    };
+  }
 
-    const activeEntry = entry;
-    let released = false;
-    const releaseWaiter = () => {
-      if (released) return;
-      released = true;
-      activeEntry.waiters -= 1;
-      totalWaiters = Math.max(0, totalWaiters - 1);
-      if (activeEntry.waiters <= 0 && !activeEntry.settled) activeEntry.controller.abort();
-    };
-    const claimCache = () => {
-      if (activeEntry.cacheClaimed) return false;
-      activeEntry.cacheClaimed = true;
-      return true;
-    };
-    const wrapped = new Promise<{ outcome: CascadeOutcome; coalesced: boolean; claimCache: () => boolean }>((resolve, reject) => {
-      if (callerSignal.aborted) {
-        releaseWaiter();
-        reject(callerSignal.reason ?? new DOMException('Aborted', 'AbortError'));
-        return;
-      }
-      const onAbort = () => {
-        releaseWaiter();
-        reject(callerSignal.reason ?? new DOMException('Aborted', 'AbortError'));
-      };
-      callerSignal.addEventListener('abort', onAbort, { once: true });
-      activeEntry.promise.then(
-        outcome => {
-          callerSignal.removeEventListener('abort', onAbort);
-          releaseWaiter();
-          resolve({ outcome, coalesced, claimCache });
-        },
-        err => {
-          callerSignal.removeEventListener('abort', onAbort);
-          releaseWaiter();
-          reject(err);
+  function breakerFor(cacheFingerprint: string): BreakerHooks {
+    const keyOf = (ruleId: string) => `${cacheFingerprint}:${ruleId}`;
+    const upsert = (key: string, nowMs: number): BreakerState => {
+      const existing = breakers.get(key);
+      if (existing) return existing;
+      if (breakers.size >= MAX_BREAKER_ENTRIES) {
+        for (const [k, v] of breakers) {
+          if (v.cooldownUntil <= nowMs) breakers.delete(k);
         }
-      );
-    });
-
-    return { promise: wrapped };
+        if (breakers.size >= MAX_BREAKER_ENTRIES) {
+          const oldest = breakers.keys().next().value;
+          if (oldest !== undefined) breakers.delete(oldest);
+        }
+      }
+      const created: BreakerState = { consecutiveTransient: 0, cooldownUntil: 0 };
+      breakers.set(key, created);
+      return created;
+    };
+    return {
+      isCoolingDown(ruleId, nowMs) {
+        const entry = breakers.get(keyOf(ruleId));
+        return entry !== undefined && entry.cooldownUntil > nowMs;
+      },
+      recordSuccess(ruleId) {
+        breakers.delete(keyOf(ruleId));
+      },
+      recordAuthOrQuotaFailure(ruleId, nowMs) {
+        const entry = upsert(keyOf(ruleId), nowMs);
+        entry.consecutiveTransient = 0;
+        entry.cooldownUntil = nowMs + AUTH_QUOTA_COOLDOWN_MS;
+      },
+      recordTransientFailure(ruleId, nowMs) {
+        const entry = upsert(keyOf(ruleId), nowMs);
+        entry.consecutiveTransient += 1;
+        if (entry.consecutiveTransient >= TRANSIENT_BREAKER_THRESHOLD) {
+          entry.consecutiveTransient = 0;
+          entry.cooldownUntil = nowMs + TRANSIENT_COOLDOWN_MS;
+        }
+      }
+    };
   }
 
   return {
@@ -612,23 +645,34 @@ export function createTilesWorker(options: WorkerOptions = {}) {
         }
       }
 
-      const joined = awaitCoalesced(
-        tileIdentity,
-        sharedSignal => fetchCascade(candidates, mode, z, x, y, localDev, auth.upstreamOrigin, upstreamFetch, sharedSignal, timeoutMs, maxBytes, nowMs),
-        request.signal
-      );
-      if (!joined) {
+      const leaseMs = Math.min(30_000, Math.max(1_000, timeoutMs * Math.min(candidates.length, 3) + 1_000));
+      const releaseLease = acquireLease(nowMs, leaseMs, request.signal);
+      if (!releaseLease) {
         return finish(jsonResponse(503, { code: 'tile-busy', message: 'Tile proxy at concurrency cap' }, { 'retry-after': '1', ...cors }));
       }
 
       let outcome: CascadeOutcome;
-      let coalesced: boolean;
-      let claimCache: () => boolean;
       try {
-        ({ outcome, coalesced, claimCache } = await joined.promise);
+        outcome = await fetchCascade(
+          candidates,
+          mode,
+          z,
+          x,
+          y,
+          localDev,
+          auth.upstreamOrigin,
+          upstreamFetch,
+          request.signal,
+          timeoutMs,
+          maxBytes,
+          nowMs,
+          breakerFor(catalog.cacheFingerprint)
+        );
       } catch (error) {
         if (request.signal.aborted) throw error;
         return finish(jsonResponse(502, { code: 'upstream-unreachable', message: 'Satellite upstream unreachable' }, cors));
+      } finally {
+        releaseLease();
       }
 
       if (outcome.kind === 'missing') {
@@ -637,7 +681,6 @@ export function createTilesWorker(options: WorkerOptions = {}) {
           headers: {
             'cache-control': MISSING_CACHE_CONTROL,
             'x-av-tile-mode': mode,
-            ...(coalesced ? { 'x-av-tile-coalesced': '1' } : {}),
             ...cors
           }
         }));
@@ -654,8 +697,8 @@ export function createTilesWorker(options: WorkerOptions = {}) {
       });
       if (outcome.etag) baseHeaders.set('etag', outcome.etag);
 
-      // Only write non-degraded tiles into the 7-day Workers Cache so transient regional upstream 5xx errors never poison long-lived cache entries.
-      if (cache && !outcome.degraded && claimCache()) {
+      // Write non-degraded tiles into the 7-day Workers Cache while keeping transient regional/seasonal fallbacks short-lived.
+      if (cache && !outcome.degraded) {
         ctx.waitUntil(cache.put(cacheKey, new Response(outcome.bytes as BodyInit, { status: 200, headers: baseHeaders })).catch(() => {}));
       }
 
@@ -663,7 +706,6 @@ export function createTilesWorker(options: WorkerOptions = {}) {
       for (const [k, v] of Object.entries(cors)) responseHeaders.set(k, v);
       responseHeaders.set('x-av-tile-cache', 'miss');
       responseHeaders.set('x-av-tile-mode', mode);
-      if (coalesced) responseHeaders.set('x-av-tile-coalesced', '1');
       if (outcome.degraded) responseHeaders.set('x-av-tile-degraded', '1');
 
       if (matchesIfNoneMatch(ifNoneMatch, outcome.etag)) {
