@@ -26,7 +26,8 @@ interface SourceSite {
   country_code?: string | null;
   location: { lat: number; lng: number; altitude_m?: number | null };
   wind?: Partial<Record<typeof COMPASS[number] | 'direction' | 'direction_ideal', string | null>> | null;
-  tags?: Record<string, string | undefined> | null;
+  // The original record can include nested landing metadata.
+  tags?: Record<string, unknown> | null;
 }
 
 interface Collection { schema_version: string; generated_utc: string; sites: readonly SourceSite[] }
@@ -76,7 +77,8 @@ const isLaunch = (site: SourceSite) => ['takeoff', 'towing', 'training'].include
 const coarse = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 const delta = (values: number[]) => values.map((value, i) => value - (i ? values[i - 1]! : 0));
 const byLon = (a: { lon: number; lat: number; name: string }, b: { lon: number; lat: number; name: string }) => a.lon - b.lon || a.lat - b.lat || a.name.localeCompare(b.name);
-const tidy = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+const tagText = (value: unknown) => typeof value === 'string' ? value : '';
+const tidy = (text: unknown) => tagText(text).replace(/\s+/g, ' ').trim();
 
 /** Launches grouped by tile key (rows sorted by longitude), then by source. */
 function launchRows(collection: Collection): Map<number, Map<SourceId, Row[]>> {
@@ -170,9 +172,10 @@ const noTerrain: TerrainFinder = () => undefined;
 function closedLaunch(name: string | null | undefined, tags: SourceSite['tags']): boolean {
   if (/\b(?:closed|stengt for all flyving)\b/i.test(name ?? '')) return true;
   if (!tags) return false;
+  if ([tags.access, tags.status, tags.disused, tags.abandoned].some(value => value != null && typeof value !== 'string')) return true;
   if (tags.access === 'no' || tags.status === 'inactive' || tags.disused === 'yes' || tags.abandoned === 'yes') return true;
   return Object.entries(tags).some(([key, value]) =>
-    /^(?:disused|abandoned):(?:free_flying(?::site)?|sport|leisure)$/.test(key) && !!value && value !== 'no');
+    /^(?:disused|abandoned):(?:free_flying(?::site)?|sport|leisure)$/.test(key) && value != null && value !== '' && value !== 'no');
 }
 
 const DENIED_TAG_VALUES = new Set(['no', 'false', '0', 'prohibited']);
@@ -183,12 +186,15 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
   let paraglidingYes = false;
   let sportTokens: string[] | null = null;
   for (const [rawKey, rawValue] of Object.entries(tags)) {
-    const key = rawKey.trim().toLowerCase(), value = rawValue?.trim().toLowerCase() ?? '';
+    const key = rawKey.trim().toLowerCase();
+    if (rawValue == null || (key !== 'sport' && !/^(?:(?:free_flying|sport):)?paragliding(?::takeoff)?$/.test(key))) continue;
+    if (typeof rawValue !== 'string') return true;
+    const value = rawValue.trim().toLowerCase();
     if (!value) continue;
-    if (/^(?:(?:free_flying|sport):)?paragliding(?::takeoff)?$/.test(key)) {
+    if (key !== 'sport') {
       if (DENIED_TAG_VALUES.has(value)) return true;
       if (value === 'yes') paraglidingYes = true;
-    } else if (key === 'sport') {
+    } else {
       sportTokens = value.split(';').map(token => token.trim()).filter(Boolean);
     }
   }
@@ -205,7 +211,7 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
 export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
   if (closedLaunch(site.name, site.tags) || disciplineExcludedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
-  const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
+  const written = [wind?.direction_ideal, wind?.direction, tagText(tags?.['free_flying:site_orientation']), tagText(tags?.['free_flying:orientation'])]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);
   const table = COMPASS.map((_, i) => level(i));
   let levels: number[] = table.some(Boolean) ? table : COMPASS.map((_, i) => written >> i & 1 ? 2 : 0), estimated = false;
@@ -262,9 +268,10 @@ const FLAT_FIELD = /\b(?:PPG|PHG|ULM|paramotor|powered|winch|tow|towing|winde|sc
  */
 function altitude(site: SourceSite, terrain: LaunchTerrain | undefined): number {
   const valid = (metres: number | null | undefined): metres is number => Number.isFinite(metres) && metres! >= -430 && metres! <= 6500 && metres !== 0 && metres !== -1;
-  const ground = valid(terrain?.altitudeM) ? terrain.altitudeM : undefined, typed = site.location.altitude_m ?? Number(site.tags?.ele);
+  const ground = valid(terrain?.altitudeM) ? terrain.altitudeM : undefined, ele = site.tags?.ele;
+  const typed = site.location.altitude_m ?? (typeof ele === 'number' || typeof ele === 'string' ? Number(ele) : undefined);
   const correction = ALTITUDE_CORRECTIONS[`${site.source}:${site.source_id}`];
-  if (correction?.from === typed) return Math.round(correction.to / 10) * 10;
+  if (correction && correction.from === typed) return Math.round(correction.to / 10) * 10;
   let source = valid(typed) ? typed : undefined;
   if (source !== undefined && ground !== undefined) {
     if (site.source === 'paraglidingearth' && site.country_code === 'US' && source > ground + BELOW_GROUND_M

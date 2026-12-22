@@ -9,7 +9,7 @@ import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSect
 
 const temp = useTempDirs();
 
-type Extra = Partial<{ source: string; source_id: string; country_code: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
+type Extra = Partial<{ source: string; source_id: string; country_code: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, unknown> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
   ({ source: 'paraglidingearth', source_id: 'node/1', name: `${kind} ${lat}`, roles: [], ...extra, kind, location: { lat, lng, altitude_m } });
 
@@ -187,6 +187,32 @@ it('keeps wind at sites with unrelated restrictions or mixed hang-gliding and pa
     { sport: 'hang_gliding', paragliding: 'yes' }
   ]) {
     expect(launchWind({ name: 'Mixed Ridge', tags, wind: { N: 'possible' } }, undefined).code).toBe(1);
+  }
+});
+
+it('keeps structured landing metadata out of launch decisions', () => {
+  const tags = { landing: { sport: 'hang_gliding', ele: '110', access: 'no' } };
+  const collection = { schema_version: '2', generated_utc: '', sites: [
+    site('takeoff', 46.12345, 7.5, { tags, wind: { N: 'possible' } }),
+    site('takeoff', 46.23456, 7.6, { tags: { ...tags, ele: [1600], 'name:en': {}, 'free_flying:orientation': ['N'] } }),
+    site('takeoff', 46.34567, 7.7, { tags: { ...tags, ' Paragliding ': ' NO ' }, wind: { S: 'good' } }),
+    site('takeoff', 46.45678, 7.8, { tags: { ...tags, access: 'no' } })
+  ] };
+  const terrain = () => ({ altitudeM: 1234, wind: 2 << 8 });
+  expect(siteTiles(collection, terrain).get(tileKey(46, 7))!.pge).toMatchObject({
+    wind: [1, 1 << 6 | 2 << 8 | 1 << 10, 0, 0], est: [0, 1, 0, 0]
+  });
+  expect(siteIndex(collection, () => null, [], 40, terrain).pge!.alt).toEqual([1230, 1230, 1230, 1230]);
+  expect(launchWind({ tags: { ...tags, sport: 'hang_gliding' } }, terrain()).code).toBe(0);
+  expect(launchWind({ tags: { ...tags, paragliding: false } }, terrain()).code).toBe(0);
+  expect(launchWind({ tags: { ...tags, 'free_flying:orientation': 'E' } }, terrain())).toEqual({ code: 1 << 2 | 2 << 4 | 1 << 6, estimated: false });
+});
+
+it('withholds sourced and estimated directions on malformed launch restrictions', () => {
+  for (const tags of [{ access: false }, { status: ['inactive'] }, { disused: true }, { abandoned: true }, { 'disused:sport': false }]) {
+    for (const wind of [{ N: 'good' }, null]) {
+      expect(launchWind({ tags, wind }, { altitudeM: 700, wind: 2 })).toEqual({ code: 0, estimated: false });
+    }
   }
 });
 
