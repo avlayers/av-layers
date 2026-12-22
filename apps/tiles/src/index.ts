@@ -75,7 +75,7 @@ function rateLimitClientKey(ip: string): string {
  * Verifies the caller's `Origin` (or `Referer` only when `Origin` is absent) against `AV_ALLOWED_ORIGINS`.
  * Any explicit `Origin` header (including `Origin: null` from sandboxed frames) must match directly without falling back to `Referer`.
  */
-function authorizeOrigin(request: Request, env: TilesEnv): { allowed: true; corsOrigin: string | null } | { allowed: false } {
+function authorizeOrigin(request: Request, env: TilesEnv): { allowed: true; corsOrigin: string | null; upstreamOrigin: string | null } | { allowed: false } {
   const local = env.AV_LOCAL_DEVELOPMENT === 'true';
   const configured = new Set(
     (env.AV_ALLOWED_ORIGINS ?? '')
@@ -83,23 +83,26 @@ function authorizeOrigin(request: Request, env: TilesEnv): { allowed: true; cors
       .map(item => parseOrigin(item.trim()))
       .filter((item): item is string => item !== null)
   );
+  const primaryOrigin = configured.values().next().value ?? null;
   const isAllowed = (origin: string) => configured.has(origin) || (local && isLocalhostOrigin(origin));
 
   const rawOrigin = request.headers.get('origin');
   if (rawOrigin !== null) {
     const parsedOrigin = parseOrigin(rawOrigin);
     if (parsedOrigin && isAllowed(parsedOrigin)) {
-      return { allowed: true, corsOrigin: parsedOrigin };
+      return { allowed: true, corsOrigin: parsedOrigin, upstreamOrigin: primaryOrigin ?? parsedOrigin };
     }
     return { allowed: false };
   }
 
   const refererOrigin = parseOrigin(request.headers.get('referer'));
   if (refererOrigin) {
-    return isAllowed(refererOrigin) ? { allowed: true, corsOrigin: null } : { allowed: false };
+    return isAllowed(refererOrigin)
+      ? { allowed: true, corsOrigin: null, upstreamOrigin: primaryOrigin ?? refererOrigin }
+      : { allowed: false };
   }
   if (local && request.headers.get('sec-fetch-site') !== 'cross-site') {
-    return { allowed: true, corsOrigin: null };
+    return { allowed: true, corsOrigin: null, upstreamOrigin: primaryOrigin };
   }
   return { allowed: false };
 }
@@ -193,18 +196,29 @@ async function readBoundedBytes(response: Response, maxBytes: number): Promise<R
   return { ok: true, bytes: total === buffer.byteLength ? buffer : buffer.slice(0, total) };
 }
 
+const WORKER_USER_AGENT = 'WindmarkTiles/1.0 (+https://www.windmark.app)';
+
 async function fetchValidatedUpstream(
   initialUrl: string,
   localDev: boolean,
+  upstreamOrigin: string | null,
   upstreamFetch: typeof fetch,
   signal: AbortSignal
 ): Promise<{ readonly ok: true; readonly response: Response } | { readonly ok: false; readonly code: string; readonly message: string }> {
   let currentUrl = initialUrl;
+  const headers: Record<string, string> = {
+    accept: 'image/webp,image/avif,image/*,*/*;q=0.8',
+    'user-agent': WORKER_USER_AGENT
+  };
+  if (upstreamOrigin && !localDev) {
+    headers.origin = upstreamOrigin;
+    headers.referer = `${upstreamOrigin}/`;
+  }
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
     const urlErr = validateUpstreamUrl(currentUrl, localDev);
     if (urlErr) return { ok: false, code: 'upstream-disallowed', message: urlErr };
     const response = await upstreamFetch(currentUrl, {
-      headers: { accept: 'image/webp,image/avif,image/*,*/*;q=0.8' },
+      headers,
       redirect: 'manual',
       signal
     });
@@ -243,6 +257,7 @@ async function fetchCascade(
   x: number,
   y: number,
   localDev: boolean,
+  upstreamOrigin: string | null,
   upstreamFetch: typeof fetch,
   sharedSignal: AbortSignal,
   timeoutMs: number,
@@ -269,7 +284,7 @@ async function fetchCascade(
 
     let upstream: Response;
     try {
-      const fetched = await fetchValidatedUpstream(targetUrl, localDev, upstreamFetch, attemptSignal);
+      const fetched = await fetchValidatedUpstream(targetUrl, localDev, upstreamOrigin, upstreamFetch, attemptSignal);
       if (!fetched.ok) {
         lastError = { code: fetched.code, message: fetched.message };
         if (hasNext) { degraded = true; continue; }
@@ -599,7 +614,7 @@ export function createTilesWorker(options: WorkerOptions = {}) {
 
       const joined = awaitCoalesced(
         tileIdentity,
-        sharedSignal => fetchCascade(candidates, mode, z, x, y, localDev, upstreamFetch, sharedSignal, timeoutMs, maxBytes, nowMs),
+        sharedSignal => fetchCascade(candidates, mode, z, x, y, localDev, auth.upstreamOrigin, upstreamFetch, sharedSignal, timeoutMs, maxBytes, nowMs),
         request.signal
       );
       if (!joined) {

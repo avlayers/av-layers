@@ -50,9 +50,10 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(maptilerOnly.ok && maptilerOnly.catalog?.tileSize).toBe(512);
     expect(maptilerOnly.ok && maptilerOnly.catalog?.seasons).toBe(false);
 
-    // When both MAPBOX_ACCESS_TOKEN and MAPTILER_API_KEY are set, Mapbox leads and cascades to MapTiler on failure.
+    // When both MAPBOX_ACCESS_TOKEN and MAPTILER_API_KEY are set, Mapbox leads and cascades to MapTiler on failure, keeping 512 px tileSize when no 256 px regional/seasonal rule is active.
     const dualBase = resolveCatalog({ MAPBOX_ACCESS_TOKEN: 'mb-key', MAPTILER_API_KEY: 'mt-key', AV_REGIONAL_ORTHO: 'off' });
     expect(dualBase.ok && dualBase.catalog?.sources.map(s => s.id)).toEqual(['mapbox', 'maptiler']);
+    expect(dualBase.ok && dualBase.catalog?.tileSize).toBe(512);
 
     // Rejects SSRF private/http URLs, subdomain authority smuggle, trailing-dot localhost, CGNAT, and invalid keyEnv.
     for (const bad of [
@@ -166,14 +167,24 @@ describe('@av/tiles multi-source & seasonal router', () => {
     }), baseEnv, ctx);
     expect(noIp.status).toBe(503);
 
-    // Cold miss populates Workers Cache; two hosts in the same IPv6 /64 share one rate-limit key.
+    // Cold miss populates Workers Cache, uses documented .jpg extension, and forwards primary Origin/Referer headers for origin-restricted keys.
     const miss = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', {
-      headers: { origin: 'https://www.windmark.app', 'cf-connecting-ip': '2001:db8:abcd:0012::1' }
+      headers: { origin: 'https://windy-av-preview.pages.dev', 'cf-connecting-ip': '2001:db8:abcd:0012::1' }
     }), baseEnv, ctx);
     await Promise.all(pending);
     expect(miss.status).toBe(200);
     expect(miss.headers.get('x-av-tile-cache')).toBe('miss');
     expect(miss.headers.get('set-cookie')).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://api.maptiler.com/tiles/satellite-v2/3/4/5.jpg?key=key-v1',
+      expect.objectContaining({
+        redirect: 'manual',
+        headers: expect.objectContaining({
+          origin: 'https://www.windmark.app',
+          referer: 'https://www.windmark.app/'
+        })
+      })
+    );
 
     // Warm hit + weak ETag 304 revalidation across second allowed origin.
     const hit304 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', {
@@ -280,6 +291,7 @@ describe('@av/tiles multi-source & seasonal router', () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url.endsWith('/mosaic/register')) {
+        expect(init?.redirect).toBe('manual');
         await registerGate;
         const body = JSON.parse(String(init?.body)) as { filter: { args: Array<{ args?: Array<{ interval?: string[] }> }> } };
         const interval = body.filter.args[1]?.args?.[1]?.interval?.[0] ?? '';
