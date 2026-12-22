@@ -8,7 +8,7 @@ import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -399,7 +399,10 @@ function savedPlan(saved: SavedPlaces) {
     const active = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id));
     const served = servedBuilds(active, now);
     const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, now, served));
-    const held = new Map(stored.filter(pack => packHeld(pack, now)).map(pack => [pack.id, pack]));
+    // A missing terrain tile does not cost the displaced launch its live point forecast.
+    const held = new Map(stored.filter(pack => packHeld(
+      pack.map === false && packBasemap(pack) ? { ...pack, whole: true } : pack, now
+    )).map(pack => [pack.id, pack]));
     return older.flatMap(id => held.get(id) ?? []).slice(0, MAX_LAUNCH_PACKS - ready.length);
   }
 

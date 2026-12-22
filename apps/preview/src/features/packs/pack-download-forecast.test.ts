@@ -20,6 +20,7 @@ import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps
 import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './pack-store';
 
 vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
+vi.mock('../map/dem-decode', () => ({ terrariumPixels: async (blob: Blob) => await blob.text() === 'asset' ? new Uint8ClampedArray(4) : null }));
 vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);

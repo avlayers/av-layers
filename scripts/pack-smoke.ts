@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
+import { groundPixels } from '../apps/preview/src/features/route/route-ground.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 import { checkLaunchLargeText, checkLaunches, touchDrag } from './launch-smoke.js';
@@ -309,7 +310,8 @@ try {
   }
   if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
   check('a framed area downloads', stored, `estimate ${size}`);
-  const assets = await page.evaluate(async () => (await (await caches.open('av-assets-v1')).keys()).map(request => request.url));
+  const assetCache = 'av-assets-v1';
+  const assets = await page.evaluate(async name => (await (await caches.open(name)).keys()).map(request => request.url), assetCache);
   check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(isTerrain)
     && await page.locator('#settings-open .packs-badge').count() === 0, `${assets.length} files`);
   const closed = await page.evaluate(() => !document.querySelector('.packs-sheet'));
@@ -338,6 +340,17 @@ try {
   check('cached scripts survive an online shell with failed asset requests', await presented(page).then(() => true, () => false));
   await context.unroute(`${stack.baseUrl}/assets/**`);
 
+  // Simulate damage after download, keeping the original headers. The worker holds this route's first tile.
+  const launchKey = groundPixels([LAUNCH])[0]!.key;
+  const damaged = assets.find(url => isTerrain(url) && url.endsWith(`/${launchKey}.webp`));
+  if (!damaged) throw new Error(`No held terrain at ${launchKey}`);
+  await page.evaluate(async ({ name, url, bytes }) => {
+    const cache = await caches.open(name);
+    const held = await cache.match(url);
+    if (!held) throw new Error('Missing terrain before corruption');
+    await cache.put(url, new Response(new Uint8Array(bytes), { headers: held.headers }));
+  }, { name: assetCache, url: damaged, bytes: [...DOT] });
+
   // A launch saved inside the area: the next sync, which opening the app starts, stores its point forecast.
   await page.evaluate(launch => {
     localStorage.setItem('av.packs.network', 'any');
@@ -355,9 +368,22 @@ try {
   let launchHeld = false;
   for (const deadline = Date.now() + 120_000; !launchHeld && Date.now() < deadline; await page.waitForTimeout(500)) launchHeld = await launchStored();
   check('a saved launch\'s forecast downloads', launchHeld);
+  const terrainRestored = () => page.evaluate(async ({ name, url, bytes }) => {
+    const tile = await (await caches.open(name)).match(url);
+    if (!tile) return false;
+    const body = new Uint8Array(await tile.arrayBuffer());
+    return body.length === bytes.length && body.every((value, i) => value === bytes[i]);
+  }, { name: assetCache, url: damaged, bytes: [...TERRAIN] });
+  for (const deadline = Date.now() + 15_000; !await terrainRestored(); await page.waitForTimeout(250)) {
+    if (Date.now() >= deadline) throw new Error('Sync left a damaged terrain tile in the pack');
+  }
+  check('sync replaces a corrupt held terrain tile before going offline', true);
   const online = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`);
   check('a route downloads with its ground heights', online.length === 2 && online.every(height => height === GROUND_M), JSON.stringify(online));
 
+  // Playwright can serve a routed fixture even offline. Reject terrain network misses through the export.
+  const terrainUrl = (url: URL) => isTerrain(url.href);
+  await context.route(terrainUrl, route => route.abort('internetdisconnected'));
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
   check('the worker is offline too', !!worker && await worker.evaluate(() => fetch('/sw-off.json', { cache: 'no-store' }).then(() => false, () => true)));
@@ -370,13 +396,10 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('#settings-sheet').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
   // Terrain finer than the area holds reads as missing, so the map climbs to the held tile under it; elsewhere the failure stands.
-  const terrainUrl = (url: URL) => isTerrain(url.href);
-  await context.route(terrainUrl, route => route.abort('internetdisconnected'));
   const terrain = await page.evaluate(async ({ template, points }) => Promise.all(points.map(async ([z, lat, lon]) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
     return (await fetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))).catch(() => null))?.status ?? 0;
   })), { template: DEM_TILES[0]!, points: [[DEM_PACK_ZOOM, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM + 2, LAUNCH.lat, LAUNCH.lon], [18, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM, 0, 0], [DEM_PACK_ZOOM + 2, 0, 0]] });
-  await context.unroute(terrainUrl);
   check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,404,0,0]', JSON.stringify(terrain));
   // The saved launch's point card and Windgram, from the device.
   await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);
@@ -411,6 +434,7 @@ try {
   await page.reload();
   check('an unfinished download draws offline', stored && cut.gone > 0 && cut.kept > 0 && await presented(page).then(() => true, () => false), JSON.stringify(cut));
   await context.setOffline(false);
+  await context.unroute(terrainUrl);
 
   // A saved launch asks for a pack of its own on every load: switched off, it gets none.
   await page.evaluate(() => localStorage.setItem('preview-favorite-sites', JSON.stringify([{ name: 'Launch', lat: 40, lon: -100 }])));

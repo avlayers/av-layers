@@ -141,6 +141,12 @@ with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
 - **Basemap & terrain**: ~3.7 KB/vector tile, ~165 KB/terrain tile (60 km square
   Mapterhorn z10: 9.9 MB Alps, 8.7 MB Queenstown). See the
   [self-hosted basemap study](research/pack-basemap.md) for vector counts and refresh costs.
+- After forecasts, [sync](../apps/preview/src/features/packs/pack-download.ts)
+  checks stored terrain in four lanes. In desktop Chromium 156, checking
+  66 WebPs (10,074,532 bytes) took 86.7 ms median with zero terrain requests.
+  Sync tries a tile up to three times and writes only a validated replacement.
+  Failed repair marks every area sharing that tile incomplete and keeps held
+  forecasts available ([#1501](https://github.com/avlayers/av-layers/issues/1501)).
 - **Warm reload**: 665 ms with pack vs 865 ms without worker (fixture, headless
   Chromium; see [`pnpm smoke:packs`](development.md#tests-and-builds)).
 - **Refresh policy.** The [map](../apps/preview/src/app/pack-wiring.ts) checks

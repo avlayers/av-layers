@@ -87,6 +87,30 @@ describe('groundAlong', () => {
     }
   );
 
+  it('uses the document canvas on devices without OffscreenCanvas', async () => {
+    const points = [{ lat: 45.86, lon: 6.2 }];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('tile')));
+    const close = stubDecoder({}, -77);
+    const canvas = new OffscreenCanvas(0, 0);
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    vi.stubGlobal('document', { createElement: () => canvas });
+    expect((await groundAlong(points, new AbortController().signal))[0]).toBe(-77);
+    expect([canvas.width, canvas.height]).toEqual([512, 512]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['OffscreenCanvas', 'createImageBitmap'])('keeps ground unknown without %s and retries when the device recovers', async missing => {
+    const points = [{ lat: 45.86, lon: 6.2 }];
+    const signal = new AbortController().signal;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('tile')));
+    const close = stubDecoder({});
+    vi.stubGlobal(missing, undefined);
+    expect((await groundAlong(points, signal))[0]).toBeNaN();
+    expect(close).toHaveBeenCalledTimes(missing === 'OffscreenCanvas' ? 1 : 0);
+    stubDecoder({}, 600);
+    expect((await groundAlong(points, signal))[0]).toBe(600);
+  });
+
   it('keeps valid 0 m sea-level land pixels as 0 m', async () => {
     const coastal = [{ lat: 52.37, lon: 4.89 }];
     const pixel = groundPixels(coastal)[0]!;
