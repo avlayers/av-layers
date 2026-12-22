@@ -135,13 +135,13 @@ describe('terrain at rest', () => {
     return { map, load, idle, connection };
   }
 
-  it('refines by one decoded level, capped at MAP_MAX_ZOOM, and stays at z15 in motion or on weak links', () => {
+  it('refines by one decoded level, capped at z18 even at MAP_MAX_ZOOM, and stays at z15 in motion or on weak links', () => {
     const { map, load, idle, connection } = terrain();
     try {
       const { source } = load();
       expect([idle(15.49), idle(15.5), idle(15.5)]).toEqual([15, 16, 16]);
       map.fire('movestart');
-      expect([idle(20), idle(20)]).toEqual([16, 16]);
+      expect([idle(), idle(), idle(), idle()]).toEqual([16, 17, 18, 18]);
       map.fire('movestart');
       expect(source.maxzoom).toBe(15);
       connection.saveData = true;
@@ -152,28 +152,28 @@ describe('terrain at rest', () => {
       connection.effectiveType = '4g';
       vi.stubGlobal('navigator', { onLine: false });
       expect(idle()).toBe(15);
-      expect(map._update).toHaveBeenCalledTimes(2);
+      expect(map._update).toHaveBeenCalledTimes(4);
     } finally {
       map.fire('remove');
       vi.unstubAllGlobals();
     }
   });
 
-  it('restores the parent on an empty z16 without retrying until movement or a new style', () => {
+  it.each([16, 18])('restores the parent on an empty z%i without retrying until movement or a new style', zoom => {
     const { map, load, idle } = terrain();
     try {
       const { source, child } = load();
       child.dem = false;
       expect(idle()).toBe(15);
       child.dem = true;
-      expect(idle()).toBe(16);
+      for (let level = 16; level <= zoom; level++) expect(idle()).toBe(level);
       child.dem = false;
-      expect(idle()).toBe(15);
+      expect(idle()).toBe(zoom - 1);
       child.dem = true;
-      expect(idle()).toBe(15);
+      expect(idle()).toBe(zoom - 1);
       const replacement = load();
       expect(idle()).toBe(16);
-      expect(source.maxzoom).toBe(15);
+      expect(source.maxzoom).toBe(zoom - 1);
       replacement.child.dem = false;
       expect(idle()).toBe(15);
       map.fire('movestart');

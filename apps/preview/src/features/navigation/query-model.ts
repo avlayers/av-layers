@@ -17,8 +17,8 @@ export function queryModel(params: URLSearchParams, offline: boolean): string | 
   return model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null;
 }
 
-/** Map zoom ceiling: ~0.84 m/px at 45°, separating adjacent launches while terrain, vectors and forecasts hold context. */
-export const MAP_MAX_ZOOM = 16;
+/** Map zoom ceiling (512 px z19 = 256 px z20, ~0.11 m/px at 45°): close inspection without unbounded overzoom. */
+export const MAP_MAX_ZOOM = 19;
 
 /** The `lat`, `lon` and `z` URL parameters as a camera held to `[0, MAP_MAX_ZOOM]`, or null when any is missing or `lat` is out of range. */
 export function queryCamera(params: URLSearchParams): { center: [number, number]; zoom: number } | null {

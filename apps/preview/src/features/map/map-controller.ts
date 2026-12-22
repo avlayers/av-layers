@@ -86,7 +86,7 @@ export function createMap(options: MapOptions): maplibregl.Map {
   return map;
 }
 
-/** Refine settled terrain above `DEM_BASE_ZOOM` up to `MAP_MAX_ZOOM` over decoded parents so a miss leaves relief on screen. */
+/** Mapterhorn's finest archives reach z18. Step up only over decoded parents so a miss leaves relief on screen. */
 function refineTerrain(map: maplibregl.Map): void {
   let stopped = false;
   const reset = () => {
@@ -98,7 +98,7 @@ function refineTerrain(map: maplibregl.Map): void {
   map.on('movestart', reset);
   map.on('idle', () => {
     if (stopped) return;
-    const target = Math.min(MAP_MAX_ZOOM, Math.round(map.getZoom()));
+    const target = Math.min(18, Math.round(map.getZoom()));
     if (target <= DEM_BASE_ZOOM) return;
     const tiles = map.style?.tileManagers[TERRAIN_SOURCE_ID];
     if (!tiles) return;
