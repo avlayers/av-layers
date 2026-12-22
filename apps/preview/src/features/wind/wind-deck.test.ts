@@ -113,6 +113,8 @@ it('shares one depth-tested height pass in hybrid, drops stale failures and rele
   expect(deck.overlays).toBe(1);
   expect(map.addLayer).toHaveBeenCalledOnce();
   expect(deck.layers.map(layer => layer.props.id)).toEqual(['av-wind-ground', 'av-wind-particles', 'av-wind-barbs', 'av-wind-labels']);
+  expect((deck.layers[1]!.props as Record<string, unknown>).hybrid).toBe(true);
+  expect(deck.layers[1]!.props).toMatchObject({ parameters: { blend: true, cullMode: 'none', depthWriteEnabled: false, depthCompare: 'less-equal' } });
   const extension = deck.layers[1]!.props.extensions[0];
   expect(extension).toBeDefined();
   for (const layer of deck.layers.slice(1)) {
@@ -124,6 +126,7 @@ it('shares one depth-tested height pass in hybrid, drops stale failures and rele
   expect(map.removeLayer).toHaveBeenCalledOnce();
   expect(deck.layers).toHaveLength(3);
   expect(deck.layers.every(layer => layer.props.extensions.length === 0)).toBe(true);
+  expect(deck.layers[0]!.props).toMatchObject({ parameters: { blend: true, cullMode: 'none', depthWriteEnabled: false, depthCompare: 'always' } });
   toggle();
   await Promise.resolve();
   expect(deck.exitTerrain).not.toHaveBeenCalled();
@@ -142,5 +145,18 @@ it('returns flat when wind can only use a separate canvas', async () => {
   expect(deck.exitTerrain).not.toHaveBeenCalled();
   await Promise.resolve();
   expect(deck.exitTerrain).toHaveBeenCalledWith(map);
+  view.destroy();
+});
+
+it('separates AGL and MSL field keys at a shared numeric height while keeping same-field resolution upgrades', () => {
+  const { map } = crowded('other');
+  const view = new WindDeck(map as never);
+  const opts = { style: 'trails', visible: true, paused: true, units: 'metric' } as const;
+  view.setData(null, { bounds: [40, 35, 50, 45], height: 2000, key: '1:agl:2000:256' } as never, 'f1', opts);
+  expect((deck.layers[0]!.props as Record<string, unknown>).fieldKey).toBe('f1|agl:2000');
+  view.setData(null, { bounds: [40, 35, 50, 45], height: 2000, key: '2:agl:2000:512' } as never, 'f1', opts);
+  expect((deck.layers[0]!.props as Record<string, unknown>).fieldKey).toBe('f1|agl:2000');
+  view.setData(null, { bounds: [40, 35, 50, 45], height: 2000, key: '3:msl:2000:256' } as never, 'f1', opts);
+  expect((deck.layers[0]!.props as Record<string, unknown>).fieldKey).toBe('f1|msl:2000');
   view.destroy();
 });

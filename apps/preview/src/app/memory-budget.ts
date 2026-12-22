@@ -1,7 +1,6 @@
 import { WIND_FIELD_SAMPLER_BYTES, WIND_PREPARED_GRID_BYTES } from '@av/client';
 
 export const RASTER_PAN_TILES = 24;
-export const WIND_TRAIL_WIDTH = 1.45;
 export const WIND_FRAME_PREPARED_BYTES = WIND_PREPARED_GRID_BYTES + WIND_FIELD_SAMPLER_BYTES;
 export const WIND_CACHE_CAPACITY_BYTES = 32 * 1024 * 1024;
 /** Chunks of the numeric map (lift, Field, lines, rain), in their own cache so wind's horizon cannot evict them. */

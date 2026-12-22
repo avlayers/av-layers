@@ -9,7 +9,7 @@ import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, resolvedWindUnit, type Displ
 import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
-import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
+import { DEFAULT_PARTICLES, PARTICLE_PARAMS, WindParticleLayer } from './wind-particle-layer';
 import { WindTerrain } from './wind-terrain';
 import { exitTerrain, terrainRaised } from '../map/terrain-view';
 import { mapDeck, type MapDeck } from '../map/map-deck';
@@ -342,22 +342,24 @@ export class WindDeck {
         pickable: false,
         parameters: this.terrain ? { ...PREMULT_PARAMS, ...TERRAIN_DEPTH } : PREMULT_PARAMS
       });
+    const fieldSlot = prepared ? (/(?:agl|msl):\d+/.exec(prepared.key ?? '')?.[0] ?? String(prepared.height)) : '';
     const layers = [
       this.terrain,
       ...(trails && prepared && boundsInfo ? [new WindParticleLayer({
         id: 'av-wind-particles',
         prepared,
-        fieldKey: `${this.frame ?? ''}|${prepared.height}`,
+        fieldKey: `${this.frame ?? ''}|${fieldSlot}`,
         gridBounds: boundsInfo.gridBounds,
         spawnBounds: boundsInfo.spawnBounds,
         numParticles: this.particles,
         paused: this.options.paused || (typeof document !== 'undefined' && document.hidden),
         darkChrome: Boolean(this.options.darkChrome),
+        hybrid: this.options.style === 'hybrid',
         centerLon: boundsInfo.centerLon,
         zoom: boundsInfo.zoom,
         moving: !!this.map.isMoving?.(),
         beforeId, extensions,
-        ...(this.terrain && { parameters: TERRAIN_DEPTH }),
+        parameters: this.terrain ? { ...PARTICLE_PARAMS, ...TERRAIN_DEPTH } : PARTICLE_PARAMS,
         pickable: false
       })] : []),
       ...(barbs ? [

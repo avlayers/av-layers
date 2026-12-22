@@ -2,10 +2,17 @@ import { Layer } from '@deck.gl/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WindPreparedGrid } from '@av/client/wind';
 
-const runs = vi.hoisted(() => ({ count: 0, vertexArrays: 0 }));
+const runs = vi.hoisted(() => ({ count: 0, vertexArrays: 0, draws: [] as Record<string, unknown>[] }));
 
 vi.mock('@luma.gl/engine', () => {
-  class Model { shaderInputs = { setProps() {} }; vertexArray = { destroy: () => { runs.vertexArrays++; } }; setAttributes() {} setBindings() {} setInstanceCount() {} draw() {} destroy() {} }
+  class Model {
+    private latest: Record<string, unknown> = {};
+    shaderInputs = { setProps: (props: Record<string, unknown>) => { this.latest = props; } };
+    vertexArray = { destroy: () => { runs.vertexArrays++; } };
+    setAttributes() {} setBindings() {} setInstanceCount() {}
+    draw() { runs.draws.push(this.latest); }
+    destroy() {}
+  }
   return {
     Model,
     Geometry: class {},
@@ -13,7 +20,7 @@ vi.mock('@luma.gl/engine', () => {
   };
 });
 
-afterEach(() => { runs.count = 0; runs.vertexArrays = 0; delete (globalThis as { __avWindProfile?: unknown }).__avWindProfile; vi.useRealTimers(); vi.resetModules(); });
+afterEach(() => { runs.count = 0; runs.vertexArrays = 0; runs.draws = []; delete (globalThis as { __avWindProfile?: unknown }).__avWindProfile; vi.useRealTimers(); vi.resetModules(); });
 
 async function renderer(search: string, webdriver = true) {
   vi.stubGlobal('navigator', { webdriver });
@@ -92,10 +99,10 @@ it('recreates the texture when the grid size changes', async () => {
 it('prewarms the full profile once and regrows trails in the draw loop after a new field', async () => {
   const { update } = await layerWith(false);
   update(grid(1, 4, 10));
-  expect(runs.count).toBe(54);
-  expect((globalThis as { __avWindProfile?: unknown }).__avWindProfile).toEqual({ reduced: false, numParticles: 8, trailSteps: 68, prewarmSteps: 54 });
+  expect(runs.count).toBe(24);
+  expect((globalThis as { __avWindProfile?: unknown }).__avWindProfile).toEqual({ reduced: false, numParticles: 8, trailSteps: 27, prewarmSteps: 24 });
   update(grid(2, 4, 20));
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(26);
 });
 
 it('prewarms the reduced profile again after each new field, since it never steps in draw', async () => {
@@ -121,9 +128,9 @@ it('keeps particles for a new grid of the same field and restarts them for a new
 it('prewarms paused trails, and again after a new field, so a still picture always shows', async () => {
   const { update } = await layerWith(true);
   update(grid(1, 4, 10));
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(grid(2, 4, 20));
-  expect(runs.count).toBe(108);
+  expect(runs.count).toBe(48);
 });
 
 it('asks for a redraw only when the next simulation step is due', async () => {
@@ -161,31 +168,31 @@ it('defers live zoom-out reseed while moving and runs a short prewarm once the m
   const { gpu, update } = await layerWith(false);
   const same = grid(1, 4, 10);
   update(same, 'f1|surface', { zoom: 5 });
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(same, 'f1|surface', { zoom: 12 });
   update(same, 'f1|surface', { zoom: 10, moving: true });
   update(same, 'f1|surface', { zoom: 8, moving: true });
   expect(gpu.calls.writes).toBe(0);
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(same, 'f1|surface', { zoom: 8, moving: false });
   expect(gpu.calls.writes).toBe(2);
-  expect(runs.count).toBe(66);
+  expect(runs.count).toBe(34);
 });
 
 it('does not ratchet paused zoom-in and prewarms paused zoom-out once when the move settles', async () => {
   const { gpu, update } = await layerWith(true);
   const same = grid(1, 4, 10);
   update(same, 'f1|surface', { zoom: 9 });
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(same, 'f1|surface', { zoom: 12 });
   update(same, 'f1|surface', { zoom: 9 });
   expect(gpu.calls.writes).toBe(0);
   update(same, 'f1|surface', { zoom: 7, moving: true });
   expect(gpu.calls.writes).toBe(0);
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(same, 'f1|surface', { zoom: 7, moving: false });
   expect(gpu.calls.writes).toBe(2);
-  expect(runs.count).toBe(108);
+  expect(runs.count).toBe(48);
 });
 
 it('reseeds once cumulative zoom-out crosses the threshold and ignores pan, zoom-in, and minor jitter', async () => {
@@ -234,11 +241,11 @@ it('re-prewarms reduced trails on settled zoom-out and defers prewarm while hidd
 it('prewarms if paused immediately after a live field reseed before draw steps run', async () => {
   const { update } = await layerWith(false);
   update(grid(1, 4, 10), 'f1|surface', { zoom: 9 });
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(24);
   update(grid(2, 4, 20), 'f2|surface', { zoom: 9 });
-  expect(runs.count).toBe(54);
+  expect(runs.count).toBe(26);
   update(grid(2, 4, 20), 'f2|surface', { zoom: 9, paused: true });
-  expect(runs.count).toBe(108);
+  expect(runs.count).toBe(48);
 });
 
 it('switches both projected endpoints without uploading, reseeding or prewarming again', async () => {
@@ -255,4 +262,24 @@ it('switches both projected endpoints without uploading, reseeding or prewarming
   expect(runs.count).toBe(steps);
   expect(gpu.calls).toMatchObject({ textures: 1, buffers: 2, writes: 0 });
   expect(gpu.calls.copies).toHaveLength(1);
+});
+
+it('draws every contrast shadow pass before any white core pass and attenuates hybrid trails', async () => {
+  const { update, layer } = await layerWith(true);
+  update(grid(1, 4, 10), 'f1|surface');
+  runs.draws = [];
+  layer.draw();
+  expect(runs.draws).toHaveLength(2);
+  const trailPass0 = (runs.draws[0] as { windDraw: Record<string, number> }).windDraw;
+  const trailPass1 = (runs.draws[1] as { windDraw: Record<string, number> }).windDraw;
+  expect([trailPass0.passMode, trailPass1.passMode]).toEqual([0, 1]);
+  expect(trailPass0.hybrid).toBe(0);
+
+  (layer as unknown as { props: Record<string, unknown> }).props = { ...layer.props, hybrid: true, darkChrome: true };
+  runs.draws = [];
+  layer.draw();
+  const hybridPass1 = (runs.draws[1] as { windDraw: Record<string, number> }).windDraw;
+  expect(hybridPass1.hybrid).toBe(1);
+  expect(hybridPass1.lineWidth).toBeLessThan(trailPass1.lineWidth!);
+  expect(hybridPass1.opacity).toBeLessThan(trailPass1.opacity!);
 });

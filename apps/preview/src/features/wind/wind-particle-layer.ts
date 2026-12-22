@@ -3,11 +3,10 @@ import { Layer, project32, type LayerContext, type UpdateParameters } from '@dec
 import type { Buffer, Texture } from '@luma.gl/core';
 import { BufferTransform, Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { WindPreparedGrid } from '@av/client/wind';
-import { WIND_TRAIL_WIDTH } from '../../app/memory-budget';
 
 interface WindParticleLayerProps {
   prepared: WindPreparedGrid | null;
-  /** The field the particles follow (frame and height); a new grid of the same field keeps them. */
+  /** The field the particles follow (frame, reference and height); a new grid of the same field keeps them. */
   fieldKey?: string;
   gridBounds: readonly [number, number, number, number];
   spawnBounds: readonly [number, number, number, number];
@@ -15,6 +14,7 @@ interface WindParticleLayerProps {
   trailSteps?: number;
   paused: boolean;
   darkChrome?: boolean;
+  hybrid?: boolean;
   centerLon: number;
   zoom: number;
   moving?: boolean;
@@ -30,9 +30,6 @@ interface UpdateUniforms {
   zoom: number;
   dt: number;
   seed: number;
-  pad0: number;
-  pad1: number;
-  pad2: number;
 }
 
 interface DrawUniforms {
@@ -42,18 +39,36 @@ interface DrawUniforms {
   opacity: number;
   centerLon: number;
   stepSec: number;
-  pad0: number;
-  pad1: number;
+  haloWidth: number;
+  haloStrength: number;
+  hybrid: number;
+  passMode: number;
+  paused: number;
 }
+
+/** Layer parameters applied by deck.gl before each draw pass. */
+export const PARTICLE_PARAMS = {
+  depthWriteEnabled: false,
+  depthCompare: 'always' as const,
+  cullMode: 'none' as const,
+  blend: true,
+  blendColorSrcFactor: 'src-alpha' as const,
+  blendColorDstFactor: 'one-minus-src-alpha' as const,
+  blendAlphaSrcFactor: 'one' as const,
+  blendAlphaDstFactor: 'one-minus-src-alpha' as const,
+  blendColorOperation: 'add' as const,
+  blendAlphaOperation: 'add' as const
+};
 
 /** Particles drawn at full quality before memory pressure lowers them. */
 export const DEFAULT_PARTICLES = 1408;
-const DEFAULT_TRAIL_STEPS = 68;
+const DEFAULT_TRAIL_STEPS = 27;
 const STEP_SEC = 0.035;
-const PREWARM_STEPS = 54;
+const PREWARM_STEPS = 24;
+const LIVE_SWAP_PREWARM_STEPS = 2;
 const ZOOM_OUT_RESEED_DELTA = 0.75;
-const ZOOM_OUT_PREWARM_STEPS = 12;
-const RENDERED_LINE_WIDTH = WIND_TRAIL_WIDTH * 1.42;
+const ZOOM_OUT_PREWARM_STEPS = 10;
+const WIND_TRAIL_WIDTH = 1.56;
 
 // Read at load: the app rewrites the URL without this bench-only parameter.
 const RENDER_QUALITY = new URLSearchParams(globalThis.location?.search ?? '').get('renderQuality');
@@ -95,11 +110,8 @@ layout(std140) uniform windUpdateUniforms {
   float zoom;
   float dt;
   float seed;
-  float pad0;
-  float pad1;
-  pad2_placeholder;
 } windUpdate;
-`.replace('pad2_placeholder;', 'float pad2;'),
+`,
   uniformTypes: {
     gridBounds: 'vec4<f32>',
     spawnBounds: 'vec4<f32>',
@@ -107,10 +119,7 @@ layout(std140) uniform windUpdateUniforms {
     numParticles: 'f32',
     zoom: 'f32',
     dt: 'f32',
-    seed: 'f32',
-    pad0: 'f32',
-    pad1: 'f32',
-    pad2: 'f32'
+    seed: 'f32'
   },
   getUniforms: (props?: Partial<UpdateUniforms>) => props ?? {}
 };
@@ -125,8 +134,11 @@ layout(std140) uniform windDrawUniforms {
   float opacity;
   float centerLon;
   float stepSec;
-  float pad0;
-  float pad1;
+  float haloWidth;
+  float haloStrength;
+  float hybrid;
+  float passMode;
+  float paused;
 } windDraw;
 `,
   fs: `\
@@ -137,8 +149,11 @@ layout(std140) uniform windDrawUniforms {
   float opacity;
   float centerLon;
   float stepSec;
-  float pad0;
-  float pad1;
+  float haloWidth;
+  float haloStrength;
+  float hybrid;
+  float passMode;
+  float paused;
 } windDraw;
 `,
   uniformTypes: {
@@ -148,8 +163,11 @@ layout(std140) uniform windDrawUniforms {
     opacity: 'f32',
     centerLon: 'f32',
     stepSec: 'f32',
-    pad0: 'f32',
-    pad1: 'f32'
+    haloWidth: 'f32',
+    haloStrength: 'f32',
+    hybrid: 'f32',
+    passMode: 'f32',
+    paused: 'f32'
   },
   getUniforms: (props?: Partial<DrawUniforms>) => props ?? {}
 };
@@ -174,6 +192,20 @@ float mercY(float lat) {
 
 float invMercY(float my) {
   return (2.0 * atan(exp(my)) - 1.5707963267948966) / DEG;
+}
+
+float unpackGen(float w) {
+  return floor(w / 256.0);
+}
+
+float unpackTotalLife(float w) {
+  return mod(floor(w), 256.0) / 32.0;
+}
+
+float packMeta(float genId, float totalLife, float speedMps) {
+  float lifeTicks = clamp(floor(totalLife * 32.0 + 0.5), 1.0, 255.0);
+  float speedTicks = floor(clamp(speedMps, 0.0, 63.8) * 8.0 + 0.5);
+  return (genId * 256.0 + lifeTicks) + speedTicks / 512.0;
 }
 
 vec2 spawnLonLat(float idx, float s) {
@@ -226,13 +258,14 @@ vec3 samplePrepared(vec2 lonLat) {
       }
     }
   }
-  return wsum > 0.0 ? vec3(acc / wsum, 1.0) : vec3(0.0);
+  return wsum >= 0.5 ? vec3(acc / wsum, 1.0) : vec3(0.0);
 }
 
 void main() {
   float idx = float(gl_VertexID);
   vec4 s = a_state;
-  float gen = s.w;
+  float gen = unpackGen(s.w);
+  bool initialSpawn = s.w == 0.0;
   bool outside = s.y < windUpdate.spawnBounds.y - 0.5 || s.y > windUpdate.spawnBounds.w + 0.5;
   if (!outside) {
     float spanSpawn = windUpdate.spawnBounds.z - windUpdate.spawnBounds.x;
@@ -243,27 +276,40 @@ void main() {
     }
   }
   if (s.z <= 0.0 || outside) {
-    vec2 pos = spawnLonLat(idx, windUpdate.seed + gen * 0.37);
+    float nextGen = mod(gen, 63.0) + 1.0;
+    vec2 pos = spawnLonLat(idx, windUpdate.seed + nextGen * 0.37);
     vec3 w0 = samplePrepared(pos);
     float speed0 = length(w0.xy);
-    float life = gen == 0.0
-      ? 0.15 + 3.85 * hash1(vec2(idx * 0.0293, 1.91))
-      : 1.5 + 2.5 * hash1(vec2(idx * 0.0131, windUpdate.seed + 3.7));
-    v_next = vec4(mod(pos.x + 540.0, 360.0) - 180.0, pos.y, w0.z > 0.5 && speed0 >= 0.2 ? life : 0.0, gen + 1.0);
+    float speedNorm0 = clamp(speed0 / 24.0, 0.0, 1.0);
+    float maxLife = mix(2.75, 2.05, speedNorm0)
+      + mix(1.55, 1.15, speedNorm0) * hash1(vec2(idx * 0.0131, windUpdate.seed + nextGen * 0.29 + 3.7));
+    float life = initialSpawn
+      ? (0.08 + 0.92 * hash1(vec2(idx * 0.0293, 1.91))) * maxLife
+      : maxLife;
+    float recordedLife = initialSpawn ? life + 0.35 : maxLife;
+    bool alive0 = w0.z > 0.5 && speed0 >= 0.95;
+    v_next = vec4(
+      mod(pos.x + 540.0, 360.0) - 180.0,
+      pos.y,
+      alive0 ? life : 0.0,
+      packMeta(nextGen, recordedLife, alive0 ? speed0 : 0.0)
+    );
     return;
   }
   vec3 w = samplePrepared(s.xy);
   float speed = length(w.xy);
-  if (w.z < 0.5 || speed < 0.15) {
-    v_next = vec4(s.xy, 0.0, gen + 1.0);
+  float totalLife = unpackTotalLife(s.w);
+  if (w.z < 0.5 || speed < 0.75) {
+    v_next = vec4(s.xy, 0.0, packMeta(gen, totalLife, 0.0));
     return;
   }
-  float boost = speed < 4.0 ? sqrt(4.0 / speed) : 1.0;
+  float effSpeed = 0.14 + (1.34 * speed) / (1.0 + 0.013 * speed);
+  float speedScale = effSpeed / speed;
   float cosLat = max(0.05, cos(s.y * DEG));
-  float sec = windUpdate.dt * 600.0 * exp2(9.0 - windUpdate.zoom) * cosLat * boost;
+  float sec = windUpdate.dt * 600.0 * exp2(9.0 - windUpdate.zoom) * cosLat * speedScale;
   float nextLat = clamp(s.y + w.y * sec / 6371000.0 / DEG, -MAX_LAT, MAX_LAT);
   float nextLon = mod(s.x + w.x * sec / (6371000.0 * cosLat) / DEG + 540.0, 360.0) - 180.0;
-  v_next = vec4(nextLon, nextLat, max(0.0, s.z - windUpdate.dt), gen);
+  v_next = vec4(nextLon, nextLat, max(0.0, s.z - windUpdate.dt), packMeta(gen, totalLife, speed));
 }
 `;
 
@@ -276,18 +322,70 @@ in vec4 instanceCurr;
 in vec4 instancePrev;
 out float vAlpha;
 out vec2 vCap;
-out float vHalfWidth;
-out float vCasing;
+out float vCoreRadius;
+out float vHaloSigma;
 out float vFeather;
+
+float unpackGen(float w) {
+  return floor(w / 256.0);
+}
+
+float unpackTotalLife(float w) {
+  return mod(floor(w), 256.0) / 32.0;
+}
+
+float unpackSpeed(float w) {
+  return fract(w) * 64.0;
+}
 
 void main(void) {
   int nParticles = max(1, int(windDraw.numParticles));
+  int particleIdx = gl_InstanceID % nParticles;
   int slice = gl_InstanceID / nParticles;
-  if (instanceCurr.z <= 0.0 || instancePrev.z <= 0.0 || abs(instanceCurr.w - instancePrev.w) > 0.5) {
+
+  float dpr = max(project.devicePixelRatio, 1.0);
+  vec2 cssViewport = max(project.viewportSize / dpr, vec2(1.0));
+
+  // Keep every early cull instance-uniform so all four triangle-strip vertices cull together.
+  if (nParticles > 128) {
+    float areaScale = clamp((cssViewport.x * cssViewport.y) / 920000.0, 0.25, 1.0);
+    float styleScale = windDraw.hybrid > 0.5 ? 0.64 : 1.0;
+    int activeLimit = max(96, int(floor(float(nParticles) * areaScale * styleScale + 0.5)));
+    if (particleIdx >= activeLimit) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
+      return;
+    }
+  }
+
+  float genCurr = unpackGen(instanceCurr.w);
+  float genPrev = unpackGen(instancePrev.w);
+  if (instanceCurr.z <= 0.0 || instancePrev.z <= 0.0 || genCurr <= 0.0 || abs(genCurr - genPrev) > 0.5) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vAlpha = 0.0; vCap = vec2(0.0); vHalfWidth = 0.0; vCasing = 0.0; vFeather = 1.0;
+    vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
     return;
   }
+
+  float sliceStartAge = float(slice) * windDraw.stepSec;
+  float sliceHeadLife = instanceCurr.z - sliceStartAge;
+  if (sliceHeadLife <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
+    return;
+  }
+
+  float segSpeedMps = 0.5 * (unpackSpeed(instancePrev.w) + unpackSpeed(instanceCurr.w));
+  float maxHistory = max(windDraw.trailSteps - 1.0, 1.0) * windDraw.stepSec;
+  float activeDuration = min(
+    maxHistory,
+    mix(0.60, 0.88, smoothstep(1.2, 11.0, segSpeedMps)) * mix(1.0, 0.72, smoothstep(16.0, 42.0, segSpeedMps))
+  );
+  if (sliceStartAge >= activeDuration) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
+    return;
+  }
+
   float currLon = instanceCurr.x + 360.0 * floor((windDraw.centerLon - instanceCurr.x) / 360.0 + 0.5);
   float prevLon = instancePrev.x + 360.0 * floor((currLon - instancePrev.x) / 360.0 + 0.5);
   vec4 prevClip = project_position_to_clipspace(vec3(prevLon, instancePrev.y, 0.0), vec3(0.0), vec3(0.0), geometry.position);
@@ -296,38 +394,61 @@ void main(void) {
   DECKGL_FILTER_GL_POSITION(currClip, geometry);
   if (prevClip.w <= 0.0 || currClip.w <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vAlpha = 0.0; vCap = vec2(0.0); vHalfWidth = 0.0; vCasing = 0.0; vFeather = 1.0;
+    vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
     return;
   }
-  float dpr = max(project.devicePixelRatio, 1.0);
-  vec2 cssViewport = max(project.viewportSize / dpr, vec2(1.0));
+
   vec2 prevPx = (prevClip.xy / prevClip.w) * 0.5 * cssViewport;
   vec2 currPx = (currClip.xy / currClip.w) * 0.5 * cssViewport;
   vec2 delta = currPx - prevPx;
   float segLen = length(delta);
-  if (segLen <= 0.06 || segLen > 36.0) {
+  if (segLen <= 0.04 || segLen > 48.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vAlpha = 0.0; vCap = vec2(0.0); vHalfWidth = 0.0; vCasing = 0.0; vFeather = 1.0;
+    vAlpha = 0.0; vCap = vec2(0.0); vCoreRadius = 0.0; vHaloSigma = 1.0; vFeather = 1.0;
     return;
   }
+
+  float ageSec = mix(float(slice + 1), float(slice), positions.x) * windDraw.stepSec;
+  float storedLife = mix(instancePrev.z, instanceCurr.z, positions.x);
+  float currentHeadLife = max(0.0, storedLife - ageSec);
+  float speedMps = mix(unpackSpeed(instancePrev.w), unpackSpeed(instanceCurr.w), positions.x);
+  float speedTone = smoothstep(1.2, 17.0, speedMps);
+
+  float progress = clamp(ageSec / max(activeDuration, 0.001), 0.0, 1.0);
+  float totalLife = unpackTotalLife(instanceCurr.w);
+  float ageSinceBirth = max(0.0, totalLife - currentHeadLife);
+  float lifecycle = windDraw.paused > 0.5
+    ? 1.0
+    : smoothstep(0.0, 0.18, ageSinceBirth) * smoothstep(0.0, 0.32, currentHeadLife);
+
+  float headHalfWidth = windDraw.lineWidth * 0.5 * mix(0.76, 1.08, speedTone);
+  float widthTaper = mix(1.0, 0.26, pow(max(progress, 1e-4), 0.72));
+  float coreHalfWidth = headHalfWidth * widthTaper;
+
+  bool isHaloPass = windDraw.passMode < 0.5;
+  float feather = 0.84 / dpr;
+  // Pass 0 lays every contact shadow before Pass 1 draws any white core.
+  float haloSigma = max(0.25, windDraw.haloWidth * mix(1.0, 0.58, progress));
+  float ext = isHaloPass ? coreHalfWidth + haloSigma * 1.95 : coreHalfWidth + feather;
+
   vec2 dir = delta / segLen;
   vec2 normal = vec2(-dir.y, dir.x);
-  float halfWidth = windDraw.lineWidth * 0.5;
-  float casing = max(0.75, windDraw.pad0) / dpr;
-  float feather = 0.85 / dpr;
-  float ext = halfWidth + casing + feather;
   bool headSlice = slice == 0;
   vec4 baseClip = mix(prevClip, currClip, positions.x);
   vec2 offsetCss = normal * (positions.y * ext) + (headSlice && positions.x > 0.5 ? dir * ext : vec2(0.0));
   gl_Position = vec4(baseClip.xy + (offsetCss / (cssViewport * 0.5)) * baseClip.w, baseClip.z, baseClip.w);
-  float maxDuration = max(windDraw.trailSteps - 1.0, 1.0) * windDraw.stepSec;
-  float ageSec = mix(float(slice + 1), float(slice), positions.x) * windDraw.stepSec;
-  float fade = exp(-ageSec * 0.9) * (1.0 - smoothstep(maxDuration * 0.72, maxDuration, ageSec)) * smoothstep(0.08, 0.26, segLen);
-  vAlpha = windDraw.opacity * fade;
+
+  float speedPresence = mix(0.42, 1.0, smoothstep(0.95, 9.5, speedMps));
+  float rem = max(1.0 - progress, 0.0);
+  float tailFade = rem <= 0.0
+    ? 0.0
+    : pow(rem, isHaloPass ? 0.92 : mix(1.10, 1.32, speedTone));
+  float baseAlpha = isHaloPass ? windDraw.opacity * windDraw.haloStrength : windDraw.opacity;
+  vAlpha = baseAlpha * speedPresence * tailFade * lifecycle * smoothstep(0.03, 0.14, segLen);
   vCap = vec2(headSlice ? mix(-segLen, ext, positions.x) : -1.0, positions.y * ext);
-  vHalfWidth = halfWidth;
-  vCasing = casing;
-  vFeather = feather;
+  vCoreRadius = coreHalfWidth;
+  vHaloSigma = haloSigma;
+  vFeather = isHaloPass ? ext : feather;
 }
 `;
 
@@ -337,25 +458,25 @@ precision highp float;
 
 in float vAlpha;
 in vec2 vCap;
-in float vHalfWidth;
-in float vCasing;
+in float vCoreRadius;
+in float vHaloSigma;
 in float vFeather;
 out vec4 fragColor;
 
 void main() {
   if (vAlpha <= 0.002) discard;
   float d = length(vec2(max(vCap.x, 0.0), vCap.y));
-  float outerLimit = vHalfWidth + vCasing;
-  float outerMask = 1.0 - smoothstep(outerLimit - vFeather * 0.5, outerLimit + vFeather * 0.5, d);
-  if (outerMask <= 0.002) discard;
-  float coreMask = 1.0 - smoothstep(max(0.0, vHalfWidth - vFeather * 0.45), vHalfWidth + vFeather * 0.45, d);
-  float coreAlpha = vAlpha * coreMask;
-  float caseStrength = windDraw.pad1 > 0.0 ? windDraw.pad1 : 0.68;
-  float caseAlpha = vAlpha * caseStrength * max(0.0, outerMask - coreMask * 0.62);
-  float outAlpha = coreAlpha + caseAlpha * (1.0 - coreAlpha);
-  if (outAlpha <= 0.002) discard;
-  vec3 outRgb = (vec3(1.0) * coreAlpha + vec3(0.05, 0.09, 0.16) * caseAlpha * (1.0 - coreAlpha)) / outAlpha;
-  fragColor = vec4(outRgb, outAlpha);
+  float mask;
+  if (windDraw.passMode < 0.5) {
+    float excess = max(0.0, d - vCoreRadius);
+    mask = exp(-(excess * excess) / (1.35 * vHaloSigma * vHaloSigma)) * smoothstep(vFeather, vFeather * 0.55, d);
+  } else {
+    mask = 1.0 - smoothstep(max(0.0, vCoreRadius - vFeather * 0.5), vCoreRadius + vFeather * 0.5, d);
+  }
+  float a = vAlpha * mask;
+  if (a <= 0.002) discard;
+  vec3 rgb = windDraw.passMode < 0.5 ? vec3(0.05, 0.09, 0.18) : vec3(1.0);
+  fragColor = vec4(rgb, a);
 }
 `;
 
@@ -378,7 +499,7 @@ interface ParticleState {
   stepTimer?: ReturnType<typeof setTimeout>;
 }
 
-/** GPU Transform-Feedback streamline layer matching prod advection and valid-donor sampling. */
+/** GPU transform-feedback wind trails with two-pass contact shadow and tapered comet cores. */
 export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   static override layerName = 'WindParticleLayer';
   static override defaultProps = {
@@ -390,9 +511,11 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     trailSteps: { type: 'number', value: DEFAULT_TRAIL_STEPS },
     paused: { type: 'boolean', value: false },
     darkChrome: { type: 'boolean', value: false },
+    hybrid: { type: 'boolean', value: false },
     centerLon: { type: 'number', value: 0 },
     zoom: { type: 'number', value: 5 },
-    moving: { type: 'boolean', value: false }
+    moving: { type: 'boolean', value: false },
+    parameters: PARTICLE_PARAMS
   };
 
   declare state: Layer['state'] & ParticleState;
@@ -437,8 +560,8 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       this.uploadWind(props.prepared);
       windBench?.submitted(props.prepared, 'uploadMs', started!);
       // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
-      // resolution of the same field only swaps the texture; a new frame or height restarts them.
-      if (!fresh && s.seededField !== fieldKey) this.reseed(props.paused || reduced ? prewarmSteps : 0);
+      // resolution of the same field only swaps the texture; a new frame, reference or height restarts them.
+      if (!fresh && s.seededField !== fieldKey) this.reseed(props.paused || reduced ? prewarmSteps : LIVE_SWAP_PREWARM_STEPS);
     }
     s.seededField = fieldKey;
     const z = props.zoom;
@@ -449,7 +572,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       }
       if (s.seedZoom === undefined || (!props.paused && !reduced && z > s.seedZoom)) s.seedZoom = z;
     }
-    if (props.paused && (s.steps ?? 0) < 2 && !s.prewarm) s.prewarm = prewarmSteps;
+    if (props.paused && (s.steps ?? 0) < prewarmSteps && !s.prewarm) s.prewarm = prewarmSteps - (s.steps ?? 0);
     // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
     if (s.prewarm && (typeof document === 'undefined' || !document.hidden)) {
       const n = s.prewarm;
@@ -474,20 +597,24 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     const throttled = isSoftwareOrAutomatedRenderer();
     const steps = this.state.trailSteps ?? DEFAULT_TRAIL_STEPS;
     const dark = Boolean(this.props.darkChrome);
+    const hybrid = Boolean(this.props.hybrid);
     model.setAttributes({ instanceCurr: currBuffer, instancePrev: prevBuffer });
     model.setInstanceCount(numParticles * (steps - 1));
-    model.shaderInputs.setProps({
-      windDraw: {
-        numParticles,
-        trailSteps: steps,
-        lineWidth: RENDERED_LINE_WIDTH,
-        opacity: 0.96,
-        centerLon: this.props.centerLon,
-        stepSec: STEP_SEC,
-        pad0: dark ? 0.90 : 1.18,
-        pad1: dark ? 0.46 : 0.76
-      }
-    });
+    const baseDraw = {
+      numParticles,
+      trailSteps: steps,
+      lineWidth: WIND_TRAIL_WIDTH * (hybrid ? 0.88 : 1.0),
+      opacity: (dark ? 0.90 : 0.97) * (hybrid ? 0.76 : 1.0),
+      centerLon: this.props.centerLon,
+      stepSec: STEP_SEC,
+      haloWidth: dark ? 0.58 : 0.72,
+      haloStrength: dark ? 0.62 : 0.86,
+      hybrid: hybrid ? 1 : 0,
+      paused: paused || throttled ? 1 : 0
+    };
+    model.shaderInputs.setProps({ windDraw: { ...baseDraw, passMode: 0 } });
+    model.draw(this.context.renderPass);
+    model.shaderInputs.setProps({ windDraw: { ...baseDraw, passMode: 1 } });
     model.draw(this.context.renderPass);
 
     if (!paused && !throttled && (typeof document === 'undefined' || !document.hidden)) {
@@ -500,7 +627,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
         if (elapsed >= STEP_SEC) {
           const catchUp = Math.min(3, Math.floor(elapsed / STEP_SEC));
           for (let i = 0; i < catchUp; i++) {
-            this.stepSimulation(STEP_SEC, ((now + i * 35) % 10000) * 0.001);
+            this.stepSimulation(STEP_SEC, ((now + i * STEP_SEC * 1000) % 10000) * 0.001);
           }
           this.state.lastStepMs += catchUp * STEP_SEC * 1000;
           if (now - this.state.lastStepMs > 120) this.state.lastStepMs = now;
@@ -552,10 +679,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
         numParticles,
         zoom: this.props.zoom,
         dt,
-        seed,
-        pad0: 0,
-        pad1: 0,
-        pad2: 0
+        seed
       }
     });
     transform.run({
@@ -617,27 +741,15 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
           positions: { size: 3, value: positions }
         }
       }),
-      parameters: {
-        depthWriteEnabled: false,
-        depthCompare: 'always',
-        cullMode: 'none',
-        blend: true,
-        blendColorSrcFactor: 'src-alpha',
-        blendColorDstFactor: 'one-minus-src-alpha',
-        blendAlphaSrcFactor: 'one',
-        blendAlphaDstFactor: 'one-minus-src-alpha',
-        blendColorOperation: 'add',
-        blendAlphaOperation: 'add'
-      },
       instanceCount: numParticles * (trailSteps - 1),
       disableWarnings: true
     });
   }
 
   /**
-   * A new field or settled zoom-out restarts particles. Field swaps in live full-quality mode skip
-   * synchronous prewarm and regrow trails over the draw loop; settled zoom-out runs a short prewarm
-   * to avoid a blank flash, while paused and reduced profiles prewarm the full trail count.
+   * A new field or settled zoom-out restarts particles. Live field swaps run a two-step prewarm so
+   * the first painted frame already carries live heads; settled zoom-out runs a short prewarm, while
+   * paused and reduced profiles prewarm the full trail count.
    * Both buffers hold trail history beyond the feedback range, so both are cleared.
    */
   private reseed(prewarm: number): void {
