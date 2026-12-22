@@ -95,7 +95,7 @@ export interface NumericReadout {
 /** The mosaics of one view. */
 interface ViewSet { view: LiftView; retained: globalThis.Map<string, MosaicBox>; previews: globalThis.Map<string, MosaicBox> }
 /** `coarse` marks a preview mosaic shown until the selected frame's detail arrives; `group` is its kind's mosaic group. */
-interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string }
+interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string; announced?: boolean }
 /** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 
@@ -672,7 +672,6 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   private reveal(selection: RasterSelection, mosaic: MosaicBox, coarse = false): void {
-    this.options.beforeReveal?.(selection);
     const serial = ++this.serial;
     this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse, group: this.family?.group ?? '' };
     this.trace.mark('av:uploaded', selection, this.view?.key);
@@ -745,9 +744,17 @@ export class LiftMapOverlay implements LiftSurface {
     void this.loadCpu(load);
   }
 
+  /** Deck needs wind and sky before its draw. Terrain keeps the previous hour until the new image uploads. */
+  private announce(shown: Shown): void {
+    if (shown.announced) return;
+    shown.announced = true;
+    this.options.beforeReveal?.(shown.selection);
+  }
+
   private drew(serial: number): void {
     const shown = this.shown;
     if (this.disposed || !shown || shown.serial !== serial || this.drawn === shown) return;
+    this.announce(shown);
     const previous = this.drawn;
     this.drawn = shown; this.displayed = shown.selection;
     if (this.held) this.requested = shown.selection;
@@ -809,6 +816,8 @@ export class LiftMapOverlay implements LiftSurface {
   private render(): boolean {
     const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
     if (!shown || !layer || !kind) return this.host.show(null);
+    // A shader failure leaves the same CPU host in charge of both flat and raised views.
+    if (this.host === this.flatHost || (!this.flatHost && !this.map.getTerrain())) this.announce(shown);
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     const version = this.hostVersion;

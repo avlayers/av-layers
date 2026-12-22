@@ -36,7 +36,8 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
   mesh. The solid flight and arrival drop use the profile's MSL samples.
   Missing terrain, a ground intersection, a discrepancy over the 50 m low
   threshold or an apparent reversal of the arrival warning hides the flight.
-  Fit keeps the bearing. Switching modes can reframe hidden pins. A manual
+  Fit keeps the bearing. On a short phone screen the switch pivots around
+  the exposed map above the sheet. It can reframe hidden pins. A manual
   tilt keeps the chosen view. Right-click or hold on the map to move launch.
   Drag either pin with one finger. A second finger cancels the edit and
   controls the map. Clock stars and cautions follow the committed launch.

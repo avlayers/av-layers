@@ -231,7 +231,11 @@ export function cpuLiftHost(map: Map, post?: PostTask, ready?: () => void): Lift
       if (!same && job && draping()) { spare = job.image; job = null; coloured = null; }
       props = next; key = nextKey;
       if (!next.opacity) prepared();
-      if (same && !(stale && next.opacity)) { wanted = false; opacity(); } else request();
+      if (same && !(stale && next.opacity)) { wanted = false; opacity(); }
+      else {
+        if (!next.opacity) opacity();
+        request();
+      }
       return !failed;
     },
     // A hidden picture (opacity 0) colours the new view once it shows again.

@@ -44,6 +44,7 @@ it('builds OpenFreeMap vector overlays and DEM terrain relief across all 8 soari
 it('updates terrain, water, road, border, and label paint properties in place when switching themes', () => {
   const style = compositeBasemapStyle('stone');
   const layerIds = new Set(style.layers.map(layer => layer.id));
+  layerIds.add('terrain-backdrop');
   const setPaintProperty = vi.fn();
   const map = {
     getLayer: (id: string) => (layerIds.has(id) ? { id } : undefined),
@@ -60,6 +61,8 @@ it('updates terrain, water, road, border, and label paint properties in place wh
   setPaintProperty.mockClear();
   applyBasemapTheme(map, 'slate');
   expect(setPaintProperty).toHaveBeenCalledWith('terrain-background', 'background-color', '#0d1520');
+  const relief = setPaintProperty.mock.calls.find(([id]) => id === 'terrain-relief');
+  expect(setPaintProperty).toHaveBeenCalledWith('terrain-backdrop', 'color-relief-color', relief![2]);
   expect(setPaintProperty).toHaveBeenCalledWith('water', 'fill-color', '#0d1520');
   expect(setPaintProperty).toHaveBeenCalledWith('waterway', 'line-color', '#244563');
   expect(setPaintProperty).toHaveBeenCalledWith('place-city', 'text-color', '#e2e8f0');

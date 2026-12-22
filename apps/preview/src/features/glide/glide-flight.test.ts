@@ -115,15 +115,19 @@ it('returns flat on a failed program and cancels a stale failure on immediate te
 
 it('drops pending mounts across rapid toggles, Peek and disposal', async () => {
   const container = document.createElement('div');
-  let raised = true;
+  let raised = true, warming = true;
   const map = {
     getCanvasContainer: () => container, getCenter: () => ({ lng: 0 }), project: () => ({ x: 0, y: 0 }),
-    getTerrain: () => raised ? { source: 'mesh' } : null,
+    getTerrain: () => warming ? { source: 'mesh', exaggeration: 0 } : raised ? { source: 'mesh' } : null,
     addLayer: vi.fn(), getLayer: (id: string) => id === 'glide-air', removeLayer: vi.fn()
   };
   const overlay = glideMap(map as never, vi.fn(), vi.fn(), vi.fn(), vi.fn());
   const origin = { lon: 0, lat: 0 };
   overlay.launch(origin);
+  await vi.dynamicImportSettled();
+  expect(map.addLayer).not.toHaveBeenCalled();
+  warming = false;
+  overlay.terrain();
   raised = false;
   overlay.terrain();
   raised = true;

@@ -61,6 +61,29 @@ Fields present on every sampled terrain frame. Repeat with a cancelled entry
 and check the Clock against the selected hour. Glide shows its own reach
 image in place of the Field.
 
+[Tilt and hour changes](https://github.com/avlayers/av-layers/issues/1526)
+use the same route. In Chrome 159 at 390 × 844, 2× density, delay successive
+DEM requests by 0, 55, 110 and 165 ms in rotation. Sample the map at 96 × 64
+on each render. Waiting for coverage alone still showed the ocean colour on
+19.5% of this inland view. Keeping the mesh level during loading and colouring
+its decoded parents under the detailed relief cut the cold peak from 28.9%
+on main to 0.42%. The largest arrival label step fell from 100 to 15 px.
+First pitch moved from 152 to 362 ms with 14 tile requests in both runs.
+These are single traces. The wait depends on the network and device.
+
+Compare the raw canvases during entry. The distant ground still gains
+shading as more detailed tiles arrive.
+
+| View | Before | After |
+| --- | --- | --- |
+| Phone at 48° | [Main](img/tilt-mobile-before.webp) | [Staged](img/tilt-mobile-after.webp) |
+| Desktop near 47° | [Main](img/tilt-desktop-before.webp) | [Staged](img/tilt-desktop-after.webp) |
+
+At z10.7, step one hour forward and back on Lift and Cloud base in 3D.
+Wind led the Field on five renders across the four steps. Waiting for the
+selected image upload removed all five. Repeat with a failed upload and
+hide the Field during a pending change to check the old hour disappears.
+
 Compare [Field and Glide](img/terrain-desktop.webp) and [phone views](img/terrain-portrait.webp)
 at 1.25×. GFS by NOAA, relief © [Mapterhorn](https://mapterhorn.com/attribution),
 sites by ParaglidingEarth (CC BY-SA 3.0), OpenFreeMap © OpenMapTiles,

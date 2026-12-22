@@ -1,7 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const deck = vi.hoisted(() => ({ overlays: 0, layers: [] as { props: { id: string; extensions: unknown[] } }[], exitTerrain: vi.fn() }));
-vi.mock('../map/terrain-view', () => ({ exitTerrain: deck.exitTerrain }));
+vi.mock('../map/terrain-view', async original => ({
+  ...await original<typeof import('../map/terrain-view')>(), exitTerrain: deck.exitTerrain
+}));
 vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) { deck.overlays++; } setProps({ layers }: { layers: typeof deck.layers }) { deck.layers = layers.filter(Boolean); } finalize() {} } }));
 vi.mock('@deck.gl/layers', () => ({ IconLayer: class { constructor(readonly props: unknown) {} } }));
 vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm', LABEL_ICON_SIZE: 1, WindBarbAtlas: class {
@@ -91,9 +93,9 @@ it('matches the layer-group ids @deck.gl/maplibre creates', async () => {
 });
 
 it('shares one depth-tested height pass in hybrid, drops stale failures and releases on exit', async () => {
-  let raised = false;
+  let raised = false, warming = true;
   const map = {
-    ...crowded('other').map, getTerrain: () => raised ? { source: 'mesh' } : null,
+    ...crowded('other').map, getTerrain: () => warming ? { source: 'mesh', exaggeration: 0 } : raised ? { source: 'mesh' } : null,
     addLayer: vi.fn(), removeLayer: vi.fn()
   };
   map.getLayer.mockImplementation(id => id === 'av-wind-ground');
@@ -101,6 +103,7 @@ it('shares one depth-tested height pass in hybrid, drops stale failures and rele
   const options = { style: 'hybrid', visible: true, paused: false, units: 'metric' } as const;
   view.setData({ sample: () => ({ status: 0, u: 1, v: 2 }) }, { bounds: [40, 35, 50, 45], height: 'surface' } as never, 'f1', options);
   expect(map.addLayer).not.toHaveBeenCalled();
+  warming = false;
   const toggle = () => {
     raised = !raised;
     map.on.mock.calls.find(([name]) => name === 'terrain')![1]();

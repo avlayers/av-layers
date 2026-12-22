@@ -319,6 +319,20 @@ it('yields after about 2k pixels past 8 ms, and finishes each colouring so scrub
   expect(onDrawn).toHaveBeenLastCalledWith(3 + 4 * batches);
 });
 
+it('hides the previous hour immediately while a different image is queued', () => {
+  stubImageData();
+  const { map, layers } = fakeMap(), tasks = taskQueue();
+  const host = cpuLiftHost(map as unknown as Map, tasks.post);
+  const image = { mosaic: nzMosaic, mosaicSerial: 1, picture: picture(60, 60), ramp, rampSerial: 1, opacity: 1, grid: nzAlps };
+  host.show(image); tasks.run();
+  host.show({ ...image, mosaicSerial: 2 });
+  host.show({ ...image, mosaicSerial: 2, opacity: 0 });
+  expect(layers.get('av-lift-cpu')!['raster-opacity']).toBe(0);
+  tasks.run();
+  expect(layers.get('av-lift-cpu')!['raster-opacity']).toBe(0);
+  host.destroy();
+});
+
 it('waits for the latest first upload while still flat and yields between slices', () => {
   stubImageData();
   let clock = 0;

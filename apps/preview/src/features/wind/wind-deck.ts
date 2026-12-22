@@ -11,7 +11,7 @@ import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
 import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
 import { WindTerrain } from './wind-terrain';
-import { exitTerrain } from '../map/terrain-view';
+import { exitTerrain, terrainRaised } from '../map/terrain-view';
 import { mapDeck, type MapDeck } from '../map/map-deck';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
@@ -303,7 +303,7 @@ export class WindDeck {
     const prepared = trails ? this.activePrepared() : null;
     const hasSomething = (trails && !!prepared) || (barbs && this.features.length > 0);
     const beforeId = this.deck.interleaved ? windInsertBefore(this.map) : undefined;
-    if (hasSomething && this.map.getTerrain?.()) {
+    if (hasSomething && terrainRaised(this.map)) {
       if (!this.deck.interleaved) return this.leaveTerrain();
       try { this.terrain ??= new WindTerrain(this.map, this.leaveTerrain, beforeId); }
       catch { return this.leaveTerrain(); }
@@ -412,7 +412,7 @@ export class WindDeck {
     const sampleSouth = Math.max(-MAX_LAT, vs - padLat);
     const sampleNorth = Math.min(MAX_LAT, vn + padLat);
 
-    const scale = this.map.getTerrain?.() ? 2 : 4;
+    const scale = terrainRaised(this.map) ? 2 : 4;
     if (this.atlas?.scale !== scale) this.atlas = new WindBarbAtlas(scale);
     this.features = this.sampleBarbs(this.atlas, sampleWest, sampleSouth, sampleEast, sampleNorth, zoom);
     const stat: BarbFeature[] = [];

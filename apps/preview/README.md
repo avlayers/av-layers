@@ -49,6 +49,7 @@ pnpm --filter @av/preview build
   holds units, themes, offline areas, Help and About. Sheets load after the
   first forecast. State persists in `av.fields.v1` and URL flags.
 - **3D** beside Locate raises terrain under the current forecast or Glide.
+  While the ground loads, press the switch again or touch the map to cancel.
   A level map opens at 48°. A tilted map keeps its angle. Right-drag or
   Ctrl-drag to rotate and tilt. Shift-drag zooms to a box. Twist two fingers
   to turn or slide them up and down together to tilt. Drag the pad with one

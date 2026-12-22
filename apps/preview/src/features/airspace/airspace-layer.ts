@@ -1,6 +1,8 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { constrainedNetwork } from '../../platform/connection';
 import { themeOption, type MapTheme } from '../../themes/registry';
+import { TERRAIN_RELIEF_ID } from '../map/basemap';
+import { drawnHeight } from '../map/terrain-view';
 import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
 import { decodeTerrarium } from '../map/dem-decode';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
@@ -18,7 +20,7 @@ const STRONG_FLOOR_AGL_M = 3500;
 /** Quantisation step and hysteresis deadband for viewport terrain elevation so pans near a midpoint don't flicker. */
 const FLOOR_STEP_M = 250, FLOOR_HYSTERESIS_M = 150;
 /** Coarse DEM zoom (~625 km/tile, in every offline pack) and tiny dedicated cache so panning never thrashes route-ground. */
-const AIRSPACE_DEM_ZOOM = 6, DEM_CACHE_LIMIT = 2, TERRAIN_RELIEF_ID = 'terrain-relief';
+const AIRSPACE_DEM_ZOOM = 6, DEM_CACHE_LIMIT = 2;
 const GRID_FRACS = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
 /** Metres per CSS pixel at the equator on MapLibre's 512 px world at z0. */
 const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
@@ -60,15 +62,14 @@ function strongStyle(floorM: number) {
   };
 }
 
-/** 5×5 viewport grid (10%–90%), handling antimeridian bounds. */
+/** Keep the drawn world copy across the antimeridian. Only demPixel wraps tile coordinates. */
 function viewportSamples(bounds: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }): readonly { lat: number; lon: number }[] {
   const s = bounds.getSouth(), n = bounds.getNorth(), w = bounds.getWest(), e = bounds.getEast();
   const span = e >= w ? e - w : e + 360 - w;
-  const norm = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
   const out: { lat: number; lon: number }[] = [];
   for (const fy of GRID_FRACS) {
     const lat = s + (n - s) * fy;
-    for (const fx of GRID_FRACS) out.push({ lat, lon: norm(w + span * fx) });
+    for (const fx of GRID_FRACS) out.push({ lat, lon: w + span * fx });
   }
   return out;
 }
@@ -145,6 +146,7 @@ export class AirspaceLayer {
   constructor(private readonly map: MapLibreMap, private theme: MapTheme) {
     map.on('style.load', this.install);
     map.on('moveend', this.refreshFloor);
+    map.on('terrain', this.onTerrain);
     this.install();
   }
 
@@ -194,6 +196,8 @@ export class AirspaceLayer {
     this.demCache.clear();
     this.map.off('style.load', this.install);
     this.map.off('moveend', this.refreshFloor);
+    this.map.off('terrain', this.onTerrain);
+    this.map.off('render', this.onRaisedFrame);
     try { removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]); } catch { /* map already removed */ }
   }
 
@@ -251,6 +255,21 @@ export class AirspaceLayer {
     }
   }
 
+  // An already tilted map can raise the ground without moving. During a render,
+  // MapLibre dispatches new once listeners immediately, before the new mesh draws.
+  private readonly onTerrain = (): void => {
+    this.map.off('render', this.onRaisedFrame);
+    if (this.shown && this.map.terrain?.exaggeration) {
+      this.floorAbort?.abort();
+      this.map.on('render', this.onRaisedFrame);
+    }
+  };
+
+  private readonly onRaisedFrame = (): void => {
+    this.map.off('render', this.onRaisedFrame);
+    if (!this.map.isMoving()) this.refreshFloor();
+  };
+
   private readonly refreshFloor = (): void => {
     if (this.destroyed || !this.shown || !this.map.getLayer(EDGE)) return;
     const zoom = this.map.getZoom?.(), bounds = this.map.getBounds?.();
@@ -261,10 +280,14 @@ export class AirspaceLayer {
     }
     const points = viewportSamples(bounds);
     let syncMax: number | null = null;
-    if (typeof this.map.queryTerrainElevation === 'function') {
+    // The level staging mesh has no physical height. Use the same fallback as 2D.
+    const scale = this.map.terrain?.exaggeration;
+    if (scale && scale > 0) {
       for (const p of points) {
-        const m = this.map.queryTerrainElevation({ lng: p.lon, lat: p.lat });
-        if (m != null && Number.isFinite(m)) syncMax = syncMax === null ? m : Math.max(syncMax, m);
+        const height = drawnHeight(this.map, p.lon, p.lat);
+        if (height === undefined || !Number.isFinite(height)) continue;
+        const m = height / scale;
+        syncMax = syncMax === null ? m : Math.max(syncMax, m);
       }
     }
     if (syncMax !== null) {

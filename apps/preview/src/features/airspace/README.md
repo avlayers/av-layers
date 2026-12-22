@@ -30,7 +30,9 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   tile or the index leaves coverage unknown.
 - Rendering: z7 shows strong edges and ground-up tints (floor <= 3,500 m above
   local terrain); z8 adds MATZ/gliding/free-flight notice and high-floor edges;
-  z10 adds quiet tints and floor labels. Layer order lives in
+  z10 adds quiet tints and floor labels. The threshold uses terrain in metres
+  before display exaggeration. While 3D loads it uses the same coarse DEM as 2D.
+  Layer order lives in
   [sky-layer-order.ts](../sky/sky-layer-order.ts).
 - Tap the point card's airspace or nearby badge to rotate a
   [cross-section](airspace-inspector.tsx). The Windgram projects flight levels
