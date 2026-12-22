@@ -166,6 +166,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     noLift: lines,
     cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
+    ...layer === 'bl-convergence' || layer === 'bl-w' ? { note: 'Experimental · still calibrating from model vertical motion.' } : {},
     ...record?.cloudTiers ? { marks: CLOUD_MARKS } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };

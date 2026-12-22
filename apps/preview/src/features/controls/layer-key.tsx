@@ -141,7 +141,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
         .map(([id, text]) => text ? <p key={id} id={`legend-${id}`}>{text}</p> : null) : null}
       {lineNote ? (
         <div id="legend-convergence-lines" class="mini-scale-block">
-          <div class="mini-scale-label"><TermTip term="convergence">Convergence lines</TermTip></div>
+          <div class="mini-scale-label"><TermTip term="convergence">Convergence lines</TermTip><span class="exp-badge">Experimental</span></div>
           <p>{lineNote}</p>
           {showConv ? <button id="show-convergence-field" type="button" class="key-action" disabled={disabled} onClick={() => commands.selectLayer('bl-convergence')}>Show Convergence</button> : null}
         </div>

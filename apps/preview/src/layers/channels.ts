@@ -16,12 +16,14 @@ interface ChannelRecord {
   readonly glyph: GlyphId;
   /** Glyphs that replace `glyph` for a wind style. */
   readonly styleGlyphs?: Partial<Record<WindStyle, GlyphId>>;
+  /** Marks an overlay channel that is still experimental (Convergence lines). */
+  readonly experimental?: true;
 }
 
 /** The overlay channels the Field dock and Layers toggle. */
 export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'>, ChannelRecord>> = {
   // Lines only: the convergence fill is the Convergence Field.
-  convergenceLines: { id: 'toggle-convergence-lines', shortLabel: 'Convergence lines', shortcut: 'N', glyph: 'convergence-lines' },
+  convergenceLines: { id: 'toggle-convergence-lines', shortLabel: 'Convergence lines', shortcut: 'N', glyph: 'convergence-lines', experimental: true },
   wind: { id: 'toggle-wind', shortLabel: 'Wind', title: 'Wind', shortcut: 'W', glyph: 'wind', styleGlyphs: { barbs: 'wind-barbs', hybrid: 'wind-hybrid' } },
   clouds: { id: 'toggle-clouds', shortLabel: 'Clouds', title: 'Cloud cover', shortcut: 'O', glyph: 'clouds' },
   rain: { id: 'toggle-rain', shortLabel: 'Precip', title: 'Precip and storms', shortcut: 'R', glyph: 'rain' },
@@ -35,7 +37,7 @@ interface FieldButtonRecord {
   /** What the layer draws on `build`. */
   readonly detail: (build: PinnedBuild | null) => string;
   readonly glyph?: GlyphId;
-  /** Marks a Field that is still experimental (Ridge). */
+  /** Marks a Field that is still experimental (Ridge, Convergence). */
   readonly experimental?: true;
 }
 
@@ -62,5 +64,6 @@ export function fieldButton(field: 'lift' | 'ridge' | LayerId): FieldButtonRecor
   if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift · experimental', glyph: 'terrain', experimental: true };
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
-  return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };
+  const experimental = field === 'bl-convergence' || field === 'bl-w' ? true : undefined;
+  return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field], experimental };
 }

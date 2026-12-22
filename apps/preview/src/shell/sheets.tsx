@@ -96,9 +96,9 @@ function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: strin
 }
 
 /** A switch row. One that would draw nothing here says why when it is turned on (`say`). */
-const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void, say?: (text: string) => void) => (
+const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void, say?: (text: string) => void, badge?: string) => (
   <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined} title={idle ?? undefined} aria-description={idle ?? undefined} onClick={() => { if (idle && !on) say?.(idle); act(); }}>
-    {glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span><span class="switch" aria-hidden="true" />
+    {glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span>{badge ? <span class="exp-badge">{badge}</span> : null}<span class="switch" aria-hidden="true" />
   </button>
 );
 
@@ -132,7 +132,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
       <div class="more-divider" role="separator" />
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
-      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'), commands.hint)}
+      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'), commands.hint, lines.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined)}
       <div class="more-row" role="group" aria-label="Wind style">
         <Glyph id="wind" width={20} height={20} /><span class="more-row-label">Wind</span>
         <span class="more-choices">
@@ -156,11 +156,12 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  */
 export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
-  const title = channel ? channel.title ?? channel.shortLabel : fieldButton(intent.ridge ? 'ridge' : intent.requestedLayer ?? 'lift').title;
+  const activeField = fieldButton(intent.ridge ? 'ridge' : intent.requestedLayer ?? 'lift');
+  const title = channel ? channel.title ?? channel.shortLabel : activeField.title;
   const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
   const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
-    <Sheet id="key-sheet" title={title} badge={!overlay && intent.ridge ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
+    <Sheet id="key-sheet" title={title} badge={!overlay && activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
         {!overlay && intent.ridge ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
