@@ -46,23 +46,7 @@ function areaText(m2: number, units: DisplayUnits) {
   return (area > 0 && area < 0.05 ? '<0.1' : area.toFixed(1)) + (imperial ? ' mi²' : ' km²');
 }
 
-function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>) {
-  if (!area) return null;
-  return <div class="glide-key">
-    <div class="glide-row">
-      <b>Arrival AGL · {baseUnitSystem(units) === 'metric' ? 'm' : 'ft'}</b>
-      <span>{area.missingWind && <b>Wind gap · </b>}{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
-    </div>
-    <div class="glide-ramp">
-      <div style={{ '--glide-gradient': gradient }}>
-        {hit?.flight && <i style={{ '--glide-x': arrivalPosition(hit.flight.arrival) }} />}
-      </div>
-      {heightTicks[baseUnitSystem(units)].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
-    </div>
-  </div>;
-}
-
-function Profile({ path, distance, low }: GlideFlight & { low: ReturnType<typeof lowPoint> }) {
+function profile({ path, distance }: GlideFlight, low: ReturnType<typeof lowPoint>) {
   const floor = Math.min(...path.map(p => p.ground)), span = Math.max(1, path[0]!.altitude - floor), last = path.at(-1)!;
   const y = (m: number) => 60 - (m - floor) / span * 54;
   const points = (key: 'ground' | 'altitude') => path.map(p => (p.distance / distance * 300).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ');
@@ -85,9 +69,10 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
   const flight = hit?.flight, minArrival = settings.minArrival ?? 0;
   const [fraction, setFraction] = useState<number | null>(null);
   const low = useMemo(() => flight ? lowPoint(flight.path) : undefined, [flight]);
-  const plot = useMemo(() => flight && <Profile {...flight} low={low} />, [flight, low]);
+  const plot = useMemo(() => flight && profile(flight, low), [flight, low]);
+  const alt = (m: number) => formatAltitude(m, units), dist = (m: number) => distanceText(m, units), clr = (m: number) => formatClearance(m, units);
   const probe = !pending && flight && fraction !== null ? profilePoint(flight, fraction, settings, wind) : null;
-  const clearance = probe ? formatClearance(probe.agl, units) + ' AGL' : '';
+  const clearance = probe ? clr(probe.agl) + ' AGL' : '';
   useLayoutEffect(() => {
     onProbe(probe?.at ?? null, clearance);
   }, [onProbe, probe?.at, clearance]);
@@ -95,18 +80,18 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
   if (!hit) return null;
   const { groundM } = hit;
   const duration = flight ? Math.round(flight.loss / sinkMs(settings) / 60) : 0;
-  const difference = (m: number) => (m < 0 ? '−' : '+') + formatClearance(Math.abs(m), units);
+  const difference = (m: number) => (m < 0 ? '−' : '+') + clr(Math.abs(m));
   return <div class="glide-reading">
     {probe ? <div class="glide-row glide-probe-values">
       <b>{clearance}</b>
-      <span>{distanceText(probe.distance, units)}</span>
+      <span>{dist(probe.distance)}</span>
       {probe.wind && <span>{icon('wind', 15)} {windText(probe.wind, units)}</span>}
       {tool('Exit profile', 'close', 11, () => setFraction(null))}
     </div> : <div class="glide-row">
       <button type="button" class="glide-value" aria-label="Arrival forecast" title="Arrival forecast" onClick={() => onForecast(hit.at)}>
         {flight ? 'Arrival' : hit.missing}
       </button>
-      {flight && <span>{distanceText(flight.distance, units)} · {duration || '<1'} min</span>}
+      {flight && <span>{dist(flight.distance)} · {duration || '<1'} min</span>}
       {pinned && flight && onRoute && <button type="button" class="glide-plan" onClick={onRoute}>
         {icon('route-planner', 16)}Route
       </button>}
@@ -116,7 +101,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
       {plot}
       {probe && <i style={{ '--glide-x': fraction! * 100 + '%' }} />}
       <input type="range" min="0" max="1000" value={(fraction ?? 1) * 1000} aria-label="Glide profile"
-        aria-valuetext={probe ? distanceText(probe.distance, units) + ' · ' + clearance : distanceText(flight.distance, units)}
+        aria-valuetext={probe ? dist(probe.distance) + ' · ' + clearance : dist(flight.distance)}
         onPointerMove={event => {
           if (event.pointerType !== 'mouse') return;
           const box = event.currentTarget.getBoundingClientRect();
@@ -127,43 +112,46 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
         onBlur={() => setFraction(null)} />
     </div> : <div class="glide-section" data-empty="" aria-hidden="true" />}
     <div class="glide-row glide-caption">{probe ? <>
-      <span>Ground <b>{formatAltitude(probe.ground, units)}</b></span>
-      <b>{formatAltitude(probe.altitude, units)} MSL</b>
+      <span>Ground <b>{alt(probe.ground)}</b></span>
+      <b>{alt(probe.altitude)} MSL</b>
       <span>GS <b>{speed(probe.groundSpeed, units)}</b></span>
     </> : <>
       {flight && minArrival > 0 ? <span>Margin <b data-low={flight.arrival < minArrival ? '' : undefined}>{difference(flight.arrival - minArrival)}</b></span>
-        : <span>Ground <b>{formatAltitude(groundM, units)}</b></span>}
+        : <span>Ground <b>{alt(groundM)}</b></span>}
       {low && flight ? <button type="button" class="glide-low" onClick={() => setFraction(low.distance / flight.distance)}>
-        Low point <b>{formatClearance(low.altitude - low.ground, units)} AGL</b>
-      </button> : flight && <span>Arrival <b>{formatAltitude(groundM + flight.arrival, units)} MSL</b></span>}
+        Low point <b>{clr(low.altitude - low.ground)} AGL</b>
+      </button> : flight && <span>Arrival <b>{alt(groundM + flight.arrival)} MSL</b></span>}
     </>}</div>
   </div>;
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area, judgement } = props, minArrival = settings.minArrival ?? 0;
+  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
-  const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string, term?: 'agl' | 'extra-sink') =>
-    <div class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
-      <input type="range" min={min} max={max} step={step} value={settings[key] ?? 0} aria-label={label} aria-valuetext={value}
-        onInput={event => props.onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
-      <b>{value}</b>
-    </div>;
-  const airspeed = speed(settings.speedKmh / 3.6, units), noData = status?.startsWith('No ');
+  const alt = (m: number | null) => formatAltitude(m, units);
+  const airspeed = speed(settings.speedKmh / 3.6, units);
+  const sliders: readonly [string, keyof Settings, number, number, number, string, ('agl' | 'extra-sink')?][] = [
+    ['Min arrival', 'minArrival', 0, 750, 50, alt(minArrival)],
+    ['Start AGL', 'extraM', 0, 1500, 10, '+' + alt(settings.extraM), 'agl'],
+    ['Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1'],
+    ['Airspeed', 'speedKmh', 20, 60, 1, airspeed],
+    ['Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink']
+  ];
+  const noData = status?.startsWith('No ');
   const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');
-  const updating = status && area ? status : props.pending ? 'Updating…' : null;
-  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status && !noData)}>
+  const updating = status && area ? status : pending ? 'Updating…' : null;
+  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={pending || (!!area && !!status && !noData)}>
     <div class="glide-row glide-head">
-      {tool('Launch forecast', 'launch', 24, () => props.onForecast(at))}
-      <strong>{at.name || (start !== null ? formatAltitude(start, units) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
-      {tool('Fit glide', 'fit', 18, props.onFit)}
-      {props.onShare && tool('Share', 'share', 18, props.onShare)}
-      {tool(props.returning ? 'Back to route' : 'Close glide', props.returning ? 'undo' : 'close', props.returning ? 19 : 12, props.onClose)}
+      {tool('Launch forecast', 'launch', 24, () => onForecast(at))}
+      <strong>{at.name || (start !== null ? alt(start) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
+      {tool('Fit glide', 'fit', 18, onFit)}
+      {onShare && tool('Share', 'share', 18, onShare)}
+      {tool(returning ? 'Back to route' : 'Close glide', returning ? 'undo' : 'close', returning ? 19 : 12, onClose)}
     </div>
     <div class="glide-modes" role="group" aria-label="Glide mode">
       {(['Still air', 'Forecast'] as const).map(name =>
-        <button key={name} type="button" aria-pressed={mode === name} onClick={() => props.onMode(name)}>{name}</button>)}
+        <button key={name} type="button" aria-pressed={mode === name} onClick={() => onMode(name)}>{name}</button>)}
       {judgement?.mark !== null && <span role="img" data-mark={judgement?.mark} title={warning} aria-label={warning}>
         {judgement?.glyph ? icon(judgement.glyph, 20) : '?'}
       </span>}
@@ -171,25 +159,40 @@ export function GlidePanel(props: PanelProps) {
     <div class="glide-adjust">
       <button type="button" class="glide-row" aria-label="Wing settings" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>
         <b>Wing · {settings.ratio}:1{settings.extraSinkMs ? ' ↓' + formatClimbRate(settings.extraSinkMs, units) : ''}</b>
-        <span>{minArrival > 0 ? '≥ ' + formatAltitude(minArrival, units) : '+' + formatAltitude(settings.extraM, units)}</span>
-        {updating ? <span role="status">{updating}</span> : wind ? <b class="glide-wind" title={formatAltitude(Math.max(10, settings.extraM), units) + ' AGL'}>
+        <span>{minArrival > 0 ? '≥ ' + alt(minArrival) : '+' + alt(settings.extraM)}</span>
+        {updating ? <span role="status">{updating}</span> : wind ? <b class="glide-wind" title={alt(Math.max(10, settings.extraM)) + ' AGL'}>
           {icon('wind', 16)}{windText(wind, units)}</b> : <span>{airspeed}</span>}
         {icon(adjust ? 'minus' : 'plus', 13)}
       </button>
       {adjust && <>
-        {range('Min arrival', 'minArrival', 0, 750, 50, formatAltitude(minArrival, units))}
-        {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units), 'agl')}
-        {range('Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1')}
-        {range('Airspeed', 'speedKmh', 20, 60, 1, airspeed)}
-        {range('Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink')}
-        <div class="glide-row glide-details"><span>Launch {formatAltitude(start, units)} MSL</span>
+        {sliders.map(([label, key, min, max, step, value, term]) => (
+          <div key={key} class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
+            <input type="range" min={min} max={max} step={step} value={settings[key] ?? 0} aria-label={label} aria-valuetext={value}
+              onInput={event => onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
+            <b>{value}</b>
+          </div>
+        ))}
+        <div class="glide-row glide-details"><span>Launch {alt(start)} MSL</span>
           <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
       </>}
     </div>
-    {!area && (status || props.pending) && <div class="glide-status" role={status ? 'status' : undefined} aria-hidden={status ? undefined : 'true'}>{status}
-      {noData && <button type="button" onClick={props.onRetry}>Retry</button>}
+    {!area && (status || pending) && <div class="glide-status" role={status ? 'status' : undefined} aria-hidden={status ? undefined : 'true'}>{status}
+      {noData && <button type="button" onClick={onRetry}>Retry</button>}
     </div>}
-    <Legend area={area} units={units} hit={props.hit} />
-    {area && <Inspection {...props} />}
+    {area && <>
+      <div class="glide-key">
+        <div class="glide-row">
+          <b>Arrival AGL · {baseUnitSystem(units) === 'metric' ? 'm' : 'ft'}</b>
+          <span>{area.missingWind && <b>Wind gap · </b>}{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
+        </div>
+        <div class="glide-ramp">
+          <div style={{ '--glide-gradient': gradient }}>
+            {hit?.flight && <i style={{ '--glide-x': arrivalPosition(hit.flight.arrival) }} />}
+          </div>
+          {heightTicks[baseUnitSystem(units)].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
+        </div>
+      </div>
+      <Inspection {...props} />
+    </>}
   </section>;
 }
