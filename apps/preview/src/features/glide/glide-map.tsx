@@ -119,8 +119,8 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       if (ticket === generation) removeFlight = glideFlight(map, () => drag?.moved ? null : flight, () => minimum, lowM, lowPoint, separateLabels);
     }).catch(() => { if (ticket === generation) exitTerrain(map); });
   }
-  const showPath = (on: boolean) => {
-    for (const id of [line, casing]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  const show = (id: string, on: boolean) => {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   };
 
   return {
@@ -175,7 +175,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       map.getSource<ImageSource>(fill)!.updateImage({ image: area.image, coordinates: corners });
       // Only trace the perimeter when the pin and time slider have settled.
       clearTimeout(contourTimer);
-      if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'none');
+      show(edge, false);
       if (!preview) contourTimer = setTimeout(() => {
         const padded = size + 2;
         if (contourMask?.length !== padded * padded) contourMask = new Uint8Array(padded * padded);
@@ -189,7 +189,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         const coordinates = contourLines(contourMask, padded, padded, 0.5, (x, y) =>
           [west + (x - 0.5) / size * (east - west), north + (y - 0.5) / size * (south - north)]);
         map.getSource<GeoJSONSource>(edge)?.setData({ type: 'MultiLineString', coordinates });
-        if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
+        show(edge, true);
       }, 120);
     },
     inspect(at: GeoPoint | null, current: GlideFlight | null, units: DisplayUnits, missing: string, minArrival: number, cached?: number | null) {
@@ -197,12 +197,9 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       minimum = minArrival;
       direction.hidden = !flight;
       arrival = at;
-      if (!at) { place(tip, null); showPath(false); return; }
-      if (!flight) showPath(false);
-      else {
-        map.getSource<GeoJSONSource>(line)?.setData({ type: 'LineString', coordinates: flight.path.map(p => p.xy) });
-        showPath(true);
-      }
+      if (at && flight) map.getSource<GeoJSONSource>(line)?.setData({ type: 'LineString', coordinates: flight.path.map(p => p.xy) });
+      for (const id of [line, casing]) show(id, !!at && !!flight);
+      if (!at) { place(tip, null); return; }
       const height = flight?.arrival ?? cached;
       tip.textContent = height == null ? missing : height > 0 ? formatClearance(height, units) + ' AGL' : 'Out of reach';
       tip.toggleAttribute('data-blocked', height == null || !(height >= minArrival));

@@ -97,7 +97,7 @@ export function profilePoint(flight: GlideFlight, fraction: number, settings: Se
   const at = { lon, lat }, agl = altitude - ground;
   const wind = flow?.field ? windAt(flow.field, { lon: path[0]!.xy[0]!, lat: path[0]!.xy[1]! }, at, agl, flow) : null;
   const groundSpeed = (b.distance - a.distance) * sinkMs(settings) / (a.altitude - b.altitude);
-  return { xy: [lon, lat], distance: mix(a.distance, b.distance, t), altitude, ground, at, agl, wind, groundSpeed };
+  return { distance: d, altitude, ground, at, agl, wind, groundSpeed };
 }
 
 type Vertex = [lon: number, lat: number, x: number, y: number, alt: number];

@@ -97,10 +97,10 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
       </button>}
       {pinned && tool('Clear arrival', 'trash', 16, onRelease)}
     </div>}
-    {flight ? <div class="glide-section">
+    <div class="glide-section" aria-hidden={flight ? undefined : true}>
       {plot}
       {probe && <i style={{ '--glide-x': fraction! * 100 + '%' }} />}
-      <input type="range" min="0" max="1000" value={(fraction ?? 1) * 1000} aria-label="Glide profile"
+      {flight && <input type="range" min="0" max="1000" value={(fraction ?? 1) * 1000} aria-label="Glide profile"
         aria-valuetext={probe ? dist(probe.distance) + ' · ' + clearance : dist(flight.distance)}
         onPointerMove={event => {
           if (event.pointerType !== 'mouse') return;
@@ -109,8 +109,8 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
         }}
         onInput={event => setFraction(event.currentTarget.valueAsNumber / 1000)}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setFraction(null); }}
-        onBlur={() => setFraction(null)} />
-    </div> : <div class="glide-section" data-empty="" aria-hidden="true" />}
+        onBlur={() => setFraction(null)} />}
+    </div>
     <div class="glide-row glide-caption">{probe ? <>
       <span>Ground <b>{alt(probe.ground)}</b></span>
       <b>{alt(probe.altitude)} MSL</b>
