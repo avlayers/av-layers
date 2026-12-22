@@ -4,6 +4,8 @@ Keep GLO-30 in the sampled gaps. On 21 December 2026 UTC, none of the 29
 uncovered launches had a valid 1 m cell in the national mosaic or a matching
 regional survey. An upstream refresh of those sources would leave the seams.
 
+The [NZ launch replay](launch-terrain.md) checks full slope windows and pin shifts.
+
 ## Coverage
 
 [Mapterhorn z14 polygons](https://mapterhorn.com/coverage/) over
