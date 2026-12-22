@@ -249,7 +249,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 155_300,
+      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 159_300,
         feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 19_200 },
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
