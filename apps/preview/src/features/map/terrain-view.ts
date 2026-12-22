@@ -1,4 +1,5 @@
 import { LngLat, type Map, type RasterDEMTileSource } from 'maplibre-gl';
+import { worldY } from './mercator';
 import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
 
 /** Display only. Forecast levels and Glide heights stay in physical metres. */
@@ -7,6 +8,22 @@ const MESH = 'terrain-mesh';
 const CAMERA = { terrainCamera: true };
 const PITCH = 48;
 const failures = new WeakMap<Map, () => void>();
+
+// MapLibre 6.16 covers a 512 px DEM at z−1 and samples its z−2 parent.
+// At 48° the far edge is 2.37 times farther from centre. Keep the usual
+// fallback order if a 2.5× footprint might cross a parent tile boundary.
+function firstParent(map: Map): number | undefined {
+  if (map.getPitch()) return;
+  const z = Math.floor(map.getZoom()) - 2;
+  if (z <= 5) return;
+  const n = 2 ** z, bounds = map.getBounds();
+  const fits = (a: number, b: number) => {
+    const margin = (b - a) * 0.75;
+    return b >= a && Math.floor(a - margin) === Math.floor(b + margin);
+  };
+  if (fits((bounds.getWest() + 180) / 360 * n, (bounds.getEast() + 180) / 360 * n) &&
+      fits(worldY(bounds.getNorth(), n), worldY(bounds.getSouth(), n))) return z;
+}
 
 /** A level mesh is still waiting for coverage. Keep gestures, wind and Glide in 2D. */
 export function terrainRaised(map: Map): boolean {
@@ -82,8 +99,11 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     } else if (pad.matches(':focus-visible')) button.focus({ preventScroll: true });
   };
   let pending: AbortController | undefined;
+  let preparing = false;
+  let restoreRange: (() => void) | undefined;
   const finish = () => {
     pending = undefined;
+    restoreRange = undefined;
     clearTimeout(timeout);
     map.getCanvasContainer().removeEventListener('pointerdown', cancel, true);
     map.off('movestart', cancel);
@@ -100,7 +120,6 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     map.off('moveend', arm);
     map.off('style.load', restored);
     map.off('webglcontextlost', lost);
-    map.off('webglcontextlost', cancel);
     if (recovering) return;
     if (level) { map.stop(); holdCentre(); }
     if (map.getLayer(TERRAIN_BACKDROP_ID)) map.removeLayer(TERRAIN_BACKDROP_ID);
@@ -120,6 +139,7 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   // MapLibre destroys the style before reporting a lost context. Only the rebuilt style can drop the mesh.
   function lost() {
     recovering = true;
+    pending?.abort();
     clearTimeout(timeout);
     map.off('render', covered);
   }
@@ -141,11 +161,21 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   function covered() {
     const index = map.terrain?.getCoverageIndex();
     if (!index) return;
+    // Restore all zooms even if this tile stalls. The next frame can load
+    // the coarse fallback and the detailed backdrop while coverage settles.
+    if (restoreRange) {
+      // Source metadata may arrive after a render already queued by the wind.
+      if (!map.getSource<RasterDEMTileSource>(MESH)?.loaded()) return;
+      restoreRange();
+      restoreRange = undefined;
+      map.triggerRepaint();
+    }
     for (const sampler of index.samplerPerTile.values()) if (!sampler) return;
     check();
   }
   function check() {
-    if (recovering || map.isMoving()) return;
+    if (preparing || recovering || map.isMoving()) return;
+    restoreRange?.();
     if (map.terrain?.getDrawnElevationForLngLat(map.getCenter()) === undefined) { failed(); return; }
     clearTimeout(timeout);
     if (!pending) return;
@@ -172,33 +202,38 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     // A Glide pin captures the press without starting a map move.
     map.getCanvasContainer().addEventListener('pointerdown', cancel, true);
     map.on('movestart', cancel);
-    map.on('webglcontextlost', cancel);
+    map.on('webglcontextlost', lost);
+    map.on('style.load', restored);
     const fail = () => { if (pending === request) failed(); };
-    const warm = () => {
-      if (pending !== request || recovering) return;
-      try {
-        map.stop();
-        map.off('webglcontextlost', cancel);
-        map.on('webglcontextlost', lost);
-        map.on('style.load', restored);
-        map.addSource(MESH, source);
-        // Keep the ground level while the first DEM tiles arrive independently.
-        map.setTerrain({ source: MESH, exaggeration: 0 });
-        if (!pending) return;
-        if (!map.getTerrain()) { failed(); return; }
-        // Newly exposed ground can precede the detailed relief. Use the mesh's
-        // already decoded parents underneath, with the same nearest DEM sampling.
-        map.addLayer({ id: TERRAIN_BACKDROP_ID, type: 'color-relief', source: MESH,
-          paint: { 'color-relief-color': map.getPaintProperty(TERRAIN_RELIEF_ID, 'color-relief-color'), resampling: 'nearest' }
-        }, TERRAIN_RELIEF_ID);
-        map.on('idle', check);
-        map.on('render', covered);
+    try {
+      map.stop();
+      const first = firstParent(map), { minzoom = 0, maxzoom } = source;
+      if (first !== undefined && maxzoom && first < maxzoom) {
+        map.addSource(MESH, { ...source, minzoom: first, maxzoom: first });
+        const mesh = map.getSource<RasterDEMTileSource>(MESH)!;
+        restoreRange = () => { mesh.minzoom = minzoom; mesh.maxzoom = maxzoom; };
+      } else map.addSource(MESH, source);
+      // The level mesh can load while the previous flat Field is still on screen.
+      preparing = !!prepare;
+      map.setTerrain({ source: MESH, exaggeration: 0 });
+      if (!pending) return;
+      if (!map.getTerrain()) { failed(); return; }
+      // Newly exposed ground can precede the detailed relief. Use the mesh's
+      // already decoded parents underneath, with the same nearest DEM sampling.
+      map.addLayer({ id: TERRAIN_BACKDROP_ID, type: 'color-relief', source: MESH,
+        paint: { 'color-relief-color': map.getPaintProperty(TERRAIN_RELIEF_ID, 'color-relief-color'), resampling: 'nearest' }
+      }, TERRAIN_RELIEF_ID);
+      map.on('idle', check);
+      map.on('render', covered);
+      if (!prepare) { arm(); return; }
+      timeout = setTimeout(fail, 5000);
+      void prepare(request.signal).then(() => {
+        if (pending !== request || recovering) return;
+        preparing = false;
         arm();
-      } catch { failed(); }
-    };
-    timeout = setTimeout(fail, 5000);
-    if (prepare) void prepare(request.signal).then(warm, fail);
-    else warm();
+        map.triggerRepaint();
+      }, fail);
+    } catch { fail(); }
   };
   installOrbit(map, button, pad, signal, holdCentre);
   button.addEventListener('click', toggle, { signal });

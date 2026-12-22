@@ -696,12 +696,15 @@ export class LiftMapOverlay implements LiftSurface {
       }, { once: true });
       if (!this.render()) this.hostFailure();
     });
+    if (!signal.aborted && this.map.getTerrain()?.exaggeration === 0) this.flatHost?.show(null);
   }
 
   /** The deck mesh sits at sea level. MapLibre drapes its native image over terrain. */
   private readonly terrainChanged = (): void => {
-    if (!this.flatHost || this.disposed) return;
-    if (this.map.getTerrain()) {
+    const terrain = this.map.getTerrain();
+    // The level mesh starts before the drape is ready. prepareTerrain owns that handoff.
+    if (!this.flatHost || this.disposed || terrain?.exaggeration === 0) return;
+    if (terrain) {
       this.flatHost.show(null);
       if (this.host === this.flatHost) void this.loadCpu();
     } else if (this.host !== this.flatHost) {

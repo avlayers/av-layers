@@ -84,6 +84,32 @@ Wind led the Field on five renders across the four steps. Waiting for the
 selected image upload removed all five. Repeat with a failed upload and
 hide the Field during a pending change to check the old hour disappears.
 
+[Faster entry](https://github.com/avlayers/av-layers/issues/1528) starts the
+level mesh alongside the Field. For a flat view well inside one parent tile,
+request the parent sampled by MapLibre 6.16 first. Restore the full zoom
+range after source metadata arrives, even if the tile stalls. An early
+render can precede that metadata. Near an edge or at an existing tilt keep
+the usual order. Recheck the sampled zoom when upgrading MapLibre.
+
+Replay the recorded DEM responses with 70 ms transport plus the stagger
+above. Across three paired runs against 3b84d6b3, median click to first
+pitched render fell from 350 to 217 ms cold and 271 to 136 ms on repeat.
+Requests held at 14 and 12 respectively. Median cold time to idle fell
+from 916 to 798 ms. No sampled frames had holes. Peak ocean colour was
+0.46% before and 0.42% after. A peripheral sampler can still arrive a
+frame late as the view expands. With ordinary caching and no readback,
+medians were 161 to 128 ms cold and 69 to 53 ms on repeat. These are
+desktop Chrome phone emulations on one route.
+
+At ten phone sizes, check both pin centres, badge bounds and controls
+after Fit, 3D, Fit again and 2D. Conflicts fell from 17 of 40 states to
+zero. Compare the 280 × 568 [before](img/glide-compact-before.png) and
+[after](img/glide-compact-after.png) and the 640 × 320
+[before](img/glide-short-before.png) and [after](img/glide-short-after.png).
+With a 200 m minimum the 602 ft AGL arrival still falls short of 656 ft.
+If the two points project together the dot can touch the launch icon.
+Drag the badge to move the arrival.
+
 Compare [Field and Glide](img/terrain-desktop.webp) and [phone views](img/terrain-portrait.webp)
 at 1.25×. GFS by NOAA, relief © [Mapterhorn](https://mapterhorn.com/attribution),
 sites by ParaglidingEarth (CC BY-SA 3.0), OpenFreeMap © OpenMapTiles,

@@ -57,14 +57,34 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     }, at);
     const [, drag, aim] = vi.mocked(glideMap).mock.calls[0]!;
     glide.open(at);
-    Object.defineProperties(root, { clientWidth: { value: 320 }, clientHeight: { value: 640 } });
+    let screenW = 320, screenH = 640;
+    Object.defineProperties(root, { clientWidth: { get: () => screenW }, clientHeight: { get: () => screenH } });
     const panel = root.querySelector('.glide-panel')!;
-    let top = 258, width = 304;
-    panel.getBoundingClientRect = () => ({ width, top } as DOMRect);
+    let top = 258, width = 304, left = 12;
+    panel.getBoundingClientRect = () => ({ width, top, left, right: width + left } as DOMRect);
     const overlay = vi.mocked(glideMap).mock.results[0]!.value;
     expect(glide.terrainOffset()).toBeUndefined(); // A held pin owns the pointer before it moves.
     vi.spyOn(overlay, 'editing').mockReturnValue(false);
     expect(glide.terrainOffset()).toEqual([0, -191]);
+    const fit = () => root.querySelector<HTMLButtonElement>('[aria-label="Fit glide"]')!.click();
+    // Leave the AGL suffix clear of the right rail when a high minimum shrinks the reach.
+    fit();
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ offset: [-46.5, -162.5] }), { previewHistory: true });
+    screenW = 280; screenH = 568; width = 264; top = 244;
+    fit();
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ offset: [-30.5, -105.5] }), { previewHistory: true });
+    expect(glide.terrainOffset()).toEqual([0, -110]);
+    screenW = 640; screenH = 320; width = 285;
+    root.querySelector('#map-controls')!.getBoundingClientRect = () => ({ top: 189 } as DOMRect);
+    fit();
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ offset: [94.5, -37] }), { previewHistory: true });
+    expect(glide.terrainOffset()).toEqual([0, -41.5]);
+    // Matching safe areas on both sides shift the panel and the right rail equally.
+    left = 44;
+    fit();
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ offset: [94.5, -37] }), { previewHistory: true });
+    screenW = 320; screenH = 640; width = 304; left = 12;
+    root.querySelector('#map-controls')!.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
     top = 400;
     expect(glide.terrainOffset()).toBeUndefined();
     top = 258;
@@ -175,6 +195,16 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     end({ terrainCamera: true });
     await Promise.resolve();
     expect(map.easeTo).toHaveBeenCalledOnce();
+
+    // A tilted view has no moveend. Recheck the hidden pin only once the ground is raised.
+    map.project = () => ({ x: 0, y: 0 });
+    const terrain = map.on.mock.calls.find(([event]) => event === 'terrain')![1];
+    terrain({ terrain: { exaggeration: 0 } });
+    await Promise.resolve();
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    terrain({ terrain: { exaggeration: 1.25 } });
+    await Promise.resolve();
+    expect(map.easeTo).toHaveBeenCalledTimes(2);
 
     expect(sources).toHaveLength(1);
     expect(sources[0]!.dispose).not.toHaveBeenCalled();

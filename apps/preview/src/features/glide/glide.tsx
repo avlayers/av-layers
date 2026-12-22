@@ -215,16 +215,16 @@ export function installGlide(options: GlideHost, initial: Launch) {
   function framing() {
     const panel = host.querySelector('.glide-panel')?.getBoundingClientRect();
     if (!panel) return null;
-    const sheet = panel.width > root.clientWidth * 0.7;
-    const bottom = sheet ? panel.top : (root.querySelector('#map-controls')?.getBoundingClientRect().top ?? root.clientHeight);
-    // A short, tilted view needs its arrival label below the model even after levelling.
-    const short = bottom < 400, tiny = bottom < 200 && root.clientWidth < 300 && map.getTerrain();
-    const pad = { top: short && !tiny ? 73 : 94, bottom: root.clientHeight - bottom + (tiny ? 12 : short ? 37 : 58),
-      left: sheet ? 39 : panel.right + 40, right: tiny ? 58 : 80 };
-    return { pad, pivot: sheet && short && bottom > pad.top ? (bottom - root.clientHeight) / 2 : undefined };
+    const { clientWidth: width, clientHeight: height } = root;
+    const sheet = panel.width > width * 0.7;
+    const bottom = sheet ? panel.top : (root.querySelector('#map-controls')?.getBoundingClientRect().top ?? height);
+    // A zoomed phone puts the rail below the model. In landscape it flanks the reach.
+    const short = bottom < 400, row = width < 300 && height > 420;
+    const pad = { top: row ? 150 : 94, bottom: height - bottom + (short ? 37 : 58),
+      left: sheet ? 39 : panel.right + 40, right: row ? 100 : !short ? 80 : sheet ? 132 : 136 + panel.left };
+    return { pad, pivot: short && bottom > pad.top ? (bottom - height) / 2 + (row ? 52 : sheet ? 0 : 24) : undefined };
   }
-  function fit() {
-    const pad = framing()?.pad;
+  function fit(pad = framing()?.pad) {
     if (!pad || pad.top + pad.bottom >= root.clientHeight || pad.left + pad.right >= root.clientWidth) return;
     const at = launch.peek(), area = scene.peek()?.area;
     const pin = pinned.peek() ? target.peek() ?? at : at, lon = lonNear(pin.lon, at.lon);
@@ -249,7 +249,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
       if (!point) continue;
       const p = map.project([point.lon, point.lat]);
       if (p.x < pad.left - 15 || p.x > root.clientWidth - pad.right + 10 ||
-          p.y < pad.top - 16 || p.y > root.clientHeight - pad.bottom + 10) { fit(); break; }
+          p.y < pad.top || p.y > root.clientHeight - pad.bottom) { fit(pad); break; }
     }
   }
 
@@ -356,7 +356,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const id = ++move;
     if (event.terrainCamera === true) queueMicrotask(() => { if (id === move) revealPins(); });
   };
-  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', overlay.terrain], ['moveend', switched], ['resize', reveal], ['contextmenu', relocate]] as const;
+  // Raising an already tilted map has no camera move.
+  const raised = ({ terrain }: { terrain: { exaggeration?: number } | null }) => {
+    overlay.terrain();
+    if (terrain?.exaggeration) switched({ terrainCamera: true });
+  };
+  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', raised], ['moveend', switched], ['resize', reveal], ['contextmenu', relocate]] as const;
   for (const [e, fn] of events) map.on(e, fn as () => void);
 
   let lastArea: ReturnType<typeof footprint> | undefined;
@@ -390,7 +395,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const panel = <GlidePanel mode={mode.value} units={units.value} settings={settings.value} at={at} ground={ground}
       wind={flow} status={status} pending={busy} judgement={dragging.value ? undefined : judged.value?.get(frame.value ?? '')}
       area={area} hit={hit} pinned={pinned.value} onMode={v => { mode.value = v; options.changed?.(); }}
-      onChange={v => { settings.value = v; options.changed?.(); }} onFit={fit} onShare={options.share} onClose={close}
+      onChange={v => { settings.value = v; options.changed?.(); }} onFit={() => fit()} onShare={options.share} onClose={close}
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe} onForecast={options.forecast} onRelease={release}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />;
@@ -418,7 +423,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     host.remove();
   }, { once: true });
   return {
-    // Pivot both switches over the exposed map so the sheet stays clear of the pins.
+    // Pivot both switches over the exposed map so the tools stay clear of the pins.
     terrainOffset(): [number, number] | undefined {
       if (!visible.peek() || overlay.editing() || dragging.peek() || aiming.peek()) return;
       const y = framing()?.pivot;

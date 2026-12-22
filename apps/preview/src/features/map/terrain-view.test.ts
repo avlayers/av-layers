@@ -8,8 +8,10 @@ function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, off
   const controller = new AbortController(), hint = vi.fn(), events = new Map<string, () => void>();
   const button = document.createElement('button'), pad = document.createElement('button');
   const getDrawnElevationForLngLat = vi.fn<() => number | undefined>(() => 0);
-  const source = { type: 'raster-dem', encoding: 'terrarium' };
-  let terrain: TerrainSpecification | null = null, mesh = false, backdrop = false;
+  const source = { type: 'raster-dem', encoding: 'terrarium', minzoom: 0, maxzoom: 15 };
+  const loaded = vi.fn(() => true);
+  let mesh: (typeof source & { loaded: typeof loaded }) | undefined;
+  let terrain: TerrainSpecification | null = null, backdrop = false;
   const samplerPerTile = new Map<string, (() => number) | null>([['parent', () => 0]]);
   const gl = { bindFramebuffer: vi.fn(), FRAMEBUFFER: 0x8d40 };
   const canvas = document.createElement('div');
@@ -19,20 +21,22 @@ function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, off
     on: (event: string, fn: () => void) => events.set(event, fn),
     off: (event: string) => events.delete(event),
     getSource: (id: string) => id === TERRAIN_SOURCE_ID ? { serialize: () => source } : mesh,
-    addSource: vi.fn(() => { mesh = true; }),
-    removeSource: vi.fn(() => { mesh = false; }),
+    addSource: vi.fn((_id: string, spec: typeof source) => { mesh = { ...spec, loaded }; }),
+    removeSource: vi.fn(() => { mesh = undefined; }),
     getLayer: () => backdrop,
     addLayer: vi.fn(() => { backdrop = true; }),
     removeLayer: vi.fn(() => { backdrop = false; }),
     getPaintProperty: () => 'ramp',
     getTerrain: () => terrain, setTerrain: vi.fn((value: TerrainSpecification | null) => { terrain = value; }),
     getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat, getCoverageIndex: () => ({ samplerPerTile }) },
+    getZoom: () => 12.4, triggerRepaint: vi.fn(),
+    getBounds: () => ({ getWest: () => -0.01, getEast: () => 0.01, getSouth: () => -0.02, getNorth: () => 0.02 }),
     getPitch: () => pitch, getMaxPitch: () => 60, getBearing: () => 31,
     stop: vi.fn(), isMoving: () => false, easeTo: vi.fn(), jumpTo: vi.fn()
   };
   const view = map as unknown as MapLibre;
   const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn(), prepare, offset);
-  return { controller, samplerPerTile, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
+  return { controller, loaded, samplerPerTile, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -96,6 +100,35 @@ it.each(['idle', 'timeout', 'style.load', 'webglcontextlost', 'renderer', 'activ
   expect(events.size).toBe(0);
 });
 
+it('prioritises the sampled parent for one frame only when the pitched view fits', () => {
+  const { map, source, events, button, controller, loaded, samplerPerTile } = mount(0);
+  map.getBounds = () => ({ getWest: () => 29.38, getEast: () => 29.43, getSouth: () => -29.11, getNorth: () => -29.02 });
+  samplerPerTile.set('waiting', null);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  loaded.mockReturnValueOnce(false);
+  events.get('render')!();
+  expect(mesh).toMatchObject({ minzoom: 10, maxzoom: 10 });
+  events.get('render')!();
+  expect(mesh).toMatchObject(source);
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  events.get('render')!();
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  samplerPerTile.set('waiting', () => 0);
+  events.get('render')!();
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  controller.abort();
+});
+
+it('keeps the normal fallback order near the edge of the first terrain tile', () => {
+  const { map, source, button, controller } = mount(0);
+  map.getBounds = () => ({ getWest: () => 0.005, getEast: () => 0.04, getSouth: () => -29.11, getNorth: () => -29.02 });
+  button.click();
+  expect(map.getSource('terrain-mesh')).toMatchObject(source);
+  controller.abort();
+});
+
 it('caps tilt, reserves ordinary arrows for time and distinguishes compass reset from disposal', () => {
   const { map, view, button, pad, events, flat, controller, hint } = mount();
   button.click();
@@ -147,28 +180,32 @@ it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('
   const { map, controller, events, hint, button } = mount(0, prepare);
   button.click();
   expect(button.getAttribute('aria-busy')).toBe('true');
-  expect(map.stop).not.toHaveBeenCalled();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  events.get('render')!();
+  events.get('idle')!();
+  expect(map.easeTo).not.toHaveBeenCalled();
   if (reason === 'second press') button.click();
   else if (reason === 'abort') controller.abort();
   else if (reason === 'timeout') vi.advanceTimersByTime(5000);
   else events.get(reason)!();
+  if (reason === 'webglcontextlost') events.get('style.load')!();
   expect(button.hasAttribute('aria-busy')).toBe(false);
   expect(prepare.mock.calls[0]![0].aborted).toBe(true);
   expect(events.size).toBe(0);
-  expect(hint).toHaveBeenCalledTimes(reason === 'timeout' ? 1 : 0);
+  expect(hint).toHaveBeenCalledTimes(reason === 'timeout' || reason === 'webglcontextlost' ? 1 : 0);
   finish();
   await first;
-  expect(map.setTerrain).not.toHaveBeenCalled();
+  expect(map.getTerrain()).toBeNull();
   if (reason === 'abort') return;
   button.click();
   await Promise.resolve();
-  expect(map.setTerrain).toHaveBeenCalledOnce();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
   button.click();
   button.click();
   expect(prepare).toHaveBeenCalledTimes(3);
-  expect(map.getTerrain()).toBeNull();
   await Promise.resolve();
-  expect(map.getTerrain()).toBeTruthy();
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
   controller.abort();
 });
 
@@ -181,7 +218,7 @@ it('discards prepared Fields after a renderer failure or failed activation and a
   map.addSource.mockImplementationOnce(() => { throw new Error('no mesh'); });
   button.click();
   await Promise.resolve();
-  expect(prepare.mock.calls[1]![0].aborted).toBe(true);
+  expect(prepare).toHaveBeenCalledOnce();
   expect(button.hasAttribute('aria-busy')).toBe(false);
   expect(map.getTerrain()).toBeNull();
   expect(hint).toHaveBeenCalledTimes(2);
