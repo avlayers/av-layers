@@ -83,3 +83,23 @@ it('shows the storm once on a hazard cell under a bolt: the chip carries it, the
   expect(html.match(/<svg/g)?.length).toBe(3);
   expect(html).toContain('Storm, model lightning');
 });
+
+it('formats Visibility with floored km/m or mi steps, dropping ≥ at the clear-air cap', () => {
+  const vis = (value: number, extra: Partial<NumericReadout> = {}) => ({ ...read('visibility', value), ...extra });
+  expect(formatReadout(vis(45), 'metric')).toBe('< 100 m');
+  expect(formatReadout(vis(950), 'metric')).toBe('900 m');
+  expect(formatReadout(vis(1480), 'metric')).toBe('1 km');
+  expect(formatReadout(vis(6800), 'metric')).toBe('6 km');
+  expect(formatReadout(vis(9600), 'metric')).toBe('9 km');
+  expect(formatReadout(vis(12_000), 'metric')).toBe('10+ km');
+  expect(formatReadout(vis(2400, { floor: true }), 'metric')).toBe('≥2 km');
+  expect(formatReadout(vis(1480, { floor: true }), 'metric')).toBe('≥1 km');
+  expect(formatReadout(vis(15_000, { floor: true }), 'metric')).toBe('10+ km');
+  expect(formatReadout(vis(50, { floor: true }), 'metric')).toBe('< 100 m');
+  expect(formatReadout(vis(100), 'imperial')).toBe('< 0.1 mi');
+  expect(formatReadout(vis(805), 'imperial')).toBe('0.5 mi');
+  expect(formatReadout(vis(5600), 'imperial')).toBe('3 mi');
+  expect(formatReadout(vis(9800), 'imperial')).toBe('6 mi');
+  expect(formatReadout(vis(10_000), 'imperial')).toBe('6.2+ mi');
+  expect(formatReadout(vis(12_000, { floor: true }), 'imperial')).toBe('6.2+ mi');
+});

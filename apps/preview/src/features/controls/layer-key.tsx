@@ -19,7 +19,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { ridgeStatus } from '../ridge/ridge-status';
 
-const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
+const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w', 'visibility']);
 
 function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
   const term = props.layer && LAYER_TERM_IDS.has(props.layer) ? props.layer as LayerTermId : props.model.term;

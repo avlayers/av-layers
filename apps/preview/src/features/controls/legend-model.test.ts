@@ -161,3 +161,21 @@ it('keys Cloud base in m MSL or ft MSL to the hundred, with its marks and no hel
   expect(key('gfs', 'metric').marks?.map(mark => mark.label)).toEqual(['maybe', 'spreads out', 'base near hilltops']);
   expect(key('gfs', 'metric').noLift).toBe('');
 });
+
+it('keys Visibility with 3 flight-category bands in km or mi, omitting the clear band and brightening on slate', () => {
+  const build = fixtureBuild({ model: 'gfs', layers: ['usable-lift-msl', 'usable-lift-agl', 'visibility'] });
+  const metric = legendModel(build, 'visibility', 'metric', 'stone')!;
+  expect(metric).toMatchObject({
+    title: 'Visibility (km)',
+    banded: true,
+    noLift: 'Clear: ≥ 10 km',
+    reference: 'Surface visibility (fog, mist & precip)'
+  });
+  expect(metric.stops).toHaveLength(3);
+  expect(metric.stops.map(s => s.label)).toEqual(['< 1.5', '1.5–5', '5–10']);
+  const imperial = legendModel(build, 'visibility', 'imperial', 'stone')!;
+  expect(imperial).toMatchObject({ title: 'Visibility (mi)', noLift: 'Clear: ≥ 6.2 mi' });
+  expect(imperial.stops.map(s => s.label)).toEqual(['< 0.9', '0.9–3.1', '3.1–6.2']);
+  const dark = legendModel(build, 'visibility', 'metric', 'slate')!;
+  expect(dark.stops.map(s => s.color)).not.toEqual(metric.stops.map(s => s.color));
+});

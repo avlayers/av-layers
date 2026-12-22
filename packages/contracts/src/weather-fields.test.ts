@@ -43,6 +43,11 @@ describe('weather field definitions', () => {
     for (const value of [0, 8]) expect(gust(value)).toEqual({ value, invalid: false });
     for (const value of [null, NaN, Infinity, -Infinity]) expect(gust(value)).toEqual({ value: null, invalid: false });
     expect(acceptDirectScalar('wind-10m-u', -1)).toEqual({ value: -1, invalid: false });
+    expect(acceptDirectScalar('visibility', -1)).toEqual({ value: null, invalid: true });
+    expect(acceptDirectScalar('visibility', -DIRECT_SCALAR_BOUNDARY / 2)).toEqual({ value: 0, invalid: false });
+    expect(acceptDirectScalar('visibility', 24_135)).toEqual({ value: 24_135, invalid: false });
+    expect(acceptDirectScalar('visibility', 99_999)).toEqual({ value: 60_000, invalid: false });
+    expect(acceptDirectScalar('visibility', null)).toEqual({ value: null, invalid: false });
   });
 
   it('accepts cloud at the physical bounds, rejects values beyond the tolerance and reads negative CAPE as none', () => {

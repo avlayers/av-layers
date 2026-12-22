@@ -85,15 +85,16 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Frames after the map prefix (32 of 104) build 4 per shard.
 - Source interval changes at hour 75 to 3 hours.
 - Vertical coordinate: `isobaric`; maximum levels: 21.
-- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
-- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `cloudMidPct`, `cloudHighPct`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
+- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`, `native-visibility-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `cloudMidPct`, `cloudHighPct`, `visibilityM`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`, `visibility`.
 - `precip-rate` definition: `noaa-gfs-apcp-interval-mean-v1`.
 - `cape-jkg` definition: `noaa-gfs-surface-cape-v1`.
 - `cloud-cover-total` definition: `noaa-gfs-tcdc-total-v1`.
 - `cloud-cover-low` definition: `noaa-gfs-lcdc-low-v1`.
 - `cloud-cover-mid` definition: `noaa-gfs-mcdc-mid-v1`.
 - `cloud-cover-high` definition: `noaa-gfs-hcdc-high-v1`.
+- `visibility` definition: `noaa-gfs-vis-surface-v1`.
 - Publication timing: cycle age at most 18 hours; remaining horizon at least 48 hours.
 - Monitoring: environments `staging`, `production`; cycle age at most 18 hours; remaining horizon at least 48 hours.
 
@@ -182,13 +183,14 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84]`; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 84; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 25.
-- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`.
-- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `lightningThreat`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`.
+- Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`, `native-visibility-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `capeMostUnstableJkg`, `lightningThreat`, `visibilityM`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `visibility`.
 - `precip-rate` definition: `noaa-rrfs-apcp-preceding-hour-v1`.
 - `cape-jkg` definition: `noaa-rrfs-surface-cape-v1`.
 - `cloud-cover-total` definition: `noaa-rrfs-tcdc-total-v1`.
 - `cloud-cover-low` definition: `noaa-rrfs-lcdc-low-v1`.
+- `visibility` definition: `noaa-rrfs-vis-surface-v1`.
 - Publication timing: cycle age at most 12 hours; remaining horizon at least 48 hours.
 - Monitoring: environments `staging`, `production`; cycle age at most 12 hours; remaining horizon at least 48 hours.
 
@@ -448,6 +450,14 @@ These [base layers](../packages/contracts/src/layers.ts) describe native quantit
 - Vertical reference: `MSL`; time support: `interval-flux-endpoint-profile`.
 - Method: `dry-lenschow-1p2-v2`; delivery: `samples-only`; palette: `lift`.
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: true.
+- Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
+
+### Visibility (visibility)
+
+- Kind: `scalar`; quantity: `visibility`; units: `m`.
+- Vertical reference: `surface`; time support: `valid-time`.
+- Method: `native-visibility-v1`; delivery: `samples-only`.
+- Supports no-lift status: false; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
 ### 10 m eastward wind (wind-10m-u)
@@ -1405,6 +1415,19 @@ Caveats:
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
 - Source CAPE parcel and cloud-layer definitions are recorded in provenance. Instantaneous gust inputs retain their source diagnostic meaning.
 
+### native-visibility-v1
+
+- Outputs: `visibility`.
+- Required inputs: `visibilityM`.
+- Spatial support: `column`.
+
+Parameters:
+
+
+Caveats:
+
+- Surface horizontal visibility at valid time, clamped to 0–60,000 m; source diagnostic definitions are in the layer definition.
+
 ### native-wind-model-levels-v3
 
 - Outputs: `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`.
@@ -1626,6 +1649,7 @@ Caveats:
 - `uWindMps`: `eastward-wind`; units `m/s`; dimensions `level-cell`; vertical reference `native model levels`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `v10mMps`: `northward-wind`; units `m/s`; dimensions `cell`; vertical reference `10 m model AGL`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `vWindMps`: `northward-wind`; units `m/s`; dimensions `level-cell`; vertical reference `native model levels`; time support `valid-time`; missingness `explicit-cell-mask`.
+- `visibilityM`: `horizontal-visibility`; units `m`; dimensions `cell`; vertical reference `surface`; time support `valid-time`; missingness `explicit-cell-mask`.
 
 ## Resource limits
 
@@ -1651,7 +1675,7 @@ Shared limits and storage constants:
 - `MAX_FORECAST_SHARDS`: `256`.
 - `MAX_GRID_CELLS`: `4000000`.
 - `MAX_GRID_DIMENSION`: `2147483647`.
-- `MAX_JSON_CONTAINER_ENTRIES`: `256`.
+- `MAX_JSON_CONTAINER_ENTRIES`: `512`.
 - `MAX_MANIFEST_BYTES`: `524288`.
 - `MAX_MANIFEST_JSON_TOKENS`: `32768`.
 - `MAX_METADATA_JSON_TOKENS`: `8192`.

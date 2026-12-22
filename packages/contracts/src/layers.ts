@@ -64,10 +64,10 @@ export const cloudBandTops = (modelId: string): CloudBandTops | null => {
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
-export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level' | 'cloud-bands';
-/** The storm level and the cloud bands read no profile, so one id serves both vertical coordinates. */
+export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level' | 'cloud-bands' | 'visibility';
+/** The storm level, cloud bands and visibility read no profile, so one id serves both vertical coordinates. */
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') => {
-  const columnOnly = group === 'storm-level' || group === 'cloud-bands';
+  const columnOnly = group === 'storm-level' || group === 'cloud-bands' || group === 'visibility';
   return `native-${group}${coordinate === 'model-levels' && !columnOnly ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
     : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'storm-level' ? STORM_LEVEL_METHOD_VERSION : group === 'surface' || columnOnly ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
 };
@@ -159,7 +159,7 @@ export const LAYER_IDS = [
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
   'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
-  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level', 'cloud-cover-mid', 'cloud-cover-high'
+  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level', 'cloud-cover-mid', 'cloud-cover-high', 'visibility'
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
@@ -221,6 +221,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   // The source's own middle and high cloud layers; their pressure bounds are in each layer's definition.
   'cloud-cover-mid': nativeLayer('cloud-bands', { label: 'Middle cloud cover', quantity: 'cloud-cover-mid', units: '%', verticalReference: 'surface' }),
   'cloud-cover-high': nativeLayer('cloud-bands', { label: 'High cloud cover', quantity: 'cloud-cover-high', units: '%', verticalReference: 'surface' }),
+  'visibility': nativeLayer('visibility', { label: 'Visibility', quantity: 'visibility', units: 'm', verticalReference: 'surface' }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

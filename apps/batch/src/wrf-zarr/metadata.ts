@@ -19,7 +19,8 @@ export async function validateMetadata(run: WrfRun): Promise<ReadonlyMap<string,
       || !sameGrid(attrs.grid as typeof grid, grid) || !isDeepStrictEqual(attrs.lead_hours, receipt.lead_hours)) throw new Error('WRF group metadata differs from receipt or wire contract');
   const lengths: Record<string, number> = { time: receipt.lead_hours.length, level: receipt.exported_levels_k, y: grid.height, x: grid.width };
   const arrays = new Map<string, ArrayMetadata<'float32'>>();
-  await runConcurrent(contract.fields, 4, async field => {
+  const presentFields = contract.fields.filter(field => receipt.field_names.includes(field.name));
+  await runConcurrent(presentFields, 4, async field => {
     const meta = await metadata(`${field.name}/zarr.json`), dims = field.dims;
     const shape = dims.map(dim => lengths[dim]);
     const outer = dims.map(dim => dim === 'time' ? 1 : dim === 'y' ? ny : dim === 'x' ? nx : lengths[dim]);

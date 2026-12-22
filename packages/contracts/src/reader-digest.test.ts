@@ -14,10 +14,10 @@ it('changes with what the reader compares and not with the prose it takes from t
 // Builds in flight publish only while the deployed API's digest equals theirs; a change here strands them.
 it('pins every product reader digest', async () => {
   expect(Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product)])))).toEqual({
-    gfs: '8504314e84d7f76143bea4372a4461eec0d03aebd151d5e5fc0d8b9e568416bc',
+    gfs: '1afcc0e023a5c2edda4c2619dc28f0ba62958997f0e68d57972158ad9e5e2cab',
     'icon-eu': 'bb35b59a94f7a8c07c00d38d66409e8279a844482857537a52a37d396e700d3a',
     icon: '333b2c0c781e27a3e2624707145d42710ea5af95ce075cc5eca07cc5c426b6bb',
-    rrfs: 'd82e6b150212a683fa5871ef0e3f872451242fda76ca33976ee6b7a2b760f8d3',
+    rrfs: '610a46a6d7ef1c734f7fd5cc3c810c355d748860058124a015b91daa057b269a',
     'av-wrf': 'a5607f48769019164f29cbdb6c33ad86c2828e91ba2232b37861344117b13281',
     'wrf-va-1km': 'bbf9f5a72f0cc913cded1670949c97765fc796fee69b3df2b98b35d47651c1c9',
     'wrf-nz-alps-1p5km': '0e53c366bbcd008ddf1b97e71648ab0a1a7276802e0db881229e767d1bbf960f',

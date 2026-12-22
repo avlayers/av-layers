@@ -40,10 +40,20 @@ const capeDefinition = z.strictObject({
   producerDefinition: z.optional(z.string().check(z.minLength(1), z.maxLength(80)))
 });
 
-export const weatherFieldDefinitionSchema = z.discriminatedUnion('kind', [precipitationRateDefinition, cloudCoverDefinition, capeDefinition]);
+const visibilityDefinition = z.strictObject({
+  version: z.literal(1),
+  id: definitionId,
+  kind: z.literal('visibility'),
+  sourceParameter: parameter,
+  sourceLevel: z.optional(level),
+  instantaneous: z.literal(true),
+  algorithmId: z.optional(z.string().check(z.minLength(1), z.maxLength(80)))
+});
+
+export const weatherFieldDefinitionSchema = z.discriminatedUnion('kind', [precipitationRateDefinition, cloudCoverDefinition, capeDefinition, visibilityDefinition]);
 type WeatherFieldDefinition = z.infer<typeof weatherFieldDefinitionSchema>;
 
-export const WEATHER_LAYER_IDS = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg', 'cloud-cover-mid', 'cloud-cover-high'] as const;
+export const WEATHER_LAYER_IDS = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg', 'cloud-cover-mid', 'cloud-cover-high', 'visibility'] as const;
 export type WeatherLayerId = (typeof WEATHER_LAYER_IDS)[number];
 
 function define(definition: WeatherFieldDefinition): WeatherFieldDefinition {
@@ -76,6 +86,10 @@ const gfs = {
   'cloud-cover-high': define({
     version: 1, id: 'noaa-gfs-hcdc-high-v1', kind: 'cloud-cover', layer: 'high',
     sourceParameter: 'HCDC', sourceLevel: 'high cloud layer', instantaneous: true, verticalExtent: 'above 350 hPa'
+  }),
+  visibility: define({
+    version: 1, id: 'noaa-gfs-vis-surface-v1', kind: 'visibility',
+    sourceParameter: 'VIS', sourceLevel: 'surface', instantaneous: true, algorithmId: 'ncep-upp-surface-visibility'
   })
 } as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
@@ -96,6 +110,10 @@ const rrfs = {
   'cape-jkg': define({
     version: 1, id: 'noaa-rrfs-surface-cape-v1', kind: 'cape', parcel: 'surface-based',
     sourceParameter: 'CAPE', sourceLevel: 'surface', instantaneous: true
+  }),
+  visibility: define({
+    version: 1, id: 'noaa-rrfs-vis-surface-v1', kind: 'visibility',
+    sourceParameter: 'VIS', sourceLevel: 'surface', instantaneous: true, algorithmId: 'ncep-upp-surface-visibility'
   })
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
@@ -125,7 +143,7 @@ const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
     version: 1, id: `dwd-${model}-clch-v1`, kind: 'cloud-cover', layer: 'high',
     sourceParameter: 'CLCH', sourceLevel: '0hPa-400hPa', instantaneous: true, verticalExtent: 'above 0.4 of surface pressure'
   })
-}) as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
+}) as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const wrf = {
   'precip-rate': define({

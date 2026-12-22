@@ -17,7 +17,7 @@ it('uses a larger bounded structure allowance for source receipts than manifests
   expect(parseBoundedJson(bytes, MAX_PROVENANCE_JSON_TOKENS)).toHaveProperty('frames.length', 200);
 });
 it('rejects shallow wide containers and deeply nested graphs even below the byte allowance', () => {
-  expect(() => encodeBoundedJson(Array(257).fill(0), MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS)).toThrow('property budget');
+  expect(() => encodeBoundedJson(Array(513).fill(0), MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS)).toThrow('property budget');
   expect(() => parseBoundedJson(new TextEncoder().encode('['.repeat(33) + '0' + ']'.repeat(33)))).toThrow('nesting');
   const escaped = { text: '\\"[]{}:,' };
   expect(parseBoundedJson(encodeBoundedJson(escaped, 128))).toEqual(escaped);

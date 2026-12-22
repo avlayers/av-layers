@@ -30,7 +30,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high", "visibility"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 21, "daylightFrames": "all-hours"},
       "grid": {
@@ -140,7 +140,8 @@
           "LCDC": [6, 3, "%"],
           "MCDC": [6, 4, "%"],
           "HCDC": [6, 5, "%"],
-          "VVEL": [2, 8, "Pa/s"]
+          "VVEL": [2, 8, "Pa/s"],
+          "VIS": [19, 0, "m"]
         },
         "fields": {
           "terrain": ["HGT", "surface"],
@@ -164,7 +165,8 @@
           "cloudTotalPct": {"variable": "TCDC", "level": "entire atmosphere", "unit": "%", "surface": [10, 0]},
           "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]},
           "cloudMidPct": {"variable": "MCDC", "level": "middle cloud layer", "unit": "%", "surface": [224, 0]},
-          "cloudHighPct": {"variable": "HCDC", "level": "high cloud layer", "unit": "%", "surface": [234, 0]}
+          "cloudHighPct": {"variable": "HCDC", "level": "high cloud layer", "unit": "%", "surface": [234, 0]},
+          "visibilityM": {"variable": "VIS", "level": "surface", "unit": "m"}
         },
         "auxLevels": {
           "uWindMps": {"variable": "UGRD", "unit": "m/s"},
@@ -452,7 +454,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "visibility"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 25, "daylightFrames": "all-hours"},
       "grid": {
@@ -533,7 +535,8 @@
           "TCDC": [6, 1, "%"],
           "LCDC": [6, 3, "%"],
           "DZDT": [2, 9, "m/s"],
-          "LTNG": [17, 192, "1"]
+          "LTNG": [17, 192, "1"],
+          "VIS": [19, 0, "m"]
         },
         "fields": {
           "terrain": ["HGT", "surface"],
@@ -561,7 +564,8 @@
             "unit": "%",
             "surface": [200, 0]
           },
-          "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]}
+          "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]},
+          "visibilityM": {"variable": "VIS", "level": "surface", "unit": "m"}
         },
         "auxLevels": {
           "uWindMps": {"variable": "UGRD", "unit": "m/s"},

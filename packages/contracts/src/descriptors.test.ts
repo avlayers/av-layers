@@ -41,13 +41,14 @@ it('lists bl-w as a convergence output only for a build that carries it', () => 
   expect(outputs(product.layers.filter(layer => layer !== 'bl-w'))).toEqual(['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence']);
 });
 
-it('lists bl-w, storm-level then the cloud bands last in every product, where a client from before those layers can drop them', () => {
+it('lists bl-w, storm-level, the cloud bands then visibility last in every product, where a client from before those layers can drop them', () => {
   // `projectClientManifest` drops unknown layers only as a suffix of a manifest's and a surface's layers; elsewhere it rejects the build and the catalog.
-  const added = ['bl-w', 'storm-level', 'cloud-cover-mid', 'cloud-cover-high'];
+  const added = ['bl-w', 'storm-level', 'cloud-cover-mid', 'cloud-cover-high', 'visibility'];
   const carried = (layers: readonly string[]) => added.filter(layer => layers.includes(layer));
   expect(PRODUCTS.map(product => [product.id, product.layers.slice(-carried(product.layers).length)]))
     .toEqual(PRODUCTS.map(product => [product.id, carried(product.layers)]));
-  expect(PRODUCTS.map(product => product.layers.slice(-1)[0])).toEqual(PRODUCTS.map(product => product.layers.includes('cloud-cover-high') ? 'cloud-cover-high' : 'storm-level'));
+  expect(PRODUCTS.map(product => product.layers.slice(-1)[0])).toEqual(PRODUCTS.map(product =>
+    product.layers.includes('visibility') ? 'visibility' : product.layers.includes('cloud-cover-high') ? 'cloud-cover-high' : 'storm-level'));
 });
 
 it('describes the cloud bands with their own method, leaving every other method of the product as a build without them has it', () => {

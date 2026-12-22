@@ -623,6 +623,22 @@ describe('lift pyramid', () => {
     expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
   });
 
+  it('min-pools Visibility so a localized low-visibility fog pocket survives zoom-out', async () => {
+    const { view } = await writeMockedField('visibility', FIELD_ENCODINGS.visibility!, (vis, coverage) => {
+      vis.values.fill(20_000);
+      const o = sparseCoverageLookup(coverage, 1, 1)!.offset;
+      vis.values[o] = 600;
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y);
+    expect(at(0, 1, 1)).toEqual({ stored: 600, status: STATUS_VALID });
+    // Stride 2 (chunk 4) cell (0,0) covers (0..1, 0..1): min(20000, 20000, 20000, 600) = 600.
+    expect(at(4, 0, 0)).toEqual({ stored: 600, status: STATUS_VALID });
+    // Stride 4 (chunk 6) cell (0,0) still preserves the 600 m fog pocket.
+    expect(at(6, 0, 0)).toEqual({ stored: 600, status: STATUS_VALID });
+    // Neighbouring clear block remains 20,000 m.
+    expect(at(4, 1, 0)).toEqual({ stored: 20_000, status: STATUS_VALID });
+  });
+
   it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {
     const tier = (t: number) => t << CLOUD_TIER_SHIFT;
     const { view } = await writeMockedField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, (lcl, coverage) => {

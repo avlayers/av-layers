@@ -10,6 +10,7 @@ export { contract };
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/), timestamp = z.iso.datetime();
 const times = z.array(timestamp).min(1).max(MAX_SAMPLE_VALUES);
+const requiredFieldCount = contract.fields.filter(field => !('optional' in field && field.optional)).length;
 const receiptSchema = z.strictObject({
   schema_id: z.literal(contract.schemaId), schema_version: z.literal(contract.schemaVersion),
   model_id: z.string(), cycle_partition: z.string(), publish_origin_utc: timestamp,
@@ -18,7 +19,7 @@ const receiptSchema = z.strictObject({
   exported_levels_k: z.number().int().positive().max(contract.maxVerticalLevels),
   lead_hours: z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES),
   valid_times_utc: times, window_starts_utc: times, window_ends_utc: times,
-  field_names: z.array(z.string()).length(contract.fields.length),
+  field_names: z.array(z.string()).min(requiredFieldCount).max(contract.fields.length),
   shard_sha256s: z.array(z.tuple([z.string(), digest])).min(1).max(8192),
   config_sha256: digest, forcing_profile_id: z.string().min(1), oci_digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   diagnostics_sha256: digest.optional(), forcing_cycle_utc: timestamp.optional()
@@ -107,9 +108,12 @@ export async function readRun(model: ModelDefinition, options: {
     if (first < 0 || first > last) throw new Error('WRF source windows do not cover the configured interval');
     windowIndices.set(hour, Array.from({ length: last - first + 1 }, (_, i) => first + i));
   }
-  if (contract.fields.some((field, i) => receipt.field_names[i] !== field.name)) throw new Error('WRF field inventory differs from the wire contract');
+  const presentFields = contract.fields.filter(field => receipt.field_names.includes(field.name) || !('optional' in field && field.optional));
+  if (receipt.field_names.length !== presentFields.length || presentFields.some((field, i) => receipt.field_names[i] !== field.name)) {
+    throw new Error('WRF field inventory differs from the wire contract');
+  }
   const expected = new Set(['zarr.json', ...COORDINATES.flatMap(name => [`${name}/zarr.json`, `${name}/c/0`]),
-    ...contract.fields.flatMap(field => [`${field.name}/zarr.json`, ...(field.dims.length === 2 ? [shardKey(field, 0)] : hours.map((_, i) => shardKey(field, i)))])]);
+    ...presentFields.flatMap(field => [`${field.name}/zarr.json`, ...(field.dims.length === 2 ? [shardKey(field, 0)] : hours.map((_, i) => shardKey(field, i)))])]);
   const hashes = new Map<string, string>();
   for (const [name, hash] of receipt.shard_sha256s) {
     if (!expected.delete(name)) throw new Error(`Unexpected or duplicate WRF object: ${name}`);

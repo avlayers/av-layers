@@ -3,7 +3,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
 
 const DOCK_LAYERS = ['bl-convergence', 'star-rating'] as const;
-const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl'] as const;
+const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl', 'visibility'] as const;
 /** Ridge keeps the underlying Field's preferences. Dock order is independent of the saved Field. */
 const START_FIELDS = ['lift', 'thermal-velocity', ...DOCK_LAYERS] as const;
 type StartField = (typeof START_FIELDS)[number];
@@ -37,7 +37,8 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   'bl-convergence': { wind: true, clouds: false, rain: false },
   'star-rating': { wind: true, clouds: false, rain: false },
   'cape-jkg': { wind: true, clouds: false, rain: true },
-  'surface-lcl-msl': { wind: true, clouds: false, rain: true }
+  'surface-lcl-msl': { wind: true, clouds: false, rain: true },
+  visibility: { wind: true, clouds: false, rain: true }
 };
 
 export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false };

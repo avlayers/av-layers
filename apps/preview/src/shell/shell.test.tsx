@@ -736,7 +736,7 @@ describe('sheets', () => {
     const show = () => render(<LayersSheet store={w.store} commands={w.as} onClose={onClose} onKey={onKey} />, host);
     show();
     const tiles = [...host.querySelectorAll<HTMLButtonElement>('.layers-tile')];
-    expect(tiles.map(tile => tile.dataset.field)).toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating', 'thermal-velocity', 'cape-jkg', 'surface-lcl-msl']);
+    expect(tiles.map(tile => tile.dataset.field)).toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating', 'thermal-velocity', 'cape-jkg', 'surface-lcl-msl', 'visibility']);
     expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[1]]);
     expect(tiles[1]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
     expect(tiles[2]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');

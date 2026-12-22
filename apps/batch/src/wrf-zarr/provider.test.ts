@@ -86,11 +86,40 @@ it('matches zarr-python across all 22 fields, sparse cell order, levels and time
           windReference: 'earth-relative', gust: 'ifs-cy43r1-instantaneous-turbulent-gust', omega: 'moist-hydrostatic-proxy-minus-rho-g-w' } });
     }
     expect(frames[1]!.auxSurface!.u10mMps!.values).toBe(frames[0]!.auxSurface!.u10mMps!.values);
+    // Optional visibility_m absent from the 22-field fixture stays explicitly missing (never valid 0 m).
+    expect(Array.from(frames[0]!.auxSurface!.visibilityM!.missing)).toEqual(new Array(selected.length).fill(1));
     expect(frames[1]!.auxLevels!.omegaPaS![2]!.missing).toBe(frames[0]!.auxLevels!.omegaPaS![2]!.missing);
     expect(session.stats).toMatchObject({ frames: 2, sourceBytes: expect.any(Number) });
     await expect(session.acquire(3)).rejects.toThrow('hour is unavailable');
   } finally { await session.close(); }
   await expect(session.acquire(1)).rejects.toThrow('closed');
+});
+
+it('decodes optional visibility_m when present in a 23-field Zarr archive', async () => {
+  const { receipt, store, objects, provider } = fixture();
+  const baseKey = `${prefix}forecast.zarr/`;
+  const visField = contract.fields.find(f => f.name === 'visibility_m')!;
+  for (const rel of ['pbl_height_m/zarr.json', 'pbl_height_m/c/0/0/0', 'pbl_height_m/c/1/0/0']) {
+    const found = await store.get(`${baseKey}${rel}`, undefined, 1024 * 1024);
+    if (!found) continue;
+    const visRel = rel.replace('pbl_height_m', 'visibility_m');
+    let bytes = found.bytes;
+    if (rel.endsWith('zarr.json')) {
+      const meta = JSON.parse(Buffer.from(found.bytes).toString('utf8'));
+      meta.attributes = { units: visField.units, consumer_target: visField.target, time_support: visField.timeSupport, mantissa_keepbits: visField.keepbits };
+      bytes = Buffer.from(JSON.stringify(meta));
+    }
+    objects.set(`${baseKey}${visRel}`, bytes);
+    receipt.shard_sha256s.push([visRel, digest(bytes)]);
+  }
+  const visIndex = contract.fields.findIndex(f => f.name === 'visibility_m');
+  receipt.field_names.splice(visIndex, 0, 'visibility_m');
+  const session = await provider.open({ ...options, store });
+  try {
+    const frame = await session.acquire(1);
+    expect(Array.from(frame.auxSurface!.visibilityM!.missing)).toEqual(new Array(selected.length).fill(0));
+    expect(Array.from(frame.auxSurface!.visibilityM!.values)).toEqual(Array.from(frame.auxSurface!.pblHeightM!.values));
+  } finally { await session.close(); }
 });
 
 it.each<[string, (receipt: typeof ready) => void]>([
@@ -101,6 +130,8 @@ it.each<[string, (receipt: typeof ready) => void]>([
   ['unordered hours', receipt => { receipt.lead_hours.reverse(); }],
   ['window', receipt => { receipt.window_starts_utc[1] = receipt.window_starts_utc[0]!; }],
   ['field order', receipt => { receipt.field_names.reverse(); }],
+  ['unknown optional field', receipt => { receipt.field_names.push('bogus_m'); }],
+  ['out-of-order visibility_m', receipt => { receipt.field_names.splice(1, 0, 'visibility_m'); }],
   ['duplicate object', receipt => { receipt.shard_sha256s.push([...receipt.shard_sha256s[0]!]); }],
   ['missing object', receipt => { receipt.shard_sha256s.pop(); }],
   ['traversal', receipt => { receipt.shard_sha256s[0]![0] = '../other.zarr/zarr.json'; }]

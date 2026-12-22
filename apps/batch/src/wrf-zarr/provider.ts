@@ -9,7 +9,7 @@ import { contract, readRun, shardKey, type WrfRun } from './ready.js';
 import { validateMetadata } from './metadata.js';
 import { decodeShard } from './shard.js';
 
-const surfaceIds = ['mslpPa', 'u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'cloudTotalPct', 'cloudLowPct'] as const;
+const surfaceIds = ['mslpPa', 'u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'cloudTotalPct', 'cloudLowPct', 'visibilityM'] as const;
 const levelIds = ['spfhKgKg', 'uWindMps', 'vWindMps', 'omegaPaS'] as const;
 
 function fields(target: NormalizedFrameTarget): Record<string, readonly AuxField[]> {
@@ -103,6 +103,10 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
           if (field === terrainField) {
             const [target] = outputs[field.target]!;
             target!.values.set(terrain.values); target!.missing.set(terrain.missing);
+            continue;
+          }
+          if (!metadata.has(field.name)) {
+            for (const output of outputs[field.target]!) { output.values.fill(0); output.missing.fill(1); }
             continue;
           }
           const indices = field.timeSupport === 'window-mean' || field.timeSupport === 'window-rate' ? windowIndices : [index];
