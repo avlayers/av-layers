@@ -27,6 +27,7 @@ import { localeUnits, mergeUnitPreferences, readSavedUnitPreferences, writeUnitP
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
+import { satelliteActive } from '../features/map/basemap';
 
 
 interface Preferences {
@@ -59,7 +60,7 @@ interface Preferences {
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible'
-  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
+  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
 function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
@@ -89,8 +90,9 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
     ascentOnly: query.ascentOnly ?? base.ascentOnly,
     ridgeHatches: query.ridgeHatches ?? fields.more.ridgeHatches,
-    // A link can only turn airspace on; old links lack the flag.
+    // A link can only turn airspace or satellite on; old links lack the flags.
     airspace: query.airspaceVisible ?? fields.more.airspace,
+    satellite: query.satelliteVisible ?? fields.more.satellite,
     terrainWave: fieldOf(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
   };
 }
@@ -99,17 +101,20 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
+  const satActive = satelliteActive({ satelliteVisible: overlays.satellite }, typeof navigator === 'undefined' || navigator.onLine !== false);
   return {
     // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
     units: mergeUnitPreferences(preferences.units(), query.units, preferences.defaultUnits()),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
-    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
+    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer), satActive)]: query.opacity },
     theme,
     windgramTheme: preferences.windgramTheme() ?? DEFAULT_CHART_THEME,
     liftVisible: query.liftVisible ?? true,
     ridge: query.ridge && RIDGE_BUILD !== '',
     ...overlayIntent(overlays), ...moreIntent(overlays),
+    satelliteActive: satActive,
+    satelliteSeason: query.satelliteSeason ?? preferences.fields().satSeason ?? 'base',
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
     windVisible: overlays.wind,
     windHeight: query.windHeight ?? storedWind?.height ?? 'surface'

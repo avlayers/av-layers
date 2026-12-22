@@ -7,6 +7,15 @@ import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/regist
 import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
 import type { SpeedMode } from '../route/route-model';
 
+export type SatelliteTileMode = 'base' | 'q1' | 'q2' | 'q3' | 'q4';
+export type SatelliteChoice = SatelliteTileMode | 'auto';
+
+export function parseSatelliteChoice(raw: string | null | undefined): SatelliteChoice | null {
+  if (raw === '1' || raw === 'base') return 'base';
+  if (raw === 'auto' || raw === 'q1' || raw === 'q2' || raw === 'q3' || raw === 'q4') return raw;
+  return null;
+}
+
 type WindStyleParam = 'trails' | 'barbs' | 'hybrid';
 export type PointChartView = 'windgram' | 'sounding' | 'meteogram' | 'models';
 export type GlideUrlMode = 'Forecast' | 'Still air';
@@ -120,6 +129,8 @@ export function previewQuery(search: string, offline: boolean) {
     convergenceLinesVisible: parseFlag(params.get('convlines')) ?? parseFlag(params.get('conv')) ?? (layer === 'bl-convergence' || layer === 'bl-w' ? true : null),
     ascentOnly: parseFlag(params.get('ascent')),
     airspaceVisible: params.get('airspace') === '1' ? true : null,
+    satelliteVisible: parseSatelliteChoice(params.get('sat')) !== null ? true : null,
+    satelliteSeason: parseSatelliteChoice(params.get('sat')),
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight'), reference),
@@ -167,6 +178,8 @@ export function previewUrl(pathname: string, state: {
   convergenceLinesVisible?: boolean;
   ascentOnly?: boolean;
   airspaceVisible?: boolean;
+  satelliteVisible?: boolean;
+  satelliteSeason?: SatelliteChoice;
   windVisible?: boolean;
   windStyle?: WindStyleParam;
   windHeight?: 'surface' | number | 'lift';
@@ -200,8 +213,9 @@ export function previewUrl(pathname: string, state: {
   // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
-  // Written only while on, so no link switches a reader's airspace off.
+  // Written only while on, so no link switches a reader's airspace or satellite off.
   if (state.airspaceVisible) params.set('airspace', '1');
+  if (state.satelliteVisible) params.set('sat', state.satelliteSeason && state.satelliteSeason !== 'base' ? state.satelliteSeason : '1');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   // Written for ground wind too: a reader's saved height must not move a linked ground view to 1,500 m.
   if (state.windHeight) params.set('wheight', String(state.windHeight));

@@ -25,8 +25,8 @@ export class AirspaceChannel implements MapChannel {
 
   update(view: ChannelView): void {
     this.view = view;
-    const on = view.airspaceVisible && !view.peeking;
-    if (this.layer) { this.layer.setTheme(view.theme); this.layer.show(on); this.check(); return; }
+    const on = view.airspaceVisible && !view.peeking, theme = view.theme;
+    if (this.layer) { this.layer.setTheme(theme); this.layer.show(on); this.check(); return; }
     if (!on || this.loading) return;
     this.loading = true;
     void import('./airspace-layer').then(({ AirspaceLayer, airspaceFailedIn }) => {

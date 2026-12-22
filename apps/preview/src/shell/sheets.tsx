@@ -8,6 +8,8 @@ import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wi
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { SATELLITE_TILES, satelliteSeasonOptions } from '../features/map/basemap';
+import { online } from '../platform/network';
 import { LayerKey } from '../features/controls/layer-key';
 import { ALL_MOTION_LAYER, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes } from '../features/controls/legend-model';
@@ -96,10 +98,36 @@ function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: strin
   );
 }
 
+const rowLabel = (label: string, glyph?: GlyphId | null) => <>{glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span></>;
+
+const seg = (label: string, aria: string, opts: readonly (readonly [string | undefined, string, boolean, () => void, string?])[], glyph?: GlyphId, end?: ComponentChildren) => (
+  <div class="more-row" role="group" aria-label={aria}>
+    {rowLabel(label, glyph)}
+    <span class="more-choices">{opts.map(([id, text, on, pick, tip]) => <button key={id ?? text} id={id} type="button" aria-pressed={on} title={tip} onClick={pick}>{text}</button>)}</span>
+    {end}
+  </div>
+);
+
+const unavail = (what: string) => `${what} unavailable here`;
+
+const swatches = <T extends { readonly id: string; readonly label: string; readonly swatch: string; readonly ink?: string }>(
+  label: string, aria: string, prefix: string, active: string, opts: readonly T[], pick: (id: T['id']) => void
+) => (
+  <div class="more-row more-themes" role="group" aria-label={aria}>
+    {rowLabel(label)}
+    <span class="more-swatches">
+      {opts.map(o => (
+        <button key={o.id} id={`${prefix}-${o.id}`} type="button" class="more-swatch" aria-pressed={o.id === active} aria-label={o.label} title={o.label}
+          data-ink={o.ink} style={{ '--swatch-bg': o.swatch }} onClick={() => pick(o.id)} />
+      ))}
+    </span>
+  </div>
+);
+
 /** A switch row. One that would draw nothing here says why when it is turned on (`say`). */
 const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void, say?: (text: string) => void, badge?: string) => (
   <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined} title={idle ?? undefined} aria-description={idle ?? undefined} onClick={() => { if (idle && !on) say?.(idle); act(); }}>
-    {glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span>{badge ? <span class="exp-badge">{badge}</span> : null}<span class="switch" aria-hidden="true" />
+    {rowLabel(label, glyph)}{badge ? <span class="exp-badge">{badge}</span> : null}<span class="switch" aria-hidden="true" />
   </button>
 );
 
@@ -110,6 +138,8 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
   const fields = useFieldIntent();
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
+  const satSeasons = SATELLITE_TILES && intent.satelliteVisible ? satelliteSeasonOptions(online.value) : null;
+  const didntLoad = (on: boolean, bad?: boolean, what?: string) => on && bad ? `${what} didn't load` : null;
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       <div class="layers-grid" role="group" aria-label="Forecast fields">
@@ -131,25 +161,19 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
         })}
       </div>
       <div class="more-divider" role="separator" />
-      {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
-      {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
+      {SATELLITE_TILES ? switchRow('toggle-satellite', 'Satellite', 'satellite', intent.satelliteVisible, !online.value ? 'Offline: satellite unavailable' : didntLoad(intent.satelliteVisible, notices.satelliteFailed, 'Satellite'), () => commands.setSatellite(!intent.satelliteVisible), commands.hint) : null}
+      {satSeasons ? seg('Season', 'Satellite season', satSeasons.map(([id, text, tip]) => [`sat-${id}`, text, intent.satelliteSeason === id, () => commands.setSatelliteSeason?.(id), tip]), 'day') : null}
+      {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : didntLoad(intent.airspaceVisible, notices.airspaceFailed, 'Airspace'), () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
+      {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? unavail(isobars.shortLabel) : null, () => commands.toggleWeatherLayer('isobars'))}
       {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'), commands.hint, lines.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined)}
-      <div class="more-row" role="group" aria-label="Wind style">
-        <Glyph id="wind" width={20} height={20} /><span class="more-row-label">Wind</span>
-        <span class="more-choices">
-          {WIND_ENCODING_OPTIONS.map(option => (
-            <button key={option.id} type="button" aria-pressed={intent.windStyle === option.id} title={option.summary}
-              onClick={() => commands.setWind({ style: option.id, visible: true, paused: intent.windPaused, height: intent.windHeight })}>{option.label}</button>
-          ))}
-        </span>
+      {seg('Wind', 'Wind style', WIND_ENCODING_OPTIONS.map(o => [undefined, o.label, intent.windStyle === o.id, () => commands.setWind({ style: o.id, visible: true, paused: intent.windPaused, height: intent.windHeight }), o.summary]), 'wind',
         <button type="button" class="more-pause" aria-pressed={intent.windPaused} aria-label={intent.windPaused ? 'Play wind' : 'Pause wind'} disabled={!intent.windVisible || intent.windStyle === 'barbs'}
           onClick={() => commands.setWind({ style: intent.windStyle, visible: true, paused: !intent.windPaused, height: intent.windHeight })}>
           <Glyph id={intent.windPaused ? 'play' : 'pause-bars'} width={10} height={12} />
-        </button>
-      </div>
+        </button>)}
       <div class="more-divider" role="separator" />
       <button id="layers-share" type="button" class="more-row" onClick={() => { onClose(); commands.shareView?.(); }}>
-        <Glyph id="share" width={20} height={20} /><span class="more-row-label">Share view</span>
+        {rowLabel('Share view', 'share')}
       </button>
     </Sheet>
   );
@@ -165,7 +189,7 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   const title = channel ? channel.title ?? channel.shortLabel : activeField.title;
   const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
   const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
-  const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
+  const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? unavail(title) : null;
   return (
     <Sheet id="key-sheet" title={title} badge={!overlay && activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
@@ -189,56 +213,24 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
   const intent = store.view.intent.value, u = intent.units;
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
-  const wind = resolvedWindUnit(u), climb = resolvedClimbUnit(u);
-  const seg = (label: string, aria: string, opts: readonly (readonly [string, string, boolean, () => void])[]) => (
-    <div class="more-row" role="group" aria-label={aria}>
-      <span class="more-row-label">{label}</span>
-      <span class="more-choices">{opts.map(([id, text, on, pick]) => <button key={id} id={id} type="button" aria-pressed={on} onClick={pick}>{text}</button>)}</span>
-    </div>
-  );
+  const packState = progress !== null ? `${Math.floor(progress * 100)}%` : failed ? <Glyph id="retry" width={16} height={16} /> : held ? <Glyph id="check" width={16} height={16} /> : null;
+  const wind = resolvedWindUnit(u), climb = resolvedClimbUnit(u), setU = (p: Partial<typeof u>) => () => commands.setUnits({ ...u, ...p });
   return (
     <Sheet id="settings-sheet" title="Settings" rail onClose={onClose}>
-      {seg('Units', 'Units', [
-        ['units-metric', 'km · m', u.system === 'metric', () => commands.setUnits({ ...u, system: 'metric' })],
-        ['units-imperial', 'mi · ft', u.system === 'imperial', () => commands.setUnits({ ...u, system: 'imperial' })],
-      ])}
-      {seg('Wind', 'Wind units', [
-        ['wind-kmh', 'km/h', wind === 'km/h', () => commands.setUnits({ ...u, wind: 'km/h' })],
-        ['wind-mph', 'mph', wind === 'mph', () => commands.setUnits({ ...u, wind: 'mph' })],
-      ])}
-      {seg('Climb', 'Climb units', [
-        ['climb-ms', 'm/s', climb === 'm/s', () => commands.setUnits({ ...u, climb: 'm/s' })],
-        ['climb-fpm', 'ft/min', climb === 'ft/min', () => commands.setUnits({ ...u, climb: 'ft/min' })],
-      ])}
-      <div class="more-row more-themes" role="group" aria-label="Map theme ([ and ])">
-        <span class="more-row-label">Map</span>
-        <span class="more-swatches">
-          {THEME_OPTIONS.map(option => (
-            <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === intent.theme} aria-label={option.label} title={option.label}
-              style={{ '--swatch-bg': option.swatch }} onClick={() => commands.setTheme(option.id)} />
-          ))}
-        </span>
-      </div>
-      <div class="more-row more-themes" role="group" aria-label="Chart theme">
-        <span class="more-row-label">Chart</span>
-        <span class="more-swatches">
-          {CHART_THEMES.map(option => (
-            <button key={option.id} id={`chart-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === intent.windgramTheme} aria-label={option.label} title={option.label}
-              data-ink={option.ink} style={{ '--swatch-bg': option.swatch }} onClick={() => commands.setWindgramTheme(option.id)} />
-          ))}
-        </span>
-      </div>
+      {seg('Units', 'Units', [['units-metric', 'km · m', u.system === 'metric', setU({ system: 'metric' })], ['units-imperial', 'mi · ft', u.system === 'imperial', setU({ system: 'imperial' })]])}
+      {seg('Wind', 'Wind units', [['wind-kmh', 'km/h', wind === 'km/h', setU({ wind: 'km/h' })], ['wind-mph', 'mph', wind === 'mph', setU({ wind: 'mph' })]])}
+      {seg('Climb', 'Climb units', [['climb-ms', 'm/s', climb === 'm/s', setU({ climb: 'm/s' })], ['climb-fpm', 'ft/min', climb === 'ft/min', setU({ climb: 'ft/min' })]])}
+      {swatches('Map', 'Map theme ([ and ])', 'theme', intent.theme, THEME_OPTIONS, id => commands.setTheme(id))}
+      {swatches('Chart', 'Chart theme', 'chart', intent.windgramTheme, CHART_THEMES, id => commands.setWindgramTheme(id))}
       {packsSupported() ? (
         <button id="packs-button" type="button" class="more-row packs-row" aria-pressed={packsOpen.value} data-tone={failed ? 'warn' : undefined} data-held={held ? '' : undefined}
           aria-description={progress !== null ? undefined : failed ? 'A download stopped short' : held ? 'Saved areas are whole' : undefined}
           onClick={() => { onClose(); commands.togglePacks(); }}>
-          <Glyph id="offline" width={20} height={20} /><span class="more-row-label">Offline areas</span>
-          {progress !== null ? <span class="packs-row-state">{Math.floor(progress * 100)}%</span>
-            : failed ? <span class="packs-row-state"><Glyph id="retry" width={16} height={16} /></span>
-            : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}
+          {rowLabel('Offline areas', 'offline')}
+          {packState ? <span class="packs-row-state">{packState}</span> : null}
         </button>
       ) : null}
-      <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
+      <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}>{rowLabel('Help', 'info')}</button>
       <details class="more-about" onToggle={event => {
         const details = event.currentTarget as HTMLDetailsElement;
         if (!details.open) return;
@@ -246,7 +238,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
         const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
         if (About) reveal(); else void import('../features/controls/about').then(module => { setAbout(() => module.About); reveal(); }, () => {});
       }}>
-        <summary class="more-row"><Glyph id="model" width={20} height={20} /><span class="more-row-label">About</span></summary>
+        <summary class="more-row">{rowLabel('About', 'model')}</summary>
         {About ? <About view={() => {
           const { build, selectedFrame } = store.view.forecast.value, point = store.view.point.value;
           return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, point: point.open ? point.at : null,

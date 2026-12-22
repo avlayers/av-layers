@@ -16,10 +16,12 @@ it('stacks the toasts in order, the fixture notice first', () => {
   expect(newRun('loading')).toEqual({ id: 'new-run', tone: 'busy', text: 'New run' });
   expect(newRun('retry')).toMatchObject({ tone: 'warn', update: true });
   expect(toastList(notices as never, '', { message: '', detail: '', busy: false }, false)[0]!.id).toBe('horizon-notice');
-  // A forecast-tile failure speaks for a failing basemap too.
+  // A forecast-tile failure speaks for a failing basemap or satellite layer too.
   const basemap = (tileError: string) => toastList({ ...notices, basemapDown: true } as never, tileError, { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'basemap-down')?.text;
   expect(basemap('')).toBe('Map tiles unavailable');
   expect(basemap('Some tiles failed to load')).toBe('');
+  expect(toastList({ ...notices, satelliteFailed: true } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'basemap-down')?.text).toBe('Satellite tiles unavailable');
+  expect(toastList({ ...notices, satelliteFailed: true } as never, '', { message: '', detail: '', busy: false }, false, false).find(toast => toast.id === 'basemap-down')?.text).toBe('');
   // Offline, the model chip's glyph says it.
   expect(toastList({ ...notices, basemapDown: true } as never, '', { message: '', detail: '', busy: false }, false, false).find(toast => toast.id === 'basemap-down')?.text).toBe('');
   // An error action link appears only while the error toast has text.

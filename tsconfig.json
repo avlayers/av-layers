@@ -2,5 +2,5 @@
   // Every TypeScript file outside the app projects.
   "extends": "./tsconfig.base.json",
   "include": ["**/*.ts"],
-  "exclude": ["apps/api", "apps/mcp", "apps/archive", "apps/batch", "apps/preview", "**/dist", "**/output"]
+  "exclude": ["apps/api", "apps/mcp", "apps/tiles", "apps/archive", "apps/batch", "apps/preview", "**/dist", "**/output"]
 }

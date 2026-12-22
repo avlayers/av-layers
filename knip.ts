@@ -16,6 +16,7 @@ export default {
     },
     'apps/api': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'apps/mcp': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'], ignoreDependencies: ['cloudflare'] },
+    'apps/tiles': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'apps/archive': { paths: paths('../../'), entry: [...(production ? ['src/cli.ts!'] : []), 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },
     'apps/batch': { paths: paths('../../'),
       entry: [...(production ? ['src/cli.ts!'] : []), 'src/*/cli.ts!', 'src/whole-domain/derive-worker.ts!', 'src/**/*.test.ts'],

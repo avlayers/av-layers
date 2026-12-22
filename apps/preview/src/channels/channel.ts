@@ -1,11 +1,19 @@
 import type { DisplayUnits } from '@av/client';
+import type { SatelliteChoice, SatelliteTileMode } from '../features/map/basemap';
 import type { PreviewIntent } from '../stores/app-store';
 
 /** Display state the map channels draw from: the matching fields of the preview intent. */
 export type ChannelView = Omit<Pick<PreviewIntent,
   'theme' | 'opacity' | 'opacityChoices' | 'units' | 'peeking' | 'customLayer' | 'reference'
   | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'airspaceVisible'
-  | 'windVisible' | 'windStyle' | 'windPaused'>, 'units'> & { readonly units: DisplayUnits };
+  | 'windVisible' | 'windStyle' | 'windPaused'>, 'units'>
+  & {
+    readonly units: DisplayUnits;
+    readonly satelliteVisible?: boolean;
+    readonly satelliteActive?: boolean;
+    readonly satelliteSeason?: SatelliteChoice;
+    readonly satelliteMode?: SatelliteTileMode;
+  };
 
 /**
  * A forecast layer group drawn on the map (Lift, sky weather, wind).

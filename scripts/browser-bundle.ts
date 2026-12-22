@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
 
 const serverModules = [
-  /\/apps\/(?:api|batch)\//,
+  /\/apps\/(?:api|batch|tiles)\//,
   /\/packages\/contracts\/config\/models\.json/,
   /\/packages\/contracts\/src\/(?:products|publication-storage|regional-publication|refinement)\.ts/,
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/

@@ -3,7 +3,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
 import { baseUnitSystem, formatNumber, type DisplayUnits } from '@av/client';
 import { constrainedNetwork } from '../../platform/connection';
-import { compositeBasemapStyle, DEM_BASE_ZOOM, TERRAIN_SOURCE_ID } from './basemap';
+import { compositeBasemapStyle, DEM_BASE_ZOOM, SATELLITE_CREDIT, TERRAIN_SOURCE_ID } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { spotCameraTarget } from './spot-camera';
@@ -35,11 +35,14 @@ const MODEL_CREDITS: Readonly<Record<string, string>> = {
   'av-wrf': `WRF · ${DWD}`, 'wrf-va-1km': `WRF · ${NOAA}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD}`
 };
 
-/** Credits `model`'s forecast data in the map credits; null drops it. */
-export function setModelCredit(map: maplibregl.Map, model: string | null): void {
-  const credits = controls.get(map), credit = model ? MODEL_CREDITS[model] : undefined;
+/** Credits `model`'s forecast data (and active satellite imagery sources while visible) in the map credits. */
+export function setModelCredit(map: maplibregl.Map, model: string | null, satellite: boolean | string | readonly string[] = false): void {
+  const credits = controls.get(map);
   if (!credits) return;
-  credits.options.customAttribution = credit ? [credit, MAPLIBRE_CREDIT] : MAPLIBRE_CREDIT;
+  const modelCredit = model ? MODEL_CREDITS[model] : undefined;
+  const satCredits = satellite === true ? [SATELLITE_CREDIT] : typeof satellite === 'string' ? [satellite] : satellite ? satellite : [];
+  const parts = [...satCredits, modelCredit, MAPLIBRE_CREDIT].filter((part): part is string => Boolean(part));
+  credits.options.customAttribution = parts.length === 1 ? parts[0]! : parts;
   credits._updateAttributions();
 }
 

@@ -344,6 +344,21 @@ importers:
         specifier: 'catalog:'
         version: 7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)
 
+  apps/tiles:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261030.1
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.19.15)
+
   packages/client:
     dependencies:
       '@av/contracts':

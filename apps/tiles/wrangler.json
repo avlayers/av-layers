@@ -1,0 +1,88 @@
+{
+  "name": "windy-av-tiles",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["enable_request_signal"],
+  "upload_source_maps": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "ratelimits": [
+    {
+      "name": "TILE_RATE_LIMITER",
+      "namespace_id": "78190320",
+      "simple": {
+        "limit": 2400,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "AV_ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173"
+  },
+  "env": {
+    "staging": {
+      "name": "windy-av-tiles-staging",
+      "routes": [
+        {
+          "pattern": "tiles-staging.windmark.app",
+          "custom_domain": true
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "TILE_RATE_LIMITER",
+          "namespace_id": "78190321",
+          "simple": {
+            "limit": 2400,
+            "period": 60
+          }
+        }
+      ],
+      "vars": {
+        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview-staging.pages.dev"
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "redact_query_string": true
+      },
+      "workers_dev": false,
+      "preview_urls": false
+    },
+    "production": {
+      "name": "windy-av-tiles-production",
+      "routes": [
+        {
+          "pattern": "tiles.windmark.app",
+          "custom_domain": true
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "TILE_RATE_LIMITER",
+          "namespace_id": "78190322",
+          "simple": {
+            "limit": 2400,
+            "period": 60
+          }
+        }
+      ],
+      "vars": {
+        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview.pages.dev"
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 0.1,
+        "redact_query_string": true
+      },
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "redact_query_string": true
+  },
+  "minify": true
+}

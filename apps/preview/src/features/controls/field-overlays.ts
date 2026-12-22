@@ -1,5 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
+import type { SatelliteChoice } from '../navigation/url-state';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
 
 const DOCK_LAYERS = ['bl-convergence', 'star-rating'] as const;
@@ -28,6 +29,7 @@ export interface MoreSet {
   readonly ascentOnly: boolean;
   readonly ridgeHatches: boolean;
   readonly airspace: boolean;
+  readonly satellite: boolean;
 }
 
 /** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there; CAPE and Cloud base keep the rain layer for its storm bolts. */
@@ -42,7 +44,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   visibility: { wind: true, clouds: false, rain: true }
 };
 
-export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false };
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, satellite: false };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
@@ -66,6 +68,7 @@ export interface StoredFields {
   readonly sets: Partial<Record<Field, OverlaySet>>;
   readonly more: MoreSet;
   readonly last: StartField | null;
+  readonly satSeason?: SatelliteChoice;
 }
 
 const isField = (value: unknown): value is Field => typeof value === 'string' && (FIELDS as readonly string[]).includes(value);
@@ -104,7 +107,7 @@ export function parseStoredFields(text: string | null): StoredFields {
   try {
     const raw: unknown = JSON.parse(text ?? 'null');
     if (!raw || typeof raw !== 'object') return empty;
-    const { sets, more, last } = raw as { sets?: unknown; more?: unknown; last?: unknown };
+    const { sets, more, last, satSeason } = raw as { sets?: unknown; more?: unknown; last?: unknown; satSeason?: unknown };
     const parsed: Partial<Record<Field, OverlaySet>> = {};
     for (const field of FIELDS) {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
@@ -114,7 +117,13 @@ export function parseStoredFields(text: string | null): StoredFields {
       }
     }
     const shownLast = asStartField(last);
-    return { sets: parsed, more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE), last: shownLast };
+    const validSeason = satSeason === 'auto' || satSeason === 'q1' || satSeason === 'q2' || satSeason === 'q3' || satSeason === 'q4' ? satSeason : undefined;
+    return {
+      sets: parsed,
+      more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE),
+      last: shownLast,
+      ...(validSeason ? { satSeason: validSeason } : {})
+    };
   } catch { return empty; }
 }
 
@@ -125,5 +134,5 @@ export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVi
 /** Dock toggles and Layers switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
-export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible'> =>
-  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible' | 'satelliteVisible'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace, satelliteVisible: more.satellite });

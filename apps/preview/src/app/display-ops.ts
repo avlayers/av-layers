@@ -7,6 +7,7 @@ import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '
 import { cloudsPrecluded } from '../features/controls/field-overlays';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { preparedAxisReadiness } from '../stores/app-store';
+import { effectiveMapTheme } from '../features/map/basemap';
 import { themeOption } from '../themes/registry';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
@@ -77,7 +78,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
-      const intent = ctx.intent();
+      const raw = ctx.intent(), intent = raw.satelliteActive ? { ...raw, theme: effectiveMapTheme(raw.theme, true) } : raw;
       // Ridge draws in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false }

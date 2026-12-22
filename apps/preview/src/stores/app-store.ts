@@ -13,6 +13,7 @@ import type { ParentRequest } from '../features/point/parent-forecast';
 import type { PointHour } from '../features/point/point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
 import type { LayerOption } from '../features/forecast/forecast-model';
+import type { SatelliteChoice } from '../features/map/basemap';
 import { layerOpacity, type OpacityChoices } from './layer-opacity';
 import type { OverlayState } from '../channels/overlay-state';
 
@@ -44,6 +45,12 @@ export interface PreviewIntent {
   readonly terrainWave: boolean;
   /** Airspace draws on the map (`features/airspace`). */
   readonly airspaceVisible: boolean;
+  /** Satellite imagery requested by the pilot (`features/map/basemap`). */
+  readonly satelliteVisible: boolean;
+  /** Satellite imagery is currently drawing (configured, switched on, and online). */
+  readonly satelliteActive: boolean;
+  /** Selected satellite imagery mode (`base` clear aerial, `auto` forecast month, or `q1`–`q4`). */
+  readonly satelliteSeason: SatelliteChoice;
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
@@ -60,7 +67,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer' | 'units'>
   & { readonly units: DisplayUnits }
   & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
@@ -170,6 +177,8 @@ interface NoticeView {
   readonly basemapDown: boolean;
   /** An airspace tile in view failed to load: the map's blank there is unknown, not clear. */
   readonly airspaceFailed?: boolean;
+  /** A satellite tile in view failed to load while Satellite is on. */
+  readonly satelliteFailed?: boolean;
   /** The map is zoomed out past where Ridge draws. */
   readonly ridgeFar?: boolean;
   /** Ridge's build, hour or a tile in view failed to load. */
@@ -259,6 +268,9 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     ascentOnly: true,
     terrainWave: true,
     airspaceVisible: false,
+    satelliteVisible: false,
+    satelliteActive: false,
+    satelliteSeason: 'base' as SatelliteChoice,
     peeking: false,
     pointViewMode: '3d' as const,
     windgramTheme: DEFAULT_CHART_THEME,

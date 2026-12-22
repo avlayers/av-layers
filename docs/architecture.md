@@ -27,6 +27,9 @@ flowchart LR
 - [apps/api](../apps/api/README.md): HTTP routes, R2 reads, and caching.
 - [apps/mcp](../apps/mcp/README.md): forecast tools for AI assistants over MCP,
   reading the API through a service binding.
+- [apps/tiles](../apps/tiles/README.md): first-party satellite imagery tile
+  router with regional and seasonal cascades, Origin enforcement, rate limiting,
+  and Workers Cache.
 - [apps/preview](../apps/preview/README.md): standalone MapLibre GL map and
   `/launches` pages.
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and

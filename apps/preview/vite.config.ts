@@ -4,6 +4,8 @@ import { SITE_TILES } from './src/features/sites/site-tiles';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
+import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -29,24 +31,32 @@ function apiPreconnect(base: string | undefined) {
   };
 }
 
-/** Preconnect to the basemap host (features/map/basemap.ts) so its first TileJSON request skips the connect. */
+/** Preconnect to the basemap host (features/map/basemap.ts). Optional satellite tiles stay idle until toggled on. */
 function basemapPreconnect(): Plugin {
   return {
     name: 'basemap-preconnect',
-    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preconnect', href: 'https://tiles.openfreemap.org', crossorigin: true }, injectTo: 'head' }]
+    transformIndexHtml: () => [
+      { tag: 'link', attrs: { rel: 'preconnect', href: 'https://tiles.openfreemap.org', crossorigin: true }, injectTo: 'head' as const }
+    ]
   };
+}
+
+function externalOrigin(url: string | undefined): string | null {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try { return new URL(url).origin; } catch { return null; }
 }
 
 /**
  * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages), the launch Pages
  * Function (`launch-worker.ts`), and `vite preview`, so the smoke run reads the app under it. It names the API origin
  * the build reads (`AV_API_BASE`, the app's same localhost fallback), the basemap hosts in features/map (basemap.ts,
- * dem.ts; OpenFreeMap's tile index names its tile host at runtime), and Cloudflare Web Analytics
- * (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon).
+ * dem.ts; OpenFreeMap's tile index names its tile host at runtime), any external `VITE_SATELLITE_TILES` proxy origin,
+ * and Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon).
  * @internal
  */
-export function pagesPolicy(base: string | undefined): string {
-  const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
+export function pagesPolicy(base: string | undefined, satelliteTiles?: string): string {
+  const api = new URL(base ?? 'http://localhost:8787').origin, sat = externalOrigin(satelliteTiles);
+  const hosts = [api, ...(sat && sat !== api ? [sat] : []), 'https://tiles.openfreemap.org', 'https://tiles.mapterhorn.com'].join(' ');
   return [
     "default-src 'self'", "script-src 'self' https://static.cloudflareinsights.com", "style-src 'self' 'unsafe-inline'",
     `connect-src 'self' ${hosts} https://cloudflareinsights.com`, `img-src 'self' data: blob: ${hosts}`,
@@ -54,8 +64,8 @@ export function pagesPolicy(base: string | undefined): string {
   ].join('; ');
 }
 
-function contentSecurityPolicy(base: string | undefined): Plugin {
-  const policy = pagesPolicy(base);
+function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string): Plugin {
+  const policy = pagesPolicy(base, satelliteTiles);
   let config: ResolvedConfig, outDir: string;
   return {
     name: 'content-security-policy',
@@ -295,7 +305,73 @@ function launchesRewrite(): Plugin {
   };
 }
 
-const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
+const APP_ROOT = fileURLToPath(new URL('.', import.meta.url));
+const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, APP_ROOT, 'AV_API_BASE').AV_API_BASE;
+const satelliteTilesEnv = (mode: string): string | undefined =>
+  process.env.VITE_SATELLITE_TILES ?? loadEnv(mode, APP_ROOT, 'VITE_').VITE_SATELLITE_TILES;
+
+/** Mounts `@av/tiles` at `/tiles/` during local `vite` development. */
+function localTilesProxy(mode: string): Plugin {
+  const rawEnv = { ...loadEnv(mode, APP_ROOT, ''), ...process.env };
+  const workerEnv: TilesEnv = {
+    AV_LOCAL_DEVELOPMENT: 'true',
+    AV_REGIONAL_ORTHO: rawEnv.AV_REGIONAL_ORTHO,
+    AV_SEASONAL_PRESET: rawEnv.AV_SEASONAL_PRESET,
+    SATELLITE_CONFIG: rawEnv.SATELLITE_CONFIG,
+    LINZ_API_KEY: rawEnv.LINZ_API_KEY,
+    MAPTILER_API_KEY: rawEnv.MAPTILER_API_KEY,
+    MAPBOX_ACCESS_TOKEN: rawEnv.MAPBOX_ACCESS_TOKEN,
+    CDSE_WMTS_INSTANCE_ID: rawEnv.CDSE_WMTS_INSTANCE_ID,
+    SATELLITE_TILE_URL: rawEnv.SATELLITE_TILE_URL,
+    SATELLITE_API_KEY: rawEnv.SATELLITE_API_KEY,
+    SATELLITE_MAX_ZOOM: rawEnv.SATELLITE_MAX_ZOOM,
+    SATELLITE_TILE_SIZE: rawEnv.SATELLITE_TILE_SIZE,
+    SATELLITE_ATTRIBUTION: rawEnv.SATELLITE_ATTRIBUTION,
+    SATELLITE_SEASONAL_URL: rawEnv.SATELLITE_SEASONAL_URL,
+    SATELLITE_SEASONAL_KEY: rawEnv.SATELLITE_SEASONAL_KEY,
+    SATELLITE_SEASONAL_ATTRIBUTION: rawEnv.SATELLITE_SEASONAL_ATTRIBUTION,
+    SATELLITE_SEASONAL_MAX_ZOOM: rawEnv.SATELLITE_SEASONAL_MAX_ZOOM
+  };
+  const resolved = resolveCatalog(workerEnv);
+  const catalog = resolved.ok ? resolved.catalog : null;
+  const worker = createTilesWorker({ cache: null });
+  const handle = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    if (!req.url || !req.url.startsWith('/tiles/')) { next(); return; }
+    const target = new URL(req.url.slice('/tiles'.length) || '/', `http://${req.headers.host ?? 'localhost:5173'}`);
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === 'string') headers.set(k, v);
+      else if (Array.isArray(v)) headers.set(k, v.join(', '));
+    }
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+    void worker.fetch(new Request(target.href, { method: req.method ?? 'GET', headers, signal: abort.signal }), workerEnv)
+      .then(async reply => {
+        if (res.writableEnded || res.destroyed) return;
+        res.statusCode = reply.status;
+        reply.headers.forEach((value, key) => res.setHeader(key, value));
+        res.end(Buffer.from(await reply.arrayBuffer()));
+      }, () => {
+        if (!res.headersSent && !res.writableEnded && !res.destroyed) { res.statusCode = 502; res.end(); }
+      });
+  };
+  return {
+    name: 'local-tiles-proxy',
+    config(_userConfig, { command }) {
+      if (command !== 'serve' || rawEnv.VITE_OFFLINE_FIXTURE === 'true') return;
+      if (!rawEnv.VITE_SATELLITE_TILES && catalog) {
+        return {
+          define: {
+            'import.meta.env.VITE_SATELLITE_TILES': JSON.stringify('/tiles/v1/satellite/{mode}/{z}/{x}/{y}'),
+            'import.meta.env.VITE_SATELLITE_CREDIT': JSON.stringify(rawEnv.VITE_SATELLITE_CREDIT ?? catalog.attribution)
+          }
+        };
+      }
+      return undefined;
+    },
+    configureServer(server) { server.middlewares.use(handle); }
+  };
+}
 
 export default defineConfig(({ mode }) => ({
   // MapLibre uses WebGL2 for both interleaved and overlaid rendering.
@@ -304,7 +380,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 262_500,
+  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 262_500,
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },

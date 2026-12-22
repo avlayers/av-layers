@@ -6,7 +6,7 @@ import { publishClearances } from '../features/controls/clearances';
 import { createFixStore } from '../features/location/last-fix';
 import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
-import { BasemapChannel, showTerrain } from '../features/map/basemap';
+import { BasemapChannel, ensureSatelliteMeta, resolveSatelliteMode, SATELLITE_SOURCE_ID, satelliteActive, satelliteCreditsForView, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
 import { installTerrainView } from '../features/map/terrain-view';
 import { installNorthCompass } from '../features/map/north-compass';
@@ -373,8 +373,18 @@ export function createPreviewApp(options: {
       if (ridgePin.value && !live.ridge) untracked(ridgeChannel.update);
     }), { once: true });
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, ridgeChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
+    const shownValidTime = () => ctx.build()?.manifest.frames.find(f => f.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime;
+    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
+    ctx.lifecycle.signal.addEventListener('abort', effect(() => {
+      const next = satelliteActive(view.intent.value, online.value);
+      untracked(() => {
+        if (next === view.intent.peek().satelliteActive) return;
+        writer.intent({ satelliteActive: next });
+        if (!next && view.notices.peek().satelliteFailed) writer.notices({ satelliteFailed: false });
+        ops.syncChannels();
+      });
+    }), { once: true });
 
     let preferredIndices: readonly number[] = [];
     const applyPreferred = (indices: readonly number[]) => {
@@ -662,8 +672,27 @@ export function createPreviewApp(options: {
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });
-    const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
-    signal.addEventListener('abort', stopModelCredit, { once: true });
+    const updateCredits = () => {
+      const cur = view.intent.peek();
+      if (!cur.satelliteActive) {
+        setModelCredit(map, activeModel.peek(), false);
+        return;
+      }
+      ensureSatelliteMeta(updateCredits);
+      const b = map.getBounds?.();
+      const box = b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as const : null;
+      const mode = resolveSatelliteMode(cur.satelliteSeason, shownValidTime());
+      setModelCredit(map, activeModel.peek(), satelliteCreditsForView(box, map.getZoom?.() ?? 10, mode));
+    };
+    const stopModelCredit = effect(() => {
+      void activeModel.value;
+      void view.intent.value.satelliteActive;
+      void view.intent.value.satelliteSeason;
+      void view.forecast.value.selectedFrame;
+      untracked(updateCredits);
+    });
+    map.on('moveend', updateCredits);
+    signal.addEventListener('abort', () => { stopModelCredit(); map.off('moveend', updateCredits); }, { once: true });
     const visible = createVisibleBounds(map.getContainer(), root, () => reticle?.refresh()), visibleBounds = visible.read;
     signal.addEventListener('abort', visible.destroy, { once: true });
     const centre = () => anchor?.point ?? visibleCentre(map, visibleBounds());
@@ -757,6 +786,10 @@ export function createPreviewApp(options: {
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
+      if (view.intent.peek().satelliteActive) {
+        ensureSatelliteMeta(updateCredits);
+        if (view.notices.peek().satelliteFailed && map.getSource?.(SATELLITE_SOURCE_ID)) map.refreshTiles?.(SATELLITE_SOURCE_ID);
+      }
       // The previous run's stars, which are read at a paint.
       clockStars.refresh();
     };

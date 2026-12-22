@@ -24,6 +24,21 @@ describe('previewQuery', () => {
     expect(previewQuery('?ridge=0', false).ridge).toBe(false);
   });
 
+  it('writes sat=1 or sat=<season> only while Satellite is on so normal links leave the reader\'s setting alone', () => {
+    const on = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 0, lon: 0, zoom: 9, satelliteVisible: true });
+    expect(on).toContain('sat=1');
+    expect(previewQuery(on.slice(on.indexOf('?')), false)).toMatchObject({ satelliteVisible: true, satelliteSeason: 'base' });
+    const winter = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 40.5, lon: 45, zoom: 11, satelliteVisible: true, satelliteSeason: 'q1' });
+    expect(winter).toContain('sat=q1');
+    expect(previewQuery(winter.slice(winter.indexOf('?')), false)).toMatchObject({ satelliteVisible: true, satelliteSeason: 'q1' });
+    const auto = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 40.5, lon: 45, zoom: 11, satelliteVisible: true, satelliteSeason: 'auto' });
+    expect(auto).toContain('sat=auto');
+    expect(previewQuery(auto.slice(auto.indexOf('?')), false)).toMatchObject({ satelliteVisible: true, satelliteSeason: 'auto' });
+    const off = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 0, lon: 0, zoom: 9, satelliteVisible: false, satelliteSeason: 'q1' });
+    expect(off).not.toContain('sat=');
+    expect(previewQuery(off.slice(off.indexOf('?')), false).satelliteVisible).toBeNull();
+  });
+
   it('uses stored preferences only when the URL omits them', () => {
     expect(previewQuery('', false).units).toBeNull();
     expect(previewQuery('?units=metric', false).units).toEqual({ system: 'metric' });

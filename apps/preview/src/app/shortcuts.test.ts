@@ -4,8 +4,13 @@ import { installShortcuts } from './shortcuts';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 
-const release = vi.hoisted(() => ({ tag: '' }));
+const release = vi.hoisted(() => ({ tag: '', sat: '', online: true }));
 vi.mock('../features/airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.tag; } }));
+vi.mock('../platform/network', () => ({ online: { peek: () => release.online } }));
+vi.mock('../features/map/basemap', async importOriginal => {
+  const actual = await importOriginal<typeof import('../features/map/basemap')>();
+  return { ...actual, get SATELLITE_TILES() { return release.sat; } };
+});
 
 
 it('opens the point forecast at the map center with F or the button, and Escape on the card returns focus', () => {
@@ -78,10 +83,10 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: { system: 'metric' as const }, opacity: 0.5, ascentOnly: false, airspaceVisible: false, peeking: false, theme: 'stone' };
+  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: { system: 'metric' as const }, opacity: 0.5, ascentOnly: false, airspaceVisible: false, satelliteVisible: false, peeking: false, theme: 'stone' };
   const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
   const commands = {
-    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setAirspace: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
+    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setAirspace: vi.fn(), setSatellite: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
   const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
@@ -116,6 +121,16 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   release.tag = 'airspace-2026-12-14-1';
   expect(key('z').defaultPrevented).toBe(true);
   expect(commands.setAirspace.mock.calls).toEqual([[true]]);
+  // E works where satellite imagery is configured, and hints when pressed offline.
+  release.sat = '';
+  expect(key('e').defaultPrevented).toBe(false);
+  release.sat = '/tiles/v1/satellite/{z}/{x}/{y}';
+  expect(key('e').defaultPrevented).toBe(true);
+  expect(commands.setSatellite.mock.calls).toEqual([[true]]);
+  release.online = false;
+  key('e');
+  expect(hint).toHaveBeenCalledWith('Offline: satellite unavailable');
+  release.online = true;
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
   // The model in view has no Convergence: the key still chooses it, for wherever the map goes next.
