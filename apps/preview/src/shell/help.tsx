@@ -36,6 +36,8 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { glyph: 'aim', name: 'Point forecast', keys: 'F' },
     { glyph: 'search', name: 'Search', keys: '/' },
     { glyph: 'locate', name: 'Locate' },
+    { mark: '3D', name: 'Terrain' },
+    { glyph: 'orbit', name: 'Rotate and tilt', keys: 'Shift + arrows', always: true },
     { glyph: 'peek', name: 'Bare terrain', keys: 'P or hold Space' },
     { glyph: 'model', name: 'Model', keys: 'M' },
     { glyph: 'plus', name: 'Zoom', keys: '+ / −', keyed: true },

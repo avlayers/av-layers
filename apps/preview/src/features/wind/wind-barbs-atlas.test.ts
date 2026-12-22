@@ -25,3 +25,13 @@ it('builds calm, hemisphere, and full-range WMO barb icons without clamping', ()
   expect(dynamic).toBe('dn300');
   expect(atlas.dynamicMapping[dynamic]).toBeDefined();
 });
+
+it('keeps the compact atlas plus mipmaps below 3 MiB with the same staff and label anchors', () => {
+  vi.stubGlobal('document', { createElement: canvas });
+  const atlas = new WindBarbAtlas(2);
+  const pixels = [atlas.staticImage, atlas.dynamicImage, atlas.labelImage].reduce((sum, image) => sum + image.width * image.height, 0);
+  expect(pixels * 4 * 4 / 3).toBeLessThan(3 * 1024 ** 2);
+  expect(atlas.mapping[atlas.key(20, true)]).toMatchObject({ anchorX: 18, anchorY: 54, height: 64 });
+  expect(atlas.dynamicMapping[atlas.key(300, false)]).toMatchObject({ anchorX: 18, anchorY: 54, height: 64 });
+  expect(atlas.labelMapping[atlas.labelKey('17')]).toMatchObject({ anchorX: 28, anchorY: 0, height: 36 });
+});

@@ -13,14 +13,26 @@ function world() {
   document.body.append(container);
   const handlers = new Map<string, (event: unknown) => void>();
   const isMoving = vi.fn(() => false);
-  const map = { isMoving, getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
+  const map = { isMoving, getTerrain: () => ({ source: 'mesh' }), getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
   // Returns 0, so a later move paints again: the readout takes a pending frame's id as "one is owed".
   vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
   const readout = installMapReadout(map, { read: () => ({}) as NumericReadout, enabled: () => true, html: () => 'value' });
   const move = (x = 10) => handlers.get('mousemove')!({ lngLat: { lat: 46, lng: 7 }, point: { x, y: 10 } });
   const pointer = (pointerType: string) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType }));
-  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer, isMoving, start: () => handlers.get('movestart')!(null), readout };
+  const tile = (sourceId: string) => handlers.get('sourcedata')!({ sourceId, tile: {} });
+  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer, isMoving, start: () => handlers.get('movestart')!(null), readout, tile };
 }
+
+it('drops a stationary reading only when the displayed ground can have moved', () => {
+  const { chip, move, tile } = world();
+  move();
+  tile('roads');
+  expect(chip.hidden).toBe(false);
+  tile('mesh');
+  expect(chip.hidden).toBe(true);
+  move();
+  expect(chip.hidden).toBe(false);
+});
 
 it('drops pointer positions captured mid-zoom before refreshing a replacement crop', () => {
   const t = world();

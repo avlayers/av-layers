@@ -8,6 +8,7 @@ import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
+import { installTerrainView } from '../features/map/terrain-view';
 import { installNorthCompass } from '../features/map/north-compass';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import type { ChannelView, MapChannel } from '../channels/channel';
@@ -149,9 +150,6 @@ export function createPreviewApp(options: {
       page.showMapFailure(error);
       return;
     }
-    // Absent from the app's test doubles, which stub only the hosts above.
-    const compass = root.querySelector<HTMLElement>('#north-compass');
-    if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
     // Terrain waits for the first forecast picture (the Field's or wind's), TERRAIN_WAIT_MS after the first forecast is requested, or PRESENTED_WAIT_MS overall so a stalled discovery never hides cached terrain indefinitely.
     let terrainShown = false, terrainTimer: ReturnType<typeof setTimeout> | undefined;
     const revealTerrain = () => {
@@ -321,7 +319,7 @@ export function createPreviewApp(options: {
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
     readout = installMapReadout(map, {
       read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
-      html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units)
+      html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units, { map, lat, lon })
     });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
@@ -556,6 +554,7 @@ export function createPreviewApp(options: {
     }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     let glideRequest = 0;
+    let glideLaunch: GeoPoint | null = null;
     const openGlide = async (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, glideOptions?: { readonly push?: boolean; readonly mode?: GlideUrlMode; readonly settings?: GlideUrlSettings }) => {
       const id = ++glideRequest;
       if (!live.glide) {
@@ -564,7 +563,12 @@ export function createPreviewApp(options: {
         if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
           || route !== live.route?.encoded() || packsOpen.peek()) return;
         if (!module) { commands.hint('Glide unavailable'); return; }
-        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode), () => ops.shareView?.());
+        const glide = live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode), () => ops.shareView?.());
+        // Fitting both pins can move the map centre kilometres away from Glide's launch and hazard hours.
+        signal.addEventListener('abort', effect(() => {
+          glideLaunch = glide.active.value ? glide.launch.value : null;
+          untracked(clockStars.settled);
+        }), { once: true });
       }
       state.pendingGlide = null;
       commands.setPeeking(false);
@@ -575,7 +579,15 @@ export function createPreviewApp(options: {
       const at = point.at();
       if (at && point.shownAs() === 'card') void openGlide(at);
     };
-    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
+    // A native turn applies its first delta before movestart. Hold the last settled sample through turns.
+    let anchor: { point: GeoPoint; lat: number; lng: number; zoom: number } | null = null;
+    const held = () => {
+      if (!anchor) return false;
+      const { lat, lng } = map.getCenter();
+      if (Math.abs(anchor.lat - lat) + Math.abs(anchor.lng - lng) + Math.abs(anchor.zoom - map.getZoom()) > 1e-7) anchor = null;
+      return !!anchor;
+    };
+    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null, held);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
@@ -652,7 +664,21 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopModelCredit, { once: true });
     const visible = createVisibleBounds(map.getContainer(), root, () => reticle?.refresh()), visibleBounds = visible.read;
     signal.addEventListener('abort', visible.destroy, { once: true });
+    const centre = () => anchor?.point ?? visibleCentre(map, visibleBounds());
+    const holdCentre = () => {
+      if (anchor) return;
+      const { lat, lng } = map.getCenter();
+      anchor = { point: centre(), lat, lng, zoom: map.getZoom() };
+    };
+    const terrain = root.querySelector<HTMLButtonElement>('#terrain-toggle'), orbit = root.querySelector<HTMLButtonElement>('#terrain-orbit');
+    const flat = terrain && orbit && !offlineFixture ? installTerrainView(map, terrain, orbit, signal, commands.hint, holdCentre) : undefined;
+    if (flat) signal.addEventListener('abort', effect(() => {
+      if (packsOpen.value || routeOpen.value) flat();
+    }), { once: true });
+    const compass = root.querySelector<HTMLElement>('#north-compass');
+    if (compass) installNorthCompass(map, compass, signal, flat && (() => flat(true)));
     reticle = installMapReticle(map, {
+      anchor: () => anchor?.point ?? null,
       read: readShown, hazards,
       wind: windAt,
       height: () => ctx.intent().windHeight,
@@ -665,7 +691,7 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({
       api: offlineFixture ? undefined : services.api, forecast: ctx.forecast, signal,
-      centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
+      centre: () => glideLaunch ?? centre(), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches(ctx.intent().theme),
@@ -673,8 +699,11 @@ export function createPreviewApp(options: {
     });
     signal.addEventListener('abort', followClockStars(view, clockStars), { once: true });
     // MapLibre fires move once per rendered frame.
-    map.on('move', () => clockStars.moved());
-    map.on('moveend', () => clockStars.settled());
+    map.on('move', () => { if (!held() && !glideLaunch) clockStars.moved(); });
+    map.on('moveend', () => {
+      if (map.getTerrain?.()) holdCentre();
+      if (!glideLaunch) clockStars.settled();
+    });
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retryDelays = [10_000, 30_000];
     let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;

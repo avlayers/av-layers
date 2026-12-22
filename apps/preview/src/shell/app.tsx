@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
+import { offlineFixture } from '../app/services';
 import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
@@ -60,14 +61,23 @@ const WARM_MS = 1500;
  */
 function TopRight({ store, commands, help, loading, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void }) {
   const units = useComputed(() => store.view.intent.value.units).value;
+  const mapReady = useComputed(() => store.view.forecast.value.mapReady).value;
   const mapFailed = useComputed(() => store.view.forecast.value.mapFailed).value;
   const atMaxZoom = useComputed(() => store.view.forecast.value.atMaxZoom).value;
   const atMinZoom = useComputed(() => store.view.forecast.value.atMinZoom).value;
   const busy = useComputed(() => store.view.location.value.busy).value;
   const alert = useComputed(() => packsFailed.value && packsProgress.value === null).value;
   return (
-    <aside id="right-rail" class="right-rail" aria-label="Search and settings">
+    <aside id="right-rail" class="right-rail" aria-label="Map tools">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
+      {!offlineFixture && <>
+        <button id="terrain-toggle" type="button" class="terrain-toggle rail-button glass" aria-label="View terrain in 3D" title="View terrain in 3D"
+          aria-pressed="false" disabled={!mapReady || mapFailed}>3D</button>
+        <button id="terrain-orbit" type="button" class="terrain-orbit rail-button glass" title="Drag to rotate and tilt · Tap to tilt"
+          aria-label="Tilt map. Drag or use Shift and arrows to rotate and tilt" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown">
+          <Glyph id="orbit" width={23} height={23} />
+        </button>
+      </>}
       <SiteSearch units={units} disabled={mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={busy} disabled={busy || mapFailed} onClick={commands.locate}>
         <Glyph id="locate" width={21} height={21} />

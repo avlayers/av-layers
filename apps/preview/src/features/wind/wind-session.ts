@@ -27,7 +27,7 @@ interface WindCachePort {
 
 interface WindSessionOptions {
   readonly apiBaseUrl: string;
-  readonly map: MapBoundsPort;
+  readonly map: MapBoundsPort & { getCenter(): { lat: number; lng: number } };
   readonly lowMemory: boolean;
   readonly scheduler: WindSchedulerPort;
   readonly cache: WindCachePort;
@@ -163,7 +163,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const syncGroundM = (job: WindJob | null | undefined = selected() ?? installed): void => {
     let next: number | null = null;
     if (refOf() === 'msl' && job?.source.groundAt) {
-      const [w, s, e, n] = cameraBounds(map), v = job.source.groundAt((s + n) / 2, normalizeLon(w + (e >= w ? e - w : e + 360 - w) / 2));
+      // The bounds midpoint moves across ridges on a tilt or turn. MSL follows the camera centre.
+      const centre = map.getCenter(), v = job.source.groundAt(centre.lat, normalizeLon(centre.lng));
       if (v !== null && Number.isFinite(v)) next = v;
     }
     if (settledGroundM !== next) { settledGroundM = next; publish.groundM?.(next); }

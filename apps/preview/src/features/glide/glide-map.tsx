@@ -3,11 +3,12 @@ import { render } from 'preact';
 import { formatAltitude, type DisplayUnits, type GeoPoint } from '@av/client';
 import { Glyph } from '../../ui/glyphs';
 import { lonNear } from '../map/mercator';
+import { exitTerrain } from '../map/terrain-view';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { contourLines } from '../sky/contours';
 import type { GlideTerrain } from './glide-terrain';
-import type { footprint, GlideFlight } from './glide-view';
-import { formatClearance } from './glide-scale';
+import { lowPoint, type footprint, type GlideFlight } from './glide-view';
+import { formatClearance, lowM } from './glide-scale';
 
 const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'glide-casing';
 
@@ -18,7 +19,9 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
   render(<Glyph id="launch" width={26} height={26} />, launch);
   direction.hidden = true;
   launch.append(direction);
-  let firstStep: number[] | undefined;
+  let flight: GlideFlight | null = null, minimum = 0;
+  let removeFlight: (() => void) | undefined;
+  let generation = 0;
   let contourTimer: ReturnType<typeof setTimeout> | undefined;
   let contourMask: Uint8Array | null = null;
   let origin: GeoPoint | null = null, arrival: GeoPoint | null = null, probe: GeoPoint | null = null;
@@ -71,6 +74,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         if (moved && origin) moveLaunch(origin, true);
       } else if (arrival && moved) {
         moveArrival(arrival, true);
+        map.triggerRepaint();
         reveal();
       }
     };
@@ -83,13 +87,29 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     if (!origin) return;
     const a = place(launch, origin), b = place(tip, arrival);
     if (!a || !b) return;
+    const firstStep = flight?.path[1]?.xy;
     if (firstStep) {
       const next = project(firstStep[0]!, firstStep[1]!);
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
     }
     const near = Math.abs(a.x - b.x) < 88 && Math.abs(a.y - b.y) < 64;
-    tip.toggleAttribute('data-below', near && a.y <= b.y);
+    tip.toggleAttribute('data-below', near ? a.y <= b.y : !!(flight && map.getTerrain()));
     launch.toggleAttribute('data-below', near && a.y > b.y);
+  }
+  function groundTrack() {
+    if (map.getLayer(line)) map.setPaintProperty(line, 'line-dasharray', map.getTerrain() ? [3, 2] : undefined);
+  }
+  function terrain() {
+    const ticket = ++generation;
+    removeFlight?.();
+    removeFlight = undefined;
+    if (!origin) return;
+    groundTrack();
+    separateLabels();
+    if (!map.getTerrain()) return;
+    void import('./glide-flight').then(({ glideFlight }) => {
+      if (ticket === generation) removeFlight = glideFlight(map, () => drag?.moved ? null : flight, () => minimum, lowM, lowPoint, separateLabels);
+    }).catch(() => { if (ticket === generation) exitTerrain(map); });
   }
   const showPath = (on: boolean) => {
     for (const id of [line, casing]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
@@ -97,6 +117,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
 
   return {
     separateLabels,
+    terrain,
     probe(at: GeoPoint | null, label?: string) {
       tip.toggleAttribute('data-probe', !!at);
       cursor.textContent = label ?? '';
@@ -115,12 +136,14 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     },
     launch(at: GeoPoint | null) {
       drag = undefined;
+      const changed = !!origin !== !!at;
       origin = at;
       place(launch, at);
+      if (changed) terrain();
     },
     clear() {
       clearTimeout(contourTimer);
-      probe = arrival = null;
+      flight = probe = arrival = null;
       place(cursor, null);
       place(tip, null);
       removeStyle(map, [line, casing, edge, fill], [line, edge, fill]);
@@ -138,6 +161,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
           map.addLayer({ id, type: 'line', source: line, layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': id === line ? '#102947' : '#ffffff', 'line-width': id === line ? 3 : 6 } });
         }
+        if (map.getTerrain()) groundTrack();
       }
       map.getSource<ImageSource>(fill)!.updateImage({ image: area.image, coordinates: corners });
       // Only trace the perimeter when the pin and time slider have settled.
@@ -159,9 +183,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
       }, 120);
     },
-    inspect(at: GeoPoint | null, flight: GlideFlight | null, units: DisplayUnits, missing: string, minArrival: number, cached?: number | null) {
-      firstStep = flight?.path[1]?.xy;
-      direction.hidden = !firstStep;
+    inspect(at: GeoPoint | null, current: GlideFlight | null, units: DisplayUnits, missing: string, minArrival: number, cached?: number | null) {
+      flight = current;
+      minimum = minArrival;
+      direction.hidden = !flight;
       arrival = at;
       if (!at) { place(tip, null); showPath(false); return; }
       if (!flight) showPath(false);

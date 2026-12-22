@@ -113,7 +113,7 @@ function harness() {
     relievePressure: vi.fn(() => false)
   } as unknown as LiftSurface;
   const map = {
-    getZoom: () => 5,
+    getCenter: () => ({ lat: 40.2, lng: 44.5 }), getZoom: () => 5,
     getBounds: () => ({ getWest: () => 44.27798057856188, getEast: () => 44.72201942143812, getSouth: () => 40.104612670852696, getNorth: () => 40.29538732914732 })
   } as unknown as MapLibreMap;
   const cache = { isBuildUnavailable: () => false, allocatedBytes: 0, clear: vi.fn() } as unknown as WindDataCache;

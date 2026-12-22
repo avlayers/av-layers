@@ -58,11 +58,12 @@ async function layerWith(paused = true) {
   const update = (
     prepared: WindPreparedGrid,
     fieldKey = `f${prepared.serial}`,
-    extra: Partial<{ zoom: number; moving: boolean; paused: boolean }> = {}
+    extra: Partial<{ zoom: number; moving: boolean; paused: boolean }> = {},
+    extensionsChanged = false
   ) => {
     const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true, ...extra };
     (layer as unknown as { props: typeof props }).props = props;
-    layer.updateState({ props, oldProps, changeFlags: {}, context: {} } as never);
+    layer.updateState({ props, oldProps, changeFlags: { extensionsChanged }, context: {} } as never);
   };
   return { gpu, update, layer };
 }
@@ -238,4 +239,20 @@ it('prewarms if paused immediately after a live field reseed before draw steps r
   expect(runs.count).toBe(54);
   update(grid(2, 4, 20), 'f2|surface', { zoom: 9, paused: true });
   expect(runs.count).toBe(108);
+});
+
+it('switches both projected endpoints without uploading, reseeding or prewarming again', async () => {
+  const { gpu, update, layer } = await layerWith();
+  const prepared = grid(1, 4, 10);
+  update(prepared);
+  const shader = layer.getShaders().vs;
+  expect(shader).toContain('DECKGL_FILTER_GL_POSITION(prevClip, geometry)');
+  expect(shader).toContain('DECKGL_FILTER_GL_POSITION(currClip, geometry)');
+  const steps = runs.count;
+  update(prepared, 'f1', {}, true);
+  update(prepared, 'f1', {}, true);
+  expect(runs.vertexArrays).toBe(2);
+  expect(runs.count).toBe(steps);
+  expect(gpu.calls).toMatchObject({ textures: 1, buffers: 2, writes: 0 });
+  expect(gpu.calls.copies).toHaveLength(1);
 });

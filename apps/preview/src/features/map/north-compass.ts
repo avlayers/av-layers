@@ -8,7 +8,7 @@ const LEVEL_DEG = 0.05;
  * and a press eases back to north up and flat, where it fades out. Writes its state straight onto `button`, so a
  * gesture re-renders nothing; the JSX renders neither `data-shown` nor the needle's style.
  */
-export function installNorthCompass(map: Map, button: HTMLElement, signal: AbortSignal): void {
+export function installNorthCompass(map: Map, button: HTMLElement, signal: AbortSignal, level?: () => void): void {
   const needle = button.querySelector('svg')!;
   const sync = () => {
     const bearing = map.getBearing(), shown = Math.abs(bearing) > LEVEL_DEG || map.getPitch() > LEVEL_DEG;
@@ -22,7 +22,10 @@ export function installNorthCompass(map: Map, button: HTMLElement, signal: Abort
       (search && !search.disabled ? search : map.getCanvas()).focus({ preventScroll: true });
     }
   };
-  const reset = () => map.easeTo({ bearing: 0, pitch: 0 });
+  const reset = () => {
+    if (map.getTerrain?.() && level) level();
+    else map.easeTo({ bearing: 0, pitch: 0 });
+  };
   map.on('rotate', sync); map.on('pitch', sync);
   button.addEventListener('click', reset);
   sync();

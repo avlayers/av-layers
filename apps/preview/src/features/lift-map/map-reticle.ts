@@ -1,6 +1,7 @@
 import { windFromComponents, type DisplayUnits } from '@av/client';
 import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
+import { metresPerPixel, METRES_PER_DEGREE } from '../map/mercator';
 import type { VisibleBounds } from '../map/visible-bounds';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
@@ -23,6 +24,8 @@ interface ReticleOptions {
   hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
+  /** The Clock and ring keep this ground point during a camera-only turn. */
+  anchor(): { lat: number; lon: number } | null;
   /** The visible map between the chrome, in map-container pixels. */
   bounds(): VisibleBounds;
 }
@@ -58,6 +61,15 @@ export function reticleParts(readout: MapReading | null, sample: { u: number | n
   };
 }
 
+// Sample a short downwind segment at the pointer, including perspective and the local slope.
+export function windArrow(map: Map, lat: number, lon: number, fromDeg: number): number {
+  if (!map.getPitch?.()) return fromDeg + 180 - (map.getBearing?.() ?? 0);
+  const rad = Math.PI / 180, step = Math.min(0.01, 8 * metresPerPixel(lat, map.getZoom()) / METRES_PER_DEGREE);
+  const a = map.project([lon, lat]);
+  const b = map.project([lon - step * Math.sin(fromDeg * rad) / Math.cos(lat * rad), lat - step * Math.cos(fromDeg * rad)]);
+  return Math.atan2(b.x - a.x, a.y - b.y) / rad;
+}
+
 /** The turn, in degrees, nearest `previous` that points the same way as `bearing`: the arrow swings the short way round. */
 export function nearestTurn(previous: number | null, bearing: number): number {
   return previous === null ? bearing : previous + ((bearing - previous) % 360 + 540) % 360 - 180;
@@ -77,7 +89,7 @@ export function visibleCentre(map: Map, bounds: VisibleBounds): { lat: number; l
 /**
  * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
  * two seconds after: the Field's value there and the wind at the wind column's height, read from what the map already
- * draws, so it costs no request. North is always up; the arrow flies with the wind, like the trails.
+ * draws, so it costs no request. The arrow flies with the wind, like the trails.
  * Neither ring nor chip takes input, so a finger pans straight through; a map tap on the chip reads the reticle's point.
  */
 export function installMapReticle(map: Map, options: ReticleOptions): MapReticle {
@@ -94,6 +106,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   chip.append(field, wind, tag);
   root.append(chip);
   container.append(root);
+  const north = root.querySelector<SVGPathElement>('.reticle-north')!;
   const arrow = root.querySelector<SVGGElement>('.reticle-arrow')!, arrowFill = root.querySelector<SVGPathElement>('.reticle-arrow-fill')!;
 
   const coarse = container.ownerDocument.defaultView?.matchMedia?.(COARSE_MEDIA);
@@ -107,11 +120,13 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     frame = 0;
     if (root.hidden) return;
     if (!options.enabled()) { hide(); return; }
-    const { x, y } = ringAt(options.bounds()), lngLat = map.unproject([x, y]);
-    at = { lat: lngLat.lat, lon: lngLat.lng };
+    const anchor = options.anchor();
+    const { x, y } = anchor ? map.project([anchor.lon, anchor.lat]) : ringAt(options.bounds());
+    at = anchor ?? visibleCentre(map, options.bounds());
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
     const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards, options.reference?.() ?? 'agl');
+    north.setAttribute('transform', `rotate(${windArrow(map, at.lat, at.lon, 180)} 22 22)`);
     field.innerHTML = parts.field;
     wind.innerHTML = parts.wind;
     tag.textContent = parts.tag;
@@ -120,7 +135,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
     // Calm fades it but keeps it turning, so it comes back already pointing the right way.
     if (parts.fromDeg !== null) {
-      turn = nearestTurn(turn, parts.fromDeg + 180);
+      turn = nearestTurn(turn, windArrow(map, at.lat, at.lon, parts.fromDeg));
       arrow.style.display = ''; arrow.style.transform = `rotate(${turn.toFixed(1)}deg)`;
       arrow.style.opacity = parts.calm ? '0' : '';
       arrowFill.style.setProperty('--swatch-bg', parts.arrow ?? '');

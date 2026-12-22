@@ -171,7 +171,7 @@ function harness({ lowMemory = false, budget, bounds = { west: -110, east: -90, 
   const relieveDisplay = vi.fn<() => boolean>(() => false);
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory, scheduler, cache, budget, field, publish, selectedPending, relieveDisplay,
-    map: { getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
+    map: { getCenter: () => ({ lat: 40.2, lng: 44.5 }), getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     overlay: { setWindActive: vi.fn() }, state: () => state, shownHour: () => shown, replacementFailed: () => false
   });
   opened.push(session);
@@ -863,7 +863,7 @@ function horizon(budget?: PreparationBudget) {
   const publish = { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() };
   const cache = { allocatedBytes: 1024, isBuildUnavailable: () => false, clear: vi.fn(), evictUnreferenced: vi.fn(() => 0), onRelease: null as null | (() => void) };
   const session = createWindSession({ apiBaseUrl: 'https://api.test', lowMemory: true, budget, cache, field,
-    map: { getZoom: () => 8, getBounds: () => ({ getWest: () => bounds[0]!, getSouth: () => bounds[1]!, getEast: () => bounds[2]!, getNorth: () => bounds[3]! }) },
+    map: { getCenter: () => ({ lat: 40.2, lng: 44.5 }), getZoom: () => 8, getBounds: () => ({ getWest: () => bounds[0]!, getSouth: () => bounds[1]!, getEast: () => bounds[2]!, getNorth: () => bounds[3]! }) },
     scheduler: { fetch }, overlay: { setWindActive: vi.fn() }, state: () => state,
     shownHour: () => ({ build: state.build, frame: state.selectedFrame }), replacementFailed: () => false,
     publish

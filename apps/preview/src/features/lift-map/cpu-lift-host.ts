@@ -8,8 +8,10 @@ import type { LiftMapLayerProps } from './lift-map-layer';
 
 /** Longest edge of the coloured image in pixels; MapLibre scales it to the view (`raster-resampling` linear). */
 export const CPU_MAX_EDGE = 512;
-/** Image pixels per mosaic texel at most: finer adds no data, only cost. */
+/** Image pixels per mosaic texel for the flat CPU fallback. */
 const PIXELS_PER_TEXEL = 4;
+/** A close slope can fit inside one GFS cell. Keep mask edges and hazard hatching visible there. */
+const TERRAIN_MIN_EDGE = 256;
 /** The image covers this share of the view past each edge, so a short pan finds colour before the next settle. */
 const CPU_PAD = 0.15;
 /** Main-thread time one colouring step may take before it yields to input and rendering. */
@@ -82,11 +84,8 @@ export function colourView(picture: NumericPicture, ramp: Uint8Array, mosaic: Pl
   }
 }
 
-/**
- * The view padded by `CPU_PAD`, and its image size: CSS pixels at `zoom`, the long edge at most `CPU_MAX_EDGE`, and at
- * most `PIXELS_PER_TEXEL` pixels per texel of `texelCss` CSS pixels.
- */
-export function viewImage(bounds: Box, zoom: number, texelCss = 0): { box: Box; width: number; height: number } {
+/** The padded view and its image size, bounded by the CSS size, mosaic resolution and `CPU_MAX_EDGE`. */
+export function viewImage(bounds: Box, zoom: number, texelCss = 0, terrain = false): { box: Box; width: number; height: number } {
   let [west, south, east, north] = bounds;
   const padX = (east - west) * CPU_PAD, padY = (north - south) * CPU_PAD;
   west -= padX; east += padX;
@@ -95,7 +94,8 @@ export function viewImage(bounds: Box, zoom: number, texelCss = 0): { box: Box; 
   west -= shift; east -= shift;
   south = Math.max(-MAX_LAT, south - padY); north = Math.min(MAX_LAT, north + padY);
   const world = 512 * 2 ** zoom, cssWidth = (east - west) / 360 * world, cssHeight = (mercY(north) - mercY(south)) / (2 * Math.PI) * world;
-  const scale = Math.min(1, CPU_MAX_EDGE / Math.max(cssWidth, cssHeight), PIXELS_PER_TEXEL / texelCss);
+  const edge = Math.max(1, cssWidth, cssHeight);
+  const scale = Math.min(1, CPU_MAX_EDGE / edge, Math.max(terrain ? TERRAIN_MIN_EDGE / edge : 0, PIXELS_PER_TEXEL / texelCss));
   return { box: [west, south, east, north], width: Math.max(1, Math.round(cssWidth * scale)), height: Math.max(1, Math.round(cssHeight * scale)) };
 }
 
@@ -121,11 +121,10 @@ const ATTEMPTS = 3;
 const RETRY_MS = 1000;
 
 /**
- * Draws the numeric map where the GPU cannot run its shader: the view, coloured on the CPU by `colourView`,
- * as a MapLibre image under the labels. It colours again when the picture, ramp or grid changes and when the
- * overlay reports a settled camera (`settle`); an opacity change only restyles. A colouring in progress always
- * finishes and shows, then the latest request starts, so scrubbing hours shows each one it reaches. A throw
- * is retried; `ATTEMPTS` in a row call `onFailed`. `post` schedules each slice (tests pass their own).
+ * Draws the numeric map over terrain or after a shader failure. MapLibre places the image under the labels.
+ * A new picture, ramp, grid or settled camera triggers colouring. Opacity changes only restyle.
+ * Flat fallback finishes each colouring to avoid starvation during a scrub. Terrain keeps the last accepted picture.
+ * `ATTEMPTS` consecutive failures call `onFailed`. `post` schedules each slice (tests pass their own).
  */
 export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
   const tasks = post ? { post, close() {} } : messageTasks();
@@ -173,10 +172,11 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       if (current.row < image.height) { tasks.post(() => step(current)); return; }
       job = null;
       const [west, south, east, north] = box, coordinates: [[number, number], [number, number], [number, number], [number, number]] = [[west, north], [east, north], [east, south], [west, south]];
-      if (!map.getSource(ID)) {
-        map.addSource(ID, { type: 'image', coordinates });
+      if (!map.getSource(ID)) map.addSource(ID, { type: 'image', coordinates });
+      if (!map.getLayer(ID)) {
         const layer = previewRasterLayer(shown.opacity);
         map.addLayer({ ...layer, id: ID, source: ID, paint: { ...layer.paint, 'raster-opacity-transition': { duration: 0, delay: 0 } } }, seamInsertBefore(map));
+        if (!map.getLayer(ID)) { failure(shown); return; }
       }
       map.getSource<ImageSource>(ID)!.updateImage({ image, coordinates });
       spare = front; front = image;
@@ -198,7 +198,7 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       if (!geometry) geometries.set(grid, geometry = prepareGridGeometry(grid));
       const bounds = map.getBounds(), zoom = map.getZoom(), lat = (bounds.getSouth() + bounds.getNorth()) / 2;
       const texelMetres = (geometry.rotationAndMetrics(lat, (bounds.getWest() + bounds.getEast()) / 2)?.metersPerColumn ?? 0) * mosaic.stride;
-      const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom));
+      const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom), !!map.getTerrain());
       // An hour step on a still camera reuses the lattice: only the colours change.
       const latticeKey = `${box.join()}|${width}x${height}|${mosaic.stride},${mosaic.originX},${mosaic.originY}`;
       if (lattice?.key !== latticeKey || lattice.grid !== grid) lattice = { key: latticeKey, grid, nodes: createLattice(width, height) };
@@ -222,6 +222,8 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       const nextKey = `${next.mosaicSerial}|${next.rampSerial}|${pictureKey(next.picture)}`;
       // Compared with the colouring in progress too, so a repeat call does not restart the first image.
       const same = coloured?.picture?.values === next.picture.values && coloured.grid === next.grid && colouredKey === nextKey;
+      // The overlay rejects superseded serials. Leave its matching image on the mesh until the latest is ready.
+      if (!same && job && map.getTerrain()) { spare = job.image; job = null; coloured = null; }
       props = next; key = nextKey;
       if (same && !(stale && next.opacity)) { wanted = false; opacity(); } else request();
       return !failed;

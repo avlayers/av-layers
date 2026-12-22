@@ -1,4 +1,5 @@
 import { windBench } from '../../platform/trace';
+import type { LayerContext, UpdateParameters } from '@deck.gl/core';
 import { IconLayer } from '@deck.gl/layers';
 import { windFromComponents, windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
@@ -9,6 +10,8 @@ import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
 import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
+import { WindTerrain } from './wind-terrain';
+import { exitTerrain } from '../map/terrain-view';
 import { mapDeck, type MapDeck } from '../map/map-deck';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
@@ -26,6 +29,7 @@ interface BarbWindow {
 }
 
 const DISPLAY_BYTES = 8 * 1024 * 1024, FALLBACK_GRID_SIZE = 128;
+const TERRAIN_DEPTH = { depthCompare: 'less-equal' as const, depthWriteEnabled: false };
 const PREMULT_PARAMS = {
   depthWriteEnabled: false,
   depthCompare: 'always' as const,
@@ -42,12 +46,28 @@ const valid = (sample: ReturnType<WindField['sample']>): sample is { u: number; 
 const worldShift = (bounds: readonly [number, number, number, number], centerLon: number) =>
   bounds[2] - bounds[0] >= 359 ? 0 : 360 * Math.round((centerLon - (bounds[0] + bounds[2]) * 0.5) / 360);
 
-/** deck.gl wind renderer: GPU Transform-Feedback streamlines plus 4x supersampled premultiplied barbs and labels. */
+// IconLayer replaces its model when extensions change. Luma leaves the vertex array alive.
+class WindIconLayer extends IconLayer<BarbFeature> {
+  static override layerName = 'WindIconLayer';
+
+  override updateState(params: UpdateParameters<this>): void {
+    if (params.changeFlags.extensionsChanged) this.state.model?.vertexArray.destroy();
+    super.updateState(params);
+  }
+
+  override finalizeState(context: LayerContext): void {
+    this.state.model?.vertexArray.destroy();
+    super.finalizeState(context);
+  }
+}
+
+/** deck.gl wind renderer: GPU Transform-Feedback streamlines plus supersampled premultiplied barbs and labels. */
 export class WindDeck {
   private readonly deck: MapDeck;
   private attached = false;
   private readonly unsubscribeRender: () => void;
-  private readonly atlas = new WindBarbAtlas();
+  private atlas?: WindBarbAtlas;
+  private terrain?: WindTerrain;
   private field: WindField | null = null;
   private prepared: WindPreparedGrid | null = null;
   private fallbackPrepared: WindPreparedGrid | null = null;
@@ -87,6 +107,7 @@ export class WindDeck {
     this.lease = budget?.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground') ?? null;
     if (budget && !this.lease) { this.unsubscribeRelease = budget.onRelease(this.retryLease); relieve?.(DISPLAY_BYTES); }
     else this.attached = this.deck.attach('wind');
+    map.on('terrain', this.changeTerrain);
     map.on('style.load', this.restore);
     map.on('load', this.ensureAttached);
     map.on('idle', this.ensureAttached);
@@ -98,6 +119,7 @@ export class WindDeck {
   }
 
   fail(): void {
+    if (this.terrain) this.leaveTerrain();
     this.failed = true;
     this.renderedGeneration = 0;
     this.onDraw?.();
@@ -141,16 +163,31 @@ export class WindDeck {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.map.off('terrain', this.changeTerrain);
     this.map.off('style.load', this.restore);
     this.map.off('load', this.ensureAttached);
     this.map.off('idle', this.ensureAttached);
     this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
     this.unsubscribeRender();
     if (this.attached) this.deck.detach('wind');
+    this.terrain?.destroy();
     this.attached = false;
     this.lease?.release();
     this.lease = null;
   }
+
+  private readonly changeTerrain = (): void => {
+    this.failed = false;
+    this.refreshBarbs(true);
+    this.render();
+  };
+
+  private readonly leaveTerrain = (): void => {
+    const terrain = this.terrain;
+    queueMicrotask(() => {
+      if (!this.destroyed && this.terrain === terrain) exitTerrain(this.map);
+    });
+  };
 
   private readonly ensureAttached = (): void => {
     if (this.destroyed || !this.attached || !this.deck.interleaved || this.renderedEmpty) return;
@@ -260,10 +297,20 @@ export class WindDeck {
   private render(): void {
     if (!this.attached) return;
     const visible = this.options.visible;
-    const barbs = visible && this.options.style !== 'trails';
+    const atlas = this.atlas;
+    const barbs = visible && !!atlas && this.options.style !== 'trails';
     const trails = visible && this.options.style !== 'barbs';
     const prepared = trails ? this.activePrepared() : null;
     const hasSomething = (trails && !!prepared) || (barbs && this.features.length > 0);
+    const beforeId = this.deck.interleaved ? windInsertBefore(this.map) : undefined;
+    if (hasSomething && this.map.getTerrain?.()) {
+      if (!this.deck.interleaved) return this.leaveTerrain();
+      try { this.terrain ??= new WindTerrain(this.map, this.leaveTerrain, beforeId); }
+      catch { return this.leaveTerrain(); }
+    } else if (this.terrain) {
+      this.terrain.destroy();
+      this.terrain = undefined;
+    }
     if (!hasSomething) {
       const empty = visible && this.frame ? 'empty' : 'hidden';
       if (this.renderedEmpty !== empty) {
@@ -277,10 +324,26 @@ export class WindDeck {
     }
     this.renderedEmpty = null;
 
-    const beforeId = this.deck.interleaved ? windInsertBefore(this.map) : undefined;
     const boundsInfo = prepared ? this.computeBounds(prepared) : null;
 
+    const extensions = this.terrain ? [this.terrain.extension] : [];
+    const iconLayer = (id: string, data: BarbFeature[], image: WindBarbAtlas['staticImage'], iconMapping: WindBarbAtlas['mapping'], label = false) =>
+      new WindIconLayer({
+        id, data, iconMapping, extensions,
+        iconAtlas: image as unknown as string,
+        textureParameters: ATLAS_SAMPLER,
+        alphaCutoff: 0.002,
+        getIcon: feature => label ? feature.text : feature.icon,
+        getPosition: feature => feature.position,
+        getAngle: label ? 0 : feature => -feature.angle,
+        getSize: label ? LABEL_ICON_SIZE : BARB_ICON_SIZE,
+        sizeUnits: 'pixels',
+        billboard: label,
+        pickable: false,
+        parameters: this.terrain ? { ...PREMULT_PARAMS, ...TERRAIN_DEPTH } : PREMULT_PARAMS
+      });
     const layers = [
+      this.terrain,
       ...(trails && prepared && boundsInfo ? [new WindParticleLayer({
         id: 'av-wind-particles',
         prepared,
@@ -293,57 +356,14 @@ export class WindDeck {
         centerLon: boundsInfo.centerLon,
         zoom: boundsInfo.zoom,
         moving: !!this.map.isMoving?.(),
-        beforeId,
+        beforeId, extensions,
+        ...(this.terrain && { parameters: TERRAIN_DEPTH }),
         pickable: false
       })] : []),
       ...(barbs ? [
-        new IconLayer<BarbFeature>({
-          id: 'av-wind-barbs',
-          data: this.staticFeatures,
-          iconAtlas: this.atlas.staticImage as unknown as string,
-          iconMapping: this.atlas.mapping,
-          textureParameters: ATLAS_SAMPLER,
-          alphaCutoff: 0.002,
-          getIcon: feature => feature.icon,
-          getPosition: feature => feature.position,
-          getAngle: feature => -feature.angle,
-          getSize: BARB_ICON_SIZE,
-          sizeUnits: 'pixels',
-          billboard: false,
-          pickable: false,
-          parameters: PREMULT_PARAMS
-        }),
-        ...(this.dynamicFeatures.length ? [new IconLayer<BarbFeature>({
-          id: 'av-wind-barbs-dynamic',
-          data: this.dynamicFeatures,
-          iconAtlas: this.atlas.dynamicImage as unknown as string,
-          iconMapping: this.atlas.dynamicMapping,
-          textureParameters: ATLAS_SAMPLER,
-          alphaCutoff: 0.002,
-          getIcon: feature => feature.icon,
-          getPosition: feature => feature.position,
-          getAngle: feature => -feature.angle,
-          getSize: BARB_ICON_SIZE,
-          sizeUnits: 'pixels',
-          billboard: false,
-          pickable: false,
-          parameters: PREMULT_PARAMS
-        })] : []),
-        new IconLayer<BarbFeature>({
-          id: 'av-wind-labels',
-          data: this.labeledFeatures,
-          iconAtlas: this.atlas.labelImage as unknown as string,
-          iconMapping: this.atlas.labelMapping,
-          textureParameters: ATLAS_SAMPLER,
-          alphaCutoff: 0.002,
-          getIcon: feature => feature.text,
-          getPosition: feature => feature.position,
-          getSize: LABEL_ICON_SIZE,
-          sizeUnits: 'pixels',
-          billboard: true,
-          pickable: false,
-          parameters: PREMULT_PARAMS
-        })
+        iconLayer('av-wind-barbs', this.staticFeatures, atlas.staticImage, atlas.mapping),
+        this.dynamicFeatures.length > 0 && iconLayer('av-wind-barbs-dynamic', this.dynamicFeatures, atlas.dynamicImage, atlas.dynamicMapping),
+        iconLayer('av-wind-labels', this.labeledFeatures, atlas.labelImage, atlas.labelMapping, true)
       ] : [])
     ];
     try { this.deck.setLayers('wind', layers); }
@@ -392,7 +412,9 @@ export class WindDeck {
     const sampleSouth = Math.max(-MAX_LAT, vs - padLat);
     const sampleNorth = Math.min(MAX_LAT, vn + padLat);
 
-    this.features = this.sampleBarbs(sampleWest, sampleSouth, sampleEast, sampleNorth, zoom);
+    const scale = this.map.getTerrain?.() ? 2 : 4;
+    if (this.atlas?.scale !== scale) this.atlas = new WindBarbAtlas(scale);
+    this.features = this.sampleBarbs(this.atlas, sampleWest, sampleSouth, sampleEast, sampleNorth, zoom);
     const stat: BarbFeature[] = [];
     const dyn: BarbFeature[] = [];
     const lbl: BarbFeature[] = [];
@@ -416,7 +438,7 @@ export class WindDeck {
     };
   }
 
-  private sampleBarbs(west: number, south: number, east: number, north: number, zoom: number): BarbFeature[] {
+  private sampleBarbs(atlas: WindBarbAtlas, west: number, south: number, east: number, north: number, zoom: number): BarbFeature[] {
     if (!this.field) return [];
     const size = 512 * 2 ** zoom, step = this.options.style === 'hybrid' ? 64 : 32;
     const x0 = Math.ceil(((west + 180) / 360 * size - 16) / step), x1 = Math.floor(((east + 180) / 360 * size - 16) / step);
@@ -428,12 +450,12 @@ export class WindDeck {
       if (!valid(sample)) continue;
       const { speedMps: speed, directionDeg } = windFromComponents(sample.u, sample.v), speedText = speed === null ? null : displayedWindSpeed(speed, this.options.units);
       if (speed === null || speedText === null) continue;
-      const icon = this.atlas.key(speed * DISPLAY_KNOTS_PER_MPS, lat < 0);
+      const icon = atlas.key(speed * DISPLAY_KNOTS_PER_MPS, lat < 0);
       if (!icon) continue;
-      const text = icon === CALM_BARB_KEY ? '' : this.atlas.labelKey(String(speedText));
+      const text = icon === CALM_BARB_KEY ? '' : atlas.labelKey(String(speedText));
       features.push({ position: [lon, lat], icon, angle: directionDeg ?? 0, text, dynamic: icon.startsWith('d') });
     }
-    this.atlas.flushLabels();
+    atlas.flushLabels();
     return features;
   }
 }

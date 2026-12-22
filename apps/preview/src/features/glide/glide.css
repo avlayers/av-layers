@@ -46,7 +46,8 @@
   }
   .glide-panel button::before { inset-inline: 0; }
   .glide-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
-  .glide-head { margin-inline: -7px; height: 44px; gap: 2px; }
+  .glide-head { margin-inline: -10px; height: 44px; gap: 2px; }
+  .glide-head button { min-width: var(--av-hit); }
   .glide-head strong { flex: 1; min-width: 0; font-size: 0.9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .glide-status button { background: var(--av-surface-subtle); }
   .glide-modes {
@@ -54,6 +55,7 @@
     background: var(--av-surface-hover); border-radius: 9px; padding: 2px;
   }
   .glide-modes button { flex: 1; min-height: 28px; }
+  .glide-modes button::before { top: -1px; }
   .glide-modes span { display: grid; place-items: center; width: 30px; }
   .glide-modes [data-mark="hazard"] { color: var(--av-halo); background: var(--av-hazard-fill); border-radius: 4px; }
   .glide-modes [data-mark="caution"] { color: var(--av-text-warn); background: color-mix(in srgb, var(--av-text-warn) 14%, transparent); border-radius: 4px; }
@@ -143,11 +145,10 @@
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .glide-panel {
       top: auto; bottom: calc(var(--row-clearance, 205px) + 6px); left: 8px; right: 8px;
-      width: auto; max-height: min(45dvh, calc(100dvh - var(--row-clearance, 205px) - 95px));
+      width: auto; max-height: min(45dvh, calc(100dvh - var(--row-clearance, 205px) - var(--glide-clear, 95px)));
     }
   }
   @media (max-width: 760px), (max-height: 560px) {
-    .glide-head { height: 36px; }
     .glide-modes button { min-height: 26px; font-size: 0.72rem; }
     .glide-modes button::before { bottom: -1px; }
     .glide-key, .glide-reading { padding-block: 6px; }
@@ -168,7 +169,6 @@
     .glide-reading .glide-plan .glyph { display: none; }
     .glide-key { gap: 8px; padding-block: 4px; }
     .glide-ramp span:nth-last-child(5) { display: none; }
-    .glide-head { height: 34px; }
     .glide-reading { min-height: 102px; padding-block: 4px; }
     .glide-status, .glide-key { min-height: 38px; }
   }

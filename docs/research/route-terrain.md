@@ -34,6 +34,30 @@ a level crossed at zoom 12. Five levels inside a synthetic zoom 12 AGL
 interval (low + 100 m to high + 300 m) fell outside the zoom 10 interval.
 The shared source leaves actual clearance and airspace misses unscored.
 
+## 3D display check
+
+[#1520](https://github.com/avlayers/av-layers/issues/1520) uses the shaded
+relief source for a separate mesh on demand. The [camera](../../apps/preview/src/features/map/terrain-view.ts)
+scales the view. [Glide](../../apps/preview/src/features/glide/README.md#calculation)
+keeps its own ground samples and hides the airborne line on disagreement.
+
+Little Berg, GFS 22 Dec 2026 06Z. At 10Z, from −29.05940, 29.39560 to
+−29.04485, 29.40630, turning the view preserved 602 ft AGL and 2.5 mi²
+at 8:1, 36 km/h and +10 m. Raising the minimum to 200 m kept the −54 ft
+margin visible. Still air gave 733 ft AGL.
+
+At 12Z a turn moved the midpoint of the visible bounds enough to change
+the selected MSL level. Using the camera centre fixed it. At 2,500 m MSL
+the 2,794 m crest stayed masked and the two lower sites kept 25 and 22 km/h.
+Repeat at the surface, 750 m AGL, 3,500 m MSL and top of lift. Compare
+identical coordinates since rounding the pointer to a screen pixel shifted
+the dry top by up to 6 m. These checks measure display consistency.
+
+Compare [Field and Glide](img/terrain-desktop.webp) and [phone views](img/terrain-portrait.webp)
+at 1.25×. GFS by NOAA, relief © [Mapterhorn](https://mapterhorn.com/attribution),
+sites by ParaglidingEarth (CC BY-SA 3.0), OpenFreeMap © OpenMapTiles,
+data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
 ## Repeat
 
 Run the [frozen point table and route script](https://github.com/avlayers/av-layers/issues/1492)

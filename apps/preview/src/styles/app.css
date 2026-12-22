@@ -1,3 +1,5 @@
+@import "./index.css";
+
 /* Element defaults for the map page. */
 @layer base {
   :where(.app) button { font: 0.81rem/1 ui-sans-serif, system-ui, sans-serif; }

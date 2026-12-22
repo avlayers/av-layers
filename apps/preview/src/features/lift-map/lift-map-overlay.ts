@@ -14,6 +14,7 @@ import { canHideSink, isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { mapDeck } from '../map/map-deck';
 import { onSettle } from '../map/settle';
+import { exitTerrain } from '../map/terrain-view';
 import { matches, sameOverlayState, type OverlayState, type RasterSelection } from '../../channels/overlay-state';
 import { sampleCloud, type CloudSample } from './cloud-base-prep';
 import { pooledMin, pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
@@ -218,7 +219,6 @@ export class LiftMapOverlay implements LiftSurface {
   private readonly failed = new Set<string>();
   /** Neither the deck layer nor the CPU host can draw here, so nothing will draw. */
   private hostFailed = false;
-  private cpuHost: (() => Promise<LiftLayerHost>) | null;
   /** Build, group, frame and view key of the selected load in flight. */
   private selectedFor = '';
   private intent: readonly string[] = [];
@@ -264,13 +264,17 @@ export class LiftMapOverlay implements LiftSurface {
   private readonly cloudSample: CloudSample = { tier: 0, hills: false, base: 0 };
   private disposed = false;
   private host: LiftLayerHost;
+  /** Keep the shared deck while terrain borrows its picture. A shader failure retires it. */
+  private flatHost: LiftLayerHost | null;
+  private hostVersion = 0;
   private readonly trace = new SelectionTrace();
 
   constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.opacity = options.opacity ?? 1;
-    this.host = options.host ?? deckHost(map);
-    this.cpuHost = options.cpuHost ?? null;
+    this.host = this.flatHost = options.host ?? deckHost(map);
+    map.on('terrain', this.terrainChanged);
+    this.terrainChanged();
     this.offSettle = onSettle(map, this.settled);
   }
 
@@ -445,7 +449,9 @@ export class LiftMapOverlay implements LiftSurface {
     this.clear();
     this.disposed = true;
     this.offSettle();
+    this.map.off('terrain', this.terrainChanged);
     this.host.destroy();
+    if (this.flatHost !== this.host) this.flatHost?.destroy();
     for (const kind of this.kinds) kind.source.dispose();
   }
 
@@ -677,21 +683,51 @@ export class LiftMapOverlay implements LiftSurface {
     else if (hosted) this.emit();
   }
 
-  private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };
+  /** The deck mesh sits at sea level. MapLibre drapes its native image over terrain. */
+  private readonly terrainChanged = (): void => {
+    if (!this.flatHost || this.disposed) return;
+    if (this.map.getTerrain()) {
+      if (this.host !== this.flatHost) return;
+      this.flatHost.show(null);
+      void this.loadCpu();
+    } else if (this.host !== this.flatHost) {
+      this.hostVersion++;
+      this.host.destroy();
+      this.host = this.flatHost;
+      if (!this.render()) this.hostFailure();
+    }
+  };
+
+  /** Only a real deck failure uses the device fallback. A cancelled import must never touch a newer image source. */
+  private async loadCpu(fallback?: () => Promise<LiftLayerHost>): Promise<void> {
+    const version = ++this.hostVersion;
+    const current = () => !this.disposed && this.hostVersion === version;
+    const timeout = fallback ? undefined : setTimeout(() => { if (current()) exitTerrain(this.map); }, 5_000);
+    this.host = { show: () => true, destroy: () => clearTimeout(timeout) };
+    try {
+      if (fallback) {
+        const host = await fallback();
+        if (!current()) { host.destroy(); return; }
+        this.host = host;
+      } else {
+        const { cpuLiftHost } = await import('./cpu-lift-host');
+        if (!current()) return;
+        this.host = cpuLiftHost(this.map);
+      }
+    } catch { if (current()) this.hostFailure(); return; }
+    finally { clearTimeout(timeout); }
+    if (!this.render()) this.hostFailure();
+  }
 
   /** Try the CPU host once before reporting an unsupported device. */
   private hostFailure(): void {
-    const load = this.cpuHost;
     if (this.disposed || this.hostFailed) return;
-    this.cpuHost = null;
+    if (this.flatHost && this.host !== this.flatHost) { exitTerrain(this.map); return; }
+    const load = this.flatHost && this.options.cpuHost;
+    this.flatHost = null;
     if (!load) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
     this.host.destroy();
-    const waiting = this.host = { show: () => true, destroy() {} };
-    load().then(host => {
-      if (this.disposed || this.host !== waiting) { host.destroy(); return; }
-      this.host = host;
-      if (!this.render()) this.hostFailure();
-    }, () => { if (this.host === waiting) this.hostFailure(); });
+    void this.loadCpu(load);
   }
 
   private drew(serial: number): void {
@@ -760,12 +796,13 @@ export class LiftMapOverlay implements LiftSurface {
     if (!shown || !layer || !kind) return this.host.show(null);
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
-    const host = this.host;
-    return host.show({
+    const version = this.hostVersion;
+    return this.host.show({
       mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid, this.theme, this.ascentOnly), ramp, rampSerial: this.rampSerial,
-      opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn,
-      // Only the host on screen can fail: a report from a retired one changes nothing.
-      onFailed: () => queueMicrotask(() => { if (this.host === host) this.hostFailure(); })
+      opacity: this.visible ? this.opacityOf(layer) : 0, grid,
+      // The same deck can be back on screen after a rapid round trip.
+      onDrawn: serial => queueMicrotask(() => { if (version === this.hostVersion) this.drew(serial); }),
+      onFailed: () => queueMicrotask(() => { if (version === this.hostVersion) this.hostFailure(); })
     });
   }
 

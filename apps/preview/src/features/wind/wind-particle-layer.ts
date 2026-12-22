@@ -290,10 +290,10 @@ void main(void) {
   }
   float currLon = instanceCurr.x + 360.0 * floor((windDraw.centerLon - instanceCurr.x) / 360.0 + 0.5);
   float prevLon = instancePrev.x + 360.0 * floor((currLon - instancePrev.x) / 360.0 + 0.5);
-  vec4 commonPrev;
-  vec4 commonCurr;
-  vec4 prevClip = project_position_to_clipspace(vec3(prevLon, instancePrev.y, 0.0), vec3(0.0), vec3(0.0), commonPrev);
-  vec4 currClip = project_position_to_clipspace(vec3(currLon, instanceCurr.y, 0.0), vec3(0.0), vec3(0.0), commonCurr);
+  vec4 prevClip = project_position_to_clipspace(vec3(prevLon, instancePrev.y, 0.0), vec3(0.0), vec3(0.0), geometry.position);
+  DECKGL_FILTER_GL_POSITION(prevClip, geometry);
+  vec4 currClip = project_position_to_clipspace(vec3(currLon, instanceCurr.y, 0.0), vec3(0.0), vec3(0.0), geometry.position);
+  DECKGL_FILTER_GL_POSITION(currClip, geometry);
   if (prevClip.w <= 0.0 || currClip.w <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAlpha = 0.0; vCap = vec2(0.0); vHalfWidth = 0.0; vCasing = 0.0; vFeather = 1.0;
@@ -425,6 +425,11 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       this.setupResources(numParticles, steps);
       s.prewarm = prewarmSteps;
       s.steps = 0;
+    } else if (params.changeFlags.extensionsChanged) {
+      // Keep the advection and trail history intact through a terrain switch.
+      s.model?.vertexArray.destroy();
+      s.model?.destroy();
+      s.model = this.drawModel(numParticles, steps);
     }
     const fieldKey = props.fieldKey ?? '';
     if (s.uploadedSerial !== props.prepared.serial || !s.windTexture) {
@@ -585,8 +590,21 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       varyings: ['v_next']
     });
 
+    this.state.currBuffer = currBuffer;
+    this.state.prevBuffer = prevBuffer;
+    this.state.zeros = zeros;
+    this.state.transform = transform;
+    this.state.model = this.drawModel(numParticles, trailSteps);
+    this.state.numParticles = numParticles;
+    this.state.trailSteps = trailSteps;
+    this.state.lastStepMs = undefined;
+    this.state.prewarm = 0;
+    this.state.steps = 0;
+  }
+
+  private drawModel(numParticles: number, trailSteps: number): Model {
     const positions = new Float32Array([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0]);
-    const model = new Model(device, {
+    return new Model(this.context.device, {
       ...this.getShaders(),
       id: `${this.props.id}-draw`,
       bufferLayout: [
@@ -614,17 +632,6 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       instanceCount: numParticles * (trailSteps - 1),
       disableWarnings: true
     });
-
-    this.state.currBuffer = currBuffer;
-    this.state.prevBuffer = prevBuffer;
-    this.state.zeros = zeros;
-    this.state.transform = transform;
-    this.state.model = model;
-    this.state.numParticles = numParticles;
-    this.state.trailSteps = trailSteps;
-    this.state.lastStepMs = undefined;
-    this.state.prewarm = 0;
-    this.state.steps = 0;
   }
 
   /**

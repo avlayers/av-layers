@@ -169,6 +169,10 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
   // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
   const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
+  // The ground under a stationary pointer can move when finer terrain arrives.
+  const onTile = (event: { sourceId?: string; tile?: unknown }) => {
+    if (pointer && event.tile && event.sourceId && event.sourceId === map.getTerrain()?.source) hide();
+  };
   const onMove = (event: MapMouseEvent) => {
     if (!mouse || map.isMoving()) return;
     pointer = { lat: event.lngLat.lat, lon: event.lngLat.lng, x: event.point.x, y: event.point.y };
@@ -177,6 +181,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   const canvas = map.getCanvasContainer();
   canvas.addEventListener('pointerdown', onPointer, { passive: true });
   canvas.addEventListener('pointermove', onPointer, { passive: true });
+  map.on('sourcedata', onTile);
   map.on('mousemove', onMove);
   map.on('mouseout', hide);
   map.on('movestart', hide);
@@ -186,6 +191,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     clear: hide,
     destroy() {
       canvas.removeEventListener('pointerdown', onPointer); canvas.removeEventListener('pointermove', onPointer);
+      map.off('sourcedata', onTile);
       map.off('mousemove', onMove); map.off('mouseout', hide); map.off('movestart', hide);
       if (frame) cancelAnimationFrame(frame);
       element.remove();

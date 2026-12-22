@@ -14,7 +14,7 @@ it('bridges absent 20 m wind only where both 10 m and 100 m are available', asyn
   const windSource = source((_lat, lon, height) =>
     height === 20 || (height === 100 && lon > 0) ? { status: 'unavailable', u: null, v: null }
       : { status: 'valid', u: height === 'surface' ? -1 : 8, v: height === 'surface' ? 1 : -8 });
-  const wind = await windField(windSource, {} as PinnedBuild, 'f001', { lat: 0, lon: 0 }, new AbortController().signal);
+  const wind = await windField(windSource, {} as PinnedBuild, 'f001', { lat: 0, lon: 0 }, new AbortController().signal, radiusM);
   const out = { eastMs: 0, northMs: 0 };
   expect(sampleWind(wind!, 0, 0, 20, out)).toBe(true);
   expect(out).toEqual({ eastMs: 0, northMs: 0 });
@@ -28,7 +28,7 @@ it('reads one stack of overview heights across the dateline', async () => {
   const windSource = source((lat, lon, h) => ({
     status: 'valid', u: lon < 0 ? 3 : -3, v: (lat > 0 ? 1 : -1) * (typeof h === 'number' ? h / 1000 : 0)
   }));
-  const wind = await windField(windSource, {} as PinnedBuild, 'f001', { lat: 0, lon: 179.99 }, signal);
+  const wind = await windField(windSource, {} as PinnedBuild, 'f001', { lat: 0, lon: 179.99 }, signal, radiusM);
   const { bounds } = windSource.load.mock.calls[0]![0];
   expect(bounds[0]).toBeGreaterThan(bounds[2]);
   expect(windSource.load.mock.calls[0]![0]).toMatchObject({ frame: 'f001', overview: true, height: 'surface' });

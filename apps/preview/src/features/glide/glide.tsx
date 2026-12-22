@@ -213,9 +213,10 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!panel) return null;
     const sheet = panel.width > root.clientWidth * 0.7;
     const bottom = sheet ? panel.top : (root.querySelector('#map-controls')?.getBoundingClientRect().top ?? root.clientHeight);
-    const short = bottom < 400;
-    return { top: short ? 73 : 94, bottom: root.clientHeight - bottom + (short ? 37 : 58),
-      left: sheet ? 39 : panel.right + 40, right: 80 };
+    // A short, tilted view needs its arrival label below the model even after levelling.
+    const short = bottom < 400, tiny = bottom < 200 && root.clientWidth < 300 && map.getTerrain();
+    return { top: short && !tiny ? 73 : 94, bottom: root.clientHeight - bottom + (tiny ? 12 : short ? 37 : 58),
+      left: sheet ? 39 : panel.right + 40, right: tiny ? 58 : 80 };
   }
   function fit() {
     const pad = padding();
@@ -227,9 +228,13 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const south = Math.min(sw.lat, pin.lat), north = Math.max(ne.lat, pin.lat);
     // Glide frames its own view: under Auto an untagged move would end the history restore that keeps the card's entry below it.
     const view = { previewHistory: true };
+    const offset: [number, number] = [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2];
     if (west < east || south < north) {
-      map.fitBounds([[west, south], [east, north]], { padding: pad, maxZoom: 14, duration: 0 }, view);
-    } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 0 }, view);
+      // The flat padding offset drifts under pitch. Anchor the centre in screen space.
+      const centre: [number, number] = [(west + east) / 2, (south + north) / 2];
+      map.fitBounds([[west, south], [east, north]], { padding: pad, maxZoom: 14, duration: 0,
+        bearing: map.getBearing(), ...map.getTerrain() && { center: centre, offset } }, view);
+    } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset, duration: 0 }, view);
   }
   function reveal() {
     requestAnimationFrame(() => {
@@ -336,9 +341,11 @@ export function installGlide(options: GlideHost, initial: Launch) {
   function relocate(event: MapMouseEvent) {
     if (!visible.peek()) return;
     event.preventDefault();
+    // Right-drag orbits terrain. The origin pin remains draggable.
+    if (map.getTerrain()) return;
     moveLaunch({ lat: event.lngLat.lat, lon: lonNear(event.lngLat.lng, 0) }, true);
   }
-  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['resize', reveal], ['contextmenu', relocate]] as const;
+  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', overlay.terrain], ['pitchend', reveal], ['resize', reveal], ['contextmenu', relocate]] as const;
   for (const [e, fn] of events) map.on(e, fn as () => void);
 
   let lastArea: ReturnType<typeof footprint> | undefined;
@@ -408,6 +415,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
       queueMicrotask(() => requestAnimationFrame(() => { if (scrub.peek() === id) scrub.value = null; }));
     },
     active,
+    launch,
     isOpen: open,
     viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint; readonly mode: Mode; readonly settings: Required<Settings> } | null {
       if (!open.peek()) return null;

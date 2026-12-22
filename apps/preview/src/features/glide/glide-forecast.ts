@@ -2,7 +2,6 @@ import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import { lonNear, metresPerPixel, tileLat, worldY } from '../map/mercator';
-import { radiusM } from './glide-terrain';
 import type { WindField } from './glide-wind';
 
 type WindSource = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample'>;
@@ -10,7 +9,7 @@ const levels = [10, ...WIND_HEIGHTS];
 const half = 8, size = 2 * half + 1;
 
 /** Copy one hour from the caller's source onto the same Mercator square as the terrain. */
-export async function windField(source: WindSource, build: PinnedBuild, frame: string, at: GeoPoint, signal: AbortSignal, spanM = radiusM): Promise<WindField | null> {
+export async function windField(source: WindSource, build: PinnedBuild, frame: string, at: GeoPoint, signal: AbortSignal, spanM: number): Promise<WindField | null> {
   const stepM = spanM / half;
   const world = 512 * metresPerPixel(at.lat, 0) / stepM, y = worldY(at.lat, world);
   const lons = Array.from({ length: size }, (_, i) => lonNear(at.lon + (i - half) / world * 360, 0));

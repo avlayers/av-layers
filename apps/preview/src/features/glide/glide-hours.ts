@@ -6,7 +6,6 @@ import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
 import type { GlyphId } from '../../ui/glyphs';
 import type { WindField } from './glide-wind';
-import { windField } from './glide-forecast';
 import { arrivalColour, formatClearance } from './glide-scale';
 import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
@@ -28,6 +27,8 @@ export function launchHours(sourceFor: (priority: Priority) => WindDataSource, b
     const source = sourceFor(priority);
     active.add(source);
     try {
+      const { windField } = await import('./glide-forecast');
+      if (disposed || signal.aborted) return null;
       const field = await windField(source, build, frame, at, signal, spanM);
       if (!field || disposed || signal.aborted) return null;
       lruSet(winds, frame, field, 32);

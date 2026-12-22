@@ -32,7 +32,7 @@ function sessionValue(key: string, value?: string): string | null {
 
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring,
   showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null,
-  reticlePick: (point: { x: number; y: number }) => GeoPoint | null): void {
+  reticlePick: (point: { x: number; y: number }) => GeoPoint | null, held: () => boolean): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   function syncMapClock(settled: boolean): void {
@@ -78,26 +78,34 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
-  map.on('move', () => { syncMapClock(false); point.syncPosition(); });
+  let turning = false;
+  function cancelAuto() {
+    turning = false;
+    history.cancelRestore();
+    ctx.forecastSession.cancelAuto();
+  }
+  map.on('move', () => {
+    if (turning && !held()) cancelAuto();
+    syncMapClock(false); point.syncPosition();
+  });
   map.on('resize', () => { point.syncPosition(); });
   const hasTag = (event: unknown, tag: string): boolean => Boolean(event && typeof event === 'object' && tag in event);
   let spotAutoTarget: SpotDestination | null = null;
   map.on('movestart', event => {
     moving = true;
+    turning = false;
     const pointCamera = hasTag(event, 'pointCamera'), spotCamera = hasTag(event, 'spotCamera');
     if (!pointCamera) point.cancelEase();
     if (!spotCamera) { spotAutoTarget = null; endSpotCamera(map, false); }
-    if (ctx.intent().model === AUTO_MODEL_ID && !hasTag(event, 'previewHistory') && !pointCamera) {
+    if (ctx.intent().model === AUTO_MODEL_ID && !hasTag(event, 'previewHistory') && !hasTag(event, 'terrainCamera') && !pointCamera) {
       if (spotCamera) {
         const pending = spotCameraTarget(map);
         if (pending && pending !== spotAutoTarget && !history.restoring()) {
           spotAutoTarget = pending;
           void ctx.forecastSession.loadAuto();
         }
-      } else {
-        history.cancelRestore();
-        ctx.forecastSession.cancelAuto();
-      }
+      } else if (map.getTerrain?.() && held()) turning = true;
+      else cancelAuto();
     }
   });
   map.on('moveend', event => {
@@ -109,7 +117,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     moving = false;
     spotAutoTarget = null;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
-    const pointCameraMove = hasTag(event, 'pointCamera');
+    const pointCameraMove = hasTag(event, 'pointCamera') || hasTag(event, 'terrainCamera') || (turning && held());
+    turning = false;
     if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotSettled)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
     if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) void ctx.forecastSession.loadAuto();

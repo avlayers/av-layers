@@ -39,7 +39,7 @@
   }
   /* Phone: under the model chip, clear of the tools that can stand down the left edge, of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {
-    .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); align-items: flex-start; }
+    .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 108px - var(--rail-inset)); align-items: flex-start; }
   }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }
@@ -57,7 +57,10 @@
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
   /* Under 300 px the right column is a row under the model: notices stand under it, and open credits hang under their button. */
   @media (max-width: 299px) {
-    .toasts { top: calc(var(--rail-clearance) + 8px); }
+    .toasts { top: calc(var(--rail-clearance) + 8px); left: 54px; width: calc(100% - 116px); }
+    .toasts .toast { padding: 4px; gap: 2px; }
+    .toast button { margin: 0; padding-inline: 4px; }
+    .app:has(.north-compass[data-shown]) .toasts { top: calc(var(--rail-clearance) + 58px); left: 8px; width: calc(100% - 16px); }
     .map .maplibregl-compact .maplibregl-ctrl-attrib-inner { top: 28px; padding-left: 8px; }
   }
 
