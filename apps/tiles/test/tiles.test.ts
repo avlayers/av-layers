@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bboxesIntersect, completedSeasonYear, tileToGeoBBox, validateUpstreamUrl } from '../src/catalog';
+import { bboxesIntersect, completedSeasonYear, normalizeLinzApiKey, tileToGeoBBox, validateUpstreamUrl } from '../src/catalog';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../src/index';
 
 const WEBP_STUB = new Uint8Array([82, 73, 70, 70, 20, 0, 0, 0, 87, 69, 66, 80]);
@@ -211,33 +211,56 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(limited.status).toBe(429);
   });
 
-  it('routes New Zealand tiles to cloud-free LINZ Aerial and cascades weak-ETag offshore empty tiles to global base', async () => {
-    const wanaka = latLonToTile(-44.695, 169.135, 14);
+  it('routes New Zealand tiles to cloud-free LINZ Aerial, falls back to daily ULID when LINZ_API_KEY is a non-Basemaps hex key, and cascades offshore empty tiles', async () => {
+    expect(normalizeLinzApiKey('d01kda03s800123456789abcdef\n')).toBe('d01kda03s800123456789abcdef');
+    expect(normalizeLinzApiKey('0123456789abcdef0123456789abcdef')).toBeNull();
+
+    // Normalized LINZ secret fingerprinting rotates away from raw invalid hex keys and stays stable across valid ULID whitespace trimming.
+    const catInvalidHex = resolveCatalog({ LINZ_API_KEY: '0123456789abcdef0123456789abcdef', MAPTILER_API_KEY: 'mt-key' });
+    const catValidUlid = resolveCatalog({ LINZ_API_KEY: 'd01kda03s800123456789abcdef', MAPTILER_API_KEY: 'mt-key' });
+    const catValidTrimmed = resolveCatalog({ LINZ_API_KEY: '  D01KDA03S800123456789ABCDEF\n', MAPTILER_API_KEY: 'mt-key\n' });
+    expect(catInvalidHex.ok && catValidUlid.ok && catInvalidHex.catalog?.cacheFingerprint !== catValidUlid.catalog?.cacheFingerprint).toBe(true);
+    expect(catValidUlid.ok && catValidTrimmed.ok && catValidUlid.catalog?.cacheFingerprint === catValidTrimmed.catalog?.cacheFingerprint).toBe(true);
+
+    const wanaka = latLonToTile(-44.695, 169.135, 15);
     const offshore = latLonToTile(-36.0, 167.0, 14);
+    const seenLinzUrls: string[] = [];
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url.includes('basemaps.linz.govt.nz') && url.includes(`/${offshore.z}/${offshore.x}/${offshore.y}.webp`)) {
-        return new Response(new Uint8Array(204), {
-          status: 200,
-          headers: { 'content-type': 'image/webp', etag: 'W/"HN2F15LHPwQz47oodeENHj4QFvEUrg6zTCsJfLwNNuCF"' }
-        });
+      if (url.includes('basemaps.linz.govt.nz')) {
+        seenLinzUrls.push(url);
+        const apiParam = new URL(url).searchParams.get('api') ?? '';
+        if (!/^[cd][0-9a-hjkmnp-tv-z]{26}$/.test(apiParam)) {
+          return new Response('{"status":400,"message":"API Key Invalid: malformed"}', { status: 400, headers: { 'content-type': 'application/json' } });
+        }
+        if (url.includes(`/${offshore.z}/${offshore.x}/${offshore.y}.webp`)) {
+          return new Response(new Uint8Array(204), {
+            status: 200,
+            headers: { 'content-type': 'image/webp', etag: 'W/"HN2F15LHPwQz47oodeENHj4QFvEUrg6zTCsJfLwNNuCF"' }
+          });
+        }
       }
       return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/webp', etag: '"ok"' } });
     });
     const worker = createTilesWorker({ fetchImpl, cache: null });
-    const env: TilesEnv = { AV_LOCAL_DEVELOPMENT: 'true' };
+    const env: TilesEnv = {
+      AV_ALLOWED_ORIGINS: 'https://www.windmark.app',
+      LINZ_API_KEY: '0123456789abcdef0123456789abcdef',
+      MAPTILER_API_KEY: 'mt-key'
+    };
 
-    const nzHit = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/${wanaka.z}/${wanaka.x}/${wanaka.y}`, {
-      headers: { origin: 'http://localhost:5173' }
+    const nzHit = await worker.fetch(new Request(`https://tiles.windmark.app/v1/satellite/base/${wanaka.z}/${wanaka.x}/${wanaka.y}`, {
+      headers: { origin: 'https://www.windmark.app' }
     }), env);
     expect(nzHit.status).toBe(200);
     expect(nzHit.headers.get('x-av-tile-source')).toBe('linz-nz');
+    expect(seenLinzUrls[0]).toMatch(/\?api=c[0-9a-hjkmnp-tv-z]{26}$/);
 
-    const offshoreHit = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/${offshore.z}/${offshore.x}/${offshore.y}`, {
-      headers: { origin: 'http://localhost:5173' }
+    const offshoreHit = await worker.fetch(new Request(`https://tiles.windmark.app/v1/satellite/base/${offshore.z}/${offshore.x}/${offshore.y}`, {
+      headers: { origin: 'https://www.windmark.app' }
     }), env);
     expect(offshoreHit.status).toBe(200);
-    expect(offshoreHit.headers.get('x-av-tile-source')).toBe('local-world-imagery');
+    expect(offshoreHit.headers.get('x-av-tile-source')).toBe('maptiler');
   });
 
   it('cascades Swiss/French border misses cleanly and marks transient 503 or timeout fallbacks degraded without 7-day cache poisoning', async () => {
@@ -292,7 +315,14 @@ describe('@av/tiles multi-source & seasonal router', () => {
       const url = String(input);
       if (url.endsWith('/mosaic/register')) {
         expect(init?.redirect).toBe('manual');
-        await registerGate;
+        await new Promise<void>((resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+            return;
+          }
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
+          void registerGate.then(resolve);
+        });
         const body = JSON.parse(String(init?.body)) as { filter: { args: Array<{ args?: Array<{ interval?: string[] }> }> } };
         const interval = body.filter.args[1]?.args?.[1]?.interval?.[0] ?? '';
         const tag = interval.includes('-01-01') ? 'q1hash1234' : 'q3hash5678';
@@ -342,20 +372,41 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(z15Seasonal.status).toBe(404);
   });
 
-  it('coalesces concurrent misses when leader disconnects, enforces maxTileBytes & maxTotalWaiters, and serves /meta without secrets', async () => {
+  it('isolates per-request IoContexts on client disconnect, expires stuck leases, cools down 429 primary global base while caching secondary base, and hides secrets in /meta', async () => {
     const cache = memoryCache();
+    let nowMs = 1_000_000;
+    let mapboxCalls = 0;
+    let maptilerCalls = 0;
     let releaseUpstream!: (res: Response) => void;
     const upstreamGate = new Promise<Response>(resolve => { releaseUpstream = resolve; });
-    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
-      if (url.includes('/3/4/5')) return upstreamGate;
-      if (url.includes('/3/4/6')) return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/webp' } });
-      return new Promise<Response>(() => {});
+      if (url.includes('api.mapbox.com')) {
+        mapboxCalls += 1;
+        return new Response('Too Many Requests', { status: 429 });
+      }
+      if (url.includes('/3/4/5.jpg')) {
+        return new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+          void upstreamGate.then(r => resolve(r.clone()));
+        });
+      }
+      if (url.includes('/3/4/6.jpg')) return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      maptilerCalls += 1;
+      return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/jpeg', etag: '"mt-1"' } });
     });
 
-    const worker = createTilesWorker({ fetchImpl, cache, maxTileBytes: 1024, maxInflightMisses: 4, maxTotalWaiters: 2 });
+    const worker = createTilesWorker({
+      fetchImpl,
+      cache,
+      maxTileBytes: 1024,
+      maxInflightMisses: 2,
+      upstreamTimeoutMs: 5_000,
+      now: () => nowMs
+    });
     const env: TilesEnv = {
       AV_ALLOWED_ORIGINS: 'https://www.windmark.app',
+      MAPBOX_ACCESS_TOKEN: 'super-secret-mb-key',
       MAPTILER_API_KEY: 'super-secret-mt-key',
       LINZ_API_KEY: 'super-secret-linz-key',
       CDSE_WMTS_INSTANCE_ID: '12345678-1234-1234-1234-123456789abc'
@@ -363,22 +414,50 @@ describe('@av/tiles multi-source & seasonal router', () => {
     const pending: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
 
+    // 1. Primary Mapbox 429 trips 5-minute cooldown; peer global MapTiler succeeds without degraded flag and caches for 7 days.
+    const firstGlobal = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/4/2/3', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    await Promise.all(pending);
+    expect(firstGlobal.status).toBe(200);
+    expect(firstGlobal.headers.get('x-av-tile-source')).toBe('maptiler');
+    expect(firstGlobal.headers.get('x-av-tile-degraded')).toBeNull();
+    expect(cache.map.size).toBe(1);
+    expect(mapboxCalls).toBe(1);
+    expect(maptilerCalls).toBe(1);
+
+    // Next cold global miss skips Mapbox immediately while cooldown is active (0 extra Mapbox calls) and caches too.
+    const secondGlobal = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/4/2/4', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    await Promise.all(pending);
+    expect(secondGlobal.status).toBe(200);
+    expect(mapboxCalls).toBe(1);
+    expect(maptilerCalls).toBe(2);
+    expect(cache.map.size).toBe(2);
+
+    // 2. Concurrent misses run in isolated per-request contexts; aborting req1 frees its lease immediately without wedging the isolate.
     const abort1 = new AbortController();
-    const req1 = worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', { headers: { origin: 'https://www.windmark.app' }, signal: abort1.signal }), env, ctx);
-    const req2 = worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
-    // 3rd simultaneous waiter exceeds maxTotalWaiters (2) -> 503 tile-busy!
-    const req3Busy = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    const req1 = worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/3/4/5', { headers: { origin: 'https://www.windmark.app' }, signal: abort1.signal }), env, ctx);
+    const req2 = worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/3/4/5', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    // 3rd simultaneous cold miss exceeds maxInflightMisses (2) -> 503 tile-busy!
+    const req3Busy = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/3/4/7', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
     expect(req3Busy.status).toBe(503);
 
+    // Disconnecting req1 frees its lease immediately, allowing a new request before req2 even finishes.
     abort1.abort();
     await expect(req1).rejects.toThrow();
-    releaseUpstream(new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/webp', etag: '"v1"' } }));
+    const reqAfterAbort = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/4/2/5', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    expect(reqAfterAbort.status).toBe(200);
+
+    releaseUpstream(new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/jpeg', etag: '"v1"' } }));
     const res2 = await req2;
     await Promise.all(pending);
     expect(res2.status).toBe(200);
-    expect(cache.map.size).toBe(1);
 
-    const tooLarge = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/6', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    // 3. Advancing past the 5-minute cooldown retries Mapbox cleanly.
+    nowMs += 5 * 60_000 + 1;
+    const afterCooldown = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/4/2/6', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
+    expect(afterCooldown.status).toBe(200);
+    expect(mapboxCalls).toBe(2);
+
+    const tooLarge = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/3/4/6', { headers: { origin: 'https://www.windmark.app' } }), env, ctx);
     expect(tooLarge.status).toBe(502);
 
     const meta = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/meta', { headers: { origin: 'https://www.windmark.app' } }), env);
