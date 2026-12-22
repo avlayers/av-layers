@@ -296,7 +296,7 @@ describe('PointCard + PointWindRibbon', () => {
     expect(read(39, true)).toBe(storm);
     expect(read(4_999)).toBe(storm + ' · Surface visibility 4.5 km');
     expect(read(39)).toBe(storm + ' · Surface visibility < 100 m');
-    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Dry thunderstorm');
+    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Thunderstorm');
   });
 
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
@@ -307,8 +307,8 @@ describe('PointCard + PointWindRibbon', () => {
     </>, host);
     show();
     expect([...host.querySelectorAll('.pw-weather svg')].map(el => el.getAttribute('aria-label')))
-      .toEqual(['Clear sky', 'Clear sky', 'Partly cloudy', 'Rain', 'Dry thunderstorm', 'Clear sky']);
-    for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain'], [4, 'Dry thunderstorm']] as const) {
+      .toEqual(['Clear sky', 'Clear sky', 'Partly cloudy', 'Rain showers', 'Dry lightning', 'Clear sky']);
+    for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain showers'], [4, 'Dry lightning']] as const) {
       w.store.writer.point({ validMs: Date.parse(w.frames[i]!.validTime) });
       show();
       expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe(sky);

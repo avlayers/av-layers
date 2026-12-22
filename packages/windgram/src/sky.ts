@@ -1,20 +1,32 @@
 /**
- * Shared weather symbol taxonomy, physical classification, and vector shapes (`viewBox="-12 -12 24 24"`)
+ * Shared weather symbol taxonomy, physical classification, and CSS-themed vector shapes (`viewBox="-12 -12 24 24"`)
  * across `PointCard`, `HourLoupe`, `PointWindRibbon`, `LaunchPage`, and `Meteogram`.
  */
+import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
+import { effectiveCloudHumidityPercent, saturationVaporPressureHpa, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 
 export const RAIN_MIN_MM = 0.1;
+const DRY_LIGHTNING_MAX_MM = 0.3;
 const LIGHT_RAIN_MAX_MM = 0.5;
-const HEAVY_MM = 2.5;
 const LIGHT_SNOW_MAX_MM = 1.0;
+const HEAVY_MM = 2.5;
 
-/** Dry-sky cover thresholds (%), aligned with `PALETTES.cloud` and `SKY_COVER_TIERS` (65% broken, 85% overcast). */
 const CLEAR_PERCENT = 12;
 const FAIR_PERCENT = 35;
-const BROKEN_PERCENT = 65;
-const OVERCAST_PERCENT = 85;
-const SHOWER_MAX_PERCENT = 75;
+const HIGH_MIN_PERCENT = 50;
+const BROKEN_PERCENT = SKY_COVER_TIERS.broken;
+const OVERCAST_PERCENT = SKY_COVER_TIERS.overcast;
+const SHOWER_CONVECTIVE_MAX_PERCENT = 75;
+const HIGH_LOW_MAX_PERCENT = 25;
+const HIGH_MID_MAX_PERCENT = 28;
 const SNOW_C = 1;
+
+const {
+  waterDryAirMolarMassRatio: EPS,
+  latentHeatVaporizationJkg: LV,
+  dryAirHeatCapacityJkgK: CP,
+} = THERMODYNAMIC_CONSTANTS;
+const PSYCHRO_FACTOR = (LV * EPS) / CP;
 
 export const SKY_LABELS = {
   clear: 'Clear sky',
@@ -33,25 +45,42 @@ export const SKY_LABELS = {
   'snow-showers': 'Snow showers',
   snow: 'Snow',
   'heavy-snow': 'Heavy snow',
-  'dry-storm': 'Dry thunderstorm',
+  'dry-storm': 'Dry lightning',
   'thunder-showers': 'Thundershowers',
   storm: 'Thunderstorm',
   unknown: 'Weather unavailable',
 } as const;
 
 export type Sky = keyof typeof SKY_LABELS;
-export type WeatherLabel = (typeof SKY_LABELS)[Sky];
+
+export interface SkyProfileLevel {
+  readonly pressureHpa: number | null;
+  readonly heightM: number | null;
+  readonly temperatureC: number | null;
+  readonly dewPointC?: number | null;
+}
+
+interface SkyCloudBands {
+  readonly lowTop: number;
+  readonly midTop: number;
+  readonly ofSurface?: boolean;
+}
 
 export interface SkySampleInput {
   readonly storm: boolean;
+  /** True only for confirmed `PRECIP_DRY_LIGHTNING` (`storm-level === 1`). */
+  readonly dryLightning?: boolean;
   readonly rainMmHr: number | null;
   readonly tempC: number | null;
   readonly dewPointC?: number | null;
+  readonly surfacePressureHpa?: number | null;
+  readonly warmLayerAloft?: boolean;
+  readonly showery?: boolean;
   readonly totalCover: number | null;
   readonly lowCover?: number | null;
   readonly midCover?: number | null;
   readonly highCover?: number | null;
-  /** True when atmospheric profile & band checks confirm cloud is high cirrus only (`highCloudOnly`). */
+  /** True when atmospheric profile & band checks confirm cloud is high cirrus only (`isProfileHighCloudOnly`). */
   readonly highCloudOnly?: boolean;
   /** True when corroborated low cloud or overdevelopment is present. */
   readonly lowOrOd?: boolean;
@@ -59,103 +88,228 @@ export interface SkySampleInput {
   readonly weatherUnknown?: boolean;
 }
 
-/** Surface precipitation phase from temperature and optional Stull (2011) wet-bulb evaporative cooling. */
-function precipPhase(tempC: number | null, dewPointC?: number | null): 'rain' | 'sleet' | 'snow' {
-  if (tempC === null || !Number.isFinite(tempC)) return 'rain';
-  if (dewPointC == null || !Number.isFinite(dewPointC)) {
-    return tempC <= SNOW_C ? 'snow' : tempC <= 1.8 ? 'sleet' : 'rain';
+const fin = (v: number | null | undefined): number | null =>
+  v != null && Number.isFinite(v) ? v : null;
+
+/** Detects a moist (`>= 80%` cloud RH) `> +0.5 °C` melting nose within `3.5 km` above a `<= -0.5 °C` sub-freezing lower level. */
+export function hasWarmMeltingLayerAloft(levels: readonly SkyProfileLevel[] | null | undefined): boolean {
+  if (!levels?.length) return false;
+  let coldFloorM: number | null = null;
+  for (const level of levels) {
+    const z = fin(level.heightM), t = fin(level.temperatureC);
+    if (z === null || t === null) continue;
+    if (t <= -0.5 && (coldFloorM === null || z < coldFloorM)) coldFloorM = z;
+    if (coldFloorM !== null && z > coldFloorM && z <= coldFloorM + 3500 && t > 0.5) {
+      const td = fin(level.dewPointC);
+      if (td === null || effectiveCloudHumidityPercent(t, Math.min(t, td)) >= 80) return true;
+    }
   }
-  const td = Math.min(tempC, dewPointC);
-  const rh = Math.max(5, Math.min(100, 100 * Math.exp((17.67 * td) / (td + 243.5) - (17.67 * tempC) / (tempC + 243.5))));
-  const tw =
-    tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) +
-    Math.atan(tempC + rh) -
-    Math.atan(rh - 1.676331) +
-    0.00391838 * rh ** 1.5 * Math.atan(0.023101 * rh) -
-    4.686035;
-  return tw <= 0.4 ? 'snow' : tw <= 1.5 ? 'sleet' : 'rain';
+  return false;
 }
 
-/** True when significant total cloud sits strictly in the upper troposphere with minimal low/mid cloud. */
+/**
+ * Single-owner check for whether significant total cloud (`>= 35%`) resides above the soaring/mid domain
+ * without convective Cu/OD, substantial low/mid fractions, or moist mixed-phase liquid/ice decks below.
+ */
+export function isProfileHighCloudOnly(input: {
+  readonly totalCover: number | null;
+  readonly lowCover?: number | null;
+  readonly midCover?: number | null;
+  readonly highCover?: number | null;
+  readonly lowOrOd?: boolean;
+  readonly cloudSupport?: number | null;
+  readonly modelTerrainM?: number | null;
+  readonly surfacePressureHpa?: number | null;
+  readonly cloudBandTops?: SkyCloudBands | null;
+  readonly chartTopM?: number;
+  readonly levels?: readonly SkyProfileLevel[] | null;
+}): boolean {
+  const total = fin(input.totalCover), low = fin(input.lowCover), mid = fin(input.midCover), high = fin(input.highCover);
+  if (input.lowOrOd || ((input.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) !== 0) return false;
+  if (total === null || total < HIGH_MIN_PERCENT) return false;
+  if (low !== null && low >= HIGH_LOW_MAX_PERCENT) return false;
+  if (mid !== null && mid >= HIGH_MID_MAX_PERCENT) return false;
+  if (high !== null) {
+    if (high < HIGH_MIN_PERCENT) return false;
+    if (low !== null && (mid !== null || input.chartTopM !== undefined)) return true;
+  }
+  const levels = input.levels;
+  const boundedChart = input.chartTopM !== undefined && Number.isFinite(input.chartTopM);
+  if (!levels || levels.length < (boundedChart ? 2 : 4)) return false;
+  const groundM = fin(input.modelTerrainM) ?? 0;
+  const psfc = fin(input.surfacePressureHpa);
+  const tops = input.cloudBandTops;
+  const midTopHpa = tops
+    ? (tops.ofSurface ? (psfc && psfc > 0 ? tops.midTop * psfc : 380) : tops.midTop)
+    : 360;
+  const lowCeilM = groundM + 2000;
+  let checked = 0;
+  let hasMidReach = boundedChart;
+  for (const level of levels) {
+    const z = fin(level.heightM), t = fin(level.temperatureC), td = fin(level.dewPointC), p = fin(level.pressureHpa);
+    if (z === null || t === null || td === null) continue;
+    if (boundedChart) {
+      if (z > input.chartTopM! + 50) continue;
+    } else {
+      if (z >= groundM + 4500 || (p !== null && p <= 450)) hasMidReach = true;
+      const inHighBand = p !== null ? p < midTopHpa : z > groundM + 7500;
+      if (inHighBand) continue;
+    }
+    checked++;
+    const rh = effectiveCloudHumidityPercent(t, Math.min(t, td));
+    if (rh >= (low === null && z <= lowCeilM ? 72 : 78)) return false;
+  }
+  return hasMidReach && checked >= (boundedChart ? 1 : 3);
+}
+
+/** Isobaric psychrometric precipitation phase accounting for altitude pressure and warm-nose freezing rain. */
+function precipPhase(
+  tempC: number | null,
+  dewPointC?: number | null,
+  surfacePressureHpa?: number | null,
+  warmLayerAloft?: boolean,
+): 'rain' | 'sleet' | 'snow' {
+  const t = fin(tempC);
+  if (t === null) return 'rain';
+  if (t <= -3) return warmLayerAloft ? 'sleet' : 'snow';
+  const p = fin(surfacePressureHpa);
+  const pHpa = p !== null && p > 250 ? p : 1013.25;
+  if (t >= 8 || (t >= 6.5 && pHpa >= 850)) return 'rain';
+  const tdRaw = fin(dewPointC);
+  let raw: 'rain' | 'sleet' | 'snow';
+  if (tdRaw === null) {
+    raw = t <= SNOW_C ? 'snow' : t <= 1.8 ? 'sleet' : 'rain';
+  } else {
+    const td = Math.min(t, tdRaw);
+    const latentC = (tc: number) => {
+      const es = Math.min(pHpa * 0.5, saturationVaporPressureHpa(tc));
+      return (PSYCHRO_FACTOR * es) / (pHpa - es);
+    };
+    const target = t + latentC(td);
+    let lo = td, hi = t;
+    for (let i = 0; i < 10; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (mid + latentC(mid) <= target) lo = mid;
+      else hi = mid;
+    }
+    const tw = 0.5 * (lo + hi);
+    raw = tw <= 0.75 ? 'snow' : tw <= 1.65 ? 'sleet' : 'rain';
+  }
+  return raw === 'snow' && warmLayerAloft ? 'sleet' : raw;
+}
+
 function isHighCloudSky(input: Pick<SkySampleInput, 'totalCover' | 'lowCover' | 'midCover' | 'highCover' | 'highCloudOnly' | 'lowOrOd'>): boolean {
-  const { totalCover, lowCover, midCover, highCover, highCloudOnly, lowOrOd } = input;
-  if (lowOrOd || totalCover === null || totalCover < FAIR_PERCENT) return false;
-  if (midCover != null && Number.isFinite(midCover) && midCover >= 28) return false;
-  if (highCloudOnly) return true;
-  return (
-    highCover != null && Number.isFinite(highCover) && highCover >= FAIR_PERCENT &&
-    lowCover != null && Number.isFinite(lowCover) && lowCover < 22
-  );
+  const total = fin(input.totalCover), low = fin(input.lowCover), mid = fin(input.midCover), high = fin(input.highCover);
+  if (input.lowOrOd || total === null || total < HIGH_MIN_PERCENT) return false;
+  if (low !== null && low >= HIGH_LOW_MAX_PERCENT) return false;
+  if (mid !== null && mid >= HIGH_MID_MAX_PERCENT) return false;
+  if (input.highCloudOnly) return true;
+  return high !== null && high >= HIGH_MIN_PERCENT && low !== null;
 }
 
-const isPartialCover = (cover: number | null): boolean =>
-  cover !== null && Number.isFinite(cover) && cover >= 10 && cover < SHOWER_MAX_PERCENT;
+const isPartialCover = (cover: number | null, showery = false): boolean =>
+  cover !== null && Number.isFinite(cover) && cover >= 0 &&
+  cover < (showery ? SHOWER_CONVECTIVE_MAX_PERCENT : BROKEN_PERCENT);
 
 const meanOf = (xs: readonly number[]): number | null =>
   xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
 
+const cleanSample = (s: SkySampleInput): SkySampleInput => ({
+  ...s,
+  rainMmHr: fin(s.rainMmHr),
+  tempC: fin(s.tempC),
+  dewPointC: fin(s.dewPointC),
+  surfacePressureHpa: fin(s.surfacePressureHpa),
+  totalCover: fin(s.totalCover),
+  lowCover: fin(s.lowCover),
+  midCover: fin(s.midCover),
+  highCover: fin(s.highCover),
+});
+
 /** Classifies a single forecast hour into a `Sky` symbol id. */
-export function classifySky(input: SkySampleInput): Sky {
-  const { storm, rainMmHr, tempC, dewPointC, totalCover, weatherUnknown } = input;
-  const rain = rainMmHr !== null && Number.isFinite(rainMmHr) ? rainMmHr : null;
-  const partial = isPartialCover(totalCover);
+export function classifySky(rawInput: SkySampleInput): Sky {
+  const input = cleanSample(rawInput);
+  const { storm, dryLightning, rainMmHr: rain, tempC, dewPointC, surfacePressureHpa, warmLayerAloft, showery, totalCover, lowOrOd, weatherUnknown } = input;
+  const partial = isPartialCover(totalCover, Boolean(showery));
 
   if (storm) {
-    if (rain !== null && rain < RAIN_MIN_MM) return 'dry-storm';
-    return rain !== null && partial && rain < HEAVY_MM ? 'thunder-showers' : 'storm';
+    if (dryLightning && rain !== null && rain < DRY_LIGHTNING_MAX_MM) return 'dry-storm';
+    return rain !== null && rain >= RAIN_MIN_MM && partial && rain < HEAVY_MM ? 'thunder-showers' : 'storm';
   }
   if (rain === null) return 'unknown';
   if (rain >= RAIN_MIN_MM) {
-    const phase = precipPhase(tempC, dewPointC);
+    const phase = precipPhase(tempC, dewPointC, surfacePressureHpa, warmLayerAloft);
     if (phase === 'snow') {
-      return rain >= HEAVY_MM ? 'heavy-snow' : partial ? 'snow-showers' : rain < LIGHT_SNOW_MAX_MM ? 'light-snow' : 'snow';
+      return rain >= HEAVY_MM ? 'heavy-snow' : rain < LIGHT_RAIN_MAX_MM ? 'light-snow' : partial ? 'snow-showers' : rain < LIGHT_SNOW_MAX_MM ? 'light-snow' : 'snow';
     }
     if (phase === 'sleet') return 'sleet';
     return rain >= HEAVY_MM ? 'heavy' : rain < LIGHT_RAIN_MAX_MM ? (partial ? 'light-showers' : 'drizzle') : (partial ? 'showers' : 'rain');
   }
-  if (weatherUnknown || totalCover === null || !Number.isFinite(totalCover)) return 'unknown';
+  if (weatherUnknown || totalCover === null) return 'unknown';
   if (totalCover < CLEAR_PERCENT) return 'clear';
   if (isHighCloudSky(input)) return 'high';
-  return totalCover < FAIR_PERCENT ? 'fair' : totalCover < BROKEN_PERCENT ? 'partly' : totalCover < OVERCAST_PERCENT ? 'broken' : 'overcast';
+  if (totalCover < FAIR_PERCENT) return lowOrOd ? 'partly' : 'fair';
+  return totalCover < BROKEN_PERCENT ? 'partly' : totalCover < OVERCAST_PERCENT ? 'broken' : 'overcast';
 }
 
 /** Aggregates a 1..24 h Meteogram slot into one representative `Sky` symbol (null when no cloud/rain data exist). */
 export function classifySlotSky(samples: readonly (SkySampleInput | null)[]): Sky | null {
-  const loaded = samples.filter((s): s is SkySampleInput => s !== null);
+  const loaded = samples.flatMap(s => (s === null ? [] : [cleanSample(s)]));
   if (loaded.some(s => s.storm)) {
     const storms = loaded.filter(s => s.storm);
     if (storms.some(s => s.rainMmHr === null)) return 'storm';
+    const slotWet = loaded.filter(s => (s.rainMmHr ?? 0) >= RAIN_MIN_MM);
+    if (
+      loaded.length === samples.length &&
+      !loaded.some(s => s.rainMmHr === null) &&
+      storms.every(s => s.dryLightning && (s.rainMmHr ?? 0) < DRY_LIGHTNING_MAX_MM) &&
+      !slotWet.some(s => !s.storm || (s.rainMmHr ?? 0) >= DRY_LIGHTNING_MAX_MM)
+    ) {
+      return 'dry-storm';
+    }
     const wetStorms = storms.filter(s => (s.rainMmHr ?? 0) >= RAIN_MIN_MM);
-    if (!wetStorms.length) return loaded.length === samples.length ? 'dry-storm' : 'storm';
-    return classifySky({
-      storm: true,
-      rainMmHr: meanOf(wetStorms.map(s => s.rainMmHr ?? 0)),
-      tempC: null,
-      totalCover: meanOf(wetStorms.flatMap(s => s.totalCover ?? [])),
-    });
+    const rainPool = wetStorms.length ? wetStorms : slotWet;
+    if (!rainPool.length) return 'storm';
+    const meanRain = meanOf(rainPool.map(s => s.rainMmHr!))!;
+    const slotCover = meanOf(loaded.flatMap(s => s.totalCover ?? []));
+    const intermittent = rainPool.length < loaded.length && slotCover !== null && slotCover < OVERCAST_PERCENT;
+    return meanRain < HEAVY_MM && (isPartialCover(slotCover, true) || intermittent) ? 'thunder-showers' : 'storm';
   }
   if (!loaded.length) return null;
   const wet = loaded.filter(s => (s.rainMmHr ?? 0) >= RAIN_MIN_MM);
   const covers = loaded.flatMap(s => s.totalCover ?? []);
   const meanCover = meanOf(covers);
   if (wet.length && wet.length * 3 >= loaded.length) {
-    const partial = isPartialCover(meanCover) || (wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT);
-    const phases = wet.map(s => precipPhase(s.tempC, s.dewPointC));
-    const snowCount = phases.filter(p => p === 'snow').length;
-    const sleetCount = phases.filter(p => p === 'sleet').length;
-    const tempC = snowCount * 2 > wet.length ? -5 : ((snowCount + sleetCount) * 2 > wet.length || (snowCount > 0 && snowCount < wet.length)) ? 1.5 : 10;
-    return classifySky({ storm: false, rainMmHr: meanOf(wet.map(s => s.rainMmHr!)), tempC, totalCover: partial ? 40 : 90 });
+    const showery = wet.some(s => s.showery) || (wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT);
+    const partial = isPartialCover(meanCover, showery) || (wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT);
+    let totalMass = 0, snowMass = 0, sleetMass = 0;
+    for (const s of wet) {
+      const m = s.rainMmHr!;
+      totalMass += m;
+      const ph = precipPhase(s.tempC, s.dewPointC, s.surfacePressureHpa, s.warmLayerAloft);
+      if (ph === 'snow') snowMass += m;
+      else if (ph === 'sleet') sleetMass += m;
+    }
+    const tempC = snowMass > 0.5 * totalMass
+      ? -5
+      : (snowMass + sleetMass > 0.5 * totalMass || (snowMass >= 0.2 * totalMass && totalMass - snowMass >= 0.2 * totalMass))
+        ? 1.5
+        : 12;
+    return classifySky({ storm: false, rainMmHr: totalMass / wet.length, tempC, showery, totalCover: partial ? 40 : 90 });
   }
   if (loaded.length !== samples.length || loaded.some(s => s.weatherUnknown || s.rainMmHr === null)) return 'unknown';
   if (!covers.length) return null;
   if (covers.length !== loaded.length) return 'unknown';
-  return classifySky({
-    storm: false,
-    rainMmHr: 0,
-    tempC: null,
-    totalCover: meanCover,
-    highCloudOnly: loaded.filter(isHighCloudSky).length * 2 >= loaded.length && !loaded.some(s => s.lowOrOd),
-  });
+  const lowOrOd = loaded.some(s => s.lowOrOd);
+  const highCloudOnly =
+    !lowOrOd &&
+    loaded.filter(isHighCloudSky).length * 2 >= loaded.length &&
+    !loaded.some(s =>
+      (s.lowCover != null && s.lowCover >= HIGH_LOW_MAX_PERCENT) ||
+      (s.midCover != null && s.midCover >= HIGH_MID_MAX_PERCENT) ||
+      (!isHighCloudSky(s) && (s.totalCover ?? 0) >= BROKEN_PERCENT),
+    );
+  return classifySky({ storm: false, rainMmHr: 0, tempC: null, totalCover: meanCover, lowOrOd, highCloudOnly });
 }
 
 export type SkyShape = readonly [
@@ -170,8 +324,23 @@ const SUN_RAYS = 'M0-6.5V-9.2M0 6.5V9.2M6.5 0H9.2M-6.5 0H-9.2M4.6 4.6L6.5 6.5M-4
 const MOON_CRESCENT = 'M1.5-6.5A6.7 6.7 0 1 0 6.8 3.1A5.4 5.4 0 0 1 1.5-6.5Z';
 const CIRRUS_WISPS = 'M-.5-4.8h8.2c1.6 0 2.6-.7 3.1-1.8M-7.2 1.8H6.8c1.8 0 2.8-.8 3.4-2M-3.2 6.2H8.4';
 
-const LIGHT_PAL = ['#fbbf24', '#d97706', '#f59e0b', '#c7d2fe', '#6366f1', '#818cf8', '#fff', '#64748b', '#fff', '#e2e8f0', '#64748b', '#cbd5e1', '#94a3b8', '#64748b', '#475569', '#0284c7', '#0369a1', '#fbbf24', '#b45309', '#64748b'] as const;
-const DARK_PAL = ['#facc15', '#d97706', '#fbbf24', '#dbeafe', '#93c5fd', '#93c5fd', '#111b27', '#cbd5e1', '#f1f5f9', '#cbd5e1', '#64748b', '#94a3b8', '#64748b', '#475569', '#334155', '#38bdf8', '#bae6fd', '#facc15', '#b45309', '#94a3b8'] as const;
+const C_SUN = 'var(--sky-h,var(--av-warn,#fbbf24))';
+const C_WARM = 'var(--sky-s,var(--av-text-warn,#b45309))';
+const C_MOON = 'var(--sky-f,#dbeafe)';
+const C_MOON_E = 'var(--sky-s,var(--av-focus,#4f46e5))';
+const C_HALO = 'var(--sky-bg,var(--av-surface-subtle,#fff))';
+const C_INK = 'var(--sky-s,var(--av-text-muted,#475569))';
+const C_CLD = 'var(--sky-f,#fff)';
+const C_CLD_M = 'var(--sky-f,#dbe4ef)';
+const C_CLD_B = 'var(--sky-f,#cbd5e1)';
+const C_EDGE = 'var(--sky-s,var(--av-text-muted,#475569))';
+const C_STM = 'var(--sky-f,#64748b)';
+const C_STM_B = 'var(--sky-f,#475569)';
+const C_STM_E = 'var(--sky-s,var(--av-text-soft,#334155))';
+const C_RAIN = 'var(--sky-h,var(--av-link,#0369a1))';
+const C_SNOW = 'var(--sky-h,var(--sky-snow,var(--av-link,#0369a1)))';
+const C_BOLT = 'var(--sky-h,var(--av-warn,#fbbf24))';
+const C_BOLT_E = 'var(--sky-s,#92400e)';
 
 const pathNode = (d: string, stroke: string, width: string, fill?: string, transform?: string, extra?: Record<string, string>): SkyShape => [
   'path',
@@ -185,52 +354,49 @@ const crystalD = (cx: number, cy: number, r: number): string => {
 
 const tf = (x: number, y: number, s?: number): string => `translate(${x} ${y})${s ? ` scale(${s})` : ''}`;
 
-/** Composable vector shapes in `viewBox="-12 -12 24 24"` (expects outer `fill="none" stroke-linecap="round" stroke-linejoin="round"`). */
-export function skySymbolShapes(sky: Sky, night: boolean, darkSurface = false): readonly SkyShape[] {
-  const [sun, sunEdge, sunRay, moon, moonEdge, moonStar, halo, cirrus, cloud, cloudMid, cloudEdge, cloudBack, stormFill, stormBack, stormEdge, rainCol, snowCol, bolt, boltEdge, unk] =
-    darkSurface ? DARK_PAL : LIGHT_PAL;
-
-  const orb = (transform?: string, star = false, tiltMoon = false): SkyShape => {
-    const tr = night && tiltMoon && transform ? `${transform} rotate(48)` : transform;
+/** Composable CSS-themed vector shapes in `viewBox="-12 -12 24 24"` (expects outer `fill="none" stroke-linecap="round" stroke-linejoin="round"`). */
+export function skySymbolShapes(sky: Sky, night: boolean): readonly SkyShape[] {
+  const orb = (dayTf?: string, star = false, nightTf?: string): SkyShape => {
+    const tr = night ? (nightTf ? `${nightTf} rotate(48)` : dayTf) : dayTf;
     const wrap: Record<string, string> = tr ? { transform: tr } : {};
     if (night) {
-      const crescent = pathNode(MOON_CRESCENT, moonEdge, '1.25', moon, undefined, { class: 'wg-mg-moon' });
-      return !star ? (tr ? ['g', wrap, [crescent]] : crescent) : ['g', wrap, [crescent, pathNode('M5.6-6.8V-3.4M3.9-5.1H7.3', moonStar, '1.25')]];
+      const crescent = pathNode(MOON_CRESCENT, C_MOON_E, '1.3', C_MOON, undefined, { class: 'wg-mg-moon' });
+      return !star ? (tr ? ['g', wrap, [crescent]] : crescent) : ['g', wrap, [crescent, pathNode('M5.6-6.8V-3.4M3.9-5.1H7.3', C_MOON_E, '1.3')]];
     }
     return ['g', { class: 'wg-mg-sun', ...wrap }, [
-      ['circle', { cx: '0', cy: '0', r: '4.5', fill: sun, stroke: sunEdge, 'stroke-width': '1.3' }],
-      pathNode(SUN_RAYS, sunRay, '1.55'),
+      ['circle', { cx: '0', cy: '0', r: '4.5', fill: C_SUN, stroke: C_WARM, 'stroke-width': '1.3' }],
+      pathNode(SUN_RAYS, C_WARM, '1.55'),
     ]];
   };
   const cld = (tone: 0 | 1 | 2, transform?: string, d = CLOUD_MAIN): SkyShape =>
-    pathNode(d, tone === 2 ? stormEdge : cloudEdge, '1.35', tone === 2 ? stormFill : tone ? cloudMid : cloud, transform);
+    pathNode(d, tone === 2 ? C_STM_E : C_EDGE, '1.35', tone === 2 ? C_STM : tone ? C_CLD_M : C_CLD, transform);
   const deck = (dark: boolean, dx: number, dy: number, s = 0.8): SkyShape =>
-    pathNode(CLOUD_MAIN, dark ? stormEdge : cloudEdge, '1.35', dark ? stormBack : cloudBack, tf(dx, dy, s));
-  const rain = (d: string, w = '2.05'): SkyShape => pathNode(d, rainCol, w);
-  const snow = (d: string, w = '1.35'): SkyShape => pathNode(d, snowCol, w);
+    pathNode(CLOUD_MAIN, dark ? C_STM_E : C_EDGE, '1.35', dark ? C_STM_B : C_CLD_B, tf(dx, dy, s));
+  const rain = (d: string, w = '2.05'): SkyShape => pathNode(d, C_RAIN, w);
+  const snow = (d: string, w = '1.1'): SkyShape => pathNode(d, C_SNOW, w);
   const zap = (dx = 0): SkyShape =>
-    pathNode(`M${+(0.8 + dx).toFixed(1)} 1.4L${+(-2.6 + dx).toFixed(1)} 6.3H${+(0.2 + dx).toFixed(1)}L${+(-1.4 + dx).toFixed(1)} 10.7L${+(3.6 + dx).toFixed(1)} 4.8H${+(0.6 + dx).toFixed(1)}L${+(2.2 + dx).toFixed(1)} 1.4Z`, boltEdge, '0.75', bolt);
-  const peek = orb(tf(-4.9, -5, 0.64), false, true);
+    pathNode(`M${+(0.8 + dx).toFixed(1)} 1.4L${+(-2.6 + dx).toFixed(1)} 6.3H${+(0.2 + dx).toFixed(1)}L${+(-1.4 + dx).toFixed(1)} 10.7L${+(3.6 + dx).toFixed(1)} 4.8H${+(0.6 + dx).toFixed(1)}L${+(2.2 + dx).toFixed(1)} 1.4Z`, C_BOLT_E, '0.8', C_BOLT);
+  const peek = orb(tf(-4.9, -5, 0.64), false, tf(-5.6, -5.6, 0.68));
   const shwPos = tf(1.2, -1.4), midPos = tf(-0.5, -1.8), stmPos = tf(-0.5, -1.9);
 
   switch (sky) {
-    case 'unknown': return [pathNode('M-4.5 0H4.5', unk, '1.6')];
+    case 'unknown': return [pathNode('M-4.5 0H4.5', C_INK, '1.7')];
     case 'clear': return [orb(undefined, true)];
-    case 'fair': return [orb(tf(-2.4, -2.2, 0.82), false, true), cld(0, undefined, CLOUD_PUFF)];
-    case 'high': return [orb(tf(-2, -1.4, 0.82)), pathNode(CIRRUS_WISPS, halo, '3.1', undefined, undefined, { opacity: '0.75' }), pathNode(CIRRUS_WISPS, cirrus, '1.5')];
-    case 'partly': return [orb(tf(-4.1, -3.8, 0.7), false, true), cld(0, tf(1.2, 3.2))];
-    case 'broken': return [orb(tf(-4.8, -4.7, 0.62), false, true), deck(false, 2.9, 0.4, 0.78), cld(0, tf(0.5, 2.9))];
+    case 'fair': return [orb(tf(-2.4, -2.2, 0.82), false, tf(-2.8, -2.6, 0.82)), cld(0, undefined, CLOUD_PUFF)];
+    case 'high': return [orb(tf(-2, -1.4, 0.82)), pathNode(CIRRUS_WISPS, C_HALO, '3.1', undefined, undefined, { opacity: '0.78' }), pathNode(CIRRUS_WISPS, C_INK, '1.55')];
+    case 'partly': return [orb(tf(-4.1, -3.8, 0.7), false, tf(-4.7, -4.3, 0.72)), cld(0, tf(1.2, 3.2))];
+    case 'broken': return [orb(tf(-4.8, -4.7, 0.62), false, tf(-5.6, -5.4, 0.66)), deck(false, 2.9, 0.4, 0.78), cld(0, tf(0.5, 2.9))];
     case 'overcast': return [deck(false, 2.6, -0.5, 0.84), cld(1, tf(-0.7, 2.2))];
     case 'drizzle': return [cld(0, tf(0, -1.8)), rain('M0.8 4.8L-0.7 8.9', '1.95')];
     case 'light-showers': return [peek, cld(0, shwPos), rain('M1.6 5.1L0.1 9.1', '1.95')];
     case 'rain': return [deck(false, 2.5, -4.1), cld(1, midPos), rain('M-2 4.8L-3.6 9.2M3.2 4.8L1.6 9.2')];
     case 'showers': return [peek, cld(1, shwPos), rain('M-0.9 5.1L-2.5 9.3M4.1 5.1L2.5 9.3')];
     case 'heavy': return [deck(true, 2.5, -4.2, 0.82), cld(2, stmPos), rain('M-4.6 4.6L-6.4 9.5M0.5 4.6L-1.3 9.5M5.6 4.6L3.8 9.5', '2.2')];
-    case 'sleet': return [deck(false, 2.4, -4.1), cld(1, midPos), rain('M-2.4 4.8L-4 9.3'), snow(crystalD(3, 7.2, 2.3))];
-    case 'light-snow': return [cld(0, tf(0, -1.8)), snow(crystalD(0.2, 7.1, 2.55), '1.4')];
-    case 'snow-showers': return [peek, cld(0, shwPos), snow(`${crystalD(-1.3, 7.2, 2.15)}${crystalD(4, 7.6, 2.15)}`, '1.3')];
-    case 'snow': return [deck(false, 2.5, -4.1), cld(1, midPos), snow(`${crystalD(-3.1, 6.9, 2.25)}${crystalD(3.1, 7.5, 2.25)}`)];
-    case 'heavy-snow': return [deck(true, 2.5, -4.2, 0.82), cld(2, stmPos), snow(`${crystalD(-4.9, 6.5, 1.95)}${crystalD(0.1, 8.5, 1.95)}${crystalD(5.1, 6.5, 1.95)}`, '1.3')];
+    case 'sleet': return [deck(false, 2.4, -4.1), cld(1, midPos), rain('M-2.4 4.8L-4 9.3'), snow(crystalD(3.1, 7.2, 2.45), '1.15')];
+    case 'light-snow': return [cld(0, tf(0, -1.8)), snow(crystalD(0.2, 7.2, 2.7), '1.15')];
+    case 'snow-showers': return [peek, cld(0, shwPos), snow(`${crystalD(-1.5, 7.2, 2.3)}${crystalD(4.2, 7.6, 2.3)}`, '1.1')];
+    case 'snow': return [deck(false, 2.5, -4.1), cld(1, midPos), snow(`${crystalD(-3.3, 7, 2.4)}${crystalD(3.3, 7.6, 2.4)}`, '1.1')];
+    case 'heavy-snow': return [deck(true, 2.5, -4.2, 0.82), cld(2, stmPos), snow(`${crystalD(-5.4, 6.6, 2.1)}${crystalD(0, 8.7, 2.1)}${crystalD(5.4, 6.6, 2.1)}`, '1.05')];
     case 'dry-storm': return [deck(true, 2.5, -4.1), cld(2, tf(-0.4, -1.8)), zap(0.2)];
     case 'thunder-showers': return [peek, cld(2, shwPos), rain('M5.5 5L4 9.1', '1.95'), zap(-0.6)];
     case 'storm': return [deck(true, 2.5, -4.2, 0.82), cld(2, stmPos), rain('M-5.2 4.7L-6.7 8.9M5.7 4.7L4.2 8.9', '1.95'), zap(-0.1)];
@@ -243,6 +409,6 @@ const renderShape = ([tag, attrs, children]: SkyShape): string => {
 };
 
 /** Serialized SVG inner shapes for `sky` in `viewBox="-12 -12 24 24"`. */
-export function skySymbolMarkup(sky: Sky, night: boolean, darkSurface = false): string {
-  return skySymbolShapes(sky, night, darkSurface).map(renderShape).join('');
+export function skySymbolMarkup(sky: Sky, night: boolean): string {
+  return skySymbolShapes(sky, night).map(renderShape).join('');
 }

@@ -26,7 +26,8 @@ import {
   type WindHeight,
   type WindReference
 } from '../wind/wind-model';
-import { pointWeather, type Weather } from './point-weather';
+import { SKY_LABELS, type Sky } from '@av/windgram/sky';
+import { pointSky } from './point-weather';
 import { crestWind, levelWind, windGround } from './point-crest';
 import { gustWindowLabel } from './point-widgets';
 import { gustSwatch, HAZARD_SWATCH, windCurveColor, windSwatch, type Swatch } from './tier-colours';
@@ -55,7 +56,8 @@ export interface PointWindCell {
   readonly hourLabel: string;
   readonly showHourLabel: boolean;
   readonly night: boolean;
-  readonly weather: Weather;
+  readonly sky: Sky;
+  readonly weather: (typeof SKY_LABELS)[Sky];
   readonly selected: boolean;
   readonly sfcFlowDeg: number | null;
   readonly sfcStatus: WindCellStatus;
@@ -368,7 +370,7 @@ export function buildPointWindRibbonSeries(
     if (!loaded) {
       const st: WindCellStatus = loading ? 'loading' : 'unavailable';
       return {
-        id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, weather: 'Weather unavailable',
+        id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, sky: 'unknown', weather: 'Weather unavailable',
         sfcFlowDeg: null, sfcStatus: st, sfcText: '–', sfcSwatch: null, sfcHazard: false,
         gustStatus: st, gustText: '–', gustSwatch: null, gustHazard: false,
         skyFlowDeg: null, skyStatus: st, skyText: '–', skySwatch: null, skyLee: false, skyHazard: false,
@@ -392,8 +394,9 @@ export function buildPointWindRibbonSeries(
     }
 
     const skyHazard = skyLee || (skyMps !== null && skyMps * 3.6 >= STAR_RATING_PARAMETERS.extremeAloftKmh);
+    const sky = pointSky(loaded, values.stars, build);
     return {
-      id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, weather: pointWeather(loaded, values.stars),
+      id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, sky, weather: SKY_LABELS[sky],
       ...surface,
       skyFlowDeg: skyStatus === 'valid' ? flowRotation(skyDeg, skyMps) : null,
       skyStatus, skyText: skyStatus === 'valid' ? formatSpd(skyMps, units) : '–',

@@ -37,7 +37,7 @@ import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/a
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
-import { themeChrome, type MapTheme } from '../../themes/registry';
+import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
 import { expiryMs, modelDisplayName, type ForecastBuildCandidate } from '../forecast/forecast-controller';
@@ -54,7 +54,7 @@ import { useSelectedStrip } from '../point/use-selected-strip';
 import { pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
-import { pointWeather, WeatherIcon } from '../point/point-weather';
+import { pointSky, WeatherIcon } from '../point/point-weather';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
@@ -1176,10 +1176,10 @@ export function LaunchPage({
                 </div>
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
-                    {!isSwitching && validMs !== null && selectedFrame ? (
-                      <WeatherIcon weather={pointWeather(selectedFrame, hour.stars)} night={!solarPosition(site.lat, site.lon, validMs).isDaylight} size={26} dark={Boolean(themeChrome(theme).darkChrome)} />
-                    ) : null}
                     <span>{hourStamp}</span>
+                    {!isSwitching && validMs !== null && selectedFrame ? (
+                      <WeatherIcon sky={pointSky(selectedFrame, hour.stars, build)} night={!solarPosition(site.lat, site.lon, validMs).isDaylight} size={26} />
+                    ) : null}
                     {parentCheckKey ?
                       <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
                         onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}

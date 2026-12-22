@@ -15,6 +15,15 @@
     color: var(--mg-ink);
     touch-action: pan-y;
   }
+  .windgram.wg-meteogram[data-wg-theme="navy"] [data-sky] {
+    --sky-bg: #16324f;
+    --av-text-warn: #fbbf24;
+    --av-focus: #93c5fd;
+    --av-text-muted: #94a3b8;
+    --av-text-soft: #cbd5e1;
+    --av-link: #38bdf8;
+    --sky-snow: #bae6fd;
+  }
   .windgram.wg-meteogram[data-wg-theme="paper"] {
     --mg-ink: #0f2a4a;
     --mg-axis: #334155;
@@ -30,7 +39,16 @@
     --mg-cirrus: #bcc5d1;
     --wg-wind-mod: #64748b;
   }
-  /* Window draws a dark plot on the light card: the labels outside it take the card's ink. */
+  .windgram.wg-meteogram[data-wg-theme="paper"] [data-sky] {
+    --sky-bg: #eef3f8;
+    --av-text-warn: #b45309;
+    --av-focus: #4f46e5;
+    --av-text-muted: #475569;
+    --av-text-soft: #334155;
+    --av-link: #0369a1;
+    --sky-snow: #0369a1;
+  }
+  /* Window draws a dark plot on the card: labels and symbols outside the plot take the host card's ink and palette. */
   .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-night-opacity: 0.35; }
   .av-windgram-meteogram { position: relative; min-width: 0; }
   .av-windgram-meteogram[hidden] { display: none; }

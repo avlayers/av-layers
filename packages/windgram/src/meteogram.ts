@@ -7,7 +7,8 @@ import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { displayedGustSpeed, formatPrecipitation, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
-import { classifySlotSky, RAIN_MIN_MM, SKY_LABELS, skySymbolMarkup, type Sky, type SkySampleInput } from './sky.ts';
+import { CLOUD_SUPPORT_MASK, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { classifySky, classifySlotSky, hasWarmMeltingLayerAloft, RAIN_MIN_MM, SKY_LABELS, skySymbolMarkup, type Sky, type SkySampleInput } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -77,6 +78,8 @@ interface Hour {
   readonly gapBefore: boolean;
   readonly hour: PublishedForecastHour | null;
   readonly storm: boolean;
+  readonly dryLightning: boolean;
+  readonly showery: boolean;
   readonly weatherUnknown: boolean;
   readonly lowCloud: boolean;
   readonly highCloudOnly: boolean;
@@ -115,9 +118,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined;
     const assessed = point ? assessHour(point, input.build) : null;
     const capeFactor = input.capeFactor ?? 1;
+    const stormHazard = assessed?.hazards.find((item): item is Extract<typeof item, { id: 'storm' }> => item.id === 'storm');
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
       storm: hour ? thundery(hour, assessed, capeFactor) : false,
+      dryLightning: stormHazard?.level === 1,
+      showery: Boolean(assessed?.hazards.some(item => item.id === 'showers')) || (((hour?.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) !== 0),
       weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
       lowCloud: assessed?.lowCloud === true,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [], highCloudOnly: false }),
@@ -201,7 +207,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
     const inSlot = hours.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
     const sky = slotSky(inSlot);
-    if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale, input.theme === 'navy'));
+    if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
   }
   for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
 
@@ -530,8 +536,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
       if (s.windGustMps !== null) said.push(`gusts ${formatGust(gustOf(c.hour), system)}`);
     }
-    if (c.storm) said.push('thunderstorm');
+    if (c.storm) said.push(c.dryLightning && (s.precipitationMmHr ?? 0) < 0.3 ? 'dry lightning' : 'thunderstorm');
     else if (c.weatherUnknown && (s.precipitationMmHr ?? 0) < RAIN_MIN_MM) said.push('weather unavailable');
+    else if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) {
+      const hourSky = classifySky(sampleOf(c)!);
+      if (hourSky === 'sleet' || hourSky.includes('snow')) said.push(SKY_LABELS[hourSky].toLowerCase());
+    }
     return said.join(', ');
   };
 
@@ -624,32 +634,36 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
   };
 }
 
+function sampleOf(h: Hour): SkySampleInput | null {
+  if (!h.hour) return h.storm ? { storm: true, dryLightning: h.dryLightning, rainMmHr: null, tempC: null, totalCover: null } : null;
+  const s = h.hour.surface;
+  return {
+    storm: h.storm,
+    dryLightning: h.dryLightning,
+    showery: h.showery,
+    rainMmHr: h.weatherUnknown && s.precipitationMmHr === null ? null : (s.precipitationMmHr ?? 0),
+    tempC: s.temperatureC,
+    dewPointC: s.dewPointC,
+    surfacePressureHpa: h.hour.surfacePressureHpa,
+    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(h.hour.levels),
+    totalCover: s.cloudCoverTotalPercent,
+    highCover: h.clouds[0],
+    midCover: h.clouds[1],
+    lowCover: h.clouds[2],
+    highCloudOnly: h.highCloudOnly,
+    lowOrOd: h.lowCloud || h.hour.overdeveloped === true || (((h.hour.cloudSupport ?? 0) & SUPPORT_OVERDEVELOPED) !== 0),
+    weatherUnknown: h.weatherUnknown,
+  };
+}
+
 /** The weather of a stretch of hours: nuanced dry-sky cover & cirrus, precipitation phase & intensity, showers, or storms. */
 function slotSky(slot: readonly Hour[]): Sky | null {
-  return classifySlotSky(slot.map((h): SkySampleInput | null => {
-    if (!h.hour) return h.storm ? { storm: true, rainMmHr: null, tempC: null, totalCover: null } : null;
-    const s = h.hour.surface;
-    return {
-      storm: h.storm,
-      rainMmHr: h.weatherUnknown && s.precipitationMmHr === null ? null : (s.precipitationMmHr ?? 0),
-      tempC: s.temperatureC,
-      dewPointC: s.dewPointC,
-      totalCover: s.cloudCoverTotalPercent,
-      highCover: h.clouds[0],
-      midCover: h.clouds[1],
-      lowCover: h.clouds[2],
-      highCloudOnly: h.highCloudOnly,
-      lowOrOd: h.lowCloud || h.hour.overdeveloped === true,
-      weatherUnknown: h.weatherUnknown,
-    };
-  }));
+  return classifySlotSky(slot.map(sampleOf));
 }
 
 /** A weather symbol centred at (cx, cy): sun or moon, cirrus, layered cloud decks, drops, crystals or a bolt. */
-function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number, darkSurface = false): string {
-  const body = sky === 'unknown' ? label(0, 3, '–', 'middle', 'wg-mg-head') : skySymbolMarkup(sky, !day, darkSurface);
-  const stroke = sky === 'unknown' ? '' : ' fill="none" stroke-linecap="round" stroke-linejoin="round"';
-  return `<g class="wg-mg-symbol" data-sky="${sky}"${stroke} transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${fmt(scale * 0.88)})"><title>${SKY_LABELS[sky]}</title>${body}</g>`;
+function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): string {
+  return `<g class="wg-mg-symbol" data-sky="${sky}" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${fmt(scale * 0.88)})"><title>${escape(SKY_LABELS[sky])}</title>${skySymbolMarkup(sky, !day)}</g>`;
 }
 
 /** The Meteogram's key in the layer Key's form, with the precipitation window and gust kind the model publishes. */

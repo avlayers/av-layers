@@ -7,12 +7,12 @@ import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '..
 import { PACK_CHANNEL } from '../platform/discovery';
 import { createHeldResponder, decodedResponse, readText } from './held';
 
-declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string }>; __WB_ASSETS: string[] };
+declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string }>; __WB_ASSETS: string };
 
 const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000;
 const MAX_LAUNCH_BYTES = 64 * 1024;
 setCacheNameDetails(SHELL_CACHE_PARTS);
-precache([...self.__WB_MANIFEST, ...self.__WB_ASSETS.map(url => ({ url, revision: null }))]);
+precache([...self.__WB_MANIFEST, ...(self.__WB_ASSETS ? self.__WB_ASSETS.split(' ').map(file => ({ url: file[0] === '/' ? file : `/assets/${file}`, revision: null })) : [])]);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;

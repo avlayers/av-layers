@@ -200,7 +200,9 @@ function serviceWorker(base: string | undefined): Plugin {
       await launchesBundle(base, config, dist, files);
       const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
       const precache = await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised));
-      const assets = [...files].sort().map(file => `/${file}`);
+      const sortedFiles = [...files].sort();
+      const assets = sortedFiles.map(file => `/${file}`);
+      const packedAssets = sortedFiles.map(file => file.startsWith('assets/') ? file.slice(7) : `/${file}`).join(' ');
       if (process.env.AV_BUNDLE_REPORT) {
         let total = 0, workers = 0;
         for (const url of [...precache.map(entry => entry.url), ...assets]) {
@@ -212,7 +214,7 @@ function serviceWorker(base: string | undefined): Plugin {
       }
       await build({
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
-        define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'self.__WB_ASSETS': JSON.stringify(assets), 'process.env.NODE_ENV': JSON.stringify('production') },
+        define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'self.__WB_ASSETS': JSON.stringify(packedAssets), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
           // Workbox's private fields stay inside this one bundle. Keep quoted keys and the __WB_* manifest names.

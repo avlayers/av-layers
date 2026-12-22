@@ -4,6 +4,7 @@ import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
+import { isProfileHighCloudOnly } from './sky.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { clamp, finiteScalar } from './windgram-format.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
@@ -265,25 +266,22 @@ export function analyzeHourCloudLayers(
     .sort((a, b) => a.baseM - b.baseM);
 
   const highPct = fractions.high;
-  let inDomainMaxRh = 0;
-  let inDomainRhSamples = 0;
-  for (const node of rhNodes) {
-    if (!Number.isFinite(node.value)) continue;
-    if (chartTopM === undefined || node.altitudeM <= chartTopM + 50) {
-      inDomainRhSamples++;
-      if (node.value > inDomainMaxRh) inDomainMaxRh = node.value;
-    }
-  }
   const hasSubstantialInDomainLayer = layers.some(
     l => (chartTopM === undefined || l.baseM <= chartTopM + 50) && (l.coverPercent >= 48 || l.saturated || l.kind === 'overdeveloped'),
   );
-  const highCloudOnly =
-    totalPct !== null &&
-    totalPct >= 50 &&
-    (highPct !== null ? highPct >= 50 && lowPct !== null && lowPct < 25 :
-      inDomainRhSamples > 0 && (lowPct === null ? inDomainMaxRh < 75 : lowPct < 25) && inDomainMaxRh < 86) &&
-    !hasSubstantialInDomainLayer &&
-    hour.overdeveloped !== true;
+  const highCloudOnly = isProfileHighCloudOnly({
+    totalCover: totalPct,
+    lowCover: lowPct,
+    midCover: fractions.mid,
+    highCover: highPct,
+    lowOrOd: hour.overdeveloped === true || hasSubstantialInDomainLayer || convectiveLayer !== null,
+    cloudSupport: hour.cloudSupport,
+    modelTerrainM: groundM,
+    surfacePressureHpa: hour.surfacePressureHpa,
+    cloudBandTops: tops ?? null,
+    chartTopM,
+    levels: hour.levels,
+  });
 
   return { moisture, layers, convectiveLayer, highCloudOnly };
 }

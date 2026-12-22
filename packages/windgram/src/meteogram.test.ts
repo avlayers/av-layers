@@ -108,9 +108,10 @@ describe('Meteogram', () => {
     expect(sky({}, { 'storm-level': missing })).toEqual(['unknown']);
     expect(sky({ precipitationMmHr: null }, { 'precip-rate': missing })).toEqual(['unknown']);
     expect(sky({ precipitationMmHr: null }, { 'precip-rate': missing, 'storm-level': valid(2) })).toEqual(['storm']);
-    expect(sky({ precipitationMmHr: 0.5, temperatureC: 8 }, { 'storm-level': missing })).toEqual(['rain']);
-    expect(sky({ precipitationMmHr: 0.5, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['light-snow']);
-    expect(sky({ precipitationMmHr: 1.5, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['snow']);
+    expect(sky({ precipitationMmHr: 0.5, temperatureC: 8 }, { 'storm-level': missing })).toEqual(['showers']);
+    expect(sky({ precipitationMmHr: 0.5, cloudCoverTotalPercent: 90, temperatureC: 8 }, { 'storm-level': missing })).toEqual(['rain']);
+    expect(sky({ precipitationMmHr: 0.4, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['light-snow']);
+    expect(sky({ precipitationMmHr: 1.5, cloudCoverTotalPercent: 90, temperatureC: -1 }, { 'storm-level': missing })).toEqual(['snow']);
   });
 
   it('keeps grouped weather truthful when the anchor or a neighbouring hour is unloaded', () => {
@@ -157,7 +158,8 @@ describe('Meteogram', () => {
     // Star reason codes without flags: the factor's index (night 0, wind aloft 6, storm 14).
     const reason = (code: number) => (h: number): Record<string, Cell> => ({ ...rated(h === 13 ? code : 0), 'star-rating-reason': valid(h === 13 ? code : 0) });
     expect(skies(() => ({ cloudCoverTotalPercent: 85, precipitationMmHr: 1, capeJkg: 0 }), reason(14))[12]).toBe('storm');
-    expect(skies(() => ({ cloudCoverTotalPercent: 45, precipitationMmHr: 0, capeJkg: 0 }), reason(14))[12]).toBe('dry-storm');
+    expect(skies(() => ({ cloudCoverTotalPercent: 45, precipitationMmHr: 0, capeJkg: 0 }), h => ({ 'storm-level': valid(h === 13 ? 1 : 0) }))[12]).toBe('dry-storm');
+    expect(skies(() => ({ cloudCoverTotalPercent: 45, precipitationMmHr: 0, capeJkg: 0 }), reason(14))[12]).toBe('storm');
     expect(skies(() => ({ cloudCoverTotalPercent: 45, precipitationMmHr: 1, capeJkg: 0 }), reason(14))[12]).toBe('thunder-showers');
     expect(skies(() => ({ cloudCoverTotalPercent: 85, precipitationMmHr: 1, capeJkg: 0 }), reason(6))[12]).toBe('rain');
     // At night the rating has no say: high CAPE with rain is a storm.
@@ -216,16 +218,21 @@ describe('Meteogram', () => {
     expect(stormRisk.readout).toBe(gustCap.readout);
     expect(stormRisk.readout).not.toContain('thunderstorm');
 
-    // Wet storm from storm-level = 2 or direct CAPE = 1000, rain = 0.5 mm/h storm hazard renders storm bolt + thunderstorm readout.
+    // Wet storm from storm-level = 2 or direct CAPE = 1000, rain = 0.5 mm/h storm hazard renders storm/thundershowers + thunderstorm readout.
     const wetHazard = renderAt13(18, 0.5, 0);
     expect(wetHazard.rating).toMatchObject({ status: 'hazard', factor: 'storm' });
-    expect(wetHazard.sky).toBe('storm');
+    expect(wetHazard.sky).toBe('thunder-showers');
     expect(wetHazard.readout).toContain('thunderstorm');
 
     const boltLayers = starHour(3, 'climb', 0, { 'precip-rate': 0.5, 'cape-jkg': 1000, 'storm-level': 2 }).layers as Record<string, Cell>;
-    const boltDrawn = draw(forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0.5, capeJkg: 1000 })), { frames: h => h === 13 ? boltLayers : {} });
+    const boltDrawn = draw(forecast(() => ({ cloudCoverTotalPercent: 85, precipitationMmHr: 0.5, capeJkg: 1000 })), { frames: h => h === 13 ? boltLayers : {} });
     expect([...svg(boltDrawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('storm');
     expect(boltDrawn.readout(at(13))).toContain('thunderstorm');
+
+    const dryBoltLayers = starHour(0, 'storm', 0, { 'precip-rate': 0, 'cape-jkg': 800, 'storm-level': 1 }).layers as Record<string, Cell>;
+    const dryBoltDrawn = draw(forecast(() => ({ cloudCoverTotalPercent: 30, precipitationMmHr: 0, capeJkg: 800 })), { frames: h => h === 13 ? dryBoltLayers : {} });
+    expect([...svg(dryBoltDrawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('dry-storm');
+    expect(dryBoltDrawn.readout(at(13))).toContain('dry lightning');
 
     // Unassessed fallback (frame returns undefined) keeps high-CAPE + rain thunderstorm detection.
     const unassessed = draw(forecast(() => ({ cloudCoverTotalPercent: 85, precipitationMmHr: 2, capeJkg: 1500 })), { frame: () => undefined });

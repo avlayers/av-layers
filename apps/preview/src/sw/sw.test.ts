@@ -62,7 +62,7 @@ async function bootWorker(fetchImpl: typeof fetch, cacheNames: string[] = ['av-s
 
   const swSelf = {
     __WB_MANIFEST: [{ url: '/index.html', revision: 'rev-old' }],
-    __WB_ASSETS: [OLD_CHUNK],
+    __WB_ASSETS: OLD_CHUNK.replace(/^\/assets\//, ''),
     location: new URL(ORIGIN),
     clients: {
       claim: claimSpy,
