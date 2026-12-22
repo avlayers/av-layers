@@ -30,6 +30,8 @@ the remaining views beyond map, point and route links.
   The online [Ridge Field](research/ridge-lift.md) needs
   [flight-track calibration](https://github.com/avlayers/av-layers/issues/1149)
   and [offline tiles](https://github.com/avlayers/av-layers/issues/1008).
+- **Crossing a ridge.** Test finer terrain within the offline budget after
+  correcting [which pixels count along a route](research/route-terrain.md#ridge-crossings).
 - **Revisiting a forecast.** Explore [yesterday's runs](https://github.com/avlayers/av-layers/issues/1043)
   and extend the [MCP tools](../apps/mcp/README.md) to
   [more pilot questions](https://github.com/avlayers/av-layers/issues/1187).

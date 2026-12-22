@@ -3,7 +3,7 @@
 Keep the zoom 10 pack limit and eight-tile route budget. The [22 December
 2026 replay](https://github.com/avlayers/av-layers/issues/1492) compared
 12 short legs against the same terrain archive at zoom 12. A finer grid
-changed the measured extrema. Independent profile accuracy remains open.
+changed the measured extrema. [Ridge crossings](#ridge-crossings) test separate surveys.
 
 | Metric | Zoom 10 | Zoom 11 | Zoom 12 |
 | --- | ---: | ---: | ---: |
@@ -75,7 +75,66 @@ remain uncertain. A +1 m terrain shift reversed both reserved median gains.
 Only eight marks passed the horizontal reliability flag, three reserved.
 These road and building checks span 17 m to 8.3 km from the centres.
 A separate [ICESat-2](https://nsidc.org/openaltimetry/about) search found no
-qualifying track in four test areas. Independent ridge profiles, airspace
-effects and field costs remain open.
+qualifying track in four test areas. The ridge study below extends the point checks.
 
 Levelling data © swisstopo. [Mapterhorn attribution](https://mapterhorn.com/attribution/).
+
+## Ridge crossings
+
+Fix which pixels count in each interval before spending more on terrain.
+On 22 December 2026, [#1511](https://github.com/avlayers/av-layers/issues/1511)
+replayed 200 entries per leg against separate airborne lidar surveys.
+The [frozen cuts](https://github.com/avlayers/av-layers/issues/1511#issuecomment-7943927591)
+cross steep ridges over 1.6–1.7 km. Each leg contributes its worst local
+high shortfall (survey minus planner) and low excess (planner minus survey).
+Take positive differences over matching half-spacing intervals. Sample
+the 1 m ground grids at 7,961 positions, about 20 cm apart.
+
+| Eight crossings, metres | Zoom 10 | Zoom 11 | Zoom 12 | Zoom 13 probe |
+| --- | ---: | ---: | ---: | ---: |
+| Median / worst high shortfall | 23.55 / 27.72 | 13.53 / 20.06 | 9.21 / 17.06 | 5.46 / 11.72 |
+| Median high shortfall on three reserved legs | 23.54 | 13.51 | 8.84 | 4.52 |
+| Worst low excess | 36.35 | 20.01 | 13.63 | 12.63 |
+| Median of per-leg median absolute errors at entry points | 6.67 | 3.17 | 1.92 | 0.98 |
+| Worst absolute error in whole-leg maximum | 12.78 | 5.28 | 1.78 | 1.49 |
+
+The four New Zealand lines use three surveys. Every contributing cell in
+the [archived input](https://github.com/mapterhorn/mapterhorn/tree/75407544002f63586da54dcd9fc29f38228b62ad/source-catalog/nz)
+matches another flight. Exclude one cut with voids and three with partial
+point-cloud footprints. The four Idaho lines share one flight predating
+both listed 1 m sources. The worst zoom 12 low excess falls in a gap in
+the current Idaho 1 m inputs. Excluding this crossing leaves a median
+high shortfall of 9.59 m at zoom 12 across the remaining seven.
+Final tile lineage, common control and vertical
+offsets remain uncertain. NZ heights use EGM2008, Idaho NAVD88. Decimals
+preserve replay results. On the Porirua flank the 17.06 m zoom 12 miss
+falls to 8.84 m against the newer survey.
+
+Reversing the same lines at zoom 10 changed 29 of 1,600 highs and 34 lows
+by up to 33 and 34 m. The [walk](../../apps/preview/src/features/route/route-ground.ts)
+assigns both diagonal neighbours to one distance and can miss part of a
+crossed cell. Intersecting cell spans with each interval cuts worst low
+excess to 25.44 m. Worst high shortfall stays 27.72 m. Bilinear sampling
+cuts median high shortfall to 10.82 m but increases the worst absolute
+crest error to 13.51 m.
+
+Zooms 11 and 12 passed the 25% improvement screen on all and reserved legs,
+including separate ±2 m vertical shifts and reversal. Prototype finer
+terrain along short routes only. Both used eight cold requests across the
+eight legs. For a 60 km square the median terrain tile count rises from
+58 to 107 or 236. Keep existing packs and measure clearance, airspace,
+offline recovery and device cost before changing defaults.
+
+[SkySight’s 100 m spacing](https://skysight.io/news/100-metre-wind-and-ridge-forecast/)
+describes a wind forecast. Test [Ridge lift](ridge-lift.md)
+against matched wind and vertical air velocity at 50 m AGL. Score lee
+flags and missing coverage separately. Direct benchmarking requires
+[permission](https://skysight.io/tos/).
+
+Adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+from [Struble (2019), NCALM via OpenTopography](https://doi.org/10.5069/G98050QQ)
+and the LINZ Data Service, Toitū Te Whenua Land Information New Zealand,
+Otago Regional Council, Queenstown Lakes District Council, Greater Wellington
+Regional Council, Porirua City Council and Upper Hutt City Council.
+[Survey credits and replay](https://github.com/avlayers/av-layers/issues/1511) ·
+[Mapterhorn attribution](https://mapterhorn.com/attribution/).
