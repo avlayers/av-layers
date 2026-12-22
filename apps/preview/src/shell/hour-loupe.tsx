@@ -58,6 +58,7 @@ function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStor
   const point = store.view.point.value;
   const timeZone = useComputed(() => store.view.forecast.value.timeZone).value;
   const units = useComputed(() => store.view.intent.value.units).value;
+  const theme = useComputed(() => store.view.intent.value.theme).value;
 
   if (!point.open || point.failed || point.outside || !point.card || point.validMs == null) return null;
   const cell = surfaceReadout(point.card, point.site ?? {}, units);
@@ -81,7 +82,7 @@ function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStor
 
   return (
     <output class="hour-loupe" data-at={source} data-closing={closing ? '' : undefined} aria-live="off">
-      <span class="hour-loupe-sky"><PointSky point={point} size={26} /></span>
+      <span class="hour-loupe-sky"><PointSky point={point} size={26} theme={theme} /></span>
       <span class="hour-loupe-meta">
         <span class="hour-loupe-time">{`${cardWeekday(point.validMs, timeZone)} ${cardHour(point.validMs, timeZone)}`}</span>
         <span class="hour-loupe-sub" data-hazard={subHazard ? '' : undefined} data-caution={subCaution ? '' : undefined}>{subLabel}</span>

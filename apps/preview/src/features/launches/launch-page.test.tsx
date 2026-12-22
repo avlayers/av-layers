@@ -1023,6 +1023,7 @@ describe('LaunchPage model switching', () => {
 
     expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('section.launch-summary .point-stars')).toBeNull();
+    expect(host.querySelector('.launch-summary-hour svg[data-sky]')).toBeNull();
     expect(host.querySelector('aside.launch-time-dock')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('aside.launch-time-dock .point-stars')).toBeNull();
     expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(true);
@@ -1034,6 +1035,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+    expect(host.querySelector('.launch-summary-hour svg[data-sky]')).not.toBeNull();
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('ICON-EU unavailable');
     const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');

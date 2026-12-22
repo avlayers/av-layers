@@ -7,7 +7,7 @@ import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { displayedGustSpeed, formatPrecipitation, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
-import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from './sky.ts';
+import { classifySlotSky, RAIN_MIN_MM, SKY_LABELS, skySymbolMarkup, type Sky, type SkySampleInput } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -69,8 +69,6 @@ const CALM_KMH = 5;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
 
-type Sky = 'clear' | 'partly' | 'cloudy' | 'rain' | 'heavy' | 'snow' | 'storm' | 'unknown';
-
 interface Hour {
   readonly validAt: string;
   readonly ms: number;
@@ -80,6 +78,8 @@ interface Hour {
   readonly hour: PublishedForecastHour | null;
   readonly storm: boolean;
   readonly weatherUnknown: boolean;
+  readonly lowCloud: boolean;
+  readonly highCloudOnly: boolean;
   /** High, mid and low cover, %; null where unknown. */
   readonly clouds: readonly [number | null, number | null, number | null];
   /** The profile's cloud layers (heights MSL). */
@@ -119,7 +119,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
       storm: hour ? thundery(hour, assessed, capeFactor) : false,
       weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
-      ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
+      lowCloud: assessed?.lowCloud === true,
+      ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [], highCloudOnly: false }),
     }];
   });
   if (!hours.length) return none;
@@ -200,7 +201,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
     const inSlot = hours.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
     const sky = slotSky(inSlot);
-    if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
+    if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale, input.theme === 'navy'));
   }
   for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
 
@@ -599,8 +600,8 @@ function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null, 
   return (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
-const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers'] }>();
-function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
+const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean }>();
+function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean } {
   let rows = cloudCache.get(hour);
   if (!rows) cloudCache.set(hour, rows = cloudRows(hour));
   return rows;
@@ -610,54 +611,45 @@ function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; lay
  * The profile's cloud layers, and high, mid and low cover, %: high and mid the model's own layers (null where the model has
  * none: unknown, never guessed from the total), low the model's, else the profile's low layers. A band never exceeds the total.
  */
-function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
+function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean } {
   const s = hour.surface, total = s.cloudCoverTotalPercent;
-  const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
+  const analysis = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)) : null;
+  const layers = analysis?.layers ?? [];
   const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
   const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
-  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)], layers };
-}
-
-/** The weather of a stretch of hours: its mean total cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
-function slotSky(slot: readonly Hour[]): Sky | null {
-  if (slot.some(h => h.storm)) return 'storm';
-  const hours = slot.flatMap(h => h.hour ?? []);
-  if (!hours.length) return null;
-  const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= RAIN_MIN_MM);
-  if (wet.length && wet.length * 3 >= hours.length) {
-    if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
-    return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
-  }
-  if (hours.length !== slot.length || slot.some(h => h.weatherUnknown)) return 'unknown';
-  const covers = hours.flatMap(hour => hour.surface.cloudCoverTotalPercent ?? []);
-  if (!covers.length) return null;
-  if (covers.length !== hours.length) return 'unknown';
-  const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
-  return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';
-}
-
-const CLOUD = 'M-6.5 4h12a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.4-1A4.5 4.5 0 0 0-6.5 4z';
-/** A weather symbol centred at (cx, cy): sun or moon, cloud, drops, flakes or a bolt. */
-function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): string {
-  const orb = (dx: number, dy: number, r: number) => {
-    if (!day) return `<path class="wg-mg-moon" transform="translate(${dx} ${dy})" d="M${fmt(r * 0.3)} ${-r}a${r} ${r} 0 1 0 ${fmt(r * 0.7)} ${fmt(r * 1.55)}A${fmt(r * 0.8)} ${fmt(r * 0.8)} 0 0 1 ${fmt(r * 0.3)} ${-r}z"/>`;
-    const rays = Array.from({ length: 8 }, (_, i) => {
-      const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
-      return `M${fmt(c * (r + 1.3))} ${fmt(s * (r + 1.3))}L${fmt(c * (r + 3.2))} ${fmt(s * (r + 3.2))}`;
-    }).join('');
-    return `<g class="wg-mg-sun" transform="translate(${dx} ${dy})"><circle r="${r}"/><path d="${rays}"/></g>`;
+  return {
+    clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)],
+    layers,
+    highCloudOnly: analysis?.highCloudOnly === true,
   };
-  const cloud = (dy: number, dark = false) => `<path class="wg-mg-sym-cloud${dark ? ' is-dark' : ''}" transform="translate(0 ${dy})" d="${CLOUD}"/>`;
-  const drops = (n: number) => `<path class="wg-mg-drop" d="${Array.from({ length: n }, (_, i) => `M${fmt((i - (n - 1) / 2) * 3.5 + 0.6)} 4.5l-1.2 3.4`).join('')}"/>`;
-  const body = sky === 'unknown' ? label(0, 3, '–', 'middle', 'wg-mg-head')
-    : sky === 'clear' ? orb(0, 0, 4.2)
-    : sky === 'partly' ? `${orb(-3, -3, 3.4)}${cloud(1.5)}`
-    : sky === 'cloudy' ? cloud(0)
-    : sky === 'rain' ? `${cloud(-2)}${drops(2)}`
-    : sky === 'heavy' ? `${cloud(-2, true)}${drops(3)}`
-    : sky === 'snow' ? `${cloud(-2)}<path class="wg-mg-flake" d="M-4 6.5h2.4M-2.8 5.3v2.4M1.6 6.5h2.4M2.8 5.3v2.4"/>`
-    : `${cloud(-2, true)}<path class="wg-mg-bolt" d="M0.6 2.2-1.8 6.6h2l-1 3.6 3.4-4.8h-2l1-3.2z"/>`;
-  return `<g class="wg-mg-symbol" data-sky="${sky}" transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${scale})">${body}</g>`;
+}
+
+/** The weather of a stretch of hours: nuanced dry-sky cover & cirrus, precipitation phase & intensity, showers, or storms. */
+function slotSky(slot: readonly Hour[]): Sky | null {
+  return classifySlotSky(slot.map((h): SkySampleInput | null => {
+    if (!h.hour) return h.storm ? { storm: true, rainMmHr: null, tempC: null, totalCover: null } : null;
+    const s = h.hour.surface;
+    return {
+      storm: h.storm,
+      rainMmHr: h.weatherUnknown && s.precipitationMmHr === null ? null : (s.precipitationMmHr ?? 0),
+      tempC: s.temperatureC,
+      dewPointC: s.dewPointC,
+      totalCover: s.cloudCoverTotalPercent,
+      highCover: h.clouds[0],
+      midCover: h.clouds[1],
+      lowCover: h.clouds[2],
+      highCloudOnly: h.highCloudOnly,
+      lowOrOd: h.lowCloud || h.hour.overdeveloped === true,
+      weatherUnknown: h.weatherUnknown,
+    };
+  }));
+}
+
+/** A weather symbol centred at (cx, cy): sun or moon, cirrus, layered cloud decks, drops, crystals or a bolt. */
+function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number, darkSurface = false): string {
+  const body = sky === 'unknown' ? label(0, 3, '–', 'middle', 'wg-mg-head') : skySymbolMarkup(sky, !day, darkSurface);
+  const stroke = sky === 'unknown' ? '' : ' fill="none" stroke-linecap="round" stroke-linejoin="round"';
+  return `<g class="wg-mg-symbol" data-sky="${sky}"${stroke} transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${fmt(scale * 0.88)})"><title>${SKY_LABELS[sky]}</title>${body}</g>`;
 }
 
 /** The Meteogram's key in the layer Key's form, with the precipitation window and gust kind the model publishes. */

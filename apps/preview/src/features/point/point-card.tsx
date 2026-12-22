@@ -350,7 +350,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <circle cx="10" cy="13" r="5" stroke="currentColor" stroke-width="2" fill="var(--av-marker)" />
           </svg>
         </button>}
-        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} frame={pointFrame} size={34} /></span>}
+        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} frame={pointFrame} size={34} theme={theme} /></span>}
         <div class="point-summary-title">
           {place ? (
             <span class="point-summary-name">

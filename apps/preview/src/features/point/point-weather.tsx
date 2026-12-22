@@ -1,61 +1,95 @@
 import { assessHour, type PointCardStars, type PointFrame } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
 import { solarPosition } from '@av/solar';
-import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from '@av/windgram/sky';
+import { classifySky, SKY_LABELS, skySymbolShapes, type Sky, type SkyShape, type WeatherLabel } from '@av/windgram/sky';
+import { h, type VNode } from 'preact';
 import type { PreviewStore } from '../../stores/app-store';
+import { themeChrome, type MapTheme } from '../../themes/registry';
 
-/** One forecast sample. Nearby storms stay in the hazard row. */
-export function pointWeather(frame: PointFrame | undefined, stars: PointCardStars | null) {
-  if (!frame) return 'Weather unavailable';
-  const hour = stars ?? assessHour(frame, null);
-  if (hour.hazards.some(h => h.id === 'storm')) return 'Thunderstorm';
-  if (hour.rain.state !== 'value') return 'Weather unavailable';
-  const rain = hour.rain.mmPerHour;
-  if (rain >= RAIN_MIN_MM) {
-    const temp = frame.layers['sfc-temp-c'];
-    if (temp?.status === 'valid' && temp.value !== null && temp.value <= SNOW_C) return 'Snow';
-    return rain >= HEAVY_MM ? 'Heavy rain' : 'Rain';
+const readScalar = (frame: PointFrame, layer: LayerId): number | null => {
+  const cell = frame.layers[layer];
+  return cell?.status === 'valid' && cell.value !== null && Number.isFinite(cell.value) ? cell.value : null;
+};
+
+/** Checks whether a full sounding (`>= 4.5 km` AGL) has dry low/mid levels (`< 78%` RH below `5.5 km` AGL), confirming high-only cloud on models without `cloud-cover-high`. */
+function profileHighCloudOnly(frame: PointFrame, totalCover: number | null, lowCover: number | null): boolean {
+  if (totalCover === null || totalCover < 35 || (lowCover !== null && lowCover >= 22)) return false;
+  const profile = frame.profile;
+  if (profile?.status !== 'valid' || profile.levels.length < 4) return false;
+  const groundM = profile.modelTerrainM ?? 0;
+  const lowCeilM = groundM + 2000;
+  const midCeilM = groundM + 5500;
+  let checked = 0;
+  let hasMidReach = false;
+  for (const level of profile.levels) {
+    if (level.heightM === null || level.temperatureC === null || level.dewPointC === null) continue;
+    if (level.heightM >= groundM + 4500) hasMidReach = true;
+    if (level.heightM > midCeilM) continue;
+    checked++;
+    const td = Math.min(level.temperatureC, level.dewPointC);
+    const rh = 100 * Math.exp((17.67 * td) / (td + 243.5) - (17.67 * level.temperatureC) / (level.temperatureC + 243.5));
+    if (rh >= (lowCover === null && level.heightM <= lowCeilM ? 72 : 78)) return false;
   }
-  if (hour.stormLevel.kind === 'unknown') return 'Weather unavailable';
-  const cover = frame.layers['cloud-cover-total'];
-  if (cover?.status !== 'valid' || cover.value === null) return 'Weather unavailable';
-  return cover.value >= CLOUDY_PERCENT ? 'Cloudy' : cover.value >= CLEAR_PERCENT ? 'Partly cloudy' : 'Clear sky';
+  return hasMidReach && checked >= 3;
 }
 
-export type Weather = ReturnType<typeof pointWeather>;
+/** Classifies one forecast frame into a `Sky` symbol id. Nearby storms stay in the hazard row. */
+function pointSkyId(frame: PointFrame | undefined, stars: PointCardStars | null): Sky {
+  if (!frame) return 'unknown';
+  const hour = stars ?? assessHour(frame, null);
+  const storm = hour.hazards.some(item => item.id === 'storm');
+  const rainMmHr = hour.rain.state === 'value' ? hour.rain.mmPerHour : null;
+  const totalCover = readScalar(frame, 'cloud-cover-total');
+  const lowCover = readScalar(frame, 'cloud-cover-low');
+  const midCover = readScalar(frame, 'cloud-cover-mid');
+  const highCover = readScalar(frame, 'cloud-cover-high');
+  const lowOrOd = hour.lowCloud || frame.derived?.overdeveloped === true;
+  return classifySky({
+    storm,
+    rainMmHr,
+    tempC: readScalar(frame, 'sfc-temp-c'),
+    dewPointC: readScalar(frame, 'sfc-dewpoint-c'),
+    totalCover,
+    lowCover,
+    midCover,
+    highCover,
+    highCloudOnly: !lowOrOd && highCover === null && profileHighCloudOnly(frame, totalCover, lowCover),
+    lowOrOd,
+    weatherUnknown: hour.stormLevel.kind === 'unknown',
+  });
+}
+
+/** One forecast sample's human-readable sky label. Nearby storms stay in the hazard row. */
+export function pointWeather(frame: PointFrame | undefined, stars: PointCardStars | null): WeatherLabel {
+  return SKY_LABELS[pointSkyId(frame, stars)];
+}
+
+export type Weather = WeatherLabel;
+
+const SKY_BY_LABEL = Object.fromEntries(
+  (Object.entries(SKY_LABELS) as [Sky, WeatherLabel][]).map(([id, label]) => [label, id]),
+) as Readonly<Record<WeatherLabel, Sky>>;
 
 export function pointHourFrame(point: PreviewStore['view']['point']['value']) {
   return point.series?.frames.find(f => Date.parse(f.validTime) === point.validMs);
 }
 
-export function PointSky({ point, frame = pointHourFrame(point), size }: { frame?: PointFrame | undefined; point: PreviewStore['view']['point']['value']; size: number }) {
+export function PointSky({ point, frame = pointHourFrame(point), size, theme }: { frame?: PointFrame | undefined; point: PreviewStore['view']['point']['value']; size: number; theme?: MapTheme }) {
   const { at, validMs, card } = point;
   if (!at || validMs == null) return null;
-  return <WeatherIcon weather={pointWeather(frame, card?.stars ?? null)} night={!solarPosition(at.lat, at.lon, validMs).isDaylight} size={size} />;
+  const dark = theme ? Boolean(themeChrome(theme).darkChrome) : false;
+  return <WeatherIcon weather={pointWeather(frame, card?.stars ?? null)} night={!solarPosition(at.lat, at.lon, validMs).isDaylight} size={size} dark={dark} />;
 }
 
-export function WeatherIcon({ weather, night, size }: { weather: Weather; night: boolean; size: number }) {
-  const partly = weather === 'Partly cloudy', storm = weather === 'Thunderstorm', heavy = weather === 'Heavy rain';
-  const snow = weather === 'Snow', wet = heavy || storm || snow || weather === 'Rain';
+const renderNode = ([tag, attrs, children]: SkyShape, key: number): VNode =>
+  h(tag, { key, ...attrs } as Record<string, string | number>, children?.map(renderNode));
+
+export function WeatherIcon({ weather, night, size, dark = false }: { weather: Weather; night: boolean; size: number; dark?: boolean }) {
+  const sky = SKY_BY_LABEL[weather] ?? 'unknown';
   return (
-    <svg width={size} height={size} viewBox="-12 -12 24 24" role="img" aria-label={weather}
-      fill="none" stroke="var(--av-text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-      {weather === 'Weather unavailable' ? <path d="M-5 0H5" /> : <>
-        {partly || weather === 'Clear sky' ? (
-          <g transform={partly ? 'translate(-4 -4) scale(.71)' : undefined}>
-            {night ? <path fill="var(--av-surface-track)" d="M2-9a9 9 0 1 0 7 13A9 9 0 0 1 2-9Z" /> : (
-              <g fill="var(--av-warn)" stroke="var(--av-text-warn)">
-                <circle r="5.3" />
-                <path d="M0-8v-2.5M0 8v2.5M8 0h2.5M-8 0h-2.5M6 6l1.6 1.6M-6-6l-1.6-1.6M6-6l1.6-1.6M-6 6l-1.6 1.6" />
-              </g>
-            )}
-          </g>
-        ) : null}
-        {weather !== 'Clear sky' && <path fill={heavy || storm ? 'var(--av-border)' : 'var(--av-surface-track)'}
-          transform={wet ? 'translate(0 -2)' : partly ? 'translate(1 5)' : 'translate(0 3)'} d="M-6.5 4h12a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.4-1A4.5 4.5 0 0 0-6.5 4Z" />}
-        {storm ? <path fill="var(--av-warn)" stroke="var(--av-text-warn)" stroke-width=".9" d="M0-2h4L1 3h3l-7 8 2-6h-3Z" />
-          : snow ? <path stroke="var(--av-link)" d="M-4 7h8M-2 3.5l4 7M-2 10.5l4-7" />
-          : wet && <path stroke="var(--av-link)" stroke-width="2.4" d={heavy ? 'M-4 5l-1.5 4M1 5l-1.5 4M6 5l-1.5 4' : 'M-2 5l-1.5 4M4 5l-1.5 4'} />}
-      </>}
+    <svg width={size} height={size} viewBox="-12 -12 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={weather} data-sky={sky}>
+      <title>{weather}</title>
+      {skySymbolShapes(sky, night, dark).map(renderNode)}
     </svg>
   );
 }

@@ -9,6 +9,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { themeChrome } from '../../themes/registry';
 import { SLOP_PX } from '../../shell/gesture-tokens';
 import type { Swatch } from './tier-colours';
 import { WeatherIcon } from './point-weather';
@@ -269,7 +270,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
             <div class="pw-cols pw-weather">
               {model.cells.map(cell => (
                 <Col key={cell.id} cell={cell}>
-                  <WeatherIcon weather={cell.weather} night={cell.night} size={19} />
+                  <WeatherIcon weather={cell.weather} night={cell.night} size={19} dark={Boolean(themeChrome(intent.theme).darkChrome)} />
                 </Col>
               ))}
             </div>
