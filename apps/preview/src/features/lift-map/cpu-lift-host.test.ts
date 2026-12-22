@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
+import { STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { invMercY, mercY } from '../map/mercator';
-import { colourTexel, sampledRamp, type NumericPicture } from './lift-colour';
+import { colourTexel, HATCH_WASH, sampledRamp, type NumericPicture } from './lift-colour';
 import { colourView, CPU_MAX_EDGE, cpuLiftHost, createLattice, viewImage } from './cpu-lift-host';
 import type { LiftMapLayerProps } from './lift-map-layer';
 
@@ -180,6 +181,7 @@ function fakeMap() {
     off: (name: string, listener: () => void) => { handlers[name] = (handlers[name] ?? []).filter(item => item !== listener); },
     getBounds: () => ({ getWest: () => 169, getEast: () => 170, getSouth: () => -45, getNorth: () => -44 }),
     getZoom: () => 6,
+    getTerrain: () => null,
     getLayer: (id: string) => layers.get(id),
     getSource: (id: string) => sources.get(id),
     addSource: vi.fn((id: string) => { sources.set(id, { updateImage: vi.fn() }); }),
@@ -199,6 +201,47 @@ function taskQueue() {
 
 const stubImageData = () => vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
 const nzAlps = gridOf('wrf-nz-alps-1p5km-soaring'), nzMosaic = { stride: 1, originX: 100, originY: 30, width: 60, height: 60 };
+
+it('keeps the GFS mask edge and hazard hatch when a close terrain view spans a fraction of a cell', () => {
+  stubImageData();
+  const { map, sources } = fakeMap(), tasks = taskQueue();
+  const host = cpuLiftHost({
+    ...map, getTerrain: () => ({ source: 'dem' }), getZoom: () => 13,
+    // Adjacent cells centred on 29.25° and 29.50° meet at 29.375°.
+    getBounds: () => ({ getWest: () => 29.355, getEast: () => 29.395, getSouth: () => -29.07, getNorth: () => -29.03 })
+  } as unknown as Map, tasks.post);
+  const mosaic = { stride: 1, originX: 837, originY: 476, width: 2, height: 1 };
+  const stars: NumericPicture = { ...picture(2, 1), flags: Uint8Array.of(STATUS_UNAVAILABLE, STATUS_NO_LIFT),
+    zeroNoLift: true, hazardShare: true, nearestStatus: true, noLift: [10, 20, 30, 255] };
+  host.show({ mosaic, mosaicSerial: 1, picture: stars, ramp, rampSerial: 1, opacity: 1, grid: gridOf('gfs-soaring') });
+  tasks.run();
+  const { image } = sources.get('av-lift-cpu')!.updateImage.mock.calls[0]![0] as { image: ImageData };
+  const alphas = Array.from({ length: image.width }, (_, x) => image.data[4 * x + 3]!);
+  expect(Math.max(image.width, image.height)).toBeLessThanOrEqual(CPU_MAX_EDGE);
+  expect(alphas.indexOf(255) / image.width).toBeCloseTo(0.5, 1);
+  expect(new Set(alphas.slice(0, Math.floor(image.width / 2)))).toEqual(new Set([0]));
+  expect(new Set(alphas.slice(Math.ceil(image.width / 2)))).toEqual(new Set([Math.round(255 * HATCH_WASH), 255]));
+  host.destroy();
+});
+
+it('retries a rejected layer separately and drops its image and queued work on terrain exit', () => {
+  vi.useFakeTimers();
+  stubImageData();
+  const { map, sources, layers, emit } = fakeMap(), tasks = taskQueue(), onDrawn = vi.fn();
+  map.addLayer.mockImplementationOnce(() => {});
+  const host = cpuLiftHost(map as unknown as Map, tasks.post);
+  host.show({ mosaic: nzMosaic, mosaicSerial: 1, picture: picture(60, 60), ramp, rampSerial: 1, opacity: 1, grid: nzAlps, onDrawn });
+  tasks.run();
+  expect(onDrawn).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1000); tasks.run();
+  expect(map.addSource).toHaveBeenCalledOnce();
+  expect(map.addLayer).toHaveBeenCalledTimes(2);
+  expect(onDrawn).toHaveBeenCalledOnce();
+  host.settle!(); host.destroy();
+  emit('style.load'); tasks.run();
+  expect(sources.size + layers.size).toBe(0);
+  expect(map.addSource).toHaveBeenCalledOnce();
+});
 
 it('draws once per picture, restyles opacity alone, and recolours when the overlay reports a settle, not on its own', () => {
   stubImageData();
@@ -274,6 +317,33 @@ it('yields after about 2k pixels past 8 ms, and finishes each colouring so scrub
   expect(onDrawn.mock.calls.length).toBeGreaterThanOrEqual(3);
   tasks.run();
   expect(onDrawn).toHaveBeenLastCalledWith(3 + 4 * batches);
+});
+
+it('keeps the accepted terrain image through a scrub and a failed upload of the latest hour', () => {
+  vi.useFakeTimers();
+  stubImageData();
+  let clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock += 5);
+  const { map, sources } = fakeMap(), tasks = taskQueue(), onDrawn = vi.fn();
+  const host = cpuLiftHost({ ...map, getTerrain: () => ({ source: 'dem' }) } as unknown as Map, tasks.post);
+  const props = (serial: number) => ({ mosaic: nzMosaic, mosaicSerial: serial, picture: picture(60, 60), ramp, rampSerial: 1, opacity: 1, grid: nzAlps, onDrawn });
+  host.show(props(0)); tasks.run();
+  const update = sources.get('av-lift-cpu')!.updateImage;
+  host.show(props(1)); tasks.next();
+  expect(tasks.length).toBe(1);
+  host.show(props(2)); host.show(props(3)); tasks.run();
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(onDrawn.mock.calls).toEqual([[0], [3]]);
+  host.show(props(4)); tasks.next();
+  host.show(props(5));
+  update.mockImplementationOnce(() => { throw new Error('upload rejected'); });
+  tasks.run();
+  expect(update).toHaveBeenCalledTimes(3);
+  expect(onDrawn.mock.calls).toEqual([[0], [3]]);
+  vi.advanceTimersByTime(1000); tasks.run();
+  expect(update).toHaveBeenCalledTimes(4);
+  expect(onDrawn.mock.calls).toEqual([[0], [3], [5]]);
+  host.destroy();
 });
 
 it('does not restart the first colouring for a repeat call before its image exists', () => {

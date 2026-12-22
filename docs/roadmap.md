@@ -32,6 +32,7 @@ the remaining views beyond map, point and route links.
   and [offline tiles](https://github.com/avlayers/av-layers/issues/1008).
 - **Crossing a ridge.** Test finer terrain within the offline budget after
   correcting [which pixels count along a route](research/route-terrain.md#ridge-crossings).
+  Repeat the [3D display check](research/route-terrain.md#3d-display-check) when changing DEM sources.
 - **Revisiting a forecast.** Explore [yesterday's runs](https://github.com/avlayers/av-layers/issues/1043)
   and extend the [MCP tools](../apps/mcp/README.md) to
   [more pilot questions](https://github.com/avlayers/av-layers/issues/1187).

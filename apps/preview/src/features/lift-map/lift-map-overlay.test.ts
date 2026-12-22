@@ -16,6 +16,9 @@ import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCove
 import { fieldKind, liftKind } from './numeric-kinds';
 
 vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
+const terrain = vi.hoisted(() => ({ exit: vi.fn(), create: vi.fn<() => LiftLayerHost>() }));
+vi.mock('../map/terrain-view', () => ({ exitTerrain: terrain.exit }));
+vi.mock('./cpu-lift-host', () => ({ cpuLiftHost: terrain.create }));
 
 type LiftViewRequest = FieldViewRequest;
 interface Pending { request: LiftViewRequest; resolve: (value: MosaicBox | 'unavailable') => void; reject: (error: unknown) => void }
@@ -44,12 +47,13 @@ function field(frame: string, width = 4): FieldMosaic & { released: number } {
 /** `holdCoarse` keeps coarse-first loads pending in `coarse`; otherwise they resolve unavailable. */
 function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series = false) {
   const handlers = new globalThis.Map<string, Set<() => void>>();
-  let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false;
+  let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false, raised = false;
   const map = {
     on: (name: string, listener: () => void) => { const set = handlers.get(name) ?? new Set(); set.add(listener); handlers.set(name, set); },
     off: (name: string, listener: () => void) => handlers.get(name)?.delete(listener),
     getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }),
     getZoom: () => zoom,
+    getTerrain: () => raised ? { source: 'dem' } : null,
     getCenter: () => ({ lng: (bounds.west + bounds.east) / 2, lat: (bounds.south + bounds.north) / 2 }),
     isMoving: () => moving
   };
@@ -80,6 +84,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
   const draw = async () => { const props = last(); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await Promise.resolve(); await Promise.resolve(); };
   const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
   const emit = (name: string) => { if (name === 'movestart') moving = true; if (name === 'moveend') moving = false; for (const handler of handlers.get(name) ?? []) handler(); };
+  const setTerrain = (on: boolean) => { raised = on; emit('terrain'); };
   /** The latest load of `frame`. */
   const of = (frame: string | undefined) => pending.findLast(item => item.request.frame === frame)!;
   /** Selects frame 0 of the MSL lift layer and draws a fresh mosaic for it. */
@@ -89,11 +94,12 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
     pending[0]!.resolve(item); await settle(); await draw();
     return item;
   };
-  return { of, start, failHost: () => { hosted = false; }, host, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
+  return { of, start, failHost: () => { hosted = false; }, host, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, setTerrain, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
 }
 
 let build: PinnedBuild, frames: string[];
 beforeEach(() => {
+  terrain.create.mockReset(); terrain.exit.mockReset();
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z'));
   vi.stubGlobal('navigator', { connection: { type: 'wifi' } });
   build = fixtureBuild(); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 }; frames = build.manifest.frames.map(frame => frame.id);
@@ -402,9 +408,102 @@ it('gives up on every build when the map cannot host the layer', async () => {
 /** A CPU host stub: records what it shows, answers `ok`, and reports draws through `onDrawn`. */
 function cpuStub(ok = true) {
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
-  const host: LiftLayerHost = { show: props => { shown.push(props); return ok; }, destroy: vi.fn() };
+  const host: LiftLayerHost = { show: props => { shown.push(props); return ok; }, settle: vi.fn(), destroy: vi.fn() };
   return { shown, host, load: vi.fn(async () => host) };
 }
+
+it('drapes the same picture, follows the selected Field and returns its latest frame to deck', async () => {
+  const drape = cpuStub(), fallback = cpuStub(), f = fixture({ cpuHost: fallback.load });
+  terrain.create.mockReturnValue(drape.host);
+  const first = await f.start(), flat = f.last()!;
+  expect(terrain.create).not.toHaveBeenCalled();
+  f.setTerrain(true);
+  expect(f.last()).toBeNull();
+  f.overlay.setOpacity(0.3);
+  await waitFor(() => expect(drape.shown).toHaveLength(1));
+  const raised = drape.shown[0]!;
+  expect(raised.mosaic).toBe(first);
+  expect(raised.ramp).toBe(flat.ramp);
+  expect(raised.opacity).toBe(0.3);
+  f.emit('moveend');
+  expect(drape.host.settle).toHaveBeenCalledOnce();
+  f.overlay.select(build, 'thermal-velocity', frames[1]!);
+  const next = field(frames[1]!);
+  f.of(frames[1]).resolve(next); await f.settle();
+  const shown = drape.shown.at(-1)!;
+  shown.onDrawn!(shown.mosaicSerial); await f.settle();
+  expect(f.overlay.readAt(32.5, -117.5)).toMatchObject({ layer: 'thermal-velocity', frame: frames[1] });
+  f.setTerrain(false);
+  expect(drape.host.destroy).toHaveBeenCalledOnce();
+  expect(f.last()!.mosaic).toBe(next);
+  expect(f.last()!.ramp).toBe(shown.ramp);
+  expect(f.last()!.mosaicSerial).toBe(shown.mosaicSerial);
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  expect(fallback.load).not.toHaveBeenCalled();
+  f.overlay.destroy();
+});
+
+it('ignores cancelled imports and late draws and failures across rapid terrain toggles and disposal', async () => {
+  const drape = cpuStub(), fallback = cpuStub(), f = fixture({ cpuHost: fallback.load });
+  terrain.create.mockReturnValue(drape.host);
+  await f.start();
+  f.overlay.select(build, 'usable-lift-agl', frames[0]!);
+  const pending = f.last()!;
+  f.setTerrain(true); f.setTerrain(false);
+  pending.onDrawn!(pending.mosaicSerial); pending.onFailed!();
+  await f.settle();
+  expect(f.state().displayed?.layer).toBe('usable-lift-msl');
+  await f.draw();
+  expect(f.state().displayed?.layer).toBe('usable-lift-agl');
+  f.setTerrain(true);
+  await waitFor(() => expect(drape.shown).toHaveLength(1));
+  drape.shown[0]!.onFailed!();
+  f.setTerrain(false); f.setTerrain(true);
+  f.overlay.destroy();
+  await vi.dynamicImportSettled();
+  expect(terrain.create).toHaveBeenCalledOnce();
+  expect(drape.host.destroy).toHaveBeenCalledOnce();
+  expect(f.host.destroy).toHaveBeenCalledOnce();
+  expect(terrain.exit).not.toHaveBeenCalled();
+  expect(fallback.load).not.toHaveBeenCalled();
+});
+
+it('returns flat on a failed drape, leaving the permanent CPU fallback for a genuine shader failure', async () => {
+  const drape = cpuStub(), fallback = cpuStub(), f = fixture({ cpuHost: fallback.load });
+  terrain.exit.mockImplementation(() => f.setTerrain(false));
+  terrain.create.mockReturnValue(drape.host);
+  const item = await f.start();
+  f.setTerrain(true);
+  await waitFor(() => expect(drape.shown).toHaveLength(1));
+  drape.shown[0]!.onFailed!(); await f.settle();
+  expect(terrain.exit).toHaveBeenCalledOnce();
+  expect(f.last()!.mosaic).toBe(item);
+  expect(fallback.load).not.toHaveBeenCalled();
+  f.last()!.onFailed!(); await f.settle();
+  f.setTerrain(true); f.setTerrain(false);
+  expect(fallback.load).toHaveBeenCalledOnce();
+  expect(terrain.create).toHaveBeenCalledOnce();
+  expect(fallback.shown.at(-1)!.mosaic).toBe(item);
+  expect(f.overlay.deviceUnavailable).toBe(false);
+  f.overlay.destroy();
+});
+
+it('restores the flat scene after drape initialization fails and disposes both hosts on the next entry', async () => {
+  const drape = cpuStub(), f = fixture(), first = await f.start();
+  terrain.exit.mockImplementation(() => f.setTerrain(false));
+  terrain.create.mockImplementationOnce(() => { throw new Error('image rendering unavailable'); }).mockReturnValue(drape.host);
+  f.setTerrain(true);
+  await waitFor(() => expect(terrain.exit).toHaveBeenCalledOnce());
+  expect(f.last()!.mosaic).toBe(first);
+  expect(f.overlay.deviceUnavailable).toBe(false);
+  f.setTerrain(true);
+  await waitFor(() => expect(drape.shown).toHaveLength(1));
+  f.overlay.destroy();
+  f.setTerrain(false);
+  expect(drape.host.destroy).toHaveBeenCalledOnce();
+  expect(f.host.destroy).toHaveBeenCalledOnce();
+  expect(first.released).toBe(1);
+});
 
 it('draws on the CPU host once the GPU shader fails, keeping mosaics, previews and readings', async () => {
   const cpu = cpuStub();
@@ -1213,7 +1312,7 @@ function fieldRequests() {
   const map = {
     on: (name: string, listener: () => void) => handlers.set(name, listener), off: vi.fn(),
     getBounds: () => ({ getWest: () => 20, getEast: () => 50, getSouth: () => 20, getNorth: () => 40 }),
-    getZoom: () => 4, getCenter: () => ({ lng: 35, lat: 30 }), isMoving: () => false
+    getZoom: () => 4, getCenter: () => ({ lng: 35, lat: 30 }), isMoving: () => false, getTerrain: () => null
   };
   return { map: map as unknown as Map, requests, fetchImpl };
 }

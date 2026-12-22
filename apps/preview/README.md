@@ -48,6 +48,14 @@ pnpm --filter @av/preview build
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
   holds units, themes, offline areas, Help and About. Sheets load after the
   first forecast. State persists in `av.fields.v1` and URL flags.
+- **3D** beside Locate raises terrain under the current forecast or Glide.
+  A level map opens at 48°. A tilted map keeps its angle. Right-drag or
+  Ctrl-drag to rotate and tilt. Shift-drag zooms to a box. Twist two fingers
+  to turn or slide them up and down together to tilt. Drag the pad with one
+  finger or tap to step the tilt. Shift + arrows work on the map, the active
+  switch and the pad. **2D** levels the view. The compass also faces north.
+  Links, Route and Offline areas open flat. [Terrain view](src/features/map/terrain-view.ts)
+  owns the display scale and returns to 2D if the centre has no terrain.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.

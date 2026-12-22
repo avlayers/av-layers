@@ -1,14 +1,20 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const deck = vi.hoisted(() => ({ overlays: 0 }));
-vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) { deck.overlays++; } setProps() {} finalize() {} } }));
-vi.mock('@deck.gl/layers', () => ({ IconLayer: class {} }));
-vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm', LABEL_ICON_SIZE: 1, WindBarbAtlas: class {} }));
+const deck = vi.hoisted(() => ({ overlays: 0, layers: [] as { props: { id: string; extensions: unknown[] } }[], exitTerrain: vi.fn() }));
+vi.mock('../map/terrain-view', () => ({ exitTerrain: deck.exitTerrain }));
+vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) { deck.overlays++; } setProps({ layers }: { layers: typeof deck.layers }) { deck.layers = layers.filter(Boolean); } finalize() {} } }));
+vi.mock('@deck.gl/layers', () => ({ IconLayer: class { constructor(readonly props: unknown) {} } }));
+vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm', LABEL_ICON_SIZE: 1, WindBarbAtlas: class {
+  constructor(readonly scale: number) {}
+  key() { return 'n5'; }
+  labelKey() { return '5'; }
+  flushLabels() {}
+} }));
 
 import { createPreparationBudget } from '@av/client';
 import { WindDeck } from './wind-deck';
 
-beforeEach(() => { deck.overlays = 0; });
+beforeEach(() => { deck.overlays = 0; deck.layers = []; deck.exitTerrain.mockClear(); });
 
 /** A 10 MiB budget with 4 MiB held by another owner, so the wind display's lease is refused until it is released. */
 function crowded(owner: string) {
@@ -82,4 +88,56 @@ it('matches the layer-group ids @deck.gl/maplibre creates', async () => {
   const source = await readFile(new URL('../../../node_modules/@deck.gl/maplibre/dist/layer-utils.js', import.meta.url), 'utf8');
   expect(source).toContain("'deck-maplibre-layer-group-last'");
   expect(source).toContain('deck-maplibre-layer-group-before:');
+});
+
+it('shares one depth-tested height pass in hybrid, drops stale failures and releases on exit', async () => {
+  let raised = false;
+  const map = {
+    ...crowded('other').map, getTerrain: () => raised ? { source: 'mesh' } : null,
+    addLayer: vi.fn(), removeLayer: vi.fn()
+  };
+  map.getLayer.mockImplementation(id => id === 'av-wind-ground');
+  const view = new WindDeck(map as never);
+  const options = { style: 'hybrid', visible: true, paused: false, units: 'metric' } as const;
+  view.setData({ sample: () => ({ status: 0, u: 1, v: 2 }) }, { bounds: [40, 35, 50, 45], height: 'surface' } as never, 'f1', options);
+  expect(map.addLayer).not.toHaveBeenCalled();
+  const toggle = () => {
+    raised = !raised;
+    map.on.mock.calls.find(([name]) => name === 'terrain')![1]();
+  };
+  toggle();
+  view.setOptions(options);
+  expect(deck.overlays).toBe(1);
+  expect(map.addLayer).toHaveBeenCalledOnce();
+  expect(deck.layers.map(layer => layer.props.id)).toEqual(['av-wind-ground', 'av-wind-particles', 'av-wind-barbs', 'av-wind-labels']);
+  const extension = deck.layers[1]!.props.extensions[0];
+  expect(extension).toBeDefined();
+  for (const layer of deck.layers.slice(1)) {
+    expect(layer.props.extensions[0]).toBe(extension);
+    expect(layer.props).toMatchObject({ parameters: { depthWriteEnabled: false, depthCompare: 'less-equal' } });
+  }
+  view.fail();
+  toggle();
+  expect(map.removeLayer).toHaveBeenCalledOnce();
+  expect(deck.layers).toHaveLength(3);
+  expect(deck.layers.every(layer => layer.props.extensions.length === 0)).toBe(true);
+  toggle();
+  await Promise.resolve();
+  expect(deck.exitTerrain).not.toHaveBeenCalled();
+  view.fail();
+  await Promise.resolve();
+  expect(deck.exitTerrain).toHaveBeenCalledWith(map);
+  view.destroy();
+  expect(map.removeLayer).toHaveBeenCalledTimes(2);
+});
+
+it('returns flat when wind can only use a separate canvas', async () => {
+  const map = { ...crowded('other').map, getTerrain: () => ({ source: 'mesh' }) };
+  map.addControl.mockImplementationOnce(() => { throw new Error('no shared GL'); });
+  const view = new WindDeck(map as never);
+  view.setData(null, { bounds: [40, 35, 50, 45], height: 'surface' } as never, 'f1', { style: 'trails', visible: true, paused: false, units: 'metric' });
+  expect(deck.exitTerrain).not.toHaveBeenCalled();
+  await Promise.resolve();
+  expect(deck.exitTerrain).toHaveBeenCalledWith(map);
+  view.destroy();
 });

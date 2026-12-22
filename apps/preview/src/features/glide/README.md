@@ -32,9 +32,17 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
 - **Inspection** ([glide-view.ts](glide-view.ts)): traces the track to the
   exact pin against cached DEM and local wind, using one forecast instant across
   the descent.
-- **Hours** ([glide-scale.ts](glide-scale.ts), [glide-hours.ts](glide-hours.ts)):
-  the launch's hazard and storm hours, hour-bar reach and idle warming at a
-  fixed pin.
+- **3D** ([glide-flight.ts](glide-flight.ts)): the dashed track follows the
+  mesh. The solid flight and arrival drop use the profile's MSL samples.
+  Missing terrain, a ground intersection, a discrepancy over the 50 m low
+  threshold or an apparent reversal of the arrival warning hides the flight.
+  Fit keeps the bearing. Switching modes can reframe hidden pins. A manual
+  tilt keeps the chosen view. Right-click or hold on the map to move launch.
+  Drag either pin with one finger. A second finger cancels the edit and
+  controls the map. Clock stars and cautions follow the committed launch.
+- **Hours** ([glide-hours.ts](glide-hours.ts)) marks launch hazards and the
+  selected arrival. [Forecast](glide-forecast.ts) loads wind and warms other
+  hours for a settled pin. Still air skips that download.
 - **Worker** ([glide-reach.worker.ts](glide-reach.worker.ts)): retains terrain
   across hours and runs only the latest queued hour.
 

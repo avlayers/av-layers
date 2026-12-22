@@ -13,8 +13,8 @@ import { DEM_TILE_SIZE as TILE } from '../map/dem';
 
 vi.mock('./glide-map', () => ({
   glideMap: vi.fn(() => ({
-    launch: vi.fn(), clear: vi.fn(), draw: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn(),
-    probe: vi.fn(), separateLabels: vi.fn()
+    editing: () => true, launch: vi.fn(), clear: vi.fn(), draw: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn(),
+    probe: vi.fn(), terrain: vi.fn(), separateLabels: vi.fn()
   }))
 }));
 vi.mock('./glide-terrain', async importOriginal => {
@@ -25,6 +25,14 @@ vi.mock('./glide-hours', async importOriginal => {
   const actual = await importOriginal<typeof import('./glide-hours')>();
   return { ...actual, launchHours: vi.fn(actual.launchHours), judgeHours: vi.fn(() => new Map([['a', { mark: 'hazard', word: 'Gusts', glyph: 'gust' }], ['b', { mark: null }]])) };
 });
+
+function previewMap(root: HTMLElement) {
+  return {
+    getTerrain: vi.fn<() => object | null>(() => null), getBearing: () => 117, isMoving: vi.fn(() => false),
+    on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }),
+    fitBounds: vi.fn(), easeTo: vi.fn()
+  };
+}
 
 it('restores launch after interrupted drags and consumes map clicks without editing pins during Peek', async () => {
   const win = new Window(), controller = new AbortController();
@@ -38,7 +46,7 @@ it('restores launch after interrupted drags and consumes map clicks without edit
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   try {
     const root = document.createElement('div');
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }) };
+    const map = previewMap(root);
     root.innerHTML = '<div id="map-controls"></div>';
     const at = { name: 'Ridge', lat: 46, lon: 6 }, moved = { lat: 46.01, lon: 6 };
     const enabled = signal(true), peeking = signal(false), close = vi.fn();
@@ -51,6 +59,7 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     glide.open(at);
     for (const event of ['touchcancel', 'blur', 'suspend']) {
       drag(moved, false);
+      expect(glide.launch.peek()).toEqual(at);
       expect(root.textContent).toContain('46.0100°');
       if (event === 'suspend') { enabled.value = false; enabled.value = true; }
       else win.dispatchEvent(new win.Event(event));
@@ -62,12 +71,23 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     expect(overlay.status).toHaveBeenLastCalledWith(false, true);
     glide.escape();
     expect(overlay.status).toHaveBeenLastCalledWith(false, false);
+    const orbit = map.on.mock.calls.find(([event]) => event === 'contextmenu')![1];
+    const event = { lngLat: { lat: 46.01, lng: 6 }, preventDefault: vi.fn() };
+    map.getTerrain.mockReturnValue({});
+    orbit(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(glide.viewState()?.from).toEqual(moved);
+    glide.open(at);
+    map.getTerrain.mockReturnValue(null);
     peeking.value = true;
     expect(glide.pick(moved)).toBe(true);
-    map.on.mock.calls.find(([event]) => event === 'contextmenu')![1]({ lngLat: { lat: 46.01, lng: 6 }, preventDefault: vi.fn() });
+    orbit(event);
     peeking.value = false;
     glide.escape();
     expect(close).toHaveBeenCalledWith(at);
+    glide.open(at);
+    drag(moved, true);
+    expect(glide.launch.peek()).toEqual(moved);
   } finally {
     controller.abort();
     await win.happyDOM.close();
@@ -84,8 +104,7 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     const root = document.createElement('div');
     Object.defineProperty(root, 'clientWidth', { value: 1200 });
     Object.defineProperty(root, 'clientHeight', { value: 800 });
-    const easeTo = vi.fn(), fitBounds = vi.fn();
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), easeTo, fitBounds };
+    const map = previewMap(root);
     const sources: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
     const source = vi.fn(() => {
       const created = {
@@ -110,7 +129,22 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     panel.getBoundingClientRect = () => ({ width: 320, height: 400, top: 20, left: 20, right: 340, bottom: 420, x: 20, y: 20, toJSON: () => ({}) });
     map.on.mock.calls.find(([event]) => event === 'resize')![1]();
     // Tagged so an Auto restore survives Glide framing itself (#933).
-    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ offset: [150, 18] }), { previewHistory: true });
+    expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ offset: [150, 18] }), { previewHistory: true });
+    // Flattening the fitted camera can put the launch under the model. An ordinary pan stays put.
+    map.easeTo.mockClear();
+    map.on.mock.calls.find(([event]) => event === 'move')![1]();
+    expect(map.easeTo).not.toHaveBeenCalled();
+    const end = map.on.mock.calls.find(([event]) => event === 'moveend')![1];
+    end({ originalEvent: { type: 'pointermove' } });
+    end({ terrainCamera: 'orbit' });
+    map.isMoving.mockReturnValueOnce(true);
+    end({ terrainCamera: true });
+    expect(map.easeTo).not.toHaveBeenCalled();
+    end({ terrainCamera: true });
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    map.project = () => ({ x: 550, y: 250 });
+    end({ terrainCamera: true });
+    expect(map.easeTo).toHaveBeenCalledOnce();
 
     expect(sources).toHaveLength(1);
     expect(sources[0]!.dispose).not.toHaveBeenCalled();
@@ -160,7 +194,7 @@ it('clears cached area and shows Retry when transitioning from a loaded hour to 
 
   try {
     const root = document.createElement('div');
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const map = previewMap(root);
     root.innerHTML = '<div id="map-controls"></div>';
     const at = { name: 'Ridge', lat: 46, lon: 6 };
     const frame = signal<string | null>('h1');
@@ -212,7 +246,7 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     Object.defineProperty(root, 'clientHeight', { value: 800 });
     const controls = root.querySelector('#map-controls')!;
     controls.getBoundingClientRect = () => ({ top: 700, bottom: 760, left: 0, right: 1200, width: 1200, height: 60 } as DOMRect);
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const map = previewMap(root);
     // The drop gives enough reach to expand twice, from 12 to 24 to 48 km.
     const at = { name: 'Peak', lat: 0, lon: -0.0002 };
     const highTile = new Int16Array(TILE * TILE).fill(8000);
@@ -252,6 +286,10 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     const [[, ], [east]] = map.fitBounds.mock.calls[0]![0] as [[number, number], [number, number]];
     expect(east).toBeGreaterThan(0.24);
     expect(map.fitBounds.mock.calls[0]![2]).toEqual({ previewHistory: true });
+    map.getTerrain.mockReturnValue({});
+    root.querySelector<HTMLButtonElement>('[aria-label="Fit glide"]')!.click();
+    expect(map.fitBounds).toHaveBeenLastCalledWith(expect.any(Array),
+      expect.objectContaining({ bearing: 117, offset: [150, -32] }), { previewHistory: true });
   } finally {
     controller.abort();
     await win.happyDOM.close();
@@ -281,7 +319,7 @@ async function withStillAir(
     Object.defineProperty(root, 'clientHeight', { value: 800 });
     root.innerHTML = '<div id="map-controls"></div>';
     root.querySelector('#map-controls')!.getBoundingClientRect = () => ({ top: 700 } as DOMRect);
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const map = previewMap(root);
     const glide = installGlide({
       root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
       units: signal('metric'), build: signal(null), frame: signal(null), resolving: signal(false),
@@ -368,7 +406,7 @@ it('shows the default wing settings and launch hazards without a pin', async () 
   try {
     const root = document.createElement('div');
     root.innerHTML = '<div id="map-controls"></div><div class="ck-cells"><i class="ck-cell" data-index="0"></i></div>';
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const map = previewMap(root);
     const load = vi.fn(async () => ({ layers: [], frames: [] })), release = vi.fn();
     const series = vi.fn(() => ({ loader: { load, dispose: vi.fn() }, release }));
     const source = vi.fn(() => ({ load: () => new Promise(() => {}), dispose: vi.fn() }) as unknown as WindDataSource);
@@ -454,7 +492,7 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
 
   try {
     const root = document.createElement('div');
-    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const map = previewMap(root);
     root.innerHTML = '<div id="map-controls"></div>';
     const at = { name: 'Ridge', lat: 46, lon: 6 };
     const movedLaunch = { lat: 46.01, lon: 6.01 };
@@ -488,8 +526,22 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     expect(changed).toHaveBeenCalledTimes(2);
     expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch, to: arrivalA });
 
-    // Wait for launch move terrain + reach to settle.
+    // Neither a late route import nor a new shortcut can use an uncommitted arrival.
     await waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
+    expect(glide.plan()).toBe(true);
+    const current = plan.mock.calls[0]![2];
+    plan.mockClear();
+    moveArrival(arrivalB, false);
+    expect(current()).toBe(false);
+    expect(glide.plan()).toBe(true);
+    expect(plan).not.toHaveBeenCalled();
+
+    // A second finger takes over the drag. The old arrival and the route stay put.
+    win.dispatchEvent(new win.PointerEvent('pointerdown', { pointerType: 'touch', isPrimary: false }));
+    expect(glide.viewState()?.to).toEqual(arrivalA);
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    expect(plan).not.toHaveBeenCalled();
 
     // Switch hour -> pending. Pressing plan() queues a hand-off that fires once on settle.
     frame.value = 'h2';
@@ -509,6 +561,17 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     await Promise.resolve();
     await Promise.resolve();
     expect(plan).toHaveBeenCalledTimes(1);
+
+    // A warm-looking area cannot lend an old track to a pending hour or a wind gap.
+    frame.value = 'h1';
+    await Promise.resolve();
+    frame.value = 'h2';
+    const inspect = vi.mocked(glideMap).mock.results.at(-1)!.value.inspect;
+    expect(inspect).toHaveBeenLastCalledWith(arrivalB, null, 'metric', '…', 0, undefined);
+    const east = new Float32Array(18).fill(NaN);
+    east[4] = east[13] = 0;
+    resolveWind({ ...wind, east });
+    await waitFor(() => expect(inspect).toHaveBeenLastCalledWith(arrivalB, null, 'metric', 'Wind gap', 0));
 
     // Escape clears arrival and writes replace.
     const beforeClear = changed.mock.calls.length;

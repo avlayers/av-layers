@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
-const deck = vi.hoisted(() => ({ created: 0, layers: [] as unknown[][] }));
-vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor() { deck.created++; } setProps(props: { layers: unknown[] }) { deck.layers.push(props.layers); } finalize() {} } }));
+const deck = vi.hoisted(() => ({ created: 0, before: undefined as ((ctx: { gl: unknown }) => void) | undefined, layers: [] as unknown[][] }));
+vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(props: { onBeforeRender: typeof deck.before }) { deck.created++; deck.before = props.onBeforeRender; } setProps(props: { layers: unknown[] }) { deck.layers.push(props.layers); } finalize() {} } }));
 
 import { mapDeck } from './map-deck';
 
@@ -22,4 +22,18 @@ it('shares one overlay between the lift map and the wind, lift layers first', ()
   host.detach('wind');
   expect(map.removeControl).toHaveBeenCalledTimes(1);
   expect(host.mounted).toBe(false);
+});
+
+it('resets a stale tile binding only in the shared context', () => {
+  for (const shared of [true, false]) {
+    const addControl = vi.fn();
+    if (!shared) addControl.mockImplementationOnce(() => { throw new Error('no shared context'); });
+    const host = mapDeck({ addControl, hasControl: () => true, removeControl: vi.fn() } as never);
+    expect(host.attach('wind')).toBe(true);
+    const gl = { bindBuffer: vi.fn(), ARRAY_BUFFER: 0x8892 };
+    deck.before!({ gl });
+    if (shared) expect(gl.bindBuffer).toHaveBeenCalledExactlyOnceWith(gl.ARRAY_BUFFER, null);
+    else expect(gl.bindBuffer).not.toHaveBeenCalled();
+    host.detach('wind');
+  }
 });

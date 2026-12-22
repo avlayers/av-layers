@@ -7,7 +7,6 @@ import { observeWorker } from './features/packs/worker-observation';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryCamera, queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
-import './styles/index.css';
 import './styles/app.css';
 import './ui/toast.css';
 import './ui/switch.css';

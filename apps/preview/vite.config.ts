@@ -145,7 +145,11 @@ function preloadFirstForecast(): Plugin {
         visit(chunk.fileName);
         const eager = new Set(loaded), preload = new Set<string>();
         for (const file of chunk.dynamicImports) if (chunks.get(file)?.moduleIds.some(id => FIRST_FORECAST_MODULES.test(id.replaceAll('\\', '/')))) visit(file);
-        for (const file of loaded) if (!eager.has(file)) preload.add(file);
+        for (const file of loaded) if (!eager.has(file)) {
+          // The entry awaits this graph at top level. An import back to the entry stalls first paint forever.
+          if (chunks.get(file)?.imports.includes(chunk.fileName)) throw new Error(`First forecast imports its waiting entry through ${file}`);
+          preload.add(file);
+        }
         const worker = Object.keys(bundle).find(file => MAPLIBRE_WORKER.test(file));
         const styles = new Set([...preload].flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]));
         return [
@@ -340,7 +344,7 @@ export default defineConfig(({ mode }) => ({
           // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
           if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
             || /\/src\/(?:client-(?:auto|time)|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
-            || /\/features\/(?:navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
+            || /\/features\/(?:airspace\/airspace-release|navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
           if (path.endsWith('/src/ui/distance.ts')) return 'distance';
           if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';
           // Both modules load together on every first forecast.

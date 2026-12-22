@@ -36,12 +36,34 @@
   .rail-button[aria-pressed="true"], [open] > .rail-button { background: var(--av-accent); color: var(--av-accent-on); }
   /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
   .north-compass {
-    position: absolute; top: 5px; right: calc(100% + 6px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
+    position: absolute; top: 5px; right: calc(100% + 7px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
     opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
   }
   .north-compass[data-shown] { opacity: 1; visibility: inherit; transition: opacity 150ms; }
   /* A gloved fingertip's 44 px. */
-  .north-compass::before { content: ""; position: absolute; inset: -5px; }
+  .north-compass::before { content: ""; position: absolute; inset: -6px; }
+  .terrain-toggle, .terrain-orbit { position: absolute; top: 52px; right: 52px; font-weight: var(--av-weight-strong); align-content: center; gap: 3px; }
+  .terrain-orbit { top: 104px; touch-action: none; cursor: move; }
+  .terrain-toggle:not([aria-pressed="true"]) + .terrain-orbit, .app:is([data-packs], [data-route]) .terrain-toggle { display: none; }
+  .app:has(.terrain-toggle[aria-pressed="true"]) { --glide-clear: 170px; }
+  .app:has(.terrain-toggle[aria-pressed="true"]) .distance-scale { visibility: hidden; }
+  /* On short screens an open place moves the wind switch next to Settings. */
+  @media (max-height: 560px) {
+    .app:has(.sh-bottom[data-place]) .terrain-orbit { display: none; }
+  }
+  @media (max-height: 560px) and (orientation: landscape) {
+    .terrain-orbit { top: 52px; right: 104px; }
+    .app:has(.sh-bottom[data-place]) .terrain-toggle { top: 0; right: calc(100% + 52px); }
+  }
+  @media (max-width: 299px) {
+    /* Four targets across, with the orbit and compass between Peek and wind. */
+    .right-rail { gap: 3px; right: 10px; }
+    .terrain-toggle { position: static; }
+    .app { --glide-clear: 170px; }
+    .terrain-orbit { top: 50px; right: 52px; }
+    .north-compass { top: 55px; right: 103px; }
+    .help-button { display: none; }
+  }
   .compass-north { fill: var(--av-hazard); }
   .locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
   @keyframes location-search { to { transform: rotate(360deg); } }

@@ -387,6 +387,22 @@ it('warms each day at the selected clock time once the tape rests', () => {
   expect(clock.warmed.at(-1)).toEqual([8, 32, 56, 80, 104]);
 });
 
+it('lets a restored Glide pin subscribe before the first forecast and across empty runs', () => {
+  const host = new Window().document.createElement('div') as unknown as HTMLElement;
+  const clock = createClock(host, { onSelect: vi.fn(), timeZone: 'UTC' });
+  const row = host.querySelector('.ck-cells');
+  expect(row).not.toBeNull();
+  for (const id of ['a', 'b']) {
+    clock.update([], null);
+    expect(host.querySelector('.ck-cells')).toBe(row);
+    expect(row!.childElementCount).toBe(0);
+    clock.update([{ id, validTime: '2026-06-01T12:00:00Z' }], id);
+    expect(host.querySelector('.ck-cells')).toBe(row);
+    expect(row!.querySelector('.ck-cell[data-index="0"]')).not.toBeNull();
+  }
+  clock.destroy();
+});
+
 it('keeps the chosen day\'s hours as the cells glide marks, one row that outlives a redraw', () => {
   const clock = world();
   const row = clock.host.querySelector('.ck-cells')!, indices = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')].map(cell => Number(cell.dataset.index));

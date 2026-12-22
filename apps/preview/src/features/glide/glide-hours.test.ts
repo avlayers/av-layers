@@ -12,7 +12,7 @@ import { solveGlide } from './glide-model';
 vi.mock('../point/hazard-items', () => ({ cautionItems: vi.fn(() => []), hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }, { glyph: 'storm', word: 'Storm nearby' }], hourMarks: vi.fn() }));
 vi.mock('@av/client', async original => ({ ...await original<typeof import('@av/client')>(), assessHour: vi.fn(() => ({})) }));
 
-it.each(['network', 'worker start', 'worker error'])('restores a blank hour from the selected pin after a %s failure', async failure => {
+it.each(['network', 'worker start', 'worker error', 'pin released'])('guards pinned hour updates on %s', async failure => {
   const win = new Window();
   vi.useFakeTimers();
   vi.stubGlobal('document', win.document);
@@ -44,9 +44,21 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
   const selected = signal('a'), settled = signal<typeof hit | null>({ ...hit, flight: null, missing: 'Out of reach' });
   const judged = signal(new Map(['a', 'b'].map(id => [id, { mark: null }])));
   const unpaint = paintHours(root, hours, judged, signal(0), signal('metric'));
-  const stop = markHours(root, hours, { at, surface, settings }, selected, () => settled.value);
+  let stop = markHours(root, hours, { at, surface, settings }, selected, () => settled.value);
   try {
+    if (failure === 'pin released') {
+      vi.advanceTimersByTime(250);
+      expect(hours.arrivals.get('a')).toBeNaN();
+      stop?.();
+      stop = undefined;
+      await vi.dynamicImportSettled();
+      expect(hours.arrivals.size).toBe(0);
+      expect(worker.postMessage).not.toHaveBeenCalled();
+      expect(load).not.toHaveBeenCalled();
+      return;
+    }
     await vi.advanceTimersByTimeAsync(250);
+    await vi.dynamicImportSettled();
     if (failure === 'worker error') {
       worker.onerror!(new Event('error') as ErrorEvent);
       expect(worker.terminate).toHaveBeenCalledOnce();
@@ -70,6 +82,17 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
     vi.useRealTimers();
     await win.happyDOM.close();
   }
+});
+
+it('skips wind requests if the inspector closes while the forecast module loads', async () => {
+  const source = { load: vi.fn(), dispose: vi.fn() };
+  const build = { manifest: { frames: [{ id: 'a' }] } } as unknown as PinnedBuild;
+  const hours = launchHours(() => source as never, build, { lat: 46, lon: 6 });
+  const pending = hours.read('a', new AbortController().signal, 'foreground');
+  hours.dispose();
+  expect(await pending).toBeNull();
+  expect(source.load).not.toHaveBeenCalled();
+  expect(source.dispose).toHaveBeenCalledOnce();
 });
 
 it('disposes completed WindDataSource claims immediately and cancels in-flight reads on dispose()', async () => {
@@ -103,6 +126,7 @@ it('disposes completed WindDataSource claims immediately and cancels in-flight r
 
   // Mid-flight dispose() immediately disposes the in-flight WindDataSource and resolves read() to null.
   const pending = hours.read('b', active, 'background');
+  await vi.dynamicImportSettled();
   expect(created).toHaveLength(2);
   expect(created[1]!.dispose).not.toHaveBeenCalled();
   hours.dispose();
@@ -141,6 +165,7 @@ it('ignores stale worker messages across hour transitions and after worker error
   const stop = markHours(root, hours, { at, surface, settings }, signal('a'), () => null);
   try {
     await vi.advanceTimersByTimeAsync(250);
+    await vi.dynamicImportSettled();
     // Worker is now solving 'b'. Capture its handler before completing 'b'.
     const handlerB = worker.onmessage!;
     handlerB.call(worker, { data: null } as MessageEvent);

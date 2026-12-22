@@ -3,13 +3,8 @@ import { quantizedBarbSpeed } from '@av/contracts/units';
 interface BarbIcon { x: number; y: number; width: number; height: number; anchorX: number; anchorY: number; mask: boolean }
 type BarbMapping = Record<string, BarbIcon>;
 
-const SCALE = 4;
 const SLOT_CSS = 32;
-const ICON = SLOT_CSS * SCALE;
-const ORIGIN_X = 16 * SCALE;
-const ORIGIN_Y = 27 * SCALE;
 const COLUMNS = 11;
-const SIZE = COLUMNS * ICON;
 const STAFF = 21;
 
 export const CALM_BARB_KEY = 'calm';
@@ -17,8 +12,6 @@ export const BARB_ICON_SIZE = SLOT_CSS;
 
 const LABEL_W_CSS = 28;
 const LABEL_H_CSS = 18;
-const LABEL_W = LABEL_W_CSS * SCALE;
-const LABEL_H = LABEL_H_CSS * SCALE;
 const LABEL_COLS = 9;
 const LABEL_ROWS = 8;
 export const LABEL_ICON_SIZE = LABEL_H_CSS;
@@ -59,10 +52,10 @@ function haloStroke(ctx: CanvasRenderingContext2D): void {
   ctx.stroke();
 }
 
-function drawIcon(ctx: CanvasRenderingContext2D, speedKt: number, southern: boolean, x: number, y: number): void {
+function drawIcon(ctx: CanvasRenderingContext2D, speedKt: number, southern: boolean, icon: BarbIcon, scale: number): void {
   ctx.save();
-  ctx.translate(x + ORIGIN_X, y + ORIGIN_Y);
-  if (typeof ctx.scale === 'function') ctx.scale(SCALE, SCALE);
+  ctx.translate(icon.x + icon.anchorX, icon.y + icon.anchorY);
+  if (typeof ctx.scale === 'function') ctx.scale(scale, scale);
   ctx.strokeStyle = '#111';
   ctx.fillStyle = '#0f172a';
   ctx.lineWidth = 0.9;
@@ -138,24 +131,30 @@ export class WindBarbAtlas {
   dynamicImage: ImageData | HTMLCanvasElement;
   labelImage: ImageData | HTMLCanvasElement;
 
-  constructor() {
+  private readonly width: number;
+  private readonly height: number;
+
+  constructor(readonly scale: 2 | 4 = 4) {
+    // The compact atlas crops only empty margins. A 6 px feather and its halo fit on either side.
+    this.width = (scale === 2 ? 18 : SLOT_CSS) * scale;
+    this.height = SLOT_CSS * scale;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = SIZE;
-    this.canvas.height = SIZE;
+    this.canvas.width = COLUMNS * this.width;
+    this.canvas.height = COLUMNS * this.height;
     const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Canvas 2D is unavailable');
     this.ctx = ctx;
 
     this.dynamicCanvas = document.createElement('canvas');
-    this.dynamicCanvas.width = 8 * ICON;
-    this.dynamicCanvas.height = 8 * ICON;
+    this.dynamicCanvas.width = 8 * this.width;
+    this.dynamicCanvas.height = 8 * this.height;
     const dynamicCtx = this.dynamicCanvas.getContext('2d', { willReadFrequently: true });
     if (!dynamicCtx) throw new Error('Canvas 2D is unavailable');
     this.dynamicCtx = dynamicCtx;
 
     this.labelCanvas = document.createElement('canvas');
-    this.labelCanvas.width = LABEL_COLS * LABEL_W;
-    this.labelCanvas.height = LABEL_ROWS * LABEL_H;
+    this.labelCanvas.width = LABEL_COLS * LABEL_W_CSS * scale;
+    this.labelCanvas.height = LABEL_ROWS * LABEL_H_CSS * scale;
     const labelCtx = this.labelCanvas.getContext('2d', { willReadFrequently: true });
     if (!labelCtx) throw new Error('Canvas 2D is unavailable');
     this.labelCtx = labelCtx;
@@ -164,7 +163,7 @@ export class WindBarbAtlas {
     for (const southern of [false, true]) {
       for (let speed = 5; speed <= 280; speed += 5) this.add(staticKey(speed, southern), speed, southern, false);
     }
-    this.staticImage = premultiplyRegion(this.ctx, null, 0, 0, SIZE, SIZE, SIZE) ?? this.canvas;
+    this.staticImage = premultiplyRegion(this.ctx, null, 0, 0, this.canvas.width, this.canvas.height, this.canvas.width) ?? this.canvas;
     this.dynamicData = typeof this.dynamicCtx.getImageData === 'function'
       ? this.dynamicCtx.getImageData(0, 0, this.dynamicCanvas.width, this.dynamicCanvas.height)
       : null;
@@ -190,12 +189,13 @@ export class WindBarbAtlas {
     if (previous && previous !== text) delete this.labelMapping[previous];
     this.labelKeys[slot] = text;
     this.labelNext++;
-    const x = (slot % LABEL_COLS) * LABEL_W;
-    const y = Math.floor(slot / LABEL_COLS) * LABEL_H;
-    if (typeof this.labelCtx.clearRect === 'function') this.labelCtx.clearRect(x, y, LABEL_W, LABEL_H);
+    const width = LABEL_W_CSS * this.scale, height = LABEL_H_CSS * this.scale;
+    const x = (slot % LABEL_COLS) * width;
+    const y = Math.floor(slot / LABEL_COLS) * height;
+    if (typeof this.labelCtx.clearRect === 'function') this.labelCtx.clearRect(x, y, width, height);
     this.labelCtx.save();
     this.labelCtx.translate(x, y);
-    if (typeof this.labelCtx.scale === 'function') this.labelCtx.scale(SCALE, SCALE);
+    if (typeof this.labelCtx.scale === 'function') this.labelCtx.scale(this.scale, this.scale);
     this.labelCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     this.labelCtx.textAlign = 'center';
     this.labelCtx.textBaseline = 'top';
@@ -212,14 +212,13 @@ export class WindBarbAtlas {
     this.labelMapping[text] = {
       x,
       y,
-      width: LABEL_W,
-      height: LABEL_H,
-      anchorX: LABEL_W / 2,
+      width, height,
+      anchorX: width / 2,
       anchorY: 0,
       mask: false
     };
     if (this.labelData) {
-      premultiplyRegion(this.labelCtx, this.labelData, x, y, LABEL_W, LABEL_H, this.labelCanvas.width);
+      premultiplyRegion(this.labelCtx, this.labelData, x, y, width, height, this.labelCanvas.width);
       this.labelDirty = true;
     }
     return text;
@@ -234,26 +233,20 @@ export class WindBarbAtlas {
   private add(key: string, speedKt: number, southern: boolean, dynamic: boolean): void {
     const columns = dynamic ? 8 : COLUMNS, slot = dynamic ? this.dynamicNext % (columns * columns) : this.next++;
     if (!dynamic && slot >= columns * columns) return;
-    const x = (slot % columns) * ICON, y = Math.floor(slot / columns) * ICON;
+    const { width, height, scale } = this;
+    const x = (slot % columns) * width, y = Math.floor(slot / columns) * height;
     if (dynamic) {
       const previous = this.dynamicKeys[slot];
       if (previous && previous !== key) delete this.dynamicMapping[previous];
       this.dynamicKeys[slot] = key;
       this.dynamicNext++;
-      this.dynamicCtx.clearRect(x, y, ICON, ICON);
+      this.dynamicCtx.clearRect(x, y, width, height);
     }
-    drawIcon(dynamic ? this.dynamicCtx : this.ctx, speedKt, southern, x, y);
-    (dynamic ? this.dynamicMapping : this.mapping)[key] = {
-      x,
-      y,
-      width: ICON,
-      height: ICON,
-      anchorX: ORIGIN_X,
-      anchorY: ORIGIN_Y,
-      mask: false
-    };
+    const icon = { x, y, width, height, anchorX: width / 2, anchorY: 27 * scale, mask: false };
+    drawIcon(dynamic ? this.dynamicCtx : this.ctx, speedKt, southern, icon, scale);
+    (dynamic ? this.dynamicMapping : this.mapping)[key] = icon;
     if (dynamic && this.dynamicData) {
-      premultiplyRegion(this.dynamicCtx, this.dynamicData, x, y, ICON, ICON, this.dynamicCanvas.width);
+      premultiplyRegion(this.dynamicCtx, this.dynamicData, x, y, width, height, this.dynamicCanvas.width);
       this.dynamicImage = new ImageData(new Uint8ClampedArray(this.dynamicData.data), this.dynamicData.width, this.dynamicData.height);
     }
   }

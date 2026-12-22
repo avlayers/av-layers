@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { nearestTurn, reticleParts } from './map-reticle';
+import { nearestTurn, reticleParts, windArrow } from './map-reticle';
 import type { NumericReadout } from './lift-map-overlay';
 
 const reading = (layer: NumericReadout['layer'], value: number | null, status: NumericReadout['status'] = 'valid'): NumericReadout =>
@@ -44,4 +44,17 @@ it('swings the arrow the short way round from its last turn', () => {
   expect(nearestTurn(350, 10)).toBe(370);
   expect(nearestTurn(370, 340)).toBe(340);
   expect(nearestTurn(-20, 180)).toBe(-180);
+});
+
+it('projects downwind along a pitched slope without changing the meteorological reading', () => {
+  const wind = reticleParts(null, { u: 0, v: 6 }, 'surface', 'metric');
+  expect(wind.wind).toContain('>S<');
+  for (const rotation of [0, 90, 180]) {
+    const angle = rotation * Math.PI / 180;
+    const map = {
+      getPitch: () => 48, getZoom: () => 12,
+      project: ([x, y]: [number, number]) => ({ x: x * Math.cos(angle) - y * Math.sin(angle), y: -(x * Math.sin(angle) + y * Math.cos(angle)) / 2 })
+    };
+    expect(Math.abs(windArrow(map as never, 0, 0, wind.fromDeg!))).toBeCloseTo(rotation);
+  }
 });

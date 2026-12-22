@@ -77,6 +77,8 @@ export class MapDeck {
       const overlay = new MapLibreOverlay({
         interleaved,
         layers: ORDER.flatMap(owner => this.layers.get(owner) ?? []),
+        // MapLibre can retire a bound tile buffer. Keep deck from restoring the deleted handle after drawing.
+        onBeforeRender: ({ gl }) => { if (interleaved) gl.bindBuffer(gl.ARRAY_BUFFER, null); },
         onAfterRender: () => notify(true),
         onError: (_, layer) => { if (!layer || this.layers.get('wind')?.includes(layer)) notify(false); }
       });

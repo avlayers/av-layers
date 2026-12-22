@@ -103,11 +103,12 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [], grounds: Array<number | null> = [], stepped: number[] = [];
   let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', reference: WindReference = 'agl', fixedHeight: number | undefined, failed = false, zoom = initialZoom;
   let shownHour: { build: typeof buildA; frame: string } | null = null;
+  const centre = { lng: 44.5, lat: 40.2 };
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
   const clear = vi.fn(), prepared = vi.fn(), install = vi.fn(), pointWind = vi.fn();
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory: false,
-    map: { getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
+    map: { getCenter: () => centre, getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
     cache: { isBuildUnavailable: () => false, get allocatedBytes() { return wind.bytes; }, clear: vi.fn() },
     overlay: { setWindActive: vi.fn() },
@@ -124,7 +125,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   });
   opened.push(session);
   return {
-    session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, grounds, stepped, clear, prepared, install, pointWind,
+    session, centre, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, grounds, stepped, clear, prepared, install, pointWind,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
     setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
     setHeight: (value: WindHeight) => { height = value; }, setReference: (value: WindReference) => { reference = value; }, setFixedHeight: (value: number | undefined) => { fixedHeight = value; },
@@ -825,10 +826,25 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(test.grounds.at(-1)).toBeNull();
   });
 
+  it('keeps an MSL stop over the same valley when a tilt shifts the bounds midpoint to a ridge', async () => {
+    const test = harness();
+    test.setReference('msl');
+    test.setHeight(1500);
+    wind.groundM = 900;
+    await ready(test);
+    const source = wind.sources.find(s => s.frame === test.framesA[0]!.id)!;
+    source.groundAt.mockImplementation((lat: number) => lat > 40.21 ? 2000 : 900);
+    test.setBounds({ west: 44.4, east: 44.6, south: 40.18, north: 40.28 });
+    test.session.update();
+    expect(source.groundAt).toHaveBeenLastCalledWith(40.2, 44.5);
+    expect(test.stepped).toEqual([]);
+  });
+
   it('samples antimeridian-crossing bounds near ±180° instead of 0°', async () => {
     const test = harness();
     test.setReference('msl');
     test.setHeight(1500);
+    Object.assign(test.centre, { lng: 180, lat: -16 });
     test.setBounds({ west: 179, east: -179, south: -17, north: -15 });
     wind.groundM = 500;
     await ready(test);

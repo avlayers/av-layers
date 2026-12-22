@@ -139,16 +139,17 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.hidden = true;
   container.append(element);
   // Where the mouse hovers, or null while it does not.
-  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0, shown = '', size = { width: 0, height: 0 };
+  let pointer: { at: MapMouseEvent['lngLat'] | null; x: number; y: number } | null = null, frame = 0, shown = '', size = { width: 0, height: 0 };
   // A touch screen has no hover until a mouse moves: a tap that a sheet's scrim took still reaches the map as a mouse move.
   let mouse = !globalThis.matchMedia?.('(hover: none)').matches;
   const hide = () => { pointer = null; element.hidden = true; };
   const paint = () => {
     frame = 0;
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
-    const readout = options.read(pointer.lat, pointer.lon);
+    const { lat, lng } = pointer.at ??= map.unproject([pointer.x, pointer.y]);
+    const readout = options.read(lat, lng);
     if (!readout) { element.hidden = true; return; }
-    const html = options.html(readout, pointer.lat, pointer.lon);
+    const html = options.html(readout, lat, lng);
     // Written only when what it says changes. Measured when that is longer or shorter (figures are tabular, so equal lengths take all but equal room),
     // and always near the right and bottom edges, where the exact size places it: elsewhere a move only follows the pointer and reads no layout.
     // The map's own size is read before the write, while layout is clean.
@@ -170,14 +171,21 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
   // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
   const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
+  // Finer terrain can move the ground under a stationary mouse. Pick once after a burst of tiles.
+  const onTile = (event: { sourceId?: string; tile?: unknown }) => {
+    if (!pointer || !event.tile || !event.sourceId || event.sourceId !== map.getTerrain()?.source) return;
+    pointer.at = null;
+    schedule();
+  };
   const onMove = (event: MapMouseEvent) => {
     if (!mouse || map.isMoving()) return;
-    pointer = { lat: event.lngLat.lat, lon: event.lngLat.lng, x: event.point.x, y: event.point.y };
+    pointer = { at: event.lngLat, x: event.point.x, y: event.point.y };
     schedule();
   };
   const canvas = map.getCanvasContainer();
   canvas.addEventListener('pointerdown', onPointer, { passive: true });
   canvas.addEventListener('pointermove', onPointer, { passive: true });
+  map.on('sourcedata', onTile);
   map.on('mousemove', onMove);
   map.on('mouseout', hide);
   map.on('movestart', hide);
@@ -187,6 +195,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     clear: hide,
     destroy() {
       canvas.removeEventListener('pointerdown', onPointer); canvas.removeEventListener('pointermove', onPointer);
+      map.off('sourcedata', onTile);
       map.off('mousemove', onMove); map.off('mouseout', hide); map.off('movestart', hide);
       if (frame) cancelAnimationFrame(frame);
       element.remove();

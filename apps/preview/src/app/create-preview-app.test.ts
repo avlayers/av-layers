@@ -96,7 +96,8 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
 vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.estimateFacing() }));
 const refreshHover = vi.fn(), refreshReticle = vi.fn();
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh: refreshHover, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
-vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => null }));
+const sampleCentre = vi.fn(() => ({ lat: map.center.lat + 0.1, lon: map.center.lng }));
+vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
@@ -470,6 +471,24 @@ it('stores the view each URL write describes, with the model Auto shows there', 
   expect(JSON.parse(test.stored.get('av.view.v1')!)).toMatchObject({ lat: '45.8600', lon: '6.2100', z: '10' });
 });
 
+it('resets a pending tap only for an actual two-finger map gesture', async () => {
+  await harness();
+  const zoom = { isEnabled: vi.fn(() => true), disable: vi.fn(), enable: vi.fn() };
+  Object.assign(map, { doubleClickZoom: zoom });
+  const move = (type: string, count = 2) => map.fire('movestart', { originalEvent: { type, touches: Array(count) } });
+  move('mousemove');
+  move('touchmove', 1);
+  move('touchend');
+  map.fire('movestart', { terrainCamera: true });
+  expect(zoom.disable).not.toHaveBeenCalled();
+  move('touchmove');
+  expect(zoom.disable).toHaveBeenCalledOnce();
+  expect(zoom.enable).toHaveBeenCalledOnce();
+  zoom.isEnabled.mockReturnValue(false);
+  move('touchmove');
+  expect(zoom.enable).toHaveBeenCalledOnce();
+});
+
 it('leaves wind alone while the camera moves', async () => {
   await harness();
   mocks.reconcileWind.mockClear();
@@ -494,6 +513,32 @@ it('leaves wind to Auto\'s resolve when the camera stops', async () => {
   mocks.updateWind.mockClear();
   map.fire('moveend');
   expect(mocks.updateWind).not.toHaveBeenCalled();
+});
+
+it('keeps Auto through a terrain turn, a pan, then a native turn during the new request', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const test = await harness();
+  Object.assign(map, { getTerrain: () => ({ source: 'mesh' }) });
+  const before = test.requests.length;
+  const turn = { terrainCamera: true };
+  map.fire('movestart', turn); map.fire('move', turn); map.fire('moveend', turn);
+  expect(test.requests).toHaveLength(before);
+  map.fire('movestart');
+  map.center.lat += 1;
+  map.fire('move'); map.fire('moveend');
+  expect(test.requests).toHaveLength(before + 1);
+  const pan = test.requests.at(-1)!;
+  expect(sampleCentre).toHaveLastReturnedWith({ lat: 41.1, lon: -100 });
+  sampleCentre.mockClear();
+  map.fire('movestart'); map.fire('move'); map.fire('moveend');
+  expect(sampleCentre).not.toHaveBeenCalled();
+  expect(pan.signal.aborted).toBe(false);
+  expect(test.requests).toHaveLength(before + 1);
+  map.fire('movestart');
+  map.zoom += 1;
+  map.fire('move'); map.fire('moveend');
+  expect(pan.signal.aborted).toBe(true);
+  expect(test.requests).toHaveLength(before + 2);
 });
 
 it('keeps the hours\' warm-up order when Auto resolves the same build after a pan', async () => {
@@ -698,6 +743,11 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, re
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 40, lon: -100 } });
   mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
 
+  // Camera shortcuts never move the point, even on a press too short for a drag.
+  for (const originalEvent of [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }]) {
+    map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 }, originalEvent });
+    expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 40, lon: -100 } });
+  }
   // A tap elsewhere moves the card there.
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await until(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } }));
