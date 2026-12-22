@@ -107,7 +107,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     units: mergeUnitPreferences(preferences.units(), query.units, preferences.defaultUnits()),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
-    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer), satActive)]: query.opacity },
+    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer), Boolean(query.satelliteVisible))]: query.opacity },
     theme,
     windgramTheme: preferences.windgramTheme() ?? DEFAULT_CHART_THEME,
     liftVisible: query.liftVisible ?? true,

@@ -925,7 +925,11 @@ export class BasemapChannel implements MapChannel {
       (satelliteMountedVisible ??= new WeakSet()).add(map);
       const tileUrl = satelliteTileUrl(this.tiles, this.mode);
       const { tileSize, maxZoom } = this.targetDimensions();
-      let existing = map.getSource?.(SATELLITE_SOURCE_ID) as { maxzoom?: number; setTiles?(tiles: string[]): void } | undefined;
+      let existing = map.getSource?.(SATELLITE_SOURCE_ID) as {
+        maxzoom?: number;
+        _options?: { maxzoom?: number };
+        setTiles?(tiles: string[]): void;
+      } | undefined;
       if (existing && tileSize !== this.mountedTileSize && map.removeLayer && map.removeSource) {
         if (map.getLayer(SATELLITE_LAYER_ID)) map.removeLayer(SATELLITE_LAYER_ID);
         map.removeSource(SATELLITE_SOURCE_ID);
@@ -945,13 +949,13 @@ export class BasemapChannel implements MapChannel {
         const zoomChanged = this.mountedMaxZoom !== maxZoom;
         if (zoomChanged) {
           existing.maxzoom = maxZoom;
+          if (existing._options) existing._options.maxzoom = maxZoom;
           this.mountedMaxZoom = maxZoom;
         }
-        if (this.mountedUrl !== tileUrl) {
-          existing.setTiles?.([tileUrl]);
+        if (this.mountedUrl !== tileUrl || zoomChanged) {
+          if (existing.setTiles) existing.setTiles([tileUrl]);
+          else map._update?.();
           this.mountedUrl = tileUrl;
-        } else if (zoomChanged) {
-          map._update?.();
         }
       }
       if (!map.getLayer(SATELLITE_LAYER_ID)) {

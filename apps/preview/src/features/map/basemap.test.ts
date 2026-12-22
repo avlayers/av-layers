@@ -251,12 +251,25 @@ it('resolves seasonal modes, caps seasonal maxzoom for z15+ overzoom, sanitizes 
   const style = compositeBasemapStyle('stone', true);
   const layers = new Map<string, { id: string }>(style.layers.map(l => [l.id, { id: l.id }]));
   const setTiles = vi.fn();
-  const sources = new Map<string, { maxzoom: number; setTiles: typeof setTiles }>();
+  const sources = new Map<string, { maxzoom: number; _options: { maxzoom: number; tiles: string[] }; setTiles: (tiles: string[]) => void }>();
   let styleLoadListener: (() => void) | undefined;
   const map = {
     getLayer: (id: string) => layers.get(id),
     getSource: (id: string) => sources.get(id),
-    addSource: vi.fn((id: string, spec: { maxzoom: number }) => { sources.set(id, { maxzoom: spec.maxzoom, setTiles }); }),
+    addSource: vi.fn((id: string, spec: { maxzoom: number; tiles: string[] }) => {
+      const _options = { maxzoom: spec.maxzoom, tiles: [...spec.tiles] };
+      const src = {
+        maxzoom: spec.maxzoom,
+        _options,
+        setTiles: (tiles: string[]) => {
+          setTiles(tiles);
+          _options.tiles = tiles;
+          // Mirror MapLibre RasterTileSource.load() -> extend(this, loadTileJson(this._options))
+          src.maxzoom = _options.maxzoom;
+        }
+      };
+      sources.set(id, src);
+    }),
     addLayer: vi.fn((layer: { id: string }) => { layers.set(layer.id, { id: layer.id }); }),
     setLayoutProperty: vi.fn(),
     setPaintProperty: vi.fn(),
@@ -274,10 +287,15 @@ it('resolves seasonal modes, caps seasonal maxzoom for z15+ overzoom, sanitizes 
   channel.update({ theme: 'stone', satelliteVisible: true, satelliteActive: true, satelliteSeason: 'auto' } as unknown as ChannelView);
   expect(map.addSource).toHaveBeenCalledWith(SATELLITE_SOURCE_ID, expect.objectContaining({ tiles: ['/tiles/v1/satellite/q1/{z}/{x}/{y}'], maxzoom: 14 }));
 
-  // Switching from seasonal Q1 (maxzoom 14 for z15+ snow overzoom) back to Clear ('base') raises source.maxzoom to 19.
+  // Switching from seasonal Q1 (maxzoom 14) to Clear ('base') updates both source.maxzoom and _options.maxzoom to 19,
+  // and switching back to Q1 restores 14 even after setTiles re-applies _options.maxzoom.
   channel.update({ theme: 'stone', satelliteVisible: true, satelliteActive: true, satelliteSeason: 'base' } as unknown as ChannelView);
   expect(setTiles).toHaveBeenCalledWith(['/tiles/v1/satellite/base/{z}/{x}/{y}']);
   expect(sources.get(SATELLITE_SOURCE_ID)?.maxzoom).toBe(19);
+  expect(sources.get(SATELLITE_SOURCE_ID)?._options.maxzoom).toBe(19);
+  channel.update({ theme: 'stone', satelliteVisible: true, satelliteActive: true, satelliteSeason: 'q1' } as unknown as ChannelView);
+  expect(sources.get(SATELLITE_SOURCE_ID)?.maxzoom).toBe(14);
+  expect(sources.get(SATELLITE_SOURCE_ID)?._options.maxzoom).toBe(14);
 
   // Reinstall on style.load re-applies theme even after satellite turns off.
   sources.clear();
