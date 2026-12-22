@@ -98,15 +98,11 @@ function fieldHtml(readout: NumericReadout, units: DisplayUnits, hazards?: Hazar
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(peakNetClimbMps(readout.value))) : `<span>${text}</span>`);
 }
 
-/** Cloud base chips, in the key's words. */
-const CLOUD_WORDS = ['', 'maybe', '', 'spreads out'] as const;
-
-/** Cloud base: `blue`, or the base to 100 (`≈` when coarse), then the tier's and the hilltop mark's chips. */
+/** Cloud base: `blue`, or the base rounded to 100 (`≈` when coarse). */
 function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
   const step = baseUnitSystem(units) === 'imperial' ? 100 * 0.3048 : 100;
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
-  const chips = [CLOUD_WORDS[readout.cloudTier!], readout.hills ? 'base near hilltops' : ''].filter(Boolean);
-  return `<span>${text}</span>${chips.map(chip => `<span class="readout-chip">${chip}</span>`).join('')}`;
+  return `<span>${text}</span>`;
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */

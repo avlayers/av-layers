@@ -405,8 +405,9 @@ Devil's Dyke) paint nothing, with or without the clearance.
 - **Hilltop bit**: daylight land cell (terrain > 1 m) with thermals and base
   below ridge reference + 400 m where ridge >= 300 m above model ground.
 - **Preview** ([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)):
-  five base-height bands for cumulus, lighter alpha for maybe, stipple for
-  spreads out, grey hatch for hilltop, and 500 m / 1,500 ft contours on cumulus.
+  smooth sky-altitude gradient (warm amber for low bases to sky blue/indigo
+  high, brightened on Dark Slate) for cumulus, with a softer translucent edge
+  on maybe and clear blue sky elsewhere.
 - **Stable-air bits** (`STABLE_SHIFT`): near-surface stability for the Ridge
   Field ([research](research/ridge-lift.md)); the Cloud base Field ignores them.
 - **Validation** (220 US airports, NOAA ISD, July 2025, GFS 12Z at 18Z/21Z,

@@ -4,7 +4,7 @@ import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
-import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_DOT_LIGHT, CLOUD_HILLS_LINE, CLOUD_STIPPLE_LIGHT_M, HATCH_WASH, type NumericPicture } from './lift-colour';
+import { CLOUD_ALPHA, HATCH_WASH, type NumericPicture } from './lift-colour';
 import type { CloudPlanes } from './cloud-base-prep';
 import { lonNear, MAX_LAT } from '../map/mercator';
 import { STOP_RAMP_SIZE } from './palette-ramp';
@@ -142,9 +142,7 @@ uniform usampler2D u_cloudBases;
 in vec2 v_tex;
 out vec4 fragColor;
 
-vec4 rgba(vec4 c) { return c / 255.0; }
-
-// colourCloud (lift-colour.ts): sampleCloud's blend of the prepared planes, then the tier, stipple and hatch.
+// colourCloud (lift-colour.ts): sampleCloud's blend of the prepared planes, drawn as a smooth altitude gradient.
 vec4 cloudColour() {
   ivec2 size = textureSize(u_cloudTiers, 0);
   vec2 p = v_tex - 0.5;
@@ -161,12 +159,8 @@ vec4 cloudColour() {
     b += w * vec2(texelFetch(u_cloudBases, at, 0).rg);
   }
   bool cumulus = t.x >= 0.5, maybe = !cumulus && t.y >= 0.5;
-  ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
   if (!cumulus && !maybe) return vec4(0.0);
-  if (t.w >= 0.5 && (q.x + q.y) % 5 < 1) return rgba(vec4(${CLOUD_HILLS_LINE.join(', ')}));
   float base = cumulus ? b.x : b.y;
-  if (cumulus && t.z >= 0.5 * t.x && ((q.x / 11 + q.y / 11) & 1) == 0 && q.x % 11 < 2 && q.y % 11 < 2)
-    return rgba(base >= ${CLOUD_STIPPLE_LIGHT_M.toFixed(1)} ? vec4(${CLOUD_DOT_LIGHT.join(', ')}) : vec4(${CLOUD_DOT_DARK.join(', ')}));
   float r = clamp((base - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
   vec3 c = texture(u_ramp, vec2(r * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5)).rgb;
   return vec4(c, (cumulus ? ${CLOUD_ALPHA[0].toFixed(1)} : ${CLOUD_ALPHA[1].toFixed(1)}) / 255.0);

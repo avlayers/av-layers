@@ -50,7 +50,7 @@ export interface ScalarLayerRecord {
   readonly veilLabel?: string;
   /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band, and values blend over rated cells only. */
   readonly hazardShare?: true;
-  /** Draws the Cloud base tiers and hilltop hatch from the field's cloud bits (`prepareCloudPlanes`), with its own labelled lines. */
+  /** Draws the Cloud base gradient from the field's cloud planes (`prepareCloudPlanes`), with soft edges on maybe. */
   readonly cloudTiers?: true;
   /** Legend labels round to this many display units, with digit grouping. */
   readonly labelStep?: number;
@@ -116,12 +116,28 @@ const CAPE_BANDS: readonly Band[] = [
   { from: 3000, color: '#5A2AA6', alpha: 235 }, { from: 4000, color: '#3E1580', alpha: 245 }
 ];
 const CAPE_RANGE = [0, 5000] as const, CAPE = bandStops(CAPE_BANDS, CAPE_RANGE);
-/** Cloud base (m MSL) in five bands, sand to indigo with lightness falling evenly; the tier sets the alpha (lift-map-layer.ts). */
-const CLOUD_BASE_BANDS: readonly Band[] = [
-  { from: -Infinity, color: '#E7DA8B', alpha: 255 }, { from: 1000, color: '#71BF70', alpha: 255 }, { from: 2000, color: '#00988D', alpha: 255 },
-  { from: 3000, color: '#005E90', alpha: 255 }, { from: 4000, color: '#21265F', alpha: 255 }
+/**
+ * Cloud base (m MSL) in a smooth sky-altitude gradient over 0 … 5,000 m: warm amber/gold for low ceilings,
+ * transitioning through soft sage and sky cyan to crisp alpine blue and high-altitude indigo (luminous periwinkle
+ * on Dark Slate). Distinct from Dry top (ochre→crimson), Dry climb (green→magenta), Stars (green) and CAPE (purple).
+ */
+const CLOUD_BASE: readonly RgbaStop[] = [
+  { at: 0, r: 232, g: 154, b: 78, a: 176 },
+  { at: 1000, r: 223, g: 196, b: 99, a: 176 },
+  { at: 2000, r: 120, g: 194, b: 148, a: 176 },
+  { at: 3000, r: 54, g: 161, b: 190, a: 176 },
+  { at: 4000, r: 52, g: 116, b: 204, a: 176 },
+  { at: 5000, r: 79, g: 78, b: 184, a: 176 }
 ];
-const CLOUD_BASE_RANGE = [0, 5000] as const, CLOUD_BASE = bandStops(CLOUD_BASE_BANDS, CLOUD_BASE_RANGE);
+const CLOUD_BASE_DARK: readonly RgbaStop[] = [
+  { at: 0, r: 240, g: 164, b: 88, a: 180 },
+  { at: 1000, r: 230, g: 204, b: 110, a: 180 },
+  { at: 2000, r: 122, g: 208, b: 158, a: 180 },
+  { at: 3000, r: 74, g: 192, b: 223, a: 180 },
+  { at: 4000, r: 96, g: 158, b: 255, a: 180 },
+  { at: 5000, r: 150, g: 139, b: 255, a: 180 }
+];
+const CLOUD_BASE_RANGE = [0, 5000] as const;
 /** Visibility (m) in experimental map bands: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
 const VISIBILITY_BANDS: readonly Band[] = [
   { from: -Infinity, color: '#7A1F7A', alpha: 215 }, { from: 1500, color: '#D94E2A', alpha: 205 },
@@ -177,7 +193,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'sensible-heat-flux': {},
   'latent-heat-flux': {},
   'surface-lcl-msl': { shortName: 'Cloud base', scalar: {
-    range: CLOUD_BASE_RANGE, stops: { stone: CLOUD_BASE, chart: CLOUD_BASE, classic: CLOUD_BASE, slate: CLOUD_BASE }, bands: CLOUD_BASE_BANDS,
+    range: CLOUD_BASE_RANGE, stops: { stone: CLOUD_BASE, chart: CLOUD_BASE, classic: CLOUD_BASE, slate: CLOUD_BASE_DARK },
     cloudTiers: true, labelStep: 100, help: 'Cumulus base above sea level'
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'cape-jkg': { shortName: 'CAPE', scalar: {

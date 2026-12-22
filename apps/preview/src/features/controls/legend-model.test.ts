@@ -153,13 +153,21 @@ it('keys Lift from the inputs the map paints: ground colours only for MSL on a t
   expect(free).toMatchObject({ title: 'Dry top (m MSL)', noLift: 'No lift: ground colours' });
 });
 
-it('keys Cloud base in m MSL or ft MSL to the hundred, with its marks and no help line', () => {
-  const key = (model: 'gfs' | 'icon-eu', units: 'metric' | 'imperial') => legendModel(fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'star-rating'] }), 'surface-lcl-msl', units)!;
-  expect(key('gfs', 'metric')).toMatchObject({ title: 'Cloud base (m MSL)', stops: [{ label: '< 1,000' }, { label: '1,000' }, { label: '2,000' }, { label: '3,000' }, { label: '> 4,000' }] });
-  expect(key('gfs', 'imperial').stops.map(stop => stop.label)).toEqual(['< 3,300', '3,300', '6,600', '9,800', '> 13,100']);
-  expect(key('gfs', 'metric').reference).toBe('');
-  expect(key('gfs', 'metric').marks?.map(mark => mark.label)).toEqual(['maybe', 'spreads out', 'base near hilltops']);
-  expect(key('gfs', 'metric').noLift).toBe('');
+it('keys Cloud base as a smooth m MSL or ft MSL ramp to the hundred, brightening on slate, with no marks', () => {
+  const build = fixtureBuild({ model: 'gfs', layers: ['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'star-rating'] });
+  const metric = legendModel(build, 'surface-lcl-msl', 'metric', 'stone')!;
+  expect(metric).toMatchObject({
+    title: 'Cloud base (m MSL)',
+    reference: '',
+    noLift: 'Clear: blue sky',
+    stops: [{ label: '0' }, { label: '1,000' }, { label: '2,000' }, { label: '3,000' }, { label: '4,000' }, { label: '5,000+' }]
+  });
+  expect(metric.marks).toBeUndefined();
+  const imperial = legendModel(build, 'surface-lcl-msl', 'imperial', 'stone')!;
+  expect(imperial).toMatchObject({ title: 'Cloud base (ft MSL)', noLift: 'Clear: blue sky' });
+  expect(imperial.stops.map(stop => stop.label)).toEqual(['0', '3,300', '6,600', '9,800', '13,100', '16,400+']);
+  const dark = legendModel(build, 'surface-lcl-msl', 'metric', 'slate')!;
+  expect(dark.stops.map(stop => stop.color)).not.toEqual(metric.stops.map(stop => stop.color));
 });
 
 it('keys Visibility with 3 distance bands in km or mi, omitting the clear band and brightening on slate', () => {

@@ -9,7 +9,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
@@ -107,8 +107,8 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), disabled = controlsDisabled(forecast);
-  const shown = fieldOf(intent.requestedLayer ?? null), fields = useFieldIntent();
-  const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
+  const fields = useFieldIntent();
+  const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>

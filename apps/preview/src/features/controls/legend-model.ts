@@ -13,7 +13,6 @@ import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { bandSwatches, rgba, swatchLand } from '../../layers/bands';
 import { canHideSink, CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
-import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_HILLS_LINE } from '../lift-map/lift-colour';
 import { sampleStops, stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { RasterSelection } from '../../channels/overlay-state';
@@ -31,7 +30,7 @@ export interface LegendModel {
   readonly veil?: { readonly color: string; readonly label: string };
   /** Each label names its swatch's band (stars), so the last one sits at its band's start, not the scale's end. */
   readonly banded?: boolean;
-  /** Marks drawn over the bands (Cloud base tiers and hatch): CSS background and word. */
+  /** Marks drawn over the bands (e.g. Ridge hatches): CSS background and word. */
   readonly marks?: readonly { readonly color: string; readonly label: string; readonly term?: TermKey }[];
   /** Short note shown with the key's reference line (e.g. Ridge experimental status). */
   readonly note?: string;
@@ -114,16 +113,16 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, t
   const km = grid ? Math.round(gridSpacingM(grid) / 100) / 10 : null;
   // Metric keeps one decimal; converted units round to tens.
   const text = (value: number) => {
-    const converted = value * shown.factor, step = 10 ** -shown.digits;
-    return shown.digits > 0 ? String(Number(converted.toFixed(shown.digits))) : formatNumber(Math.round(converted / step) * step);
+    const converted = value * shown.factor, step = scalarLayer(layer)!.labelStep ?? 10 ** -shown.digits;
+    return shown.digits > 0 && !scalarLayer(layer)!.labelStep ? String(Number(converted.toFixed(shown.digits))) : formatNumber(Math.round(converted / step) * step);
   };
   return {
     title: `${shortLayerName(layer, descriptor)} (${shown.unit})`,
     stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 && shown.unit !== '%' ? `${text(value)}+` : text(value) })),
-    reference: help,
+    reference: layer === 'surface-lcl-msl' ? '' : help,
     ...(layer === 'cloud-cover-total' ? { note: 'High cirrus and low overcast both read high' } : {}),
-    // Climb and Cloud cover stay clear up to the threshold their ramps first draw.
-    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : layer === 'thermal-velocity' ? `Clear: < ${text(CLIMB_DRAWN_MPS)} ${shown.unit}` : layer === 'cloud-cover-total' ? `Clear: < ${CLOUD_COVER_CLEAR_PCT}%` : `Clear: ≤ ${text(low)} ${shown.unit}`,
+    // Climb and Cloud cover stay clear up to the threshold their ramps first draw; Cloud base stays clear where sky is blue.
+    noLift: layer === 'surface-lcl-msl' ? 'Clear: blue sky' : descriptor.hideNonPositiveValues ? 'Clear: zero' : layer === 'thermal-velocity' ? `Clear: < ${text(CLIMB_DRAWN_MPS)} ${shown.unit}` : layer === 'cloud-cover-total' ? `Clear: < ${CLOUD_COVER_CLEAR_PCT}%` : `Clear: ≤ ${text(low)} ${shown.unit}`,
     cutoff: timeNote(descriptor) || (layer === 'cloud-cover-total' && km ? `${km} km grid` : '')
   };
 }
@@ -197,26 +196,14 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   return {
     title: `${name} (${shown.unit})`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
-    // Cloud base's title already says MSL; its key carries only the marks.
-    reference: layer === 'surface-lcl-msl' ? '' : scalarHelp(layer, build),
+    reference: scalarHelp(layer, build),
     noLift: lines,
     cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
     ...layer === 'bl-convergence' || layer === 'bl-w' ? { note: 'Experimental · still calibrating from model vertical motion.' } : {},
-    ...record?.cloudTiers ? { marks: CLOUD_MARKS } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
 }
-
-/** Cloud base's marks as the map draws them (`colourCloud`), over a 1–2 km band. */
-const CLOUD_MARKS = (() => {
-  const { color } = scalarLayer('surface-lcl-msl')!.bands![1]!, band = (alpha: number) => rgba([parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16), alpha]);
-  return [
-    { color: band(CLOUD_ALPHA[1]), label: 'maybe' },
-    { color: `radial-gradient(circle, ${rgba(CLOUD_DOT_DARK)} 0.9px, transparent 1.2px) 0 0 / 5px 5px, ${band(CLOUD_ALPHA[0])}`, label: 'spreads out' },
-    { color: `repeating-linear-gradient(45deg, ${rgba(CLOUD_HILLS_LINE)} 0 1px, transparent 1px 5px)`, label: 'base near hilltops' }
-  ];
-})();
 
 /** What the Field dock and the key say about the chosen Field and convergence on this build. */
 interface FieldNotes {
@@ -246,7 +233,7 @@ export function fieldNotes(intent: Pick<PreviewIntent, 'requestedLayer' | 'custo
 
 /** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
 export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
-  if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence' || displayed.layer === 'surface-lcl-msl') return null;
+  if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
   return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
 }
 
