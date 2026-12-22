@@ -12,7 +12,7 @@
     "@av/contracts": "workspace:*",
     "@av/forecast": "workspace:*",
     "fresh": "2.0.0",
-    "hono": "4.13.19",
+    "hono": "4.13.26",
     "lru-cache": "11.5.3",
     "p-map": "7.1.2"
   },
