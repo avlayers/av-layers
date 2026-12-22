@@ -1,4 +1,4 @@
-import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
+import { activePalettes, baseUnitSystem, formatClimbRate, formatNumber, resolvedClimbUnit, type DisplayUnits, type PinnedBuild } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
@@ -46,19 +46,19 @@ const timeNote = (descriptor: { timeSupport: string }): string =>
 const SCALAR_LEGEND_STOPS = 6;
 
 /** The key for `layer` on `build`, null where the build does not describe it; `linesVisible` adds convergence line levels where the layer traces them. */
-export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME, ascentOnly = false, linesVisible = false): LegendModel | null {
+export function legendModel(build: PinnedBuild, layer: LayerId, units: DisplayUnits, theme: MapTheme = DEFAULT_THEME, ascentOnly = false, linesVisible = false): LegendModel | null {
   if (!build.manifest.descriptors.layers[layer]) return null;
   if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme, ascentOnly, linesVisible);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
-  const altitudeUnit = units === 'imperial' ? 'ft' : 'm';
+  const altitudeUnit = baseUnitSystem(units) === 'imperial' ? 'ft' : 'm';
   const colors = lift ? themeLiftLegendColors(theme, palette.edges, palette.colors.length) : palette.colors;
   const colorCount = colors.length;
   const stops = colors.map((color, index) => {
     const edge = index === colorCount - 1 && palette.edges.length > colorCount ? palette.edges[colorCount] : palette.edges[index];
     const showTick = edge !== undefined && (index === 0 || index === colorCount - 1 || index === Math.floor(colorCount / 3) || index === Math.floor(colorCount * 2 / 3));
-    const value = edge === undefined ? 0 : lift ? Math.round(edge * (units === 'imperial' ? 3.280839895 : 1)) : edge;
+    const value = edge === undefined ? 0 : lift ? Math.round(edge * (baseUnitSystem(units) === 'imperial' ? 3.280839895 : 1)) : edge;
     const label = !showTick ? '' : !lift ? (value >= 100 ? formatNumber(value) : String(Number(value.toFixed(1)))) : value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
     return { color, label };
   });
@@ -73,7 +73,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
       stops,
       reference: '',
       noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',
-      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${sink} m/s` : ''
+      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${formatClimbRate(sink, units, 2)}` : ''
     };
   }
   return {
@@ -85,16 +85,17 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
   };
 }
 
-/** A descriptor unit as the user's unit system shows it: climb in ft/min and heights in ft for imperial. */
-export function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
-  if (units === 'imperial' && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
-  if (units === 'imperial' && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
-  if (unit === 'm MSL') return units === 'imperial' ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
+/** A descriptor unit as the user's unit preferences show it: climb in m/s or ft/min; heights in m or ft. */
+export function displayUnit(unit: string, units: DisplayUnits): { unit: string; factor: number; digits: number } {
+  const imperial = baseUnitSystem(units) === 'imperial';
+  if (unit === 'm/s') return resolvedClimbUnit(units) === 'ft/min' ? { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 } : { unit: 'm/s', factor: 1, digits: 1 };
+  if (imperial && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
+  if (unit === 'm MSL') return imperial ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };
 }
 
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
-function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
+function scalarLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
   if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, units, theme);
   if (bands) return bandLegend(build, layer, bands, units, theme, ascentOnly, linesVisible);
@@ -119,7 +120,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 const [, , [STAR_GUST_LIMIT_KMH]] = STAR_GUST_ANCHORS;
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
-function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
+function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, theme: MapTheme): LegendModel {
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
   const cutoff = layer === 'star-rating'
@@ -134,7 +135,7 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSyste
 /**
  * Convergence lines drawn over another field: the thin and bold line values at this build's grid scale. Null when `build` has no convergence lines to trace.
  */
-export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): string | null {
+export function convergenceLinesNote(build: PinnedBuild, units: DisplayUnits): string | null {
   const record = scalarLayer('bl-convergence');
   if (!record?.bands || !build.manifest.descriptors.layers['bl-convergence']) return null;
   return bandLegend(build, 'bl-convergence', record.bands, units, DEFAULT_THEME, false, true).noLift || null;
@@ -144,7 +145,7 @@ export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): str
  * A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands;
  * `linesVisible` adds the traced line levels.
  */
-function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, units: UnitSystem, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
+function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, units: DisplayUnits, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const record = scalarLayer(layer), veil = record?.veil?.[theme];
   const hidesSink = canHideSink(layer), bands = hidesSink && ascentOnly ? all.filter((_, i) => (all[i + 1]?.from ?? 1) > 0) : all, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);

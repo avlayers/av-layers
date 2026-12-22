@@ -1,5 +1,5 @@
 import './point-wind-ribbon.css';
-import { zoneDateKey, type UnitSystem } from '@av/client';
+import { baseUnitSystem, zoneDateKey, type DisplayUnits } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
 import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValue, type WindHeight, type WindReference } from '../wind/wind-model';
 import { useSelectedStrip } from './use-selected-strip';
@@ -26,7 +26,7 @@ interface WindRungOption {
 export function buildWindRungs(
   windHeight: WindHeight,
   reference: WindReference,
-  units: UnitSystem,
+  units: DisplayUnits,
   groundM: number | null,
   anchor = windHeight
 ): readonly WindRungOption[] {
@@ -51,7 +51,7 @@ export function buildWindRungs(
     else lowNum = anchor;
     if (lowNum > highNum) [lowNum, highNum] = [highNum, lowNum];
   }
-  const unitText = units === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
+  const unitText = baseUnitSystem(units) === 'imperial' ? 'ft' : 'm', refText = reference.toUpperCase();
   return (['lift', highNum, lowNum, 'surface'] as const).map((h): WindRungOption => {
     const below = reference === 'msl' && typeof h === 'number' && groundM !== null && Number.isFinite(groundM) && h <= groundM;
     const val = typeof h === 'number' ? windStopValue(h, units) : 0;

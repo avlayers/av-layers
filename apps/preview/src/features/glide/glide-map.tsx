@@ -1,6 +1,6 @@
 import type { GeoJSONSource, ImageSource, Map } from 'maplibre-gl';
 import { render } from 'preact';
-import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
+import { formatAltitude, type DisplayUnits, type GeoPoint } from '@av/client';
 import { Glyph } from '../../ui/glyphs';
 import { lonNear } from '../map/mercator';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
@@ -109,7 +109,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       const opacity = pending ? 0.3 : 1;
       if (map.getLayer(fill) && map.getPaintProperty(fill, 'raster-opacity') !== opacity) map.setPaintProperty(fill, 'raster-opacity', opacity);
     },
-    ground(m: number | null, units: UnitSystem) {
+    ground(m: number | null, units: DisplayUnits) {
       if (m === null) delete launch.dataset.ground;
       else launch.dataset.ground = formatAltitude(m, units) + ' MSL';
     },
@@ -159,7 +159,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
       }, 120);
     },
-    inspect(at: GeoPoint | null, flight: GlideFlight | null, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
+    inspect(at: GeoPoint | null, flight: GlideFlight | null, units: DisplayUnits, missing: string, minArrival: number, cached?: number | null) {
       firstStep = flight?.path[1]?.xy;
       direction.hidden = !firstStep;
       arrival = at;

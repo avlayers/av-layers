@@ -1,7 +1,7 @@
 // The Sounding: a skew-T of one hour at the point, on axes fixed for its day so stepping hours shows the air change.
 // Height runs up the page; isotherms lean 45°, so a dry-adiabatic layer stands upright.
 
-import { formatNumber } from '@av/client';
+import { baseUnitSystem, formatNumber } from '@av/client';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
 import { windFromComponents } from '@av/soaring';
@@ -11,7 +11,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG, hourPilotCeiling } from './windgram-clouds.ts';
-import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { barbShapeMarkup, boltPath, CLOUD_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -26,7 +26,7 @@ interface SoundingInput {
   readonly index: number;
   readonly width: number;
   readonly height: number;
-  readonly system: UnitSystem;
+  readonly system: DisplayUnits;
   readonly southern: boolean;
   readonly theme: WindgramTheme;
   /** Sun up, ms; the trigger temperature shows only by day. */
@@ -153,7 +153,8 @@ export function renderSounding(input: SoundingInput): Sounding {
   const ticks = elevationTickMeters(floorM, topM, system, plotH);
   for (const m of ticks) parts.push(`<path class="wg-grid" d="M${left} ${fmt(y(m))}H${right}"/>`);
   const leftC = rightC - spanC - SKEW_C_PER_KM * (topM - floorM) / 1000;
-  const [scale, offset] = system === 'imperial' ? [1.8, 32] : [1, 0], step = system === 'imperial' ? 20 : 10;
+  const imperial = baseUnitSystem(system) === 'imperial';
+  const [scale, offset] = imperial ? [1.8, 32] : [1, 0], step = imperial ? 20 : 10;
   const isotherms: { c: number; label: number }[] = [];
   for (let v = Math.ceil((leftC * scale + offset) / step) * step; (v - offset) / scale <= rightC; v += step) isotherms.push({ c: (v - offset) / scale, label: v });
   for (const { c } of isotherms) if (Math.abs(c) > 1e-9) parts.push(`<path class="wg-sounding-isotherm" d="M${pt(c, floorM)}L${pt(c, topM)}"/>`);
@@ -292,7 +293,7 @@ function interpolate(nodes: readonly { z: number; v: number }[], z: number): num
 }
 
 /** The Sounding's key in the layer Key's form. */
-export function soundingKeyMarkup(theme: WindgramTheme, system: UnitSystem, southern: boolean, storms = false): string {
+export function soundingKeyMarkup(theme: WindgramTheme, system: DisplayUnits, southern: boolean, storms = false): string {
   const chart: KeyChart = { view: 'wg-sounding', theme };
   const chip = (swatch: string, label: string) => keyChip(chart, swatch, label);
   return [

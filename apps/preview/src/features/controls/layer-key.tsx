@@ -1,7 +1,7 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { formatPrecipitation } from '@av/contracts/units';
-import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
+import { precipWindowHours, type DisplayUnits, type PinnedBuild } from '@av/client';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
@@ -172,7 +172,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
             {rainStops.map(stop => {
               let label = stop.label;
               if (label === '8+ mm/h') {
-                const amount = (mm: number) => intent.units === 'imperial' ? `${formatPrecipitation(mm, intent.units)}+ in` : `${mm}+ mm`;
+                const amount = (mm: number) => intent.units.system === 'imperial' ? `${formatPrecipitation(mm, intent.units)}+ in` : `${mm}+ mm`;
                 label = `${amount(8)}/h`;
                 if (precip.windowH != null && precip.windowH > 1) label += ` (${amount(8 * precip.windowH)} / ${precip.windowH}h)`;
               }
@@ -260,7 +260,7 @@ let legendCache: { readonly key: readonly unknown[]; readonly model: LegendModel
 function cachedLegendModel(
   build: PinnedBuild | null,
   layer: LayerId | null,
-  units: UnitSystem,
+  units: DisplayUnits,
   theme: MapTheme,
   ascentOnly: boolean,
   linesVisible: boolean

@@ -3,7 +3,7 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import type { UnitSystem } from '@av/client';
+import { sameDisplayUnits, type DisplayUnits } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
 import { invMercY, lonNear, mercY } from '../map/mercator';
@@ -61,7 +61,7 @@ export class RouteEditor implements MapChannel {
   private gesture: Gesture | null = null;
   private consumedUntil = 0;
   private theme: MapTheme;
-  private units: UnitSystem = 'metric';
+  private units: DisplayUnits = 'metric';
   private stopDraw: (() => void) | null = null;
   private drawDone: (() => void) | null = null;
   private destroyed = false;
@@ -316,7 +316,7 @@ export class RouteEditor implements MapChannel {
   }
 
   update(view: ChannelView): void {
-    if (view.units !== this.units) { this.units = view.units as UnitSystem; this.render(); }
+    if (!sameDisplayUnits(view.units, this.units)) { this.units = view.units; this.render(); }
     if (view.theme === this.theme) return;
     this.theme = view.theme;
     // The colours live in `install`: a new theme draws the route again.

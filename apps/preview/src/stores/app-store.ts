@@ -1,7 +1,8 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { GeoPoint, PinnedBuild, PointCardValues, PointHorizon, PointSeries, UnitSystem } from '@av/client';
+import type { DisplayUnits, GeoPoint, PinnedBuild, PointCardValues, PointHorizon, PointSeries, UnitPreferences } from '@av/client';
+import { toUnitPreferences, type LinkedUnits } from '../platform/units';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
@@ -25,9 +26,9 @@ export interface PreviewIntent {
   /** Lift and field opacity for this theme and field; the store derives it from `opacityChoices`. */
   readonly opacity: number;
   readonly opacityChoices: OpacityChoices;
-  readonly units: UnitSystem;
+  readonly units: UnitPreferences;
   /** Only explicit URL units travel to another device. */
-  readonly linkedUnits?: UnitSystem | null;
+  readonly linkedUnits?: LinkedUnits | null;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
   /** Ridge (features/ridge) draws in place of the chosen Field, which stays chosen and returns when another Field is picked. */
@@ -60,7 +61,9 @@ export interface PreviewIntent {
 }
 
 type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
-type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
+type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer' | 'units'>
+  & { readonly units: DisplayUnits }
+  & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
   readonly build: PinnedBuild | null;
@@ -188,7 +191,7 @@ export interface PreviewStore {
 }
 
 export interface PreviewWriter {
-  intent(update: Partial<Omit<PreviewIntent, 'opacity'>>): void;
+  intent(update: Partial<Omit<PreviewIntent, 'opacity' | 'units'>> & { readonly units?: DisplayUnits }): void;
   forecast(update: Partial<ForecastView>): void;
   overlay(update: OverlayState): void;
   wind(update: Partial<WindView>): void;
@@ -261,7 +264,8 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     windgramTheme: DEFAULT_CHART_THEME,
     requestedLayer: initial.intent.customLayer,
     requestedRun: null,
-    ...initial.intent
+    ...initial.intent,
+    units: toUnitPreferences(initial.intent.units)
   };
   const normalizedIntent: PreviewIntent = Object.freeze({ ...defaulted, opacity: layerOpacity(defaulted) });
   const [intent, intentView] = signalOf(normalizedIntent);
@@ -274,7 +278,10 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   const [notices, noticesView] = signalOf(initial.notices);
 
   const writer: PreviewWriter = {
-    intent(update) { applyPatch(intent, { ...update, opacity: layerOpacity({ ...intent.value, ...update }) }); },
+    intent(update) {
+      const normalized = update.units !== undefined ? { ...update, units: toUnitPreferences(update.units) } : update as Partial<Omit<PreviewIntent, 'opacity'>>;
+      applyPatch(intent, { ...normalized, opacity: layerOpacity({ ...intent.value, ...normalized }) });
+    },
     forecast(update) { applyPatch(forecast, update); },
     overlay(update) { if (overlay.value !== update) overlay.value = update; },
     wind(update) { applyPatch(wind, update); },

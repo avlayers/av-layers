@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID, type GeoPoint, type UnitSystem } from '@av/client';
+import { appendLinkedUnits, type LinkedUnits } from '../../platform/units';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../../layers/registry';
@@ -17,7 +18,7 @@ export interface LaunchLinkOptions {
   readonly span?: PointViewMode | null;
   readonly theme?: MapTheme | null;
   readonly wgTheme?: WindgramTheme | null;
-  readonly units?: UnitSystem | null;
+  readonly units?: LinkedUnits | UnitSystem | null;
 }
 
 /** Normalizes a valid timestamp string to canonical UTC ISO-8601, or null when absent or invalid. */
@@ -48,7 +49,7 @@ export function appendLaunchParams(params: URLSearchParams, options: LaunchLinkO
   if (options.span && options.span !== '3d') params.set('span', options.span);
   if (options.theme && options.theme !== DEFAULT_THEME) params.set('theme', options.theme);
   if (options.wgTheme && options.wgTheme !== DEFAULT_CHART_THEME) params.set('wg', options.wgTheme);
-  if (options.units) params.set('units', options.units);
+  appendLinkedUnits(params, options.units);
 }
 
 /** Builds `/launches/@lat,lon?...` for a point on the map without pulling the launch-page bundle into `index.html`. */

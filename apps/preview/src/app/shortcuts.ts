@@ -1,4 +1,5 @@
 import { stepTheme } from '../themes/registry';
+import { withBaseSystem } from '../platform/units';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
@@ -116,7 +117,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       }
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
       case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
-      case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
+      case 'U': commands.setUnits(withBaseSystem(cur.units, cur.units.system === 'metric' ? 'imperial' : 'metric')); return true;
       case 'M': togglePopover('#model-picker'); return true;
       default: return false;
     }

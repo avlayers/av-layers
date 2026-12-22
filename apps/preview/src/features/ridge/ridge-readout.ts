@@ -1,4 +1,4 @@
-import { formatClimbRate, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { formatClimbRate, resolvedClimbUnit, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
 import { lonNear, worldY } from '../map/mercator';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
@@ -46,10 +46,10 @@ export function readRidge({ build, frame, view, pixels }: RidgeDisplay, lat: num
 
 export type RidgeReading = NonNullable<ReturnType<typeof readRidge>>;
 
-export function ridgeHtml({ value, capped }: RidgeReading, units: UnitSystem) {
+export function ridgeHtml({ value, capped }: RidgeReading, units: DisplayUnits) {
   if (typeof value !== 'number') return `<span>${value}</span>`;
   // The painter rounds to the nearest ramp sample and clips at 255. Round its lower bound down.
-  const step = units === 'imperial' ? 5 * FEET_PER_MINUTE_TO_MPS : 0.1;
+  const step = resolvedClimbUnit(units) === 'ft/min' ? 5 * FEET_PER_MINUTE_TO_MPS : 0.1;
   const text = capped ? '>' + formatClimbRate(Math.floor(value * 254.5 / 255 / step) * step, units) : formatClimbRate(value, units, value < 0.05 ? 2 : 1);
   return swatchHtml(text, climbSwatch(value));
 }

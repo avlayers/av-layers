@@ -1,7 +1,8 @@
 // One cached day panel of a stitched windgram: time ticks, fields, marks, and series clipped to the panel.
 
+import { unitsKey } from '@av/client';
 import type { SiteForecast } from './internal-meteo.ts';
-import type { UnitSystem } from './windgram-format.ts';
+import type { DisplayUnits } from './windgram-format.ts';
 import type { WindgramPresentation } from './windgram-presentation.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
 import { windgramCadence, visibleWindgramHourIndices, type selectWindgramHours } from './windgram-time-axis.ts';
@@ -13,7 +14,7 @@ interface StitchedPanelInput {
   readonly dateKey: string;
   readonly selection: ReturnType<typeof selectWindgramHours>;
   readonly timeZone: string;
-  readonly system: UnitSystem;
+  readonly system: DisplayUnits;
   readonly presentation: WindgramPresentation;
   readonly panelLeft: number;
   readonly panelWidth: number;
@@ -34,7 +35,7 @@ export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
   const effCadence = windgramCadence(profile, selection);
   const rawAlign = Date.parse(profile.hours[0]?.validAt ?? '');
   const effAlign = Number.isFinite(rawAlign) ? ((rawAlign % effCadence) + effCadence) % effCadence : -1;
-  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}`;
+  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${unitsKey(system)}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}`;
 
   const cached = stitchedPanelCache.get(panelKey);
   if (cached && cached.sourceHours.length === panelHours.length && cached.sourceHours.every((h, i) => h === panelHours[i])) return cached;

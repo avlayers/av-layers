@@ -21,7 +21,7 @@ describe('launch-route', () => {
       run: null,
       theme: 'classic',
       wgTheme: 'navy',
-      units: 'imperial'
+      units: { system: 'imperial' }
     });
   });
 
@@ -103,7 +103,7 @@ describe('launch-route', () => {
       validTime,
       theme: 'classic',
       wgTheme: 'navy',
-      units: 'imperial'
+      units: { system: 'imperial' }
     });
     expect(launchUrl).not.toContain('run=');
 
@@ -117,7 +117,7 @@ describe('launch-route', () => {
       validTime,
       theme: 'classic',
       wgTheme: 'navy',
-      units: 'imperial'
+      units: { system: 'imperial' }
     });
 
     const backToMap = mapUrlForLaunch(route.spot!, {
@@ -134,7 +134,7 @@ describe('launch-route', () => {
       reference: 'msl',
       validTime,
       theme: 'classic',
-      units: 'imperial',
+      units: { system: 'imperial' },
       site: point
     });
   });
@@ -150,7 +150,7 @@ describe('launch-route', () => {
       validTime,
       theme: 'stone',
       wgTheme: 'paper',
-      units: 'metric'
+      units: { system: 'metric' }
     });
     expect(launchUrl).toContain(`run=${run}`);
     expect(launchUrl).toContain('units=metric');
@@ -163,7 +163,7 @@ describe('launch-route', () => {
       run,
       reference: 'agl',
       validTime,
-      units: 'metric'
+      units: { system: 'metric' }
     });
 
     const backToMap = mapUrlForLaunch(route.spot!, {
@@ -205,14 +205,14 @@ describe('launch-route', () => {
       reference: firstRoute.reference,
       validTime: firstRoute.validTime,
       theme: 'stone',
-      units: 'metric'
+      units: { system: 'metric' }
     }))[1], false);
     const secondMap = previewQuery(splitUrl(mapUrlForLaunch(point, {
       model: secondRoute.model!,
       reference: secondRoute.reference,
       validTime: secondRoute.validTime,
       theme: 'stone',
-      units: 'metric'
+      units: { system: 'metric' }
     }))[1], false);
     expect(firstMap.validTime).toBe('2026-11-01T08:00:00.000Z');
     expect(secondMap.validTime).toBe('2026-11-01T09:00:00.000Z');
@@ -232,7 +232,7 @@ describe('launch-route', () => {
       reference: 'msl',
       theme: 'classic',
       windgramTheme: 'navy',
-      units: 'imperial',
+      units: { system: 'imperial' },
       requestedTime: null,
       requestedRun: null
     } as never;
@@ -299,20 +299,29 @@ describe('launch unit precedence and locale defaults', () => {
     expect(readSavedUnits(legacyMetric)).toBeNull();
 
     // Saved preference always wins over shared URL ?units=
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, savedMetric, 'en-US', 'America/New_York')).toBe('metric');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, savedImperial, 'de-CH', 'Europe/Zurich')).toBe('imperial');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, legacyImperial, 'de-CH', 'Europe/Zurich')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, savedMetric, 'en-US', 'America/New_York')).toEqual({ system: 'metric' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, savedImperial, 'de-CH', 'Europe/Zurich')).toEqual({ system: 'imperial' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, legacyImperial, 'de-CH', 'Europe/Zurich')).toEqual({ system: 'imperial' });
 
     // Unsaved profile honors explicit ?units=metric and ?units=imperial symmetrically
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, empty, 'en-US', 'America/New_York')).toBe('metric');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, empty, 'en-US', 'America/Toronto')).toBe('imperial');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, legacyMetric, 'de-CH', 'Europe/Zurich')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, empty, 'en-US', 'America/New_York')).toEqual({ system: 'metric' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, empty, 'en-US', 'America/Toronto')).toEqual({ system: 'imperial' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, legacyMetric, 'de-CH', 'Europe/Zurich')).toEqual({ system: 'imperial' });
 
     // Without saved preference or explicit ?units=, falls back to localeUnits
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Toronto')).toBe('metric');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Sao_Paulo')).toBe('metric');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/New_York')).toBe('imperial');
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'Pacific/Honolulu')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Toronto')).toEqual({ system: 'metric' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Sao_Paulo')).toEqual({ system: 'metric' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/New_York')).toEqual({ system: 'imperial' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'Pacific/Honolulu')).toEqual({ system: 'imperial' });
+
+    // Mixed climb and wind params resolve when unsaved, and saved mixed preferences win
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial&climb=ms&wind=kmh').units, empty, 'en-US', 'America/New_York'))
+      .toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fpm').units, empty, 'de-CH', 'Europe/Zurich'))
+      .toEqual({ system: 'metric', climb: 'ft/min' });
+    const savedMixed = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'm/s', 'av.windUnit': 'km/h' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fpm&wind=mph').units, savedMixed, 'de-CH', 'Europe/Zurich'))
+      .toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
   });
 
   it('round-trips ?region= in launchDirectoryUrl and parseLaunchRoute', () => {

@@ -1,6 +1,6 @@
 import {
-  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
-  type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
+  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
+  type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
@@ -16,7 +16,7 @@ interface ModelComparisonOptions {
   readonly point: () => GeoPoint | null;
   /** Builds already pinned, reused instead of fetched. */
   readonly builds: () => readonly PinnedBuild[];
-  readonly units: () => UnitSystem;
+  readonly units: () => DisplayUnits;
   /** The model the map shows; its name is plain text, since selecting it changes nothing. */
   readonly currentModel: () => ModelId | null;
   readonly selectModel: (model: ModelId) => void;
@@ -82,7 +82,7 @@ function computeDisagreement(
   ordered: readonly VisibleRow[],
   samples: readonly { readonly row: ReadyRow; readonly sample: CompareSample }[],
   mode: CompareMode,
-  units: UnitSystem
+  units: DisplayUnits
 ): DisagreementSummary | null {
   if (!samples.length) return null;
   const families = new Set(samples.map(({ row }) => family(row))).size;
@@ -218,7 +218,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     return node;
   };
 
-  const sampleCell = (sample: (ModelDayPeak | ModelHourSample) | null | undefined, best: number | null, units: UnitSystem, clock: Intl.DateTimeFormat, showTime: boolean) => {
+  const sampleCell = (sample: (ModelDayPeak | ModelHourSample) | null | undefined, best: number | null, units: DisplayUnits, clock: Intl.DateTimeFormat, showTime: boolean) => {
     const td = element('td', undefined, 'model-compare-day');
     if (!sample) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
     if ('partial' in sample && sample.partial) {
@@ -291,7 +291,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
+    const signature = `${request.key}|${unitsKey(units)}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.

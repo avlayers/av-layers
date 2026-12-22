@@ -1,7 +1,7 @@
 // SVG/HTML string helpers shared by the chart and its key.
 
 import type { climbBandForNet } from '@av/contracts/units';
-import { svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export const escapeMarkup = (value: string) =>
@@ -17,7 +17,7 @@ export const cloudDeckPatterns = (prefix: string) =>
   `<pattern id="${prefix}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
   `<pattern id="${prefix}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>`;
 /** The height axis's header at right-aligned `x`: heights in MSL, then the Lift w* row's name and unit. */
-export const heightAxisHeader = (x: number, system: UnitSystem, peakNet = false) =>
+export const heightAxisHeader = (x: number, system: DisplayUnits, peakNet = false) =>
   svgText(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
   `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift"${peakNet ? ' textLength="38" lengthAdjust="spacingAndGlyphs"' : ''}>${peakNet ? 'Peak net' : 'Lift w*'}<title>${peakNet ? 'Peak net climb' : 'Thermal strength before glider sink'}</title></text>` +
   svgText(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');

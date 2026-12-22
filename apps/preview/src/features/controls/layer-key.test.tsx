@@ -127,7 +127,7 @@ describe('LayerKey', () => {
     expect(outlook).toContain('data-precip-window="3h-outlook"');
     expect(outlook).toContain('>Precip · 3h outlook mean</summary>');
     expect(outlook).toContain('8+ mm/h (24+ mm / 3h)');
-    const imperial = dock(gfs, 'usable-lift-agl', { rainVisible: true, units: 'imperial' }, 'f075');
+    const imperial = dock(gfs, 'usable-lift-agl', { rainVisible: true, units: { system: 'imperial' } }, 'f075');
     expect(imperial).toContain('0.31+ in/h (0.94+ in / 3h)');
 
     // 3h non-outlook map frame (e.g. ICON global >78h): marked as 3h mean without outlook.

@@ -1,6 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { GeoPoint, PointHorizon, UnitSystem } from '@av/client';
+import type { DisplayUnits, GeoPoint, PointHorizon } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
@@ -59,7 +59,7 @@ export interface PreviewCommands {
   setOpacity(value: number): void;
   beginOpacityGesture(): void;
   resetOpacityGesture(): void;
-  setUnits(units: UnitSystem): void;
+  setUnits(units: DisplayUnits): void;
   /** `live` is a drag in progress: the wind follows it, and the call without it that ends the drag saves the state and writes the URL. */
   setWind(state: { style: WindStyle; visible: boolean; paused: boolean; height: WindHeight }, live?: boolean): void;
   /** Resolves once the open point's series has loaded on `horizon`. */

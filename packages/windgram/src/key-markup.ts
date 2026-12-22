@@ -3,7 +3,7 @@
 
 import { formatNumber } from '@av/client';
 import { WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
-import { convertQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, knotsToMps, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, SVG_NS } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -29,13 +29,13 @@ export const keyGroup = (title: string, chips: readonly string[]): string =>
   `<div class="mini-scale-block">${title ? `<p class="mini-scale-label">${escape(title)}</p>` : ''}<div class="mini-scale-row">${chips.join('')}</div></div>`;
 
 /** The wind group's title, with the pilot's wind unit. */
-export const windTitle = (system: UnitSystem): string => `Wind (${unitLabel('wind', system)})`;
+export const windTitle = (system: DisplayUnits): string => `Wind (${unitLabel('wind', system)})`;
 
 /**
  * Calm, then one barb per chart wind tier, each in its tier's colour and labelled with its range in the pilot's
  * unit. The barbs quantise in knots (WMO); the key never shows knots.
  */
-export function windTierChips(chart: KeyChart, system: UnitSystem, southernHemisphere: boolean): string[] {
+export function windTierChips(chart: KeyChart, system: DisplayUnits, southernHemisphere: boolean): string[] {
   const { greenMaxKt, whiteMaxKt, yellowMaxKt, redMaxKt } = WIND_SPEED_KNOT_THRESHOLDS;
   const limit = (kt: number) => formatNumber(convertQuantity(knotsToMps(kt), 'wind', system)!, 0);
   // A barb staff points into the wind: from the west it runs left of the station, feathers up (down in the south).

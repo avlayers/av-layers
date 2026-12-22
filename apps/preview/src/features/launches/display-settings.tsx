@@ -1,5 +1,6 @@
-import type { UnitSystem } from '@av/client';
+import { baseUnitSystem, resolvedClimbUnit, resolvedWindUnit, type DisplayUnits, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
+import { toUnitPreferences } from '../../platform/units';
 import { AirspaceCredit } from '../airspace/airspace-credit';
 import { THEME_PICKER, type MapTheme } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
@@ -11,10 +12,10 @@ const extLink = (href: string, text: string) => <a href={href} target="_blank" r
 interface DisplaySettingsPopoverProps {
   readonly theme: MapTheme;
   readonly wgTheme: WindgramTheme;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly onThemeChange: (theme: MapTheme) => void;
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
-  readonly onUnitsChange: (units: UnitSystem) => void;
+  readonly onUnitsChange: (units: UnitPreferences) => void;
 }
 
 export function DisplaySettingsPopover({
@@ -25,19 +26,34 @@ export function DisplaySettingsPopover({
   onWgThemeChange,
   onUnitsChange
 }: DisplaySettingsPopoverProps) {
+  const prefs = toUnitPreferences(units);
+  const system = baseUnitSystem(prefs), wind = resolvedWindUnit(prefs), climb = resolvedClimbUnit(prefs);
+  const seg = (label: string, aria: string, opts: readonly (readonly [string, boolean, () => void])[]) => (
+    <div class="launch-display-row">
+      <span class="launch-display-label">{label}</span>
+      <div class="launch-seg" role="group" aria-label={aria}>
+        {opts.map(([text, on, pick]) => <button key={text} type="button" class="launch-seg-btn" aria-pressed={on ? 'true' : 'false'} onClick={pick}>{text}</button>)}
+      </div>
+    </div>
+  );
   return (
     <details class="launch-pop launch-display-pop pop">
       <summary class="launch-icon-btn" aria-label="Display settings" title="Display settings">
         <Glyph id="ellipsis" width={16} height={16} />
       </summary>
       <div class="launch-display-body pop-body">
-        <div class="launch-display-row">
-          <span class="launch-display-label">Units</span>
-          <div class="launch-seg" role="group" aria-label="Units">
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
-          </div>
-        </div>
+        {seg('Units', 'Units', [
+          ['km · m', system === 'metric', () => onUnitsChange(toUnitPreferences({ ...prefs, system: 'metric' }))],
+          ['mi · ft', system === 'imperial', () => onUnitsChange(toUnitPreferences({ ...prefs, system: 'imperial' }))],
+        ])}
+        {seg('Wind', 'Wind units', [
+          ['km/h', wind === 'km/h', () => onUnitsChange(toUnitPreferences({ ...prefs, wind: 'km/h' }))],
+          ['mph', wind === 'mph', () => onUnitsChange(toUnitPreferences({ ...prefs, wind: 'mph' }))],
+        ])}
+        {seg('Climb', 'Climb units', [
+          ['m/s', climb === 'm/s', () => onUnitsChange(toUnitPreferences({ ...prefs, climb: 'm/s' }))],
+          ['ft/min', climb === 'ft/min', () => onUnitsChange(toUnitPreferences({ ...prefs, climb: 'ft/min' }))],
+        ])}
         <label class="launch-display-row">
           <span class="launch-display-label">Theme</span>
           <select class="launches-select" aria-label="Theme" value={theme} onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}>

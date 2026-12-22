@@ -1,14 +1,15 @@
 import {
+  baseUnitSystem,
   frameStepMs,
   pointCardValues,
   sampleFrameWindAtMsl,
   siteDay,
+  type DisplayUnits,
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
   type PointFrame,
-  type PointSeries,
-  type UnitSystem
+  type PointSeries
 } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import {
@@ -130,7 +131,7 @@ interface PointWindSeriesInput {
   readonly point?: GeoPoint | null;
   readonly windHeight: WindHeight;
   readonly reference: WindReference;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly loading?: boolean;
   readonly elevationM?: number | null;
   readonly site?: { readonly altitude?: number; readonly wind?: number; readonly windEstimated?: boolean } | null;
@@ -138,14 +139,14 @@ interface PointWindSeriesInput {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 const swatch = (speed: number | null, hazard: boolean) => hazard && speed !== null ? HAZARD_SWATCH : windSwatch(speed);
-const formatSpd = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
-const formatGst = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedGustSpeed(mps, units) ?? '–');
+const formatSpd = (mps: number | null, units: DisplayUnits): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
+const formatGst = (mps: number | null, units: DisplayUnits): string => mps === null ? '–' : String(displayedGustSpeed(mps, units) ?? '–');
 const yAtMps = (mps: number, scaleTop: number, baselineY: number, plotHeight: number): number =>
   baselineY - (Math.min(scaleTop, Math.max(0, mps)) / scaleTop) * (plotHeight - 6);
 const flowRotation = (fromDeg: number | null, mps: number | null): number | null =>
   fromDeg !== null && mps !== null && classifyParagliderWind(mps) !== 'calm' ? (fromDeg + 180) % 360 : null;
-const levelTitle = (h: WindHeight, ref: WindReference, units: UnitSystem): string =>
-  h === 'surface' ? 'SFC' : h === 'lift' ? 'TOL' : `${windStopLabel(h, units)} ${units === 'imperial' ? 'ft' : 'm'} ${ref.toUpperCase()}`;
+const levelTitle = (h: WindHeight, ref: WindReference, units: DisplayUnits): string =>
+  h === 'surface' ? 'SFC' : h === 'lift' ? 'TOL' : `${windStopLabel(h, units)} ${baseUnitSystem(units) === 'imperial' ? 'ft' : 'm'} ${ref.toUpperCase()}`;
 
 /** Fritsch–Carlson monotone cubic Hermite spline across `[x, y]` points (split on `null` breaks), preventing extrema overshoot. */
 export function buildSmoothSegments(
@@ -316,7 +317,7 @@ function resolveUpperWind(
 }
 
 /** Surface readout shared by the selected hour loupe and the day's wind columns. */
-export function surfaceReadout(values: PointCardValues, siteObj: NonNullable<PointWindSeriesInput['site']>, units: UnitSystem, loading = false) {
+export function surfaceReadout(values: PointCardValues, siteObj: NonNullable<PointWindSeriesInput['site']>, units: DisplayUnits, loading = false) {
   const sfcMps = values.windMps, sfcDeg = values.windFromDeg;
   const gstMps = values.gustMps;
   const gstWin = gstMps !== null ? gustWindowLabel(values.gustWindowH) : null;

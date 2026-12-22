@@ -3,10 +3,11 @@
 import {
   hasNativeProfiles,
   pointLiftExpectation,
+  unitsKey,
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
-  type UnitSystem,
+  type DisplayUnits,
 } from '@av/client';
 import type { ChartAirspace } from './airspace-limit.ts';
 import { createPointForecast } from './from-av-profile.ts';
@@ -54,7 +55,7 @@ interface LaunchDeckHosts {
 interface LaunchDeckOptions {
   readonly point: GeoPoint;
   readonly frameId: string | null;
-  readonly unitSystem: UnitSystem;
+  readonly unitSystem: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly timeZone?: string;
   readonly launchM?: number | null;
@@ -291,7 +292,7 @@ export function mountLaunchDeck(
   const render = (heightOnly = false) => {
     if (disposed) return;
     const timeZone = data.forecast.site.timeZone;
-    const units = opts.unitSystem;
+    const units = opts.unitSystem, unitKey = unitsKey(units);
     const theme = opts.theme;
     const southern = opts.point.lat < 0;
     const selectedValidAt = currentPointValidTime();
@@ -346,7 +347,7 @@ export function mountLaunchDeck(
         cachedAirspaceKey = JSON.stringify(opts.airspace ?? []);
       }
       const airspaceKey = cachedAirspaceKey;
-    const keyTail = `${units}|${widthPx}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
+    const keyTail = `${unitKey}|${widthPx}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
       const baseOpts = { unitSystem: units, timeZone, widthPx, heightRange: height.range, launchM: opts.launchM, airspace: opts.airspace } as const;
       let view: WindgramView;
       if (effectiveMode === '3d' || data.outlookDays.has(targetDayKey)) {
@@ -409,7 +410,7 @@ export function mountLaunchDeck(
       mountedTheme = theme;
 
       const marks = { usesDsm, southernHemisphere: southern, storms, ...windgramKeyMarks(view) };
-      setKey(hosts.windgramKey, `${units}|${theme}|${Object.values(marks).join()}`, () => renderWindgramKey(units, marks, theme));
+      setKey(hosts.windgramKey, `${unitKey}|${theme}|${Object.values(marks).join()}`, () => renderWindgramKey(units, marks, theme));
     }
 
     if (heightOnly) return;
@@ -423,7 +424,7 @@ export function mountLaunchDeck(
       const hours = span.flatMap(day => day.hours);
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const loading = Boolean(opts.loading) && frames.includes(undefined);
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}|${loading}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}`;
       if (meteogramState?.key !== key || !sameFrames(meteogramState.frames, frames)) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
@@ -443,7 +444,7 @@ export function mountLaunchDeck(
       if (selectedValidAt && hosts.meteogram === owner.activeElement) {
         srReadout.textContent = meteogramState.drawn.readout(selectedValidAt);
       }
-      setKey(hosts.meteogramKey, `${units}|${theme}|${southern}`, () => meteogramKeyMarkup(data.forecast.semantics, units, southern, theme));
+      setKey(hosts.meteogramKey, `${unitKey}|${theme}|${southern}`, () => meteogramKeyMarkup(data.forecast.semantics, units, southern, theme));
     }
 
     // 3. Sounding (Skew-T)
@@ -462,7 +463,7 @@ export function mountLaunchDeck(
         const width = hostWidth(hosts.sounding, 620);
         const height = Math.max(280, Math.min(440, Math.round(width * 0.62)));
         sndWidth = hosts.sounding.clientWidth;
-        const nextSndKey = `${targetDayKey}|${selectedValidAt ?? ''}|${present.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
+        const nextSndKey = `${targetDayKey}|${selectedValidAt ?? ''}|${present.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}`;
         if (soundingKey !== nextSndKey || !sameFrames(soundingFrames, dayFrames)) {
           const drawn = renderSounding({
             hours: present, index: index >= 0 ? index : 0, width, height, system: units, southern, theme, label,
@@ -477,7 +478,7 @@ export function mountLaunchDeck(
           soundingFrames = dayFrames;
           showSoundingReading(soundingRest);
         }
-        setKey(hosts.soundingKey, `${theme}|${units}|${southern}|${storms}`, () => soundingKeyMarkup(theme, units, southern, storms));
+        setKey(hosts.soundingKey, `${theme}|${unitKey}|${southern}|${storms}`, () => soundingKeyMarkup(theme, units, southern, storms));
       } else {
         soundingRead = null;
         soundingRest = null;

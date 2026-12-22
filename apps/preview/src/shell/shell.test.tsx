@@ -277,7 +277,7 @@ describe('WindColumn', () => {
   const labels = () => [...host.querySelectorAll('.sh-wind-rung > span')].map(node => node.textContent);
 
   it('labels the ladder in at most four characters and gives the exact height on the pill', () => {
-    const w = world(undefined, { units: 'imperial', windHeight: 4000 });
+    const w = world(undefined, { units: { system: 'imperial' }, windHeight: 4000 });
     mount(w);
     expect(labels()).toEqual(['70', '820', '3.3k', '13k']);
     expect(host.querySelector('.sh-wind-pill')!.textContent).toBe('13,100ft AGL');

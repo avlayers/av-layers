@@ -1,5 +1,5 @@
 import {
-  outsideCoverageLabel, type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
+  outsideCoverageLabel, baseUnitSystem, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController
 } from '@av/client';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { ChartAirspace } from '@av/windgram/airspace';
@@ -23,7 +23,7 @@ interface PointFeatureOptions {
   readonly series: PointSeriesController;
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
-  readonly getUnits: () => UnitSystem;
+  readonly getUnits: () => DisplayUnits;
   readonly getTheme?: () => WindgramTheme;
   readonly getHorizon: () => PointHorizon;
   readonly getViewMode?: () => PointViewMode;
@@ -149,7 +149,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const heightLabel = wind.height === 'surface' ? 'surface'
       : wind.height === 'lift' ? (sample.surface ? 'TOL→surface' : 'TOL')
       : typeof wind.height === 'number'
-        ? `${windStopLabel(wind.height, units)} ${units === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
+        ? `${windStopLabel(wind.height, units)} ${baseUnitSystem(units) === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
         : '';
     const base = wind.overview ? 'Map wind overview' : 'Map wind';
     const label = heightLabel ? `${base} (${heightLabel})` : base;

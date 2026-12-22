@@ -1,5 +1,5 @@
 import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
-import { assessHour, type GeoPoint, type PinnedBuild, type PointSeries, type UnitSystem } from '@av/client';
+import { assessHour, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeries } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import { constrainedNetwork } from '../../platform/connection';
@@ -64,7 +64,7 @@ export function judgeHours(series: PointSeries, build: PinnedBuild): Map<string,
 
 /** Mark the hour cells: a hazard or storm hour by the launch's forecast, else the pinned arrival, dimmed where unchecked. */
 export function paintHours(root: HTMLElement, hours: ReturnType<typeof launchHours>,
-  judged: ReadonlySignal<ReadonlyMap<string, HourJudgement> | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<UnitSystem>) {
+  judged: ReadonlySignal<ReadonlyMap<string, HourJudgement> | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<DisplayUnits>) {
   const row = root.querySelector('.ck-cells');
   if (!row) return;
   const paint = (clear = false) => {

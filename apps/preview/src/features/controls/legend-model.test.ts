@@ -26,6 +26,11 @@ it('keys climb in ft/min for imperial units, as the readout and point card show 
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '200', '390', '590', '790', '980+']);
   expect(model.noLift).toBe('Clear: < 60 ft/min');
   expect(legendModel(build, 'thermal-velocity', 'metric', 'slate')!.noLift).toBe('Clear: < 0.3 m/s');
+  // Mixed imperial altitude + m/s climb keeps m/s on climb and Lift sink cutoff.
+  const mixed = legendModel(build, 'thermal-velocity', { system: 'imperial', climb: 'm/s' }, 'slate')!;
+  expect(mixed.title).toBe('Dry climb (m/s)');
+  expect(legendModel(build, 'usable-lift-agl', 'imperial', 'slate')!.cutoff).toContain('ft/min');
+  expect(legendModel(build, 'usable-lift-agl', { system: 'imperial', climb: 'm/s' }, 'slate')!.cutoff).toContain('m/s');
 });
 
 it('keys convergence by the swatch bands in the native grid scale', () => {

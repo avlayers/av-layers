@@ -1,4 +1,4 @@
-import { windFromComponents, type UnitSystem } from '@av/client';
+import { windFromComponents, type DisplayUnits } from '@av/client';
 import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
 import type { VisibleBounds } from '../map/visible-bounds';
@@ -19,7 +19,7 @@ interface ReticleOptions {
   wind(lat: number, lon: number): { u: number | null; v: number | null; surface?: true } | null;
   height(): WindHeight;
   reference?(): 'agl' | 'msl';
-  units(): UnitSystem;
+  units(): DisplayUnits;
   hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
@@ -42,7 +42,7 @@ export interface MapReticle {
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
  * barb colour for the arrow, which calm air hides.
  */
-export function reticleParts(readout: MapReading | null, sample: { u: number | null; v: number | null; surface?: true } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
+export function reticleParts(readout: MapReading | null, sample: { u: number | null; v: number | null; surface?: true } | null, height: WindHeight, units: DisplayUnits, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);

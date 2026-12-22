@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatAltitude, formatNumber, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatAltitude, formatNumber, type DisplayUnits, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
@@ -24,10 +24,10 @@ interface LaunchDirectoryProps {
   readonly route: LaunchRoute;
   readonly theme: MapTheme;
   readonly wgTheme: WindgramTheme;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly onThemeChange: (theme: MapTheme) => void;
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
-  readonly onUnitsChange: (units: UnitSystem) => void;
+  readonly onUnitsChange: (units: UnitPreferences) => void;
   readonly resume?: DirectoryReturn | null;
   readonly onFilter?: (query: string, privateName: string, scope: string) => void;
   readonly onNavigate: (url: string, origin: DirectoryReturn) => void;

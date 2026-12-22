@@ -1,6 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, type PinnedBuild, type RouteSampleValues, type UnitSystem } from '@av/client';
+import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
@@ -105,7 +105,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   });
   const timeZone = computed(() => routeZone.value.timeZone);
   const timeZoneFallback = computed(() => routeZone.value.fallback);
-  const unitSystem = computed(() => view.intent.value.units as UnitSystem);
+  const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
   const chartTheme = computed(() => view.intent.value.windgramTheme);
   const airspaceShown = computed(() => AIRSPACE_TAG !== '' && view.intent.value.airspaceVisible);
   const runFrames = computed(() => {

@@ -1,4 +1,4 @@
-import type { GeoPoint, UnitSystem } from '@av/client';
+import type { DisplayUnits, GeoPoint } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -24,7 +24,7 @@ export interface AirspaceInspectorProps {
   readonly noLift?: boolean;
   readonly windFromDeg?: number | null;
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly theme: MapTheme;
   readonly onClose: () => void;
   readonly loadSlice?: typeof airspaceSlice;

@@ -1,6 +1,7 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
+import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../platform/units';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
@@ -31,7 +32,7 @@ export function previewQuery(search: string, offline: boolean) {
   const layer = rawLayer && (LAYER_IDS as readonly string[]).includes(rawLayer) ? rawLayer as LayerId : null;
   const reference: AltitudeReference = params.get('ref') === 'msl' || layer === LIFT.msl ? 'msl' : 'agl';
   const wstyle = params.get('wstyle');
-  const units = params.get('units');
+  const linkedUnits = parseLinkedUnits(params);
   const theme = params.get('theme');
   const camera = queryCamera(params);
   const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
@@ -59,7 +60,7 @@ export function previewQuery(search: string, offline: boolean) {
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight'), reference),
-    units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
+    units: linkedUnits,
     /** The flying site whose forecast the link opens. */
     site: parseSite(params.get('site')),
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
@@ -96,7 +97,7 @@ export function previewUrl(pathname: string, state: {
   windVisible?: boolean;
   windStyle?: WindStyleParam;
   windHeight?: 'surface' | number | 'lift';
-  units?: UnitSystem | null;
+  units?: LinkedUnits | UnitSystem | null;
   /** The flying site whose forecast is open. */
   site?: { lat: number; lon: number } | null;
   /** The open route, encoded. */
@@ -123,7 +124,7 @@ export function previewUrl(pathname: string, state: {
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   // Written for ground wind too: a reader's saved height must not move a linked ground view to 1,500 m.
   if (state.windHeight) params.set('wheight', String(state.windHeight));
-  if (state.units) params.set('units', state.units);
+  appendLinkedUnits(params, state.units);
   if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
   if (state.route && state.routeSpeed != null) {
     params.set('routeSpeed', String(state.routeSpeed));

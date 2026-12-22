@@ -1,4 +1,4 @@
-import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
+import { baseUnitSystem, routeSampleValues, type DisplayUnits, type RouteSampleValues } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -103,7 +103,7 @@ function useTerrain({ points, cumulative, groundAt, ground, groundLow }: Terrain
  * or a click leaves it pinned. The scrubbed point shows on the map.
  */
 export function RouteProfileChart({ profile, units, timeZone, theme, airspace, loading, noArrival = false, coarse = false, onScrub }: {
-  profile: RouteProfile; units: UnitSystem; timeZone: string; theme: WindgramTheme; airspace: boolean; loading: boolean;
+  profile: RouteProfile; units: DisplayUnits; timeZone: string; theme: WindgramTheme; airspace: boolean; loading: boolean;
   /** The head shows no arrival (the read failed, or most of the route has no forecast): times past the start are `—`. */
   noArrival?: boolean;
   /** Suppresses minute-precise ETAs when the route spans multi-hour (`stepHours > 1`) frames. */
@@ -321,7 +321,7 @@ export function turnpointEtaMs(profile: RouteProfile, i: number): number {
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
-export function roundShown(m: number, units: UnitSystem): number {
-  const step = units === 'imperial' ? 500 * 0.3048 : 100;
+export function roundShown(m: number, units: DisplayUnits): number {
+  const step = baseUnitSystem(units) === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
 }

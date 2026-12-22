@@ -1,4 +1,4 @@
-import type { GeoPoint, UnitSystem } from '@av/client';
+import type { DisplayUnits, GeoPoint } from '@av/client';
 import { windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
@@ -8,7 +8,7 @@ import { defaultName } from './saved-places';
 import { formatAway, formatPlace, formatSurfaceWind, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly disabled: boolean;
   /** Starts loading the world's launches; resolves when a search may find more than before, false when they failed to load. */
   readonly onPrepare: () => Promise<boolean>;

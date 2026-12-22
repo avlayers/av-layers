@@ -667,3 +667,18 @@ it('omits the disagreement summary when the selected day is not among the shown 
 
   comparison.close();
 });
+
+it('re-renders comparison rows when mixed climb/wind UnitPreferences change', () => {
+  let currentUnits: { system: 'metric' | 'imperial'; climb?: 'm/s' | 'ft/min'; wind?: 'km/h' | 'mph' } = { system: 'imperial', climb: 'm/s', wind: 'km/h' };
+  const iso = '2026-12-13T12:00:00.000Z';
+  const comparison = show({ units: () => currentUnits, selectedValidTime: () => iso });
+  const clean = assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
+  calls[0]!.onRows!([ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } })]);
+  expect(host.textContent).toContain('2.0 m/s');
+
+  currentUnits = { system: 'imperial' };
+  comparison.refresh();
+  expect(host.textContent).toContain('395 ft/min');
+
+  comparison.close();
+});

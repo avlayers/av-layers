@@ -235,7 +235,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 154_900,
+      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 155_300,
         feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 19_200 },
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
@@ -307,7 +307,7 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 4_800 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_300, css: 3_500 }
+      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_600, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
     name: 'emit-notices',

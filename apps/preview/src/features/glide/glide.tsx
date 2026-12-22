@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
-import { samePoint, type GeoPoint, type PinnedBuild, type PointSeriesLoader, type UnitSystem } from '@av/client';
+import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeriesLoader } from '@av/client';
 import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
@@ -19,7 +19,7 @@ interface GlideHost {
   signal: AbortSignal;
   enabled: ReadonlySignal<boolean>;
   peeking: ReadonlySignal<boolean>;
-  units: ReadonlySignal<UnitSystem>;
+  units: ReadonlySignal<DisplayUnits>;
   build: ReadonlySignal<PinnedBuild | null>;
   resolving: ReadonlySignal<boolean>;
   frame: ReadonlySignal<string | null>;

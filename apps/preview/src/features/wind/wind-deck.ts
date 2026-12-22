@@ -4,7 +4,7 @@ import { windFromComponents, windInsertBefore, type PreparationBudget, type Prep
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { MAX_LAT, tileLat, worldY } from '../map/mercator';
-import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from '@av/contracts/units';
+import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, resolvedWindUnit, type DisplayUnits } from '@av/contracts/units';
 import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
@@ -12,12 +12,12 @@ import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
 import { mapDeck, type MapDeck } from '../map/map-deck';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
-export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; units: WindSpeedSystem; darkChrome?: boolean }
+export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; units: DisplayUnits; darkChrome?: boolean }
 interface BarbFeature { position: [number, number]; icon: string; angle: number; text: string; dynamic: boolean }
 interface BarbWindow {
   readonly generation: number;
   readonly style: WindDeckOptions['style'];
-  readonly units: WindSpeedSystem;
+  readonly units: DisplayUnits;
   readonly zoom: number;
   readonly west: number;
   readonly south: number;
@@ -375,7 +375,7 @@ export class WindDeck {
       && win
       && win.generation === this.generation
       && win.style === this.options.style
-      && win.units === this.options.units
+      && resolvedWindUnit(win.units) === resolvedWindUnit(this.options.units)
       && Math.abs(zoom - win.zoom) < 0.35
       && vw >= win.west
       && ve <= win.east

@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { formatAltitude, samePoint, type ApiClient, type PinnedBuild, type PointHorizon, type PointSeriesController, type UnitSystem } from '@av/client';
+import { formatAltitude, samePoint, type ApiClient, type DisplayUnits, type PinnedBuild, type PointHorizon, type PointSeriesController } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
 import { regionBounds } from '../features/controls/topbar-model';
@@ -22,7 +22,7 @@ type Elevation = { metres: number | null; reference: 'terrain' | 'model' | null 
 const coordsLabel = (coords: Coords): string => `${coords.lat.toFixed(3)}°, ${coords.lon.toFixed(3)}°`;
 
 /** The point's name, coordinates and ground: the launch's catalog altitude when known, else the grid's. */
-function detailLabel(coords: Coords, site: string | null, elev: Elevation, units: UnitSystem, launchM?: number): string {
+function detailLabel(coords: Coords, site: string | null, elev: Elevation, units: DisplayUnits, launchM?: number): string {
   const base = site ? `${site} · ${coordsLabel(coords)}` : coordsLabel(coords), metres = launchM ?? elev.metres;
   if (metres === null || !Number.isFinite(metres)) return base;
   return `${base} · ${launchM === undefined && elev.reference === 'model' ? 'model ' : ''}${formatAltitude(metres, units)} MSL`;
@@ -112,7 +112,7 @@ export interface PointWiring {
   /** Monotonic id for the currently open point; increments on close or opening another point. */
   openSession(): number;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
-  relabel(units: UnitSystem): void;
+  relabel(units: DisplayUnits): void;
   /** Follows the map's airspace switch: the Windgram draws the airspace over the point while it is on. */
   syncAirspace(): void;
   /** Stops a pending ease when the user moves the map. */
@@ -207,7 +207,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.syncViewMode?.();
     }, () => { /* Without the airspace code (offline, not cached) the Windgram draws no airspace. */ });
   };
-  const relabel = (units: UnitSystem): void => {
+  const relabel = (units: DisplayUnits): void => {
     comparison?.refresh();
     syncSite();
     if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units, spot?.altitude), saved, site: siteView() });

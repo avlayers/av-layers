@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ParentRequest } from './parent-forecast';
 import type { compareParent } from './parent-badge';
-import type { PointCardStars, UnitSystem } from '@av/client';
+import type { DisplayUnits, PointCardStars } from '@av/client';
 
 /** The nested hour paints before its parent comparison starts. */
-export function ParentCheck({ request, stars, units, onClear }: { request: ParentRequest; stars?: PointCardStars | null; units: UnitSystem; onClear?: (clear: boolean) => void }) {
+export function ParentCheck({ request, stars, units, onClear }: { request: ParentRequest; stars?: PointCardStars | null; units: DisplayUnits; onClear?: (clear: boolean) => void }) {
   const [result, set] = useState<Awaited<ReturnType<typeof compareParent>> | '?'>();
   const [revision, refresh] = useState(0);
   const clearRef = useRef(onClear);

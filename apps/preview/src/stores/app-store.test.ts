@@ -39,8 +39,8 @@ describe('createPreviewStore', () => {
   it('creates independent instances', () => {
     const first = createPreviewStore(initial()), second = createPreviewStore(initial());
     first.writer.intent({ units: 'imperial' });
-    expect(first.view.intent.value.units).toBe('imperial');
-    expect(second.view.intent.value.units).toBe('metric');
+    expect(first.view.intent.value.units).toEqual({ system: 'imperial' });
+    expect(second.view.intent.value.units).toEqual({ system: 'metric' });
   });
 
   it('replaces immutable intent objects and preserves unchanged references', () => {

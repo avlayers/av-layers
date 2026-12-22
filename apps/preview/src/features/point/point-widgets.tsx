@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -24,8 +24,8 @@ export function cardHour(validMs: number, timeZone: string): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
 
-const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
-const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
+const speed = (mps: number | null, units: DisplayUnits): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
+const gustSpeed = (mps: number, units: DisplayUnits): string => String(displayedGustSpeed(mps, units) ?? '–');
 const formatHours = (hours: number) => String(Math.round(hours * 10) / 10);
 /** Short label for a gust's time support (`1h max`, `3h max`, or `instant`), or null when unknown. */
 export function gustWindowLabel(hours: number | null | undefined): string | null {
@@ -34,17 +34,17 @@ export function gustWindowLabel(hours: number | null | undefined): string | null
 }
 
 /** Liquid-equivalent precipitation rate with interval length and total amount when known. */
-function precipCueText(mmPerHour: number, windowH: number | null | undefined, outlook: boolean | undefined, units: UnitSystem): string {
-  const unit = units === 'imperial' ? 'in' : 'mm';
+function precipCueText(mmPerHour: number, windowH: number | null | undefined, outlook: boolean | undefined, units: DisplayUnits): string {
+  const unit = baseUnitSystem(units) === 'imperial' ? 'in' : 'mm';
   const rate = `Precip ${formatPrecipitation(mmPerHour, units)} ${unit}/h`;
   if (windowH == null || !Number.isFinite(windowH) || windowH < 0) return rate;
   if (windowH === 0) return `${rate} (instant)`;
   return `${rate} (${formatHours(windowH)}h ${windowH > 1 && outlook ? 'outlook ' : ''}mean, ${formatPrecipitation(mmPerHour * windowH, units)} ${unit})`;
 }
 /** A height that may sit below its reference, with a true minus. */
-const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+const signedAltitude = (metres: number | null, units: DisplayUnits): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
-export const aboveLaunch = (m: number, units: UnitSystem) =>
+export const aboveLaunch = (m: number, units: DisplayUnits) =>
   `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
 
 // The launch page scrolls above the time dock.
@@ -53,10 +53,10 @@ function revealLaunchPanel(panel: Element | null) {
 }
 
 function Terrain({ id, units, launch, ground, model }: {
-  id: string; units: UnitSystem; launch?: number; ground: number; model?: number | null;
+  id: string; units: DisplayUnits; launch?: number; ground: number; model?: number | null;
 }) {
   const base = launch ?? ground;
-  const imperial = units === 'imperial';
+  const imperial = baseUnitSystem(units) === 'imperial';
   const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
   const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step', term?: 'model-ground') => {
     const delta = height(metres - base);
@@ -92,7 +92,7 @@ export const modelGround = (
 export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;
   values?: PointCardValues | null;
-  units: UnitSystem;
+  units: DisplayUnits;
   reference: 'agl' | 'msl';
   launch?: number;
   pending?: boolean;
@@ -124,7 +124,7 @@ const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
-export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric', rough = false) {
+export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: DisplayUnits = 'metric', rough = false) {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const flagged = (id: HazardId) => stars.hazards.some(h => h.id === id) || (stars.cautions as readonly string[] | undefined)?.includes(id) === true;
   const has = (id: HazardId) => stars.limit === id || flagged(id);
@@ -252,7 +252,7 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
 }
 
 /** Muted hollow nearby-airspace badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
-export function AirspaceNearbyBadge({ units, onOpen }: { units: UnitSystem; onOpen: (() => void) | null }) {
+export function AirspaceNearbyBadge({ units, onOpen }: { units: DisplayUnits; onOpen: (() => void) | null }) {
   const dist = formatLateralDist(5000, units);
   const label = `Airspace within ${dist}`;
   return airspaceButton('point-airspace point-airspace-nearby', label, label, 'var(--av-text-muted)', onOpen, <span class="point-airspace-badge">&lt;{dist}</span>);
@@ -311,7 +311,7 @@ const effectiveGust = (values: PointCardValues | null) =>
   values?.gustMps == null ? null : values.windMps == null ? values.gustMps : Math.max(values.gustMps, values.windMps);
 
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
-export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
+export function roseLabel(values: PointCardValues | null, units: DisplayUnits, sectors?: number, sectorsEstimated = false): string {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
@@ -327,7 +327,7 @@ export function roseLabel(values: PointCardValues | null, units: UnitSystem, sec
 /** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
 export function assessedHourPresentation(options: {
   readonly values: PointCardValues | null;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
   readonly suppressAssessment?: boolean;
@@ -353,7 +353,7 @@ export function roseFit(values: PointCardValues | null, site: { wind?: number; w
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, showSurface, expanded, loading, onToggle }: {
   values: PointCardValues | null;
-  units: UnitSystem;
+  units: DisplayUnits;
   sectors?: number;
   sectorsEstimated?: boolean;
   hazard: boolean;

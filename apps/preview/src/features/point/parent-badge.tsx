@@ -1,4 +1,4 @@
-import type { PointCardStars, UnitSystem } from '@av/client';
+import type { DisplayUnits, PointCardStars } from '@av/client';
 import { displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { Glyph } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
@@ -23,7 +23,7 @@ export async function compareParent({ api, child, point, validMs, cold, withdraw
   return clear ? null : { reading, Badge };
 }
 
-function Badge({ reading, stars, units }: { reading: ParentReading; stars?: PointCardStars | null; units: UnitSystem }) {
+function Badge({ reading, stars, units }: { reading: ParentReading; stars?: PointCardStars | null; units: DisplayUnits }) {
   const { assessment, model, child, cycle, forcing, exactForcing, gustType } = reading;
   const known = reading.state === 'warning';
   const hazards = known && assessment ? hazardItems(assessment) : [];

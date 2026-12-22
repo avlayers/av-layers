@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { createForecastFetch, setNumberLanguage, type UnitSystem } from '@av/client';
+import { createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -14,7 +14,7 @@ import { createSavedPlaces, type SavedPlace } from './features/sites/saved-place
 import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
-import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
+import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
 import { DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
@@ -36,7 +36,7 @@ function resolveRouteWgTheme(routeWgTheme: WindgramTheme | null): WindgramTheme 
   return routeWgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
 }
 
-function resolveRouteUnits(routeUnits: UnitSystem | null): UnitSystem {
+function resolveRouteUnits(routeUnits: LinkedUnits | null): UnitPreferences {
   const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
   let zone = 'UTC';
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
@@ -53,7 +53,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [route, setRoute] = useState<LaunchRoute>(() => readRoute());
   const [theme, setThemeState] = useState<MapTheme>(() => resolveRouteTheme(route.theme));
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
-  const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
+  const [units, setUnitsState] = useState<UnitPreferences>(() => resolveRouteUnits(route.units));
 
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
   const [opening, setOpening] = useState<{ slug: string; lookup: ReturnType<LaunchCatalog['resolveSlug']> } | null>(null);
@@ -157,10 +157,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     writeStored(WG_THEME_STORAGE_KEY, next);
   }, []);
 
-  const setUnits = useCallback((next: UnitSystem) => {
+  const setUnits = useCallback((rawNext: UnitPreferences) => {
+    const next = toUnitPreferences(rawNext);
     setUnitsState(next);
     setRoute(current => current.units ? { ...current, units: next } : current);
-    writeStored(UNITS_STORAGE_KEY, next);
+    writeUnitPreferences(safeStorage(), next);
   }, []);
 
   const navigate = useCallback((url: string, state?: unknown) => {
