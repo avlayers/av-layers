@@ -44,6 +44,7 @@
   .sh-help-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: var(--av-type-2); }
   .sh-help-mark { display: grid; place-items: center; color: var(--av-text-control); font-size: var(--av-type-1); font-weight: 750; letter-spacing: .03em; }
   .sh-help-row > b { font-weight: 650; white-space: nowrap; }
+  .sh-help-end { display: flex; align-items: center; gap: 6px; }
   .sh-help kbd { border: 1px solid var(--av-border); padding: 2px 6px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-1); font-weight: 650; white-space: nowrap; }
   .sh-help kbd[data-off] { opacity: var(--av-disabled); }
   .sh-help-keys { margin-top: 10px; border-top: 1px solid var(--av-border-subtle); }

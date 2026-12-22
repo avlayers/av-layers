@@ -739,7 +739,9 @@ describe('sheets', () => {
     expect(tiles.map(tile => tile.dataset.field)).toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating', 'thermal-velocity', 'cape-jkg', 'surface-lcl-msl']);
     expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[1]]);
     expect(tiles[1]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
+    expect(tiles[2]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
     expect(tiles[0]!.querySelector('.exp-badge')).toBeNull();
+    expect(host.querySelector('#toggle-convergence-lines .exp-badge')?.textContent).toBe('Experimental');
     const dry = tiles[4]!;
     expect(dry.getAttribute('aria-keyshortcuts')).toBe('T');
     dry.click();
@@ -756,6 +758,14 @@ describe('sheets', () => {
     render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
     expect(host.querySelector('#key-sheet .sh-sheet-head .exp-badge')?.textContent).toBe('Experimental');
     await vi.waitFor(() => expect(host.querySelector('#legend-note')?.textContent).toContain('terrain and wind'));
+  });
+
+  it('marks the Convergence KeySheet as Experimental with its explanation', () => {
+    const w = world(['usable-lift-agl', 'bl-convergence'], { requestedLayer: 'bl-convergence', customLayer: 'bl-convergence' });
+    w.store.writer.overlay({ ...emptyOverlay, displayed: { build: w.build, frame: w.build.manifest.frames[0]!.id!, layer: 'bl-convergence' } });
+    render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    expect(host.querySelector('#key-sheet .sh-sheet-head .exp-badge')?.textContent).toBe('Experimental');
+    expect(host.querySelector('#legend-note')?.textContent).toContain('Experimental');
   });
 
   it('shows the 3-chip Airspace legend in KeySheet when airspace is visible', () => {

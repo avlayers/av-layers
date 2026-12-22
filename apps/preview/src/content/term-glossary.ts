@@ -103,13 +103,13 @@ export const TERMS = {
     group: 'Wind & height'
   },
   convergence: {
-    label: 'Convergence',
-    plain: 'Two air flows colliding and forcing air upward along a line, often giving smooth, wide lift.',
+    label: 'Convergence (experimental)',
+    plain: 'Experimental boundary-layer convergence, still calibrating. Two air flows colliding and forcing air upward along a line, often giving smooth, wide lift.',
     group: 'Overlays & weather'
   },
   'terrain-and-wave': {
-    label: 'Terrain and wave',
-    plain: 'Includes air pushed up or down by wind flowing over mountains alongside thermal convergence.',
+    label: 'Terrain and wave (experimental)',
+    plain: 'Experimental vertical motion, still calibrating. Includes air pushed up or down by wind flowing over mountains alongside thermal convergence.',
     group: 'Overlays & weather'
   },
   cape: {

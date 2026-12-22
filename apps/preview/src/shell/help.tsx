@@ -19,7 +19,7 @@ interface HelpRow {
 
 const channel = (key: 'clouds' | 'rain' | 'isobars' | 'convergenceLines' | 'wind'): HelpRow => {
   const record = WEATHER_CHANNELS[key];
-  return { glyph: record.glyph, name: record.shortLabel, keys: record.shortcut };
+  return { glyph: record.glyph, name: record.shortLabel, badge: record.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined, keys: record.shortcut };
 };
 
 const fieldRow = (field: (typeof ROW_FIELDS)[number]): HelpRow => {
@@ -101,7 +101,7 @@ export function Help() {
             <div key={row.name} class="sh-help-row" data-keyed={row.keyed ? '' : undefined}>
               <span class="sh-help-mark" aria-hidden="true">{row.glyph ? <Glyph id={row.glyph} width={18} height={18} /> : row.mark}</span>
               <b>{row.name}</b>
-              {row.badge ? <span class="exp-badge">{row.badge}</span> : row.keys ? <kbd data-off={!enabled && !row.always ? '' : undefined}>{row.keys}</kbd> : null}
+              {row.badge || row.keys ? <span class="sh-help-end">{row.badge ? <span class="exp-badge">{row.badge}</span> : null}{row.keys ? <kbd data-off={!enabled && !row.always ? '' : undefined}>{row.keys}</kbd> : null}</span> : null}
             </div>
           ))}
         </section>
