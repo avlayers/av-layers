@@ -51,11 +51,6 @@ export const TERMS = {
     plain: 'Cumulus clouds may flatten into a wide layer that shades the ground and shuts off thermals.',
     group: 'Lift & sky'
   },
-  'base-near-hilltops': {
-    label: 'Base near hilltops',
-    plain: 'Clouds may sit close to ridges or summits, reducing visibility and clearance above terrain.',
-    group: 'Lift & sky'
-  },
   sheared: launch['sheared'],
   'ascent-only': {
     label: 'Ascent only',

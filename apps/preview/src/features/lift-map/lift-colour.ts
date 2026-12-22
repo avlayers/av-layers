@@ -1,6 +1,6 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
 import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { CLOUD_CUMULUS, CLOUD_SPREADS, LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sampleCloud, type CloudPlanes, type CloudSample } from './cloud-base-prep';
@@ -164,25 +164,15 @@ function pooledExtremum(picture: NumericPicture, x: number, y: number, max: bool
 export const pooledPeak = (picture: NumericPicture, x: number, y: number): number | null => pooledExtremum(picture, x, y, true);
 export const pooledMin = (picture: NumericPicture, x: number, y: number): number | null => pooledExtremum(picture, x, y, false);
 
-/** Cloud base alphas: cumulus, maybe. */
-export const CLOUD_ALPHA = [165, 70] as const;
-/** Spreads-out stipple dots: dark on bases below `CLOUD_STIPPLE_LIGHT_M`, white above. Hilltop hatch lines. */
-export const CLOUD_DOT_DARK: Rgba = [35, 35, 50, 130], CLOUD_DOT_LIGHT: Rgba = [255, 255, 255, 90], CLOUD_HILLS_LINE: Rgba = [70, 78, 90, 215];
-export const CLOUD_STIPPLE_LIGHT_M = 3000;
-/** 2 px dots on an 11 px checker lattice, at CSS pixel (`x`, `y`) as `hatchLine` counts it. */
-const stippleDot = (x: number, y: number): boolean => ((Math.floor(x / 11) + Math.floor(y / 11)) & 1) === 0 && x % 11 < 2 && y % 11 < 2;
-/** One diagonal, 1 px lines every 5 CSS px. */
-const hillsLine = (x: number, y: number): boolean => (x + y) % 5 < 1;
+/** Cloud base alphas: cumulus, feathered edge (maybe). */
+export const CLOUD_ALPHA = [172, 72] as const;
 
 const cloudScratch: CloudSample = { tier: 0, hills: false, base: 0 };
-const put = (out: Uint8ClampedArray | Uint8Array, offset: number, [r, g, b, a]: Rgba) => { out[offset] = r; out[offset + 1] = g; out[offset + 2] = b; out[offset + 3] = a; };
 
-/** `colourTexel` for a Cloud base picture: the band colour at the tier's alpha, the spreads-out stipple, then the hilltop hatch over any drawn tier. */
-function colourCloud(picture: NumericPicture, cloud: CloudPlanes, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset: number, px: number, py: number): void {
-  const { tier, hills, base } = sampleCloud(cloud, x, y, cloudScratch);
+/** `colourTexel` for a Cloud base picture: smooth altitude gradient at cumulus or feathered-edge alpha. */
+function colourCloud(picture: NumericPicture, cloud: CloudPlanes, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset: number): void {
+  const { tier, base } = sampleCloud(cloud, x, y, cloudScratch);
   if (!tier) { out.fill(0, offset, offset + 4); return; }
-  if (hills && hillsLine(px, py)) { put(out, offset, CLOUD_HILLS_LINE); return; }
-  if (tier === CLOUD_SPREADS && stippleDot(px, py)) { put(out, offset, base >= CLOUD_STIPPLE_LIGHT_M ? CLOUD_DOT_LIGHT : CLOUD_DOT_DARK); return; }
   const position = Math.min(1, Math.max(0, (base - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   for (let channel = 0; channel < 3; channel++) out[offset + channel] = Math.round(ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t);
   out[offset + 3] = CLOUD_ALPHA[tier >= CLOUD_CUMULUS ? 0 : 1];
@@ -198,7 +188,7 @@ const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, h
  */
 export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0, px = 0, py = 0): void {
   const { zeroNoLift, noLift } = picture;
-  if (picture.cloud) { colourCloud(picture, picture.cloud, x, y, ramp, out, offset, px, py); return; }
+  if (picture.cloud) { colourCloud(picture, picture.cloud, x, y, ramp, out, offset); return; }
   if (!sampleTexel(picture, x, y, scratch)) { out.fill(0, offset, offset + 4); return; }
   const { value, noLiftWeight, share } = scratch;
   if ((zeroNoLift || picture.clearNoLift) && noLiftWeight > 0.5) {

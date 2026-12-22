@@ -52,8 +52,6 @@ export const NO_WIND = 'No wind in this model';
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
 export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
-/** Why Convergence lines draw nothing over Cloud base, which draws its own. */
-export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
 /** Why the Clouds overlay stays off while Cloud cover draws as the Field. */
 export const CLOUD_COVER_OVERLAY = 'Hidden over Cloud cover';
 export const cloudsPrecluded = (intent: Pick<PreviewIntent, 'liftVisible' | 'ridge' | 'customLayer'>): boolean =>

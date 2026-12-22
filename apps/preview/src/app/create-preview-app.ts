@@ -215,14 +215,14 @@ export function createPreviewApp(options: {
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
-    // Cloud base lines and note load with the Field's first pick.
+    // Cloud base note channel loads with the Field's first pick.
     let cloudBase: CloudBaseLinesChannel | 'loading' | null = null;
     const cloudLines = {
       follow: () => { if (typeof cloudBase === 'object') cloudBase?.follow(); },
       update(next: ChannelView) {
         if (cloudBase === null && next.customLayer === 'surface-lcl-msl') {
           cloudBase = 'loading';
-          // Lazy: eager, the labelled lines and night note add 1,370 B gzip to the first forecast.
+          // Lazy: keep the Cloud base empty-view note off the first forecast.
           void import('../features/lift-map/cloud-base-lines').then(({ CloudBaseLinesChannel }) => {
             if (state.destroyed) return;
             cloudBase = new CloudBaseLinesChannel(map, () => fieldScene(), ctx.intent(), cloudNote => writer.notices({ cloudNote }));
