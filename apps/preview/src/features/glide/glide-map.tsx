@@ -95,10 +95,12 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
     }
     const stacked = Math.abs(a.x - b.x) < 88;
-    const near = stacked && Math.abs(a.y - b.y) < 64;
+    const dy = Math.abs(a.y - b.y), near = stacked && dy < 64;
     const raised = !!flight && terrainRaised(map);
     // Keep a stacked arrival on the far side of its pin as pitch compresses the gap.
     tip.toggleAttribute('data-below', near || (stacked && raised) ? a.y <= b.y : raised);
+    // A close pair shares screen pixels. Slide only the badge beyond the launch disc.
+    tip.style.setProperty('--gap', (stacked ? Math.max(9, 19 - dy) : 9) + 'px');
     launch.toggleAttribute('data-below', near && a.y > b.y);
   }
   function groundTrack() {

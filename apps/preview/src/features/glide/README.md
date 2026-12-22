@@ -38,7 +38,9 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
   threshold or an apparent reversal of the arrival warning hides the flight.
   Fit keeps the bearing. On a short phone screen the switch pivots around
   the exposed map above the sheet. It can reframe hidden pins. A manual
-  tilt keeps the chosen view. Right-click or hold on the map to move launch.
+  tilt keeps the chosen view. Fit leaves space for the arrival badge beside
+  the controls. On the smallest screens scroll the panel for the profile
+  and margin. Right-click or hold on the map to move launch.
   Drag either pin with one finger. A second finger cancels the edit and
   controls the map. Clock stars and cautions follow the committed launch.
 - **Hours** ([glide-hours.ts](glide-hours.ts)) marks launch hazards and the

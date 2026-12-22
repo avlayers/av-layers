@@ -142,6 +142,23 @@ it('drops pending mounts across rapid toggles, Peek and disposal', async () => {
   expect(map.removeLayer).toHaveBeenCalledExactlyOnceWith('glide-air');
 });
 
+it('keeps the arrival badge beyond launch without a step as the pins converge', () => {
+  const container = document.createElement('div');
+  const map = {
+    getCanvasContainer: () => container, getCenter: () => ({ lng: 0 }),
+    project: ([x, y]: number[]) => ({ x, y }), getTerrain: () => null, getLayer: () => null
+  };
+  const overlay = glideMap(map as never, vi.fn(), vi.fn(), vi.fn(), vi.fn());
+  overlay.launch({ lon: 0, lat: 0 });
+  for (const lat of [-65, -63, -10, -9, 0, 9, 10, 63, 65]) {
+    overlay.inspect({ lon: 0, lat }, null, 'metric', 'Out of reach', 0);
+    const tip = container.querySelector<HTMLElement>('.glide-tip')!;
+    const gap = parseFloat(tip.style.getPropertyValue('--gap'));
+    expect(gap + Math.abs(lat)).toBe(Math.max(19, 9 + Math.abs(lat)));
+    expect(tip.hasAttribute('data-blocked')).toBe(true);
+  }
+});
+
 it('keeps modified mouse drags and two-finger starts available to the map over a pin', () => {
   const container = document.createElement('div');
   const map = {

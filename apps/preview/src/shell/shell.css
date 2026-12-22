@@ -51,6 +51,16 @@
     .sh-bottom[data-place] .sh-wind { right: clamp(0px, (44px - var(--wind-room)) * 1000, 52px); }
     .app[data-glide] .peek-button { position: fixed; top: calc(var(--topbar-clearance, 56px) + 8px); left: max(var(--av-edge), env(safe-area-inset-left)); }
   }
+  /* Keep orbit in the top row beside the compass, above the arrival badge. */
+  @media (not (max-width: 520px)) and (max-height: 560px) and (orientation: landscape) {
+    /* Allow 148 px for the rail, 94 for compass and orbit and 40 for credits and gaps. */
+    .app[data-glide] {
+      --chip-left: max(var(--av-edge), env(safe-area-inset-left));
+      --chip-width: min(224px, 100vw - var(--chip-left) - var(--rail-inset) - 230px);
+    }
+    .app[data-glide] .model-selected { max-width: var(--chip-width); }
+    .app[data-glide] .terrain-orbit { top: 0; right: calc(100% + 50px); }
+  }
   /* The chip clears the right column and compass; Glide's panel takes the foot of a phone, moving the wind column up under Settings. */
   @media (max-width: 760px) {
     .sh-bottom[data-place="detail"] :is(.sh-float, .sh-dock) { opacity: 0; visibility: hidden; transition: opacity var(--av-fast) var(--av-ease), visibility 0s var(--av-fast); }
@@ -251,6 +261,10 @@
     .topbar { flex-direction: row; }
     .route-button { position: static; }
     .app[data-glide] .peek-button { inset: max(12px, env(safe-area-inset-top)) var(--rail-inset) auto auto; }
+    /* Keep both mode buttons reachable and the wind switch clear of the sheet. */
+    .app[data-glide] { --glide-clear: min(242px, 100dvh - var(--row-clearance) - 84px); }
+    .app[data-glide] .sh-wind { --end-h: clamp(0px, (var(--glide-clear) - 238px) * 1000, 36px); }
+    .app[data-glide] .north-compass { top: 5px; right: calc(100% + 12px); }
     .model-selected { width: calc(100vw - 84px); gap: 4px; padding: 0 6px; }
     .model-selected .model-emblem { display: none; }
     .sh-wind:not([data-open]) .sh-wind-more { height: 0; }
@@ -283,10 +297,11 @@
     .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
     /* Glide uses the gap between the compass and orbit for the pins. */
     .app[data-glide] :is(.site-search-open, .locate, .settings-button, .peek-button) { display: none; }
+    .app[data-glide] { --glide-clear: 204px; }
     .app[data-glide] .right-rail { left: 8px; height: 44px; }
     .app[data-glide] .terrain-toggle { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 10px; }
     .app[data-glide] .terrain-orbit { top: 0; right: 0; }
-    .app[data-glide] .north-compass { top: 5px; left: 5px; }
+    .app[data-glide] .north-compass { left: 5px; }
   }
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {

@@ -47,13 +47,13 @@ function field(frame: string, width = 4): FieldMosaic & { released: number } {
 /** `holdCoarse` keeps coarse-first loads pending in `coarse`; otherwise they resolve unavailable. */
 function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series = false) {
   const handlers = new globalThis.Map<string, Set<() => void>>();
-  let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false, raised = false;
+  let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false, raised: boolean | 'level' = false;
   const map = {
     on: (name: string, listener: () => void) => { const set = handlers.get(name) ?? new Set(); set.add(listener); handlers.set(name, set); },
     off: (name: string, listener: () => void) => handlers.get(name)?.delete(listener),
     getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }),
     getZoom: () => zoom,
-    getTerrain: () => raised ? { source: 'dem' } : null,
+    getTerrain: () => raised ? { source: 'dem', exaggeration: raised === 'level' ? 0 : 1.25 } : null,
     getCenter: () => ({ lng: (bounds.west + bounds.east) / 2, lat: (bounds.south + bounds.north) / 2 }),
     isMoving: () => moving
   };
@@ -84,7 +84,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
   const draw = async () => { const props = last(); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await Promise.resolve(); await Promise.resolve(); };
   const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
   const emit = (name: string) => { if (name === 'movestart') moving = true; if (name === 'moveend') moving = false; for (const handler of handlers.get(name) ?? []) handler(); };
-  const setTerrain = (on: boolean) => { raised = on; emit('terrain'); };
+  const setTerrain = (on: boolean | 'level') => { raised = on; emit('terrain'); };
   /** The latest load of `frame`. */
   const of = (frame: string | undefined) => pending.findLast(item => item.request.frame === frame)!;
   /** Selects frame 0 of the MSL lift layer and draws a fresh mosaic for it. */
@@ -453,6 +453,25 @@ it('skips the intervening hour on a scrub back and announces an empty terrain vi
   f.of(frames[2]).resolve(mosaic(frames[2]!, 1, 0)); await f.settle();
   expect(beforeReveal).toHaveBeenLastCalledWith({ build, layer, frame: frames[2] });
   expect(f.state().displayed?.frame).toBe(frames[2]);
+  f.overlay.destroy();
+});
+
+it('keeps a restored Field on deck while the level mesh and the image load together', async () => {
+  const f = fixture(), first = await f.start(), drape = cpuStub();
+  const view = (liftVisible: boolean) => ({ liftVisible, peeking: false, opacity: 1, theme: 'classic' }) as never;
+  terrain.create.mockReturnValue(drape.host);
+  f.overlay.update(view(false));
+  f.setTerrain('level');
+  const entry = f.overlay.prepareTerrain(new AbortController().signal);
+  f.overlay.update(view(true));
+  await vi.dynamicImportSettled();
+  expect(f.last()).toMatchObject({ mosaic: first, opacity: 1 });
+  expect(drape.shown[0]).toMatchObject({ mosaic: first, opacity: 1 });
+  terrain.create.mock.calls[0]![2]!();
+  await entry;
+  expect(f.last()).toBeNull();
+  f.setTerrain(true);
+  expect(terrain.create).toHaveBeenCalledOnce();
   f.overlay.destroy();
 });
 
