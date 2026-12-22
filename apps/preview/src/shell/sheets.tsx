@@ -13,6 +13,7 @@ import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { packsSupported } from '../features/packs/pack-flag';
+import { RIDGE_EXPERIMENTAL_LABEL } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import type { PreviewStore } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
@@ -34,7 +35,7 @@ const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,su
  * and focus returns to what opened it. On a wide screen it stands on the Clock, over the dock that opened it,
  * or drops beside the right rail (`rail`).
  */
-function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
+function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
@@ -85,7 +86,7 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
       <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <button type="button" class="sh-grip" tabIndex={-1} aria-hidden="true" onClick={onClose}><i aria-hidden="true" /></button>
         <header class="sh-sheet-head">
-          <h2>{title}</h2>
+          <h2>{title}{badge ? <span class="exp-badge">{badge}</span> : null}</h2>
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
         </header>
         <div class="sh-sheet-body">{children}</div>
@@ -121,6 +122,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
               <span class="layers-tile-head">
                 <Glyph id={field === 'star-rating' ? 'star' : record.glyph!} width={18} height={18} />
                 <span class="layers-tile-title">{record.title}</span>
+                {record.experimental ? <span class="exp-badge">{RIDGE_EXPERIMENTAL_LABEL}</span> : null}
               </span>
               <span class="layers-tile-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
             </button>
@@ -158,7 +160,7 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
   const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
-    <Sheet id="key-sheet" title={title} clear onClose={onClose}>
+    <Sheet id="key-sheet" title={title} badge={!overlay && intent.ridge ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
         {!overlay && intent.ridge ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />

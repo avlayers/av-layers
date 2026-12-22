@@ -158,6 +158,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       {props.model ? (
         <>
           {props.model.reference ? <p id="legend-reference">{props.model.reference}</p> : null}
+          {props.model.note ? <p id="legend-note">{props.model.note}</p> : null}
           {props.model.noLift ? <p id="legend-no-lift">{props.model.noLift}</p> : null}
           {props.model.cutoff ? <p id="legend-cutoff">{props.model.cutoff}</p> : null}
         </>

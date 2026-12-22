@@ -3,13 +3,14 @@ import { useEffect, useState } from 'preact/hooks';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { ROW_FIELDS } from '../features/controls/field-overlays';
 import { setSingleKeysEnabled, singleKeysEnabled } from '../features/controls/single-keys';
+import { RIDGE_EXPERIMENTAL_LABEL } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 import { loadGlossary } from '../ui/term-tip';
 
 /** One thing on the screen: its mark as drawn there (a glyph, or the text it carries), its name and its keys. */
 interface HelpRow {
-  readonly glyph?: GlyphId; readonly mark?: string; readonly name: string; readonly keys?: string;
+  readonly glyph?: GlyphId; readonly mark?: string; readonly name: string; readonly badge?: string; readonly keys?: string;
   /** Reached by its keys alone, so a touch screen leaves the row out. */
   readonly keyed?: true;
   /** Its keys work with single-key shortcuts off (arrows, Escape, modified keys). */
@@ -23,7 +24,7 @@ const channel = (key: 'clouds' | 'rain' | 'isobars' | 'convergenceLines' | 'wind
 
 const fieldRow = (field: (typeof ROW_FIELDS)[number]): HelpRow => {
   const record = fieldButton(field);
-  return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, keys: record.shortcut };
+  return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, badge: record.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined, keys: record.shortcut };
 };
 
 /**
@@ -100,7 +101,7 @@ export function Help() {
             <div key={row.name} class="sh-help-row" data-keyed={row.keyed ? '' : undefined}>
               <span class="sh-help-mark" aria-hidden="true">{row.glyph ? <Glyph id={row.glyph} width={18} height={18} /> : row.mark}</span>
               <b>{row.name}</b>
-              {row.keys ? <kbd data-off={!enabled && !row.always ? '' : undefined}>{row.keys}</kbd> : null}
+              {row.badge ? <span class="exp-badge">{row.badge}</span> : row.keys ? <kbd data-off={!enabled && !row.always ? '' : undefined}>{row.keys}</kbd> : null}
             </div>
           ))}
         </section>

@@ -14,7 +14,8 @@
   .sh-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 48px; padding: 0 8px 0 20px; touch-action: pan-y; }
   .sh-sheet > .sh-grip { margin-top: 2px; }
   @media (min-width: 761px) { .sh-sheet[data-rail] > .sh-grip { display: none; } }
-  .sh-sheet-head h2 { margin: 0; font-size: var(--av-type-4); font-weight: 750; }
+  .sh-sheet-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--av-type-4); font-weight: 750; }
+  .exp-badge { padding: 1px 6px; border-radius: var(--av-radius-pill); background: color-mix(in srgb, var(--av-warn) 22%, transparent); color: var(--av-text-warn); font-size: .625rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
   .sh-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
   .sh-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
   /* Option A: Windy-style 2-column visual field palette with live spectrum ramps. */
@@ -32,6 +33,8 @@
   .layers-tile[data-elsewhere]:not([aria-pressed="true"]) { opacity: .5; }
   .layers-tile[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .layers-tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .layers-tile-head .exp-badge { margin-left: auto; }
+  .layers-tile[aria-pressed="true"] .exp-badge { background: color-mix(in srgb, var(--av-accent-on) 18%, transparent); color: var(--av-accent-on); }
   .layers-tile-title { font-size: var(--av-type-2); font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .layers-tile-ramp { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--swatch-bg, var(--av-surface-track)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
   .layers-tile[aria-pressed="true"] .layers-tile-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }

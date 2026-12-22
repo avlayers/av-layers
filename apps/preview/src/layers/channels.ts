@@ -35,6 +35,8 @@ interface FieldButtonRecord {
   /** What the layer draws on `build`. */
   readonly detail: (build: PinnedBuild | null) => string;
   readonly glyph?: GlyphId;
+  /** Marks a Field that is still experimental (Ridge). */
+  readonly experimental?: true;
 }
 
 /** Glyphs of the field layers, keyed by layer. */
@@ -57,7 +59,7 @@ export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ?
 
 /** Name, glyph and key shared by the dock, Layers and Help. */
 export function fieldButton(field: 'lift' | 'ridge' | LayerId): FieldButtonRecord {
-  if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift', glyph: 'terrain' };
+  if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift · experimental', glyph: 'terrain', experimental: true };
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
   return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };

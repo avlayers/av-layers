@@ -9,6 +9,10 @@ export const RIDGE_STOPS = [{ ...climb[0]!, at: 0.05 }, { ...climb[1]!, at: 0.1,
 export const RIDGE_TOP_MPS = RIDGE_STOPS.at(-1)!.at;
 export const climbGradient = `linear-gradient(90deg, ${RIDGE_STOPS.slice(1).map(stop => rgba([stop.r, stop.g, stop.b, stop.a])).join(', ')})`;
 
+/** Experimental branding shared by the Ridge key, point-card popup, Layers tile, dock tooltip and Help. */
+export const RIDGE_EXPERIMENTAL_LABEL = 'Experimental';
+export const RIDGE_EXPERIMENTAL_NOTE = 'Slope lift from terrain and wind · still calibrating';
+
 /** Why Ridge draws nothing in view, or null. */
 export function ridgeStatus(store: PreviewStore): string | null {
   const notices = store.view.notices.value;
