@@ -17,10 +17,15 @@ export function queryModel(params: URLSearchParams, offline: boolean): string | 
   return model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null;
 }
 
-/** The `lat`, `lon` and `z` URL parameters as a camera, or null when any is missing or out of range. */
+/** Map zoom ceiling (512 px z19 = 256 px z20, ~0.11 m/px at 45°): close inspection without unbounded overzoom. */
+export const MAP_MAX_ZOOM = 19;
+
+/** The `lat`, `lon` and `z` URL parameters as a camera held to `[0, MAP_MAX_ZOOM]`, or null when any is missing or `lat` is out of range. */
 export function queryCamera(params: URLSearchParams): { center: [number, number]; zoom: number } | null {
   const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
-  return lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null ? { center: [lon, lat], zoom } : null;
+  return lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null
+    ? { center: [lon, lat], zoom: Math.min(MAP_MAX_ZOOM, Math.max(0, zoom)) }
+    : null;
 }
 
 /** A first visit shows the area's launches, whose dots draw from z6. */

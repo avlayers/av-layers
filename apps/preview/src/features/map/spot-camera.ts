@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from '../../platform/layout';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import { distanceM, lonNear } from './mercator';
 
 const SPOT_FLY_MAX_M = 150_000;
@@ -19,6 +20,7 @@ interface SpotCameraMap {
   flyTo?(options: { center: [number, number]; zoom: number; curve?: number; duration?: number }, eventData?: Record<string, unknown>): unknown;
   easeTo?(options: { center: [number, number]; zoom: number; duration?: number }, eventData?: Record<string, unknown>): unknown;
   getMinZoom?(): number;
+  getMaxZoom?(): number;
   stop?(): unknown;
   on?(type: 'movestart' | 'moveend', listener: (event: unknown) => void): unknown;
 }
@@ -79,15 +81,16 @@ export function onSpotCameraSettle(map: object | null | undefined, callback: () 
  */
 export function moveToSpot(map: SpotCameraMap, target: { readonly lat: number; readonly lon: number; readonly zoom: number }): boolean {
   const center = map.getCenter(), nearLon = lonNear(target.lon, center.lng);
+  const minZoom = map.getMinZoom?.() ?? 0, zoom = Math.min(map.getMaxZoom?.() ?? MAP_MAX_ZOOM, Math.max(minZoom, target.zoom));
   const distM = distanceM({ lat: center.lat, lon: center.lng }, { lat: target.lat, lon: nearLon });
   if (
     prefersReducedMotion()
-    || (distM <= 50 && Math.abs(map.getZoom() - target.zoom) <= 0.05)
+    || (distM <= 50 && Math.abs(map.getZoom() - zoom) <= 0.05)
     || typeof map.flyTo !== 'function'
     || typeof map.easeTo !== 'function'
   ) {
     endSpotCamera(map, false);
-    map.jumpTo({ center: [nearLon, target.lat], zoom: target.zoom });
+    map.jumpTo({ center: [nearLon, target.lat], zoom });
     return false;
   }
 
@@ -104,19 +107,19 @@ export function moveToSpot(map: SpotCameraMap, target: { readonly lat: number; r
     state.staging = true;
     try { map.stop(); } finally { state.staging = false; }
   }
-  state.target = { center: { lat: target.lat, lng: lonNear(target.lon, 0) }, zoom: target.zoom };
+  state.target = { center: { lat: target.lat, lng: lonNear(target.lon, 0) }, zoom };
 
   if (distM <= SPOT_FLY_MAX_M) {
     const duration = Math.round(Math.min(650, Math.max(260, 220 + distM / 350)));
-    map.flyTo({ center: [nearLon, target.lat], zoom: target.zoom, curve: 1.15, duration }, { spotCamera: true });
+    map.flyTo({ center: [nearLon, target.lat], zoom, curve: 1.15, duration }, { spotCamera: true });
     return true;
   }
   state.staging = true;
   try {
-    map.jumpTo({ center: [target.lon, target.lat], zoom: Math.max(map.getMinZoom?.() ?? 0, target.zoom - 0.5) }, { spotCamera: true });
+    map.jumpTo({ center: [target.lon, target.lat], zoom: Math.max(minZoom, zoom - 0.5) }, { spotCamera: true });
   } finally {
     state.staging = false;
   }
-  map.easeTo({ center: [target.lon, target.lat], zoom: target.zoom, duration: 260 }, { spotCamera: true });
+  map.easeTo({ center: [target.lon, target.lat], zoom, duration: 260 }, { spotCamera: true });
   return true;
 }

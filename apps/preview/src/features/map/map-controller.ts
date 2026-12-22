@@ -7,6 +7,7 @@ import { compositeBasemapStyle, DEM_BASE_ZOOM, SATELLITE_CREDIT, TERRAIN_SOURCE_
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { spotCameraTarget } from './spot-camera';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import { RASTER_PAN_TILES } from '../../app/memory-budget';
 import { register } from '../../app/dismiss-stack';
 
@@ -133,6 +134,7 @@ function createMapInstance(options: MapOptions): maplibregl.Map {
     pixelRatio: globalThis.devicePixelRatio > MAX_PIXEL_RATIO ? MAX_PIXEL_RATIO : undefined,
     container: options.container,
     center: options.camera?.center ?? [0, 20], zoom: options.camera?.zoom ?? 2,
+    maxZoom: MAP_MAX_ZOOM,
     maxTileCacheSize: RASTER_PAN_TILES,
     maxTileCacheZoomLevels: 2,
     style: options.offlineFixture

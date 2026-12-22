@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from './map-controller';
 
 vi.mock('maplibre-gl', () => ({
@@ -125,7 +126,7 @@ describe('terrain at rest', () => {
       map.fire('style.load');
       return { source, child };
     };
-    const idle = (zoom = 22) => {
+    const idle = (zoom = MAP_MAX_ZOOM) => {
       Object.assign(map, { getZoom: () => zoom });
       map.fire('idle');
       return map.getSource('terrain-dem')!.maxzoom;
@@ -134,7 +135,7 @@ describe('terrain at rest', () => {
     return { map, load, idle, connection };
   }
 
-  it('refines by one decoded level, capped at z18, and stays at z15 in motion or on weak links', () => {
+  it('refines by one decoded level, capped at z18 even at MAP_MAX_ZOOM, and stays at z15 in motion or on weak links', () => {
     const { map, load, idle, connection } = terrain();
     try {
       const { source } = load();
@@ -185,9 +186,9 @@ describe('terrain at rest', () => {
   });
 });
 
-it('uses the bounded per-source tile cache on every memory class', () => {
+it('uses MAP_MAX_ZOOM and the bounded per-source tile cache on every memory class', () => {
   createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });
-  expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ maxTileCacheSize: 24, maxTileCacheZoomLevels: 2 }));
+  expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ maxZoom: MAP_MAX_ZOOM, maxTileCacheSize: 24, maxTileCacheZoomLevels: 2 }));
 });
 
 it('caps the drawing buffer at 2x and leaves lower densities on devicePixelRatio', () => {

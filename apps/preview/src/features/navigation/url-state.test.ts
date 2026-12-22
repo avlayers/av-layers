@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_MAX_ZOOM } from './query-model';
 import { previewQuery, previewUrl } from './url-state';
 
 const deepLink = '?model=auto&ref=agl&opacity=0.5&lat=35.6323&lon=46.1730&z=4.68&units=imperial';
 
 describe('previewQuery', () => {
-  it('parses the supplied deep link', () => {
+  it('parses the supplied deep link and clamps zoom to [0, MAP_MAX_ZOOM]', () => {
     const state = previewQuery(deepLink, false);
     expect(state).toMatchObject({ model: 'auto', reference: 'agl', opacity: 0.5, units: { system: 'imperial' }, camera: { center: [46.173, 35.6323], zoom: 4.68 } });
+    expect(previewQuery('?lat=45.8&lon=6.2&z=22', false).camera).toEqual({ center: [6.2, 45.8], zoom: MAP_MAX_ZOOM });
+    expect(previewQuery('?lat=45.8&lon=6.2&z=-4', false).camera).toEqual({ center: [6.2, 45.8], zoom: 0 });
   });
 
   it('drops invalid and unknown values', () => {

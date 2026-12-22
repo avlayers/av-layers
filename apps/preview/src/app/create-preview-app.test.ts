@@ -12,6 +12,7 @@ import { pointLaunchHref } from '../features/point/point-card';
 import { Toasts } from '../features/controls/toasts';
 import { firstVisitArea } from './first-visit';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
+import { MAP_MAX_ZOOM } from '../features/navigation/query-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
@@ -151,7 +152,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     center: { lat: 40, lng: -100 }, zoom: 6,
     on: listen, once: listen, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
-    getMinZoom: () => 0, getMaxZoom: () => 22,
+    getMinZoom: () => 0, getMaxZoom: () => MAP_MAX_ZOOM,
     zoomIn: vi.fn(), zoomOut: vi.fn(),
     getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
@@ -1404,7 +1405,7 @@ it('tracks zoom boundaries on zoomend', async () => {
   const test = await harness();
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
 
-  map.zoom = 21.99995;
+  map.zoom = MAP_MAX_ZOOM - 0.00005;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: true });
 
@@ -1412,7 +1413,7 @@ it('tracks zoom boundaries on zoomend', async () => {
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: true, atMaxZoom: false });
 
-  map.zoom = 21.9;
+  map.zoom = MAP_MAX_ZOOM - 0.1;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
 
