@@ -1,6 +1,6 @@
 import type { Grid, GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
+import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
 import { overviewCoordinate } from './client-wind-sampling.ts';
@@ -23,7 +23,7 @@ export interface FieldViewRequest extends MosaicViewRequest {
 /** Decoded value of texel `index`, or null unless its status is valid. `cover` mosaics pack mean % in the low byte. */
 export function fieldValue(mosaic: Pick<FieldMosaic, 'values' | 'flags' | 'scale' | 'offset'> & { readonly layer?: string }, index: number): number | null {
   if ((mosaic.flags[index]! & STATUS_MASK) !== STATUS_VALID) return null;
-  const stored = mosaic.layer && FIELD_ENCODINGS[mosaic.layer as LayerId]?.aggregate === 'cover' ? mosaic.values[index]! & 0xff : mosaic.values[index]!;
+  const stored = mosaic.layer?.startsWith('cloud-cover-') ? mosaic.values[index]! & 0xff : mosaic.values[index]!;
   return (stored - mosaic.offset) / mosaic.scale;
 }
 
