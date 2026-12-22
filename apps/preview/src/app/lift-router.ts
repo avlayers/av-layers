@@ -73,6 +73,7 @@ export class LiftRouter implements LiftSurface {
   preferPreviewFrames(frames: readonly string[], near = frames.length): void {
     if (!this.hidden) this.lift.preferPreviewFrames(frames, near);
   }
+  prepareTerrain(signal: AbortSignal) { return this.lift.prepareTerrain(signal); }
   scene() { return this.lift.scene(); }
   readAt(lat: number, lon: number): NumericReadout | null { return this.lift.readAt(lat, lon); }
   refresh(): void { this.lift.refresh(); }

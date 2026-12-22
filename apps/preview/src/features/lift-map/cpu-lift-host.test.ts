@@ -319,6 +319,30 @@ it('yields after about 2k pixels past 8 ms, and finishes each colouring so scrub
   expect(onDrawn).toHaveBeenLastCalledWith(3 + 4 * batches);
 });
 
+it('waits for the latest first upload while still flat and yields between slices', () => {
+  stubImageData();
+  let clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock += 5);
+  const { map, sources } = fakeMap(), tasks = taskQueue(), onDrawn = vi.fn();
+  const ready = vi.fn(() => expect(sources.get('av-lift-cpu')!.updateImage).toHaveBeenCalledOnce());
+  const host = cpuLiftHost(map as unknown as Map, tasks.post, ready);
+  const props = (serial: number) => ({ mosaic: nzMosaic, mosaicSerial: serial, picture: picture(60, 60), ramp, rampSerial: 1, opacity: 1, grid: nzAlps, onDrawn });
+  host.show(props(1)); tasks.next();
+  expect(ready).not.toHaveBeenCalled();
+  host.show(props(2)); tasks.run();
+  expect(ready).toHaveBeenCalledOnce();
+  expect(onDrawn.mock.calls).toEqual([[2]]);
+  host.destroy();
+});
+
+it.each(['empty', 'hidden'])('does not hold up 3D for an %s Field', mode => {
+  const { map } = fakeMap(), tasks = taskQueue(), ready = vi.fn();
+  const host = cpuLiftHost(map as unknown as Map, tasks.post, ready);
+  host.show(mode === 'empty' ? null : { mosaic: nzMosaic, mosaicSerial: 1, picture: picture(60, 60), ramp, rampSerial: 1, opacity: 0, grid: nzAlps });
+  expect(ready).toHaveBeenCalledOnce();
+  host.destroy();
+});
+
 it('keeps the accepted terrain image through a scrub and a failed upload of the latest hour', () => {
   vi.useFakeTimers();
   stubImageData();

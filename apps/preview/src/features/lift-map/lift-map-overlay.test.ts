@@ -16,7 +16,7 @@ import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCove
 import { fieldKind, liftKind } from './numeric-kinds';
 
 vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
-const terrain = vi.hoisted(() => ({ exit: vi.fn(), create: vi.fn<() => LiftLayerHost>() }));
+const terrain = vi.hoisted(() => ({ exit: vi.fn(), create: vi.fn<typeof import('./cpu-lift-host').cpuLiftHost>() }));
 vi.mock('../map/terrain-view', () => ({ exitTerrain: terrain.exit }));
 vi.mock('./cpu-lift-host', () => ({ cpuLiftHost: terrain.create }));
 
@@ -411,6 +411,55 @@ function cpuStub(ok = true) {
   const host: LiftLayerHost = { show: props => { shown.push(props); return ok; }, settle: vi.fn(), destroy: vi.fn() };
   return { shown, host, load: vi.fn(async () => host) };
 }
+
+it('keeps deck visible until every first image and restores the latest hour on cancellation', async () => {
+  const f = fixture(), first = await f.start(), a = cpuStub(), b = cpuStub();
+  terrain.create.mockReturnValueOnce(a.host).mockReturnValueOnce(b.host);
+  const entry = f.overlay.prepareTerrain(new AbortController().signal);
+  await vi.dynamicImportSettled();
+  expect(a.shown[0]!.mosaic).toBe(first);
+  expect(f.last()!.mosaic).toBe(first);
+  terrain.create.mock.calls[0]![2]!();
+  await entry;
+  f.setTerrain(true);
+  expect(f.last()).toBeNull();
+  f.setTerrain(false);
+  expect(a.host.destroy).toHaveBeenCalledOnce();
+  const request = new AbortController(), retry = f.overlay.prepareTerrain(request.signal);
+  await vi.dynamicImportSettled();
+  expect(b.shown[0]!.mosaic).toBe(first);
+  expect(f.last()!.mosaic).toBe(first);
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  const second = mosaic(frames[1]!);
+  f.of(frames[1]).resolve(second); await f.settle();
+  expect(b.shown.at(-1)!.mosaic).toBe(second);
+  request.abort();
+  b.shown[0]!.onFailed!();
+  await retry;
+  expect(f.last()!.mosaic).toBe(second);
+  expect(b.host.destroy).toHaveBeenCalledOnce();
+  expect(terrain.exit).not.toHaveBeenCalled();
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  f.overlay.destroy();
+});
+
+it('asks deck for a fresh draw when it already reported a pending selection during entry', async () => {
+  const f = fixture(), request = new AbortController(), drape = cpuStub();
+  terrain.create.mockReturnValue(drape.host);
+  await f.start();
+  f.overlay.select(build, 'usable-lift-agl', frames[0]!);
+  const queued = f.last()!;
+  const entry = f.overlay.prepareTerrain(request.signal);
+  await vi.dynamicImportSettled();
+  queued.onDrawn!(queued.mosaicSerial);
+  await f.settle();
+  request.abort();
+  await entry;
+  expect(f.last()!.mosaicSerial).not.toBe(queued.mosaicSerial);
+  await f.draw();
+  expect(f.state().displayed?.layer).toBe('usable-lift-agl');
+  f.overlay.destroy();
+});
 
 it('drapes the same picture, follows the selected Field and returns its latest frame to deck', async () => {
   const drape = cpuStub(), fallback = cpuStub(), f = fixture({ cpuHost: fallback.load });
