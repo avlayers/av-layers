@@ -56,7 +56,7 @@ export function overlayTileError(view: View): string {
 }
 
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'error' | 'errorLink'>, tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
+export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'satelliteFailed' | 'error' | 'errorLink'>, tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },
@@ -66,7 +66,7 @@ export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'h
     notices.newRunState === 'loading' ? { id: 'new-run', tone: 'busy', text: notices.newRun } : { id: 'new-run', tone: notices.newRunState === 'retry' ? 'warn' : 'info', text: notices.newRun, update: true },
     { id: 'tile-error', tone: 'error', text: tileError },
     // A forecast-tile failure, or the model chip's offline glyph, already says why the map is short.
-    { id: 'basemap-down', tone: 'warn', text: notices.basemapDown && !tileError && networkOnline ? 'Map tiles unavailable' : '' },
+    { id: 'basemap-down', tone: 'warn', text: !tileError && networkOnline ? (notices.basemapDown ? 'Map tiles unavailable' : notices.satelliteFailed ? 'Satellite tiles unavailable' : '') : '' },
     { id: 'error', tone: 'error', text: notices.error, ...(notices.error && notices.errorLink ? { link: notices.errorLink } : {}) }
   ];
 }

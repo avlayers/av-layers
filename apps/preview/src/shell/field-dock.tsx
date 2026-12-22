@@ -7,6 +7,7 @@ import { CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, fieldOf, ROW_FI
 import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatusFor } from '../features/ridge/ridge-status';
+import { effectiveMapTheme } from '../features/map/basemap';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
 import type { PreviewIntent, PreviewStore } from '../stores/app-store';
@@ -72,7 +73,7 @@ function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choi
 export function fieldChoice(store: PreviewStore, commands: PreviewCommands, field: Choice, missing: string) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   return fieldChoiceFor({
-    model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: intent.theme,
+    model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
     ridge: intent.ridge, requestedLayer: intent.requestedLayer, build: forecast.build, layers: forecast.layers,
     ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed
   }, commands, field, missing);
@@ -84,7 +85,7 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
     const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
     const cloudNote = store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
     return {
-      model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: intent.theme,
+      model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
       ridge: intent.ridge, requestedLayer: intent.requestedLayer, liftVisible: intent.liftVisible, peeking: intent.peeking,
       build: forecast.build, layers: forecast.layers, ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, cloudNote
     };
@@ -106,7 +107,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       build: forecast.build, layers: forecast.layers, expired: forecast.expired, mapFailed: forecast.mapFailed,
       pendingModel: forecast.pendingModel, resolving: forecast.resolving,
       model: intent.model, reference: intent.reference, requestedLayer: intent.requestedLayer, customLayer: intent.customLayer,
-      units: intent.units, theme: intent.theme, liftVisible: intent.liftVisible, ridge: intent.ridge,
+      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge,
       cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, terrainWave: intent.terrainWave, peeking: intent.peeking,
       skyClouds: notices.skyStatus.clouds, skyRain: notices.skyStatus.rain, cloudNote,
       ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed

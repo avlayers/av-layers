@@ -34,6 +34,7 @@ jobs:
           AV_BUNDLE_REPORT: '1'
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
           VITE_AIRSPACE: airspace-2026-12-14-1
+          VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
       - name: Check airspace release manifest
         if: github.repository == 'avlayers/av-layers'
         env:

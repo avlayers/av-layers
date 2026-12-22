@@ -19,6 +19,7 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
       newRun: notices.newRun,
       newRunState: notices.newRunState,
       basemapDown: notices.basemapDown,
+      satelliteFailed: notices.satelliteFailed,
       error: notices.error,
       errorLink: notices.errorLink,
       tileError: overlayTileError(store.view),

@@ -17,3 +17,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0008](0008-one-shell.md) | Replace the preview's controls with one shell: Clock, Field dock, wind column, sheets |
 | [0009](0009-ridge-tiles-are-r2-objects.md) | Store Ridge responses per tile and zoom in R2, with a write-once manifest per build |
 | [0010](0010-mcp-server.md) | Serve assistant tools from a separate MCP Worker under a spend cap |
+| [0011](0011-satellite-tile-proxy.md) | Route satellite imagery through a separate tile Worker |

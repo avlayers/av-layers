@@ -84,9 +84,9 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     return {
       // A link carries the chosen Field, and its opacity only while that Field draws.
       model: run && (!outlook || forShare) ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer,
-      opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+      opacity: opacityKey(cur.theme, cur.requestedLayer, cur.satelliteActive) === opacityKey(cur.theme, cur.customLayer, cur.satelliteActive) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer, cur.satelliteActive)] : undefined,
       lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme, units: cur.linkedUnits ?? null,
-      liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined, cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '',
+      liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined, cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
       windVisible: cur.windVisible,
       // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
       // A shared link's pendingSite (arriving false) stays in every replace until the point opens.

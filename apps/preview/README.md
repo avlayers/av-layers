@@ -37,7 +37,7 @@ pnpm --filter @av/preview build
 
 - **Fields and overlays**. The dock above the Clock holds Dry top, Ridge,
   Convergence, Stars, Clouds, Precip and Layers. Layers holds all
-  Fields, isobars, convergence lines, wind style and airspace. Choose Dry climb
+  Fields, satellite imagery (`E`, plus Clear, Auto, and `Q1`–`Q4` seasonal modes when configured), airspace (`Z`), isobars, convergence lines, and wind style. Choose Dry climb
   there or press `T`. Tap the active Field to open its key.
   Hover and the touch reticle read Ridge net climb from the displayed cell.
   The cell still reads too strong, lee, inversion or unknown even with hatching off.

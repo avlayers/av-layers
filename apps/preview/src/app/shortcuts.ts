@@ -5,6 +5,8 @@ import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { SATELLITE_TILES } from '../features/map/basemap';
+import { online } from '../platform/network';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
@@ -116,6 +118,7 @@ export function installShortcuts(options: ShortcutOptions): void {
         return true;
       }
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
+      case 'E': if (SATELLITE_TILES) { if (!cur.satelliteVisible && online.peek() === false) hint('Offline: satellite unavailable'); commands.setSatellite(!cur.satelliteVisible); } return Boolean(SATELLITE_TILES);
       case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
       case 'U': commands.setUnits(withBaseSystem(cur.units, cur.units.system === 'metric' ? 'imperial' : 'metric')); return true;
       case 'M': togglePopover('#model-picker'); return true;

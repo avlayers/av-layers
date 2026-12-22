@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseOpacityChoices } from './layer-opacity';
+import { capSatelliteOpacities, parseOpacityChoices, SATELLITE_OPACITY_CAP } from './layer-opacity';
 import { createStartup } from '../app/startup';
 import { createPreviewStore, preparedAxisReadiness, type PreviewInitialState } from './app-store';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -79,6 +79,20 @@ describe('createPreviewStore', () => {
     expect(opacity()).toBe(0.4);
     // A Terrain and wave opacity stored before then fills the shared one where that is unset.
     expect(parseOpacityChoices(JSON.stringify({ 'stone:bl-w': 0.2, 'slate:bl-w': 0.6, 'slate:bl-convergence': 0.3 }))).toEqual({ 'stone:bl-convergence': 0.2, 'slate:bl-convergence': 0.3 });
+
+    // Satellite active auto-caps Field opacity to 0.55 and restores exact prior opacity when turned off.
+    store.writer.intent({ theme: 'stone', customLayer: null, opacityChoices: { 'stone:lift': 0.85 }, satelliteVisible: true, satelliteActive: true });
+    expect(opacity()).toBe(SATELLITE_OPACITY_CAP);
+    // Opacities already below 0.55 (e.g. Classic Lift 0.5) are not raised.
+    store.writer.intent({ theme: 'classic', customLayer: null });
+    expect(opacity()).toBe(0.5);
+    // Slider adjustment during Satellite mode applies without overwriting non-satellite opacity, and capSatelliteOpacities resets >0.55 overrides on fresh toggle-on.
+    store.writer.intent({ theme: 'stone', opacityChoices: { 'stone:lift': 0.85, 'sat:stone:lift': 0.72 } });
+    expect(opacity()).toBe(0.72);
+    store.writer.intent({ satelliteVisible: false, satelliteActive: false });
+    expect(opacity()).toBe(0.85);
+    expect(capSatelliteOpacities({ 'stone:lift': 0.85, 'sat:stone:lift': 0.72, 'sat:stone:thermal-velocity': 0.4 }))
+      .toEqual({ 'stone:lift': 0.85, 'sat:stone:thermal-velocity': 0.4 });
   });
 
   it('keeps the pinned build instance when publishing status', () => {

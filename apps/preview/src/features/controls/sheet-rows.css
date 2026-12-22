@@ -19,13 +19,13 @@
   /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
   .more-row[data-idle] { color: var(--av-text-muted); }
   .more-row:has(.more-choices) { flex-wrap: wrap; row-gap: 6px; padding-block: 6px; }
-  .more-choices { display: inline-flex; margin-left: auto; padding: 2px; border-radius: 8px; background: var(--av-surface-subtle); }
+  .more-choices { display: inline-flex; flex-wrap: wrap; max-width: 100%; margin-left: auto; padding: 2px; border-radius: 8px; background: var(--av-surface-subtle); }
   .more-choices button, .more-pause {
     height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none;
     color: var(--av-text); font-size: 0.75rem; font-weight: 650; white-space: nowrap; cursor: pointer;
   }
-  .more-choices button { height: auto; min-height: 32px; padding-inline: 12px; font-size: var(--av-type-2);
-  }
+  .more-choices button { height: auto; min-height: 32px; padding-inline: 12px; font-size: var(--av-type-2); }
+  .more-choices:has(:nth-child(4)) button { flex: 1; padding-inline: 7px; }
   /* Touching choices and swatches 4 px apart split the gap; the ends pad outward. */
   .more-choices > :not(:first-child)::before { left: 0; }
   .more-choices > :not(:last-child)::before { right: 0; }

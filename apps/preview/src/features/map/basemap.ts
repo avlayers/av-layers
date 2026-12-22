@@ -1,9 +1,13 @@
+import { signal, type Signal } from '@preact/signals';
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { WEATHER_CEILING_ID } from '@av/client';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { DEM_TILE_SIZE, DEM_TILES } from './dem';
+import { parseSatelliteChoice, type SatelliteChoice, type SatelliteTileMode } from '../navigation/url-state';
+
+export { parseSatelliteChoice, type SatelliteChoice, type SatelliteTileMode };
 
 /** DEM ceiling during gestures and on constrained links. */
 export const DEM_BASE_ZOOM = 15;
@@ -16,7 +20,237 @@ export const TERRAIN_RELIEF_ID = 'terrain-relief';
 export const TERRAIN_BACKDROP_ID = 'terrain-backdrop';
 const TERRAIN_HILLSHADE_BASE_ID = 'terrain-hillshade-base';
 export const TERRAIN_SOURCE_ID = 'terrain-dem';
+export const SATELLITE_SOURCE_ID = 'satellite-imagery';
+/** @internal */
+export const SATELLITE_LAYER_ID = 'satellite-raster';
+export const SATELLITE_TILES = import.meta.env.VITE_SATELLITE_TILES ?? '';
+export const SATELLITE_CREDIT = import.meta.env.VITE_SATELLITE_CREDIT ?? 'Satellite imagery';
+const DEFAULT_SATELLITE_MAX_ZOOM = 19;
+const DEFAULT_SEASONAL_MAX_ZOOM = 14;
 const WATER_FILL_ID = 'water';
+
+const QUARTERS: readonly ['q1', 'q2', 'q3', 'q4'] = ['q1', 'q2', 'q3', 'q4'];
+const VALID_MODES: readonly SatelliteTileMode[] = ['base', 'q1', 'q2', 'q3', 'q4'];
+const SAT_SEASON_OPTIONS: readonly (readonly [SatelliteChoice, string, string])[] = [
+  ['base', 'Clear', 'Cloud-free aerial'],
+  ['auto', 'Auto', 'Prior-year quarter'],
+  ['q1', 'Q1', 'Jan-Mar'],
+  ['q2', 'Q2', 'Apr-Jun'],
+  ['q3', 'Q3', 'Jul-Sep'],
+  ['q4', 'Q4', 'Oct-Dec']
+];
+
+const HTML_ESC: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escHtml = (s: string) => s.replace(/[&<>"']/g, ch => HTML_ESC[ch]!);
+const SAFE_LINK_RE = /<a\s+href="(https:\/\/[^"<>\s]+)"(?:\s+target="_blank")?(?:\s+rel="[^"]*")?\s*>([^<]{1,120})<\/a>/gi;
+
+/** Sanitizes network attribution strings to plain text and HTTPS `<a>` links with `rel="noopener noreferrer"`. */
+export function sanitizeAttributionHtml(raw: string): string {
+  const trimmed = raw.trim().slice(0, 400);
+  let out = '', last = 0;
+  for (const match of trimmed.matchAll(SAFE_LINK_RE)) {
+    const idx = match.index ?? 0;
+    out += escHtml(trimmed.slice(last, idx));
+    let safeHref: string | null = null;
+    try {
+      const u = new URL(match[1]!);
+      if (u.protocol === 'https:' && !u.username && !u.password) safeHref = escHtml(u.href);
+    } catch { /* ignore malformed URL */ }
+    const label = escHtml(match[2]!);
+    out += safeHref ? `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+    last = idx + match[0].length;
+  }
+  out += escHtml(trimmed.slice(last));
+  return out || 'Satellite imagery';
+}
+
+/** Single owner for map/legend theme contrast over dark satellite imagery. */
+export function effectiveMapTheme(theme: MapTheme, satellite = false): MapTheme {
+  return satellite ? 'slate' : theme;
+}
+
+interface SatelliteMetaSource {
+  readonly attribution: string;
+  readonly minZoom: number;
+  readonly maxZoom: number;
+  readonly bounds?: readonly (readonly [number, number, number, number])[];
+  readonly seasons?: readonly SatelliteTileMode[];
+}
+
+interface SatelliteMeta {
+  readonly maxZoom: number;
+  readonly seasonalMaxZoom: number;
+  readonly tileSize: 256 | 512;
+  readonly seasons: boolean;
+  readonly attribution: string;
+  readonly sources: readonly SatelliteMetaSource[];
+}
+
+let metaState: {
+  readonly byUrl: Map<string, SatelliteMeta>;
+  readonly loading: Map<string, Set<() => void>>;
+  readonly listeners: Set<() => void>;
+  readonly revision: Signal<number>;
+} | null = null;
+
+function metaStore() {
+  return (metaState ??= {
+    byUrl: new Map(),
+    loading: new Map(),
+    listeners: new Set(),
+    revision: signal(0)
+  });
+}
+
+function satelliteMetaUrl(tilesUrl: string): string | null {
+  const idx = tilesUrl.indexOf('/v1/satellite/');
+  return idx >= 0 ? `${tilesUrl.slice(0, idx)}/v1/satellite/meta` : null;
+}
+
+function getMeta(tilesUrl = SATELLITE_TILES): SatelliteMeta | undefined {
+  const metaUrl = satelliteMetaUrl(tilesUrl);
+  return metaUrl ? metaStore().byUrl.get(metaUrl) : undefined;
+}
+
+/** Reactive read of whether the configured `@av/tiles` catalog offers seasonal `q1`–`q4` modes. */
+export function satelliteSeasonsAvailable(tilesUrl = SATELLITE_TILES): boolean {
+  void metaStore().revision.value;
+  return getMeta(tilesUrl)?.seasons ?? false;
+}
+
+/** Reactive seasonal choices (`Clear`, `Auto`, `Q1`–`Q4`) once `/v1/satellite/meta` confirms seasonal coverage, or null. */
+export function satelliteSeasonOptions(isOnline = true, tilesUrl = SATELLITE_TILES): readonly (readonly [SatelliteChoice, string, string])[] | null {
+  if (!tilesUrl) return null;
+  if (isOnline) ensureSatelliteMeta(undefined, tilesUrl);
+  return satelliteSeasonsAvailable(tilesUrl) ? SAT_SEASON_OPTIONS : null;
+}
+
+export function resolveSatelliteMode(
+  choice: SatelliteChoice | undefined,
+  validTime?: string | null,
+  seasons?: boolean,
+  tilesUrl = SATELLITE_TILES
+): SatelliteTileMode {
+  const meta = getMeta(tilesUrl);
+  const allowed = seasons ?? (meta ? meta.seasons : satelliteMetaUrl(tilesUrl) !== null);
+  if (!allowed || !choice || choice === 'base') return 'base';
+  if (choice !== 'auto') return choice;
+  const parsed = validTime ? Date.parse(validTime) : NaN;
+  const month = new Date(Number.isFinite(parsed) ? parsed : Date.now()).getUTCMonth();
+  return QUARTERS[Math.floor(month / 3)] ?? 'q3';
+}
+
+export function satelliteTileUrl(template: string, mode: SatelliteTileMode): string {
+  if (template.includes('{mode}')) return template.replaceAll('{mode}', mode);
+  if (mode !== 'base' && template.includes('/v1/satellite/{z}/')) {
+    return template.replace('/v1/satellite/{z}/', `/v1/satellite/${mode}/{z}/`);
+  }
+  return template;
+}
+
+function boxesOverlap(view: readonly [number, number, number, number], region: readonly [number, number, number, number]): boolean {
+  const [vw, vs, ve, vn] = view, [rw, rs, re, rn] = region;
+  if (vn <= rs || vs >= rn) return false;
+  if (ve - vw >= 360) return true;
+  const norm = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
+  const w = norm(vw), e = norm(ve);
+  const segOverlap = (aw: number, ae: number, bw: number, be: number) => aw < be && ae > bw;
+  const vSegs: readonly (readonly [number, number])[] = w <= e ? [[w, e]] : [[w, 180], [-180, e]];
+  const rSegs: readonly (readonly [number, number])[] = rw <= re ? [[rw, re]] : [[rw, 180], [-180, re]];
+  return vSegs.some(([aw, ae]) => rSegs.some(([bw, be]) => segOverlap(aw, ae, bw, be)));
+}
+
+function parseMetaPayload(raw: unknown): SatelliteMeta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const clamp = (v: unknown, fb: number) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 20 ? v : fb;
+  const maxZoom = clamp(obj.maxZoom, DEFAULT_SATELLITE_MAX_ZOOM);
+  const seasonalMaxZoom = clamp(obj.seasonalMaxZoom, Math.min(maxZoom, DEFAULT_SEASONAL_MAX_ZOOM));
+  const tileSize: 256 | 512 = obj.tileSize === 512 ? 512 : 256;
+  const seasons = obj.seasons === true;
+  const attribution = typeof obj.attribution === 'string' ? sanitizeAttributionHtml(obj.attribution) : SATELLITE_CREDIT;
+  const rawSources = Array.isArray(obj.sources) ? obj.sources : [];
+  const sources: SatelliteMetaSource[] = [];
+  for (const item of rawSources) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.attribution !== 'string' || !rec.attribution.trim()) continue;
+    const minZ = clamp(rec.minZoom, 0), maxZ = clamp(rec.maxZoom, maxZoom);
+    if (minZ > maxZ) continue;
+    let bounds: (readonly [number, number, number, number])[] | undefined;
+    if (Array.isArray(rec.bounds)) {
+      const validBoxes = rec.bounds.filter((b): b is [number, number, number, number] =>
+        Array.isArray(b) && b.length === 4 && b.every(n => typeof n === 'number' && Number.isFinite(n)));
+      if (validBoxes.length) bounds = validBoxes;
+    }
+    let srcSeasons: SatelliteTileMode[] | undefined;
+    if (Array.isArray(rec.seasons)) {
+      const validSeasons = rec.seasons.filter((s): s is SatelliteTileMode => typeof s === 'string' && (VALID_MODES as readonly string[]).includes(s));
+      if (validSeasons.length) srcSeasons = validSeasons;
+    }
+    sources.push({
+      attribution: sanitizeAttributionHtml(rec.attribution),
+      minZoom: minZ,
+      maxZoom: maxZ,
+      ...(bounds ? { bounds } : {}),
+      ...(srcSeasons ? { seasons: srcSeasons } : {})
+    });
+  }
+  return { maxZoom, seasonalMaxZoom, tileSize, seasons, attribution, sources };
+}
+
+/** Lazily loads and validates `/v1/satellite/meta` when Satellite or Layers opens; retries automatically after transient failures. */
+export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_TILES): void {
+  const metaUrl = satelliteMetaUrl(tilesUrl);
+  if (!metaUrl) return;
+  const store = metaStore();
+  if (store.byUrl.has(metaUrl)) return;
+  if (typeof fetch !== 'function') return;
+  const existing = store.loading.get(metaUrl);
+  if (existing) {
+    if (onLoaded) existing.add(onLoaded);
+    return;
+  }
+  const listeners = new Set<() => void>(onLoaded ? [onLoaded] : []);
+  store.loading.set(metaUrl, listeners);
+  void fetch(metaUrl, { signal: AbortSignal.timeout(8_000) })
+    .then(res => res.ok ? res.json() : null)
+    .then((data: unknown) => {
+      store.loading.delete(metaUrl);
+      const parsed = parseMetaPayload(data);
+      if (!parsed) return;
+      store.byUrl.set(metaUrl, parsed);
+      store.revision.value++;
+      for (const fn of listeners) fn();
+      for (const fn of store.listeners) fn();
+    }, () => { store.loading.delete(metaUrl); });
+}
+
+/** Active licence attributions for the current camera bounds, zoom (clamped to overzoomed source ceiling), and mode. */
+export function satelliteCreditsForView(
+  bounds: readonly [number, number, number, number] | null,
+  zoom: number,
+  mode: SatelliteTileMode,
+  tilesUrl = SATELLITE_TILES
+): readonly string[] {
+  const meta = getMeta(tilesUrl);
+  const fallback = meta?.attribution ?? sanitizeAttributionHtml(SATELLITE_CREDIT);
+  if (!meta?.sources.length) return [fallback];
+  const ceiling = mode === 'base' ? meta.maxZoom : meta.seasonalMaxZoom;
+  const effectiveZoom = Math.min(ceiling, Math.floor(zoom));
+  const credits: string[] = [];
+  for (const s of meta.sources) {
+    if (zoom + 1 < s.minZoom || effectiveZoom > s.maxZoom) continue;
+    if (s.seasons && !s.seasons.includes(mode)) continue;
+    if (s.bounds && bounds && !s.bounds.some(box => boxesOverlap(bounds, box))) continue;
+    if (!credits.includes(s.attribution)) credits.push(s.attribution);
+  }
+  return credits.length ? credits : [fallback];
+}
+
+export function satelliteActive(view: { readonly satelliteVisible?: boolean }, isOnline = true, tiles = SATELLITE_TILES): boolean {
+  return Boolean(tiles && view.satelliteVisible && isOnline);
+}
 
 const HILLSHADE = {
   'hillshade-method': 'multidirectional' as const,
@@ -127,8 +361,19 @@ function placeLayer(
   return layer as LayerSpecification;
 }
 
-function basemapLayers(theme: MapTheme, hidden = false): LayerSpecification[] {
-  const t = themeOption(theme).basemap;
+function basemapTokens(theme: MapTheme, satellite = false): BasemapTokens {
+  if (!satellite) return themeOption(theme).basemap;
+  return {
+    ...themeOption('slate').basemap,
+    roadMajor: 'rgba(226, 238, 252, 0.56)',
+    roadMinor: 'rgba(203, 213, 225, 0.36)',
+    roadCase: 'rgba(8, 13, 22, 0.68)',
+    waterway: 'rgba(96, 165, 250, 0.55)'
+  };
+}
+
+function basemapLayers(theme: MapTheme, hidden = false, satellite = false): LayerSpecification[] {
+  const t = basemapTokens(theme, satellite);
   const layout = hidden ? { visibility: 'none' as const } : undefined;
   return [
     { id: TERRAIN_BG_ID, type: 'background', paint: { 'background-color': t.ocean } },
@@ -480,14 +725,14 @@ function buildOverlayLayers(t: BasemapTokens): LayerSpecification[] {
 }
 
 /** The basemap's sources, which `map.refreshTiles` reloads once the network returns. */
-const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
-const BASEMAP_HOST = new URL(VECTOR_TILEJSON_URL).origin;
-
+const CORE_BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
+const RECONNECT_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID, SATELLITE_SOURCE_ID];
+let basemapHost = '';
 /** A map `error` or `sourcedata` event from the basemap: its terrain or vector source, sprite or glyphs. */
 export function basemapEvent(event: { sourceId?: string; error?: unknown }): boolean {
-  if (event.sourceId !== undefined) return BASEMAP_SOURCES.includes(event.sourceId);
+  if (event.sourceId !== undefined) return CORE_BASEMAP_SOURCES.includes(event.sourceId);
   const { url, status } = (event.error ?? {}) as { url?: unknown; status?: unknown };
-  return status !== 404 && typeof url === 'string' && url.startsWith(BASEMAP_HOST);
+  return status !== 404 && typeof url === 'string' && url.startsWith(basemapHost ||= new URL(VECTOR_TILEJSON_URL).origin);
 }
 
 /** Basemap health: down after `threshold` failures within `windowMs` with no tile loaded in that window. */
@@ -505,7 +750,7 @@ export function basemapReconnect(map: ReconnectMap, online: boolean): (online: b
     const back = up && !was;
     was = up;
     if (!back) return;
-    for (const id of BASEMAP_SOURCES) {
+    for (const id of RECONNECT_SOURCES) {
       const source = map.getSource(id);
       if (!source) continue;
       if (!source.loaded() && id === VECTOR_SOURCE_ID && source.setUrl) source.setUrl(VECTOR_TILEJSON_URL);
@@ -549,10 +794,15 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHi
   };
 }
 
-/** Shows the DEM layers `compositeBasemapStyle` hid; false while the style has not added them yet. */
+let terrainRevealed: WeakSet<object> | undefined;
+let satelliteMountedVisible: WeakSet<object> | undefined;
+
+/** Shows the DEM layers `compositeBasemapStyle` hid; keeps `av-hillshade-top` hidden while Satellite is visible over DEM relief. */
 export function showTerrain(map: { getLayer(id: string): unknown; setLayoutProperty(layerId: string, name: string, value: unknown): void }): boolean {
   if (!map.getLayer(TERRAIN_RELIEF_ID)) return false;
-  for (const id of [TERRAIN_RELIEF_ID, TERRAIN_HILLSHADE_BASE_ID, WEATHER_CEILING_ID]) map.setLayoutProperty(id, 'visibility', 'visible');
+  (terrainRevealed ??= new WeakSet()).add(map);
+  for (const id of [TERRAIN_RELIEF_ID, TERRAIN_HILLSHADE_BASE_ID]) map.setLayoutProperty(id, 'visibility', 'visible');
+  if (!satelliteMountedVisible?.has(map)) map.setLayoutProperty(WEATHER_CEILING_ID, 'visibility', 'visible');
   return true;
 }
 
@@ -560,13 +810,14 @@ export function showTerrain(map: { getLayer(id: string): unknown; setLayoutPrope
 export function applyBasemapTheme(
   map: {
     getLayer(id: string): unknown;
-    setPaintProperty(layerId: string, name: string, value: unknown): void;
+    setPaintProperty?(layerId: string, name: string, value: unknown): void;
   } | null | undefined,
-  theme: MapTheme
+  theme: MapTheme,
+  satellite = false
 ): void {
-  if (!map) return;
-  if (map.getLayer(TERRAIN_BACKDROP_ID)) map.setPaintProperty(TERRAIN_BACKDROP_ID, 'color-relief-color', themeOption(theme).basemap.relief);
-  for (const layer of basemapLayers(theme)) {
+  if (!map?.setPaintProperty) return;
+  if (map.getLayer(TERRAIN_BACKDROP_ID)) map.setPaintProperty(TERRAIN_BACKDROP_ID, 'color-relief-color', themeOption(effectiveMapTheme(theme, satellite)).basemap.relief);
+  for (const layer of basemapLayers(theme, false, satellite)) {
     if (!map.getLayer(layer.id) || !('paint' in layer) || !layer.paint) continue;
     const paint = layer.paint as Record<string, unknown>;
     for (const key in paint) {
@@ -575,18 +826,158 @@ export function applyBasemapTheme(
   }
 }
 
-type PaintableMap = Parameters<typeof applyBasemapTheme>[0];
+type SatelliteMap = {
+  getLayer(id: string): unknown;
+  getSource?(id: string): unknown;
+  addSource?(id: string, source: unknown): void;
+  removeSource?(id: string): void;
+  addLayer?(layer: unknown, beforeId?: string): void;
+  removeLayer?(id: string): void;
+  setLayoutProperty?(layerId: string, name: string, value: unknown): void;
+  setPaintProperty(layerId: string, name: string, value: unknown): void;
+  _update?(): void;
+  on?(type: 'style.load', listener: () => void): void;
+  off?(type: 'style.load', listener: () => void): void;
+} | null | undefined;
 
-/** The basemap as a map channel: repaints relief, hillshade and vector layers when the theme changes. */
+/** The basemap as a map channel: mounts satellite imagery lazily over DEM relief and repaints vector layers. */
 export class BasemapChannel implements MapChannel {
-  constructor(private readonly map: PaintableMap, private theme: MapTheme) {}
+  private sat = false;
+  private choice: SatelliteChoice = 'base';
+  private mode: SatelliteTileMode = 'base';
+  private mountedUrl = '';
+  private mountedTileSize: 256 | 512 = 256;
+  private mountedMaxZoom = DEFAULT_SATELLITE_MAX_ZOOM;
+  private readonly tiles: string;
+  private readonly explicitSeasons: boolean | undefined;
+  private readonly isOnline: () => boolean;
+  private readonly validTime: () => string | null | undefined;
+  private readonly explicitTileSize: 256 | 512 | undefined;
+  private readonly explicitMaxZoom: number | undefined;
+
+  constructor(
+    private readonly map: SatelliteMap,
+    private theme: MapTheme,
+    options: {
+      tiles?: string;
+      seasons?: boolean;
+      online?: () => boolean;
+      validTime?: () => string | null | undefined;
+      tileSize?: 256 | 512;
+      maxZoom?: number;
+    } = {}
+  ) {
+    this.tiles = options.tiles ?? SATELLITE_TILES;
+    this.explicitSeasons = options.seasons;
+    this.isOnline = options.online ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false);
+    this.validTime = options.validTime ?? (() => null);
+    this.explicitTileSize = options.tileSize;
+    this.explicitMaxZoom = options.maxZoom;
+    this.map?.on?.('style.load', this.reinstall);
+    metaStore().listeners.add(this.onMeta);
+  }
 
   update(view: ChannelView): void {
-    if (view.theme === this.theme) return;
-    this.theme = view.theme;
-    applyBasemapTheme(this.map, view.theme);
+    const sat = view.satelliteActive ?? satelliteActive(view, this.isOnline(), this.tiles);
+    this.choice = view.satelliteSeason ?? this.choice;
+    const nextMode = sat ? (view.satelliteMode ?? resolveSatelliteMode(this.choice, this.validTime(), this.explicitSeasons, this.tiles)) : this.mode;
+    const nextTheme = effectiveMapTheme(view.theme, sat);
+    const themeChanged = nextTheme !== this.theme, satChanged = sat !== this.sat, modeChanged = sat && nextMode !== this.mode;
+    if (!themeChanged && !satChanged && !modeChanged) return;
+    this.theme = nextTheme;
+    this.sat = sat;
+    this.mode = nextMode;
+    if (sat) ensureSatelliteMeta(undefined, this.tiles);
+    if (satChanged || modeChanged) this.syncSatellite();
+    if (themeChanged || satChanged) applyBasemapTheme(this.map, nextTheme, sat);
   }
 
   clear(): void {}
-  destroy(): void {}
+  destroy(): void {
+    this.map?.off?.('style.load', this.reinstall);
+    metaState?.listeners.delete(this.onMeta);
+  }
+
+  private readonly onMeta = (): void => {
+    if (!this.sat) return;
+    this.mode = resolveSatelliteMode(this.choice, this.validTime(), this.explicitSeasons, this.tiles);
+    this.syncSatellite();
+  };
+
+  private readonly reinstall = (): void => {
+    this.mountedUrl = '';
+    if (this.sat) this.syncSatellite();
+    applyBasemapTheme(this.map, effectiveMapTheme(this.theme, this.sat), this.sat);
+  };
+
+  private targetDimensions(): { tileSize: 256 | 512; maxZoom: number } {
+    const meta = getMeta(this.tiles);
+    const tileSize = this.explicitTileSize ?? meta?.tileSize ?? 256;
+    const baseMax = this.explicitMaxZoom ?? meta?.maxZoom ?? DEFAULT_SATELLITE_MAX_ZOOM;
+    const seasonalMax = this.explicitMaxZoom ?? meta?.seasonalMaxZoom ?? Math.min(baseMax, DEFAULT_SEASONAL_MAX_ZOOM);
+    return { tileSize, maxZoom: this.mode === 'base' ? baseMax : seasonalMax };
+  }
+
+  private syncSatellite(): void {
+    const map = this.map;
+    if (!map || !map.getLayer(TERRAIN_RELIEF_ID)) return;
+    if (this.sat && this.tiles) {
+      (satelliteMountedVisible ??= new WeakSet()).add(map);
+      const tileUrl = satelliteTileUrl(this.tiles, this.mode);
+      const { tileSize, maxZoom } = this.targetDimensions();
+      let existing = map.getSource?.(SATELLITE_SOURCE_ID) as {
+        maxzoom?: number;
+        _options?: { maxzoom?: number };
+        setTiles?(tiles: string[]): void;
+      } | undefined;
+      if (existing && tileSize !== this.mountedTileSize && map.removeLayer && map.removeSource) {
+        if (map.getLayer(SATELLITE_LAYER_ID)) map.removeLayer(SATELLITE_LAYER_ID);
+        map.removeSource(SATELLITE_SOURCE_ID);
+        existing = undefined;
+      }
+      if (!existing) {
+        map.addSource?.(SATELLITE_SOURCE_ID, {
+          type: 'raster',
+          tiles: [tileUrl],
+          tileSize,
+          maxzoom: maxZoom
+        });
+        this.mountedUrl = tileUrl;
+        this.mountedTileSize = tileSize;
+        this.mountedMaxZoom = maxZoom;
+      } else {
+        const zoomChanged = this.mountedMaxZoom !== maxZoom;
+        if (zoomChanged) {
+          existing.maxzoom = maxZoom;
+          if (existing._options) existing._options.maxzoom = maxZoom;
+          this.mountedMaxZoom = maxZoom;
+        }
+        if (this.mountedUrl !== tileUrl || zoomChanged) {
+          if (existing.setTiles) existing.setTiles([tileUrl]);
+          else map._update?.();
+          this.mountedUrl = tileUrl;
+        }
+      }
+      if (!map.getLayer(SATELLITE_LAYER_ID)) {
+        // Insert above DEM relief/base-hillshade and below water/top-hillshade so cached terrain shows beneath loading or stalled satellite tiles.
+        map.addLayer?.({
+          id: SATELLITE_LAYER_ID,
+          type: 'raster',
+          source: SATELLITE_SOURCE_ID,
+          paint: { 'raster-fade-duration': 150 }
+        }, WATER_FILL_ID);
+      }
+      map.setLayoutProperty?.(SATELLITE_LAYER_ID, 'visibility', 'visible');
+      for (const id of [WATER_FILL_ID, WEATHER_CEILING_ID]) {
+        if (map.getLayer(id)) map.setLayoutProperty?.(id, 'visibility', 'none');
+      }
+      return;
+    }
+    satelliteMountedVisible?.delete(map);
+    if (map.getLayer(SATELLITE_LAYER_ID)) map.setLayoutProperty?.(SATELLITE_LAYER_ID, 'visibility', 'none');
+    if (map.getLayer(WATER_FILL_ID)) map.setLayoutProperty?.(WATER_FILL_ID, 'visibility', 'visible');
+    if (terrainRevealed?.has(map) && map.getLayer(WEATHER_CEILING_ID)) {
+      map.setLayoutProperty?.(WEATHER_CEILING_ID, 'visibility', 'visible');
+    }
+  }
 }

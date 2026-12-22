@@ -46,6 +46,7 @@ const MAP_GLYPHS = {
   // The map compass's needle: the north half takes the hazard red from `.compass-north`.
   compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),
   locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
+  satellite: row(path('m10.5 7.5 6 6-3 3-6-6 3-3ZM5.3 3.7l3.7 3.7-2.6 2.6-3.7-3.7 2.6-2.6Zm11.3 11.3 3.7 3.7-2.6 2.6-3.7-3.7 2.6-2.6ZM4 16a4 4 0 0 0 4 4M4 12.2A7.8 7.8 0 0 0 11.8 20')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
   // The touch reticle: ring, north tick and a downwind arrow drawn twice, a dark edge under the barb colour.

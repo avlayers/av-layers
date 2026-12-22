@@ -911,6 +911,12 @@ describe('App', () => {
       expect(counts.get('Toasts')).toBeGreaterThan(0);
       expect(counts.get('Freshness')).toBeGreaterThan(0);
       expect(counts.get('ModelPicker')).toBeGreaterThan(0);
+
+      counts.clear();
+      act(() => { w.store.writer.notices({ satelliteFailed: true }); });
+      expect(counts.get('Toasts')).toBeGreaterThan(0);
+      expect(host.querySelector('#basemap-down')?.textContent).toBe('Satellite tiles unavailable');
+      expect(host.querySelector<HTMLElement>('#basemap-down')?.hidden).toBe(false);
     } finally {
       opts.__r = prev;
     }

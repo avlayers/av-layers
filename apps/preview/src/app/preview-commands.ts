@@ -6,6 +6,7 @@ import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
 import type { WeatherChannelKey } from '../layers/channels';
 import type { MapTheme } from '../themes/registry';
+import type { SatelliteChoice } from '../features/map/basemap';
 import type { AltitudeReference } from '../layers/registry';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
 import type { PointActionId } from '../features/point/point-actions';
@@ -56,6 +57,8 @@ export interface PreviewCommands {
   setPeeking(peeking: boolean): void;
   setAscentOnly(ascentOnly: boolean): void;
   setAirspace(airspace: boolean): void;
+  setSatellite(satellite: boolean): void;
+  setSatelliteSeason?(season: SatelliteChoice): void;
   /** Convergence draws terrain flow and wave in; held for every Field. */
   setTerrainWave(terrainWave: boolean): void;
   setOpacity(value: number): void;

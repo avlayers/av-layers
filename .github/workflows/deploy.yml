@@ -37,6 +37,7 @@ jobs:
       TARGET_ENV: ${{ inputs.environment || 'production' }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
       PAGES_PROJECT_NAME: ${{ vars.PAGES_PROJECT_NAME }}
+      VITE_SATELLITE_TILES: ${{ vars.VITE_SATELLITE_TILES }}
     steps:
       - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

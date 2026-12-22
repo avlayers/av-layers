@@ -1297,7 +1297,7 @@ it('keeps the Layers switches for every Field, through Back, and draws Convergen
     expect(switches(), field).toEqual([true, true, false, false]);
   }
   expect(intent().requestedLayer).toBe('bl-convergence');
-  expect(more()).toEqual({ isobars: true, convergenceLines: true, terrainWave: false, ascentOnly: false, ridgeHatches: false, airspace: false });
+  expect(more()).toEqual({ isobars: true, convergenceLines: true, terrainWave: false, ascentOnly: false, ridgeHatches: false, airspace: false, satellite: false });
   // Back to an entry drawn with terrain and wave brings back its Field, drawn as the switch says now.
   test.location.search = test.location.search.replace(/layer=[^&]+/, 'layer=bl-w').replace('isobars=1', 'isobars=0');
   window.dispatchEvent(new Event('popstate'));

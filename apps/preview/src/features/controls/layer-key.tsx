@@ -2,6 +2,7 @@ import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { formatPrecipitation } from '@av/contracts/units';
 import { precipWindowHours, type DisplayUnits, type PinnedBuild } from '@av/client';
+import { effectiveMapTheme } from '../map/basemap';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
@@ -62,20 +63,15 @@ function ContourChip(props: { tier: keyof typeof CLOUD_CONTOUR_STROKE; color: st
 function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
   readonly label: string;
   readonly windowH: number | null;
-  readonly windowTag: string | undefined;
+  readonly windowTag?: string;
 } {
-  const activeFrame = build && frameId ? build.manifest.frames.find(f => f.id === frameId) ?? null : null;
-  const windowH = build && activeFrame ? precipWindowHours(build, activeFrame) : null;
-  if (windowH == null) return { label: 'Precip', windowH: null, windowTag: undefined };
-  if (windowH === 0) return { label: 'Precip · instant', windowH: 0, windowTag: 'instant' };
-  const rounded = Math.round(windowH * 10) / 10;
-  const h = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-  const outlook = windowH > 1 && build !== null && activeFrame !== null && !renderedFrames(build.manifest).some(f => f.id === activeFrame.id);
-  return {
-    label: outlook ? `Precip · ${h}h outlook mean` : `Precip · ${h}h mean`,
-    windowH,
-    windowTag: outlook ? `${h}h-outlook` : `${h}h`,
-  };
+  const f = build?.manifest.frames.find(x => x.id === frameId);
+  const w = build && f ? precipWindowHours(build, f) : null;
+  if (w == null) return { label: 'Precip', windowH: null };
+  if (!w) return { label: 'Precip · instant', windowH: 0, windowTag: 'instant' };
+  const h = String(Math.round(w * 10) / 10);
+  const out = w > 1 && !renderedFrames(build!.manifest).some(x => x.id === f!.id);
+  return { label: `Precip · ${h}h${out ? ' outlook' : ''} mean`, windowH: w, windowTag: `${h}h${out ? '-outlook' : ''}` };
 }
 
 /** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
@@ -96,8 +92,9 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   const lineNote = overlay || ridgeOn ? null : linesNote(intent, notes, displayed);
   // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
   const showConv = !ridgeOn && notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence';
-  const model = ridgeOn ? ridgeModel : overlay ? null : cachedLegendModel(build, layer, intent.units, intent.theme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
-  const disabled = controlsDisabled(forecast), cloudTheme = themeOption(intent.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
+  const mapTheme = effectiveMapTheme(intent.theme, intent.satelliteActive);
+  const model = ridgeOn ? ridgeModel : overlay ? null : cachedLegendModel(build, layer, intent.units, mapTheme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
+  const disabled = controlsDisabled(forecast), cloudTheme = themeOption(mapTheme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const b = cloudTheme.basemap, contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle), rainStops = cloudTheme.rainLegend;
   const precip = precipLegendMeta(build, frame);
   // Products that can mark model lightning key both storm symbols, larger.
@@ -223,24 +220,20 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
             ['Wind on', LAUNCH_GREEN, b.textHalo, 1.5],
             ['Check', b.textHalo, LAUNCH_GREEN, 2],
             ['Plain', b.siteMarker, b.textHalo, 1.5],
-            ['Wind off', b.siteMarker, b.textHalo, 1.5, 0.4]
-          ] as const).map(([label, fill, stroke, w, opacity]) => (
+            ['Wind off', b.siteMarker, b.textHalo, 1.5, 0.4],
+            ['Hazard'],
+            ['Unchecked', 'none', UNKNOWN_RING, 1.6, undefined, '3 1.6']
+          ] as const).map(([label, fill, stroke, w, opacity, dash]) => (
             <span key={label} class="mini-chip">
-              <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={fill} stroke={stroke} stroke-width={w} opacity={opacity} /></svg>
+              <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true">
+                {fill ? <circle cx="7" cy="7" r="4.5" fill={fill} stroke={stroke} stroke-width={w} opacity={opacity} stroke-dasharray={dash} />
+                  : ([['none', '#fff', 2.4], [HAZARD_RED, HAZARD_RIM, 1.2]] as const).map(([f, s, sw], i) => (
+                    <polygon key={i} points="7,1.5 12.5,11.5 1.5,11.5" fill={f} stroke={s} stroke-width={sw} stroke-linejoin="round" />
+                  ))}
+              </svg>
               {label}
             </span>
           ))}
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true">
-              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
-              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill={HAZARD_RED} stroke={HAZARD_RIM} stroke-width="1.2" stroke-linejoin="round" />
-            </svg>
-            Hazard
-          </span>
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke={UNKNOWN_RING} stroke-width="1.6" stroke-dasharray="3 1.6" /></svg>
-            Unchecked
-          </span>
         </div>
       </div>
       ) : null}

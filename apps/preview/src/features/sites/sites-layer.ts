@@ -192,9 +192,10 @@ export class SitesChannel implements MapChannel {
 
   update(view: ChannelView): void {
     this.windVisible = view.windVisible;
-    if (view.theme === this.theme && view.peeking === this.peeking) { this.refit(); return; }
-    const repaint = view.theme !== this.theme;
-    this.theme = view.theme; this.peeking = view.peeking;
+    const nextTheme: MapTheme = view.theme;
+    if (nextTheme === this.theme && view.peeking === this.peeking) { this.refit(); return; }
+    const repaint = nextTheme !== this.theme;
+    this.theme = nextTheme; this.peeking = view.peeking;
     this.refit();
     if (!this.map.getLayer(DOT)) return;
     if (repaint) {

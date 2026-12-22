@@ -110,11 +110,14 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
 }
 
 const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
-/** `apps/mcp/wrangler.json` routes each environment to its custom domain, so a zone rate-limiting rule covers both. */
+/** `apps/mcp/wrangler.json` and `apps/tiles/wrangler.json` route each environment to its custom domain. */
 const MCP_URLS: Record<Environment, string> = { production: 'https://mcp.windmark.app', staging: 'https://mcp-staging.windmark.app' };
+const TILES_URLS: Record<Environment, string> = { production: 'https://tiles.windmark.app', staging: 'https://tiles-staging.windmark.app' };
 
 /** Where the MCP Worker answers. */
 export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
+/** Where the satellite tile Worker answers. */
+export function tilesOrigin(targetEnv: Environment): string { return TILES_URLS[targetEnv]; }
 export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
@@ -593,6 +596,24 @@ export async function runOperation(command: string): Promise<void> {
   const pages = await verifyPagesProduction(cloud);
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
   if (await superseded()) return;
+  if (process.env.VITE_SATELLITE_TILES) {
+    const tiles = (args: string[], capture = false) => pnpm(['--filter', '@av/tiles', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
+    const tilesUrl = tilesOrigin(cloud.targetEnv);
+    await deployApi(cloud.targetEnv, {
+      live: () => tiles(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => {
+        if (FIRST_DEPLOY.test(String(error))) return 'first-deploy' as const;
+        console.warn(`Tiles deployment: no live Worker version read (${String(error)})`);
+        return 'unknown' as const;
+      }),
+      available: async () => new Map(),
+      deploy: async () => { await tiles(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`]); },
+      verify: () => verifyWorkerReadiness({ url: `${tilesUrl}/healthz`, expectedDeploymentId: deploymentId, retries: 6, signal: AbortSignal.timeout(4 * 60_000) }),
+      rollback: async version => {
+        await tiles(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']);
+        await verifyWorkerReadiness({ url: `${tilesUrl}/healthz` });
+      }
+    });
+  }
   // Every wrangler call names the Worker by the same package, working directory and environment as the deploy.
   const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);

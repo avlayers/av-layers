@@ -8,7 +8,9 @@ import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
 import { validatedCustomLayer } from '../features/forecast/forecast-model';
-import { opacityKey } from '../stores/layer-opacity';
+import { capSatelliteOpacities, opacityKey } from '../stores/layer-opacity';
+import { satelliteActive } from '../features/map/basemap';
+import { online } from '../platform/network';
 import type { PreviewContext } from './context';
 import { pinShownHour, type PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
@@ -76,7 +78,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
-    const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer);
+    const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer, cur.satelliteActive);
     preferences.setOpacityChoices({ ...preferences.opacityChoices(), [key]: cur.opacity });
     ops.writeUrl('replace');
   };
@@ -314,6 +316,25 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.writeUrl('replace');
       saveMore({ airspace });
     },
+    setSatellite(satellite) {
+      const cur = ctx.intent(), active = satelliteActive({ satelliteVisible: satellite }, online.peek());
+      const opacityChoices = satellite ? capSatelliteOpacities(cur.opacityChoices) : cur.opacityChoices;
+      writer.intent({ satelliteVisible: satellite, satelliteActive: active, opacityChoices, peeking: false });
+      if (opacityChoices !== cur.opacityChoices) preferences.setOpacityChoices(opacityChoices);
+      if (!satellite && ctx.store.view.notices.peek().satelliteFailed) writer.notices({ satelliteFailed: false });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+      saveMore({ satellite });
+    },
+    setSatelliteSeason(satelliteSeason) {
+      if (ctx.intent().satelliteSeason === satelliteSeason) return;
+      writer.intent({ satelliteSeason, peeking: false });
+      const stored = preferences.fields();
+      const { satSeason: _prev, ...rest } = stored;
+      preferences.setFields(satelliteSeason === 'base' ? rest : { ...rest, satSeason: satelliteSeason });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+    },
     setTerrainWave(terrainWave) {
       writer.intent({ terrainWave });
       saveMore({ terrainWave });
@@ -329,7 +350,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setOpacity(value) {
       const next = Math.min(1, Math.max(0, value)), cur = ctx.intent();
       if (cur.opacity === next) return;
-      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer)]: next } });
+      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer, cur.satelliteActive)]: next } });
       ops.syncChannels();
       if (opacity.changed()) saveOpacity();
     },

@@ -34,4 +34,15 @@ describe('pagesPolicy', () => {
     expect(map.get('connect-src')).toContain('http://localhost:8787');
     expect(map.get('img-src')).toContain('http://localhost:8787');
   });
+
+  it('adds external satellite tile proxy origin to connect-src and img-src while keeping relative paths on self', () => {
+    const external = directives(pagesPolicy('https://api.windmark.app/v1', 'https://tiles.windmark.app/v1/satellite/{z}/{x}/{y}'));
+    expect(external.get('connect-src')).toContain('https://tiles.windmark.app');
+    expect(external.get('img-src')).toContain('https://tiles.windmark.app');
+
+    const local = directives(pagesPolicy('https://api.windmark.app/v1', '/tiles/v1/satellite/{z}/{x}/{y}'));
+    expect(local.get('connect-src')).toEqual([
+      "'self'", 'https://api.windmark.app', 'https://tiles.openfreemap.org', 'https://tiles.mapterhorn.com', 'https://cloudflareinsights.com'
+    ]);
+  });
 });

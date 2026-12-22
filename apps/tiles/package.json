@@ -1,0 +1,17 @@
+{
+  "name": "@av/tiles",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8789 --var AV_LOCAL_DEVELOPMENT:true",
+    "test": "vitest run",
+    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 32000) { console.error('Tiles Worker bundle ' + bytes + ' B exceeds 32000 B'); process.exit(1); }\""
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

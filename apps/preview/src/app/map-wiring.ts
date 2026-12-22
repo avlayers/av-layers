@@ -2,7 +2,7 @@ import { effect } from '@preact/signals';
 import { packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
-import { basemapEvent, basemapHealth, basemapReconnect } from '../features/map/basemap';
+import { basemapEvent, basemapHealth, basemapReconnect, SATELLITE_SOURCE_ID } from '../features/map/basemap';
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
@@ -161,14 +161,25 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     ctx.lifecycle.signal.addEventListener('abort', effect(() => { void packsProgress.value; go(); }), { once: true });
   });
   // Basemap hosts have no SLA: repeated failures with no tile loaded show one notice; a loaded tile clears it.
-  const basemap = basemapHealth();
+  const basemap = basemapHealth(), satHealth = basemapHealth();
   map.on('error', (event: { error?: unknown; sourceId?: string }) => {
     if (ctx.mapFailed()) return;
     if (event.error instanceof maplibregl.GPUInitializationError) { showMapFailure(event.error); return; }
+    if (event.sourceId === SATELLITE_SOURCE_ID) {
+      const status = (event.error as { status?: unknown } | undefined)?.status;
+      if (status !== 404 && online.peek() && ctx.intent().satelliteActive && satHealth.fail(Date.now())) writer.notices({ satelliteFailed: true });
+      return;
+    }
     if (basemapEvent(event) && online.peek() && basemap.fail(Date.now())) writer.notices({ basemapDown: true });
   });
   map.on('sourcedata', (event: { sourceId?: string; tile?: unknown }) => {
-    if (!event.tile || !basemapEvent(event)) return;
+    if (!event.tile) return;
+    if (event.sourceId === SATELLITE_SOURCE_ID) {
+      satHealth.ok(Date.now());
+      if (ctx.store.view.notices.peek().satelliteFailed) writer.notices({ satelliteFailed: false });
+      return;
+    }
+    if (!basemapEvent(event)) return;
     basemap.ok(Date.now());
     if (ctx.store.view.notices.peek().basemapDown) writer.notices({ basemapDown: false });
   });

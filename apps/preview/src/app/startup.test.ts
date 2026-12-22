@@ -102,6 +102,11 @@ describe('resolveDisplay', () => {
       .toEqual({ 'slate:lift': 0.4, 'classic:thermal-velocity': 0.6 });
     // A link names a theme only when it is not the default: this one's opacity was the default theme's.
     expect(createStartup('?opacity=0.6', stored, true).initial.intent.opacityChoices).toEqual({ 'slate:lift': 0.4, 'stone:lift': 0.6 });
+    // A non-satellite link (`?opacity=0.85` without `sat=`) keeps its opacity under `<theme>:<field>` even when the reader stored `more.satellite: true`,
+    // whereas a satellite link (`?sat=1&opacity=0.45`) targets `sat:<theme>:<field>`.
+    const satStored = memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, more: { satellite: true }, last: null }) });
+    expect(createStartup('?opacity=0.85', satStored, true).initial.intent.opacityChoices).toEqual({ 'stone:lift': 0.85 });
+    expect(createStartup('?sat=1&opacity=0.45', satStored, true).initial.intent.opacityChoices).toEqual({ 'sat:stone:lift': 0.45 });
   });
 
   it('gives history restore the same display a fresh load of that URL gets', () => {

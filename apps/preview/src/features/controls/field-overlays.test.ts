@@ -26,8 +26,10 @@ it('carries isobars over from the per-Field sets stored before the Layers switch
   expect(old('bl-convergence')).toEqual(DEFAULT_MORE);
 });
 
-it('starts with terrain and wave, ascent only and convergence lines on, and Ridge hatching and airspace off', () => {
-  expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false });
+it('starts with terrain and wave, ascent only and convergence lines on, and Ridge hatching, airspace and satellite off', () => {
+  expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, satellite: false });
+  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1' }))).toMatchObject({ more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1' });
+  expect(parseStoredFields(JSON.stringify({ satSeason: 'bogus' })).satSeason).toBeUndefined();
 });
 
 it('names the Field of a drawn layer, and the layer Convergence draws', () => {

@@ -201,6 +201,29 @@ openAIP's country exports, with names, classes and limits, and cuts them into
 vector tiles with inset label lines. The NonCommercial term covers these tiles:
 selling the app or the data needs a separate agreement with openAIP.
 
+Satellite imagery (apps/tiles/ router, optional online layer)
+When VITE_SATELLITE_TILES is configured, @av/tiles routes imagery tiles across
+the configured global, regional, and seasonal providers:
+  - Land Information New Zealand (LINZ) Basemaps Aerial, licensed under CC BY 4.0
+    (https://www.linz.govt.nz/data/licensing-and-using-data/attributing-linz-data).
+  - Federal Office of Topography swisstopo SWISSIMAGE (© swisstopo, Swiss Open
+    Government Data, https://www.swisstopo.admin.ch/).
+  - Institut national de l'information géographique et forestière BD ORTHO
+    (© IGN, Licence Ouverte / Etalab 2.0, https://www.ign.fr/).
+  - U.S. Geological Survey The National Map ImageryOnly / NAIP (USGS, public domain).
+  - Copernicus Sentinel-2 L2A / Quarterly Cloudless Mosaics (Contains modified
+    Copernicus Sentinel data, European Union / ESA, https://dataspace.copernicus.eu/,
+    accessed via CDSE or Microsoft Planetary Computer Data API).
+  - NASA EOSDIS Global Imagery Browse Services MODIS L3 8-day surface reflectance
+    (NASA EOSDIS GIBS, public domain, https://earthdata.nasa.gov/gibs).
+  - Commercial or local development global fallbacks when configured (MapTiler
+    Satellite © MapTiler, Mapbox Satellite © Mapbox © Maxar, or ArcGIS World
+    Imagery in local development: Esri, Maxar, Earthstar Geographics, and the GIS
+    User Community).
+Imagery remains subject to each upstream provider's terms, stays excluded from
+offline packs, and displays viewport-matched attribution in the map credits while
+visible.
+
 Screenshots (docs/img/ and docs/compare/img/)
 windy-*.webp are captures of windy.com, used under Windy's published permission
 for screen captures with the Windy logo visible and the source credited
