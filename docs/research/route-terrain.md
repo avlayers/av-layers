@@ -48,3 +48,34 @@ need measurement.
 Station metadata from [MeteoSwiss](https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/ogd-smn_meta_stations.csv).
 [Mapterhorn attribution](https://mapterhorn.com/attribution/) includes
 swisstopo, LINZ and Copernicus.
+
+## Swiss levelling check
+
+Both finer zooms merit a profile test. Keep the pack limit. On 22 December
+2026, [#1503](https://github.com/avlayers/av-layers/issues/1503) compared
+`groundAlong` with 23 of 30 [national levelling marks](https://www.swisstopo.admin.ch/en/swiss-national-levelling-network-ln02)
+near the ten Swiss centres. Subtract each documented bolt offset from
+its LN02 height to estimate the adjacent surface. Seven marks were excluded.
+
+| DEM minus surface (m) | Zoom 10 | Zoom 11 | Zoom 12 |
+| --- | ---: | ---: | ---: |
+| Median absolute | 1.0 | 0.7 | 0.6 |
+| Worst low / high | −5.7 / +19.0 | −4.3 / +9.0 | −3.3 / +4.5 |
+| Median absolute at 11 reserved marks | 2.0 | 0.7 | 0.6 |
+| Worst low / high there | −2.2 / +16.5 | −0.6 / +6.5 | −1.2 / +4.0 |
+
+The three zooms read whole metres. At the Nätschen retaining wall the
+error went from +0.7 to −4.3 m at zoom 11. At the Stechelberg path,
+moving 2 m west changed the samples by 22, 12 and 6 m respectively.
+
+Levelling is independent of raster sampling. The marks share the Swiss
+reference frame with [swissALTI3D](https://www.swisstopo.admin.ch/en/height-model-swissalti3d).
+Prior control use and [per-pixel source](https://github.com/mapterhorn/mapterhorn/issues/350)
+remain uncertain. A +1 m terrain shift reversed both reserved median gains.
+Only eight marks passed the horizontal reliability flag, three reserved.
+These road and building checks span 17 m to 8.3 km from the centres.
+A separate [ICESat-2](https://nsidc.org/openaltimetry/about) search found no
+qualifying track in four test areas. Independent ridge profiles, airspace
+effects and field costs remain open.
+
+Levelling data © swisstopo. [Mapterhorn attribution](https://mapterhorn.com/attribution/).
