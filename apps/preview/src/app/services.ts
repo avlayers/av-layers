@@ -42,7 +42,7 @@ export function createServices() {
     preparationBudget, requestLimits, forecastScheduler, api, windCache, mapCache, gustCache,
     /** Where lift and Field map-data loads read: the overlay's sources and the entry's early descriptor request share it. */
     mapSource: { baseUrl: apiBaseUrl, cache: mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true },
-    pointSeries: new PointSeriesController(api),
+    pointSeries: new PointSeriesController({ pointSeries: (build, point) => api.pointSeries(build, point, { visibility: true }) }),
     /** Calls `listener` after a live 2xx API response; returns an unsubscribe function. */
     onApiSuccess: (listener: () => void): (() => void) => { apiListeners.add(listener); return () => { apiListeners.delete(listener); }; },
     /** Empties the wind, map and launch gust chunk caches. */

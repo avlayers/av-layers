@@ -119,7 +119,7 @@ export const TERMS = {
   },
   visibility: {
     label: 'Visibility (experimental)',
-    plain: 'Experimental horizontal surface visibility (fog, mist, and precipitation). Clear air at 10 km (6.2 mi) or more stays transparent.',
+    plain: 'Horizontal visibility at the surface. RRFS includes smoke and dust. The map is transparent from 10 km (6.2 mi).',
     group: 'Overlays & weather'
   },
   isobars: {

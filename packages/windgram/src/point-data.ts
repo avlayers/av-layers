@@ -125,7 +125,7 @@ export function createPointDataSource(
       outlookChanges,
       daylightDayCount: countDaylightDays(calendar),
       hasSounding: forecast.hours.some(hour => hour.levels.length > 0),
-      hasValues: nextInput.frames.some(frame => Object.values(frame.layers).some(cell => cell.status === 'valid')),
+      hasValues: nextInput.frames.some(({ layers }) => Object.keys(layers).some(id => id !== 'visibility' && layers[id]?.status === 'valid')),
       partial: frames.some(({ id }) => {
         const frame = loaded.get(id);
         return !frame?.profile || (liftFrames.has(id) && liftLayers.some(layer => !frame.layers[layer]));

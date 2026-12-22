@@ -329,7 +329,7 @@ export class ForecastClient {
   }
 
   /** `terrain: false` skips the fine terrain read: a server answering at model ground has no use for it. */
-  pointSeries(build: PinnedBuild, point: GeoPoint, { terrain = true }: { terrain?: boolean } = {}): PointSeriesLoader {
+  pointSeries(build: PinnedBuild, point: GeoPoint, { terrain = true, visibility = false }: { terrain?: boolean; visibility?: boolean } = {}): PointSeriesLoader {
     validatePoint(point);
     const location = { ...point };
     const pinned = build.manifest, { model, buildId, cycle, expiresAt } = pinned;
@@ -344,6 +344,7 @@ export class ForecastClient {
         assertNotExpired(expiresAt, this.now());
       },
       terrain && hasCompanionFineTiles ? signal => this.pointTerrain(build, location, { signal }) : undefined,
+      visibility,
     );
   }
 

@@ -6,6 +6,7 @@ import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
 import { bandStops, STAR_FIELD, type Band } from './bands';
+import { REDUCED_VISIBILITY_M } from './visibility';
 import { CLIMB_DRAWN_MPS, LIFT, type AltitudeReference } from './lift';
 
 export { CLIMB_DRAWN_MPS, isLiftLayer, type AltitudeReference } from './lift';
@@ -121,14 +122,14 @@ const CLOUD_BASE_BANDS: readonly Band[] = [
   { from: 3000, color: '#005E90', alpha: 255 }, { from: 4000, color: '#21265F', alpha: 255 }
 ];
 const CLOUD_BASE_RANGE = [0, 5000] as const, CLOUD_BASE = bandStops(CLOUD_BASE_BANDS, CLOUD_BASE_RANGE);
-/** Visibility (m) in Windy's flight-category progression: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
+/** Visibility (m) in experimental map bands: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
 const VISIBILITY_BANDS: readonly Band[] = [
   { from: -Infinity, color: '#7A1F7A', alpha: 215 }, { from: 1500, color: '#D94E2A', alpha: 205 },
-  { from: 5000, color: '#6A9BD1', alpha: 185 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
+  { from: REDUCED_VISIBILITY_M, color: '#6A9BD1', alpha: 185 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
 ];
 const VISIBILITY_BANDS_DARK: readonly Band[] = [
   { from: -Infinity, color: '#F28CF2', alpha: 220 }, { from: 1500, color: '#F27B50', alpha: 205 },
-  { from: 5000, color: '#4E79A8', alpha: 170 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
+  { from: REDUCED_VISIBILITY_M, color: '#4E79A8', alpha: 170 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
 ];
 const VISIBILITY_RANGE = [0, 10500] as const;
 const VISIBILITY = bandStops(VISIBILITY_BANDS, VISIBILITY_RANGE), VISIBILITY_DARK = bandStops(VISIBILITY_BANDS_DARK, VISIBILITY_RANGE);
@@ -189,7 +190,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'cloud-cover-high': { hidden: true },
   visibility: { shortName: 'Visibility', scalar: {
     range: VISIBILITY_RANGE, stops: { stone: VISIBILITY, chart: VISIBILITY, classic: VISIBILITY, slate: VISIBILITY_DARK },
-    bands: VISIBILITY_BANDS, help: 'Surface visibility (fog, mist & precip)'
+    bands: VISIBILITY_BANDS, help: 'Horizontal visibility at the surface'
   }, sky: { cloud: 0.5, rainFill: 0 } }
 };
 

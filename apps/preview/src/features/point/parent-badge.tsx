@@ -38,7 +38,7 @@ function Badge({ reading, stars, units }: { reading: ParentReading; stars?: Poin
     `${child} forcing ${stamp(forcing)}`].filter(Boolean).join('\n');
   return <>
     <button type="button" class="parent-check" data-warning={known || undefined} popovertarget="parent-run"
-      aria-label={detail} onClick={event => event.stopPropagation()}>
+      title={detail} aria-label={detail} onClick={event => event.stopPropagation()}>
       <span class="parent-model">{model}{runHour}</span> {known ? hazards.filter(h => !childItems.some(c => c.glyph === h.glyph)).map(h =>
         <Glyph key={h.glyph} id={h.glyph} width={12} height={12} />) : '?'}
       {known && wind}

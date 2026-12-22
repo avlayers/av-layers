@@ -1,5 +1,8 @@
 /* The forecast page at large text or zoom (#1064), loaded with the page. */
 @layer features {
+  /* Only the launch page spells out the wind and grid-edge badges. */
+  .point-rough { font-size: var(--av-type-1); font-weight: 750; }
+  .point-edge { gap: 3px; font-size: 0.66rem; font-weight: 600; line-height: 1.25; }
   .launch-compass-wrap .point-rose-btn { position: relative; width: auto; height: auto; }
   .launch-wind-hours { width: min(100%, 32rem); font-size: .81rem; text-align: left; font-variant-numeric: tabular-nums; }
   .launch-wind-hours thead, .launch-wind-hours small { color: var(--av-text-muted); font-size: .69rem; }

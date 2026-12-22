@@ -203,6 +203,21 @@ it('maps hours and minute-aware ticks accurately across spring-forward, fall-bac
   expect(lhSpringStrip.ticks.map(t => t.label)).toEqual(['9', '12', '15', '18']);
 });
 
+it('keeps the same checked window across a low or missing surface visibility hour', () => {
+  const build = fixtureBuild();
+  const frames = [10, 11, 12].map(h => ({
+    ...starHour(4, 'climb', 0, { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 10, 'storm-level': 0 }),
+    id: `f0${h}`, validTime: `2026-07-12T${h}:00:00Z`
+  }));
+  const baseline = pointHoursFor({ layers: [], frames }, build);
+  expect(dayStrip(baseline, Date.parse(frames[0]!.validTime), 'UTC').windows).toEqual([[4, 6]]);
+  for (const visibility of [0, 800, 1499, 1500, 4999, 5000, 9999, 10000, null]) {
+    const middle = frames[1]!;
+    middle.layers.visibility = starHour(4, 'climb', 0, { visibility }).layers.visibility!;
+    expect(pointHoursFor({ layers: [], frames }, build)).toEqual(baseline);
+  }
+});
+
 it('maps loaded series frames into PointHour summaries with hazard and unchecked flags', () => {
   const build = fixtureBuild();
   const [f0, f1] = build.manifest.frames;

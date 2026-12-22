@@ -16,6 +16,23 @@ import { add, dayView, fixture, forecastOf, level, merged, point, set, stitchedV
 const keyHost = (el: Element) => (key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 
 describe('Point windgram panel', () => {
+  it('keeps the chart hidden when only surface visibility is available', () => {
+    const { build, profile } = fixture([14]);
+    const root = document.createElement('div');
+    const temperature = profile.frames[0]!.layers['sfc-temp-c']!;
+    const visibility = { ...temperature, value: 2000 };
+    const render = (cell: typeof temperature) => {
+      const frame = { ...build.manifest.frames[0]!, layers: { visibility, 'sfc-temp-c': cell } };
+      renderPointWindgram(root, { frames: [frame] }, build, {
+        point, frameId: frame.id, unitSystem: 'metric', totalFrames: 1, loading: false, onFrame: vi.fn()
+      });
+      return root.querySelector<HTMLElement>('.av-windgram-host')!;
+    };
+    expect(render({ ...temperature, status: 'unavailable', value: null }).hidden).toBe(true);
+    expect(render(temperature).hidden).toBe(false);
+    disposePointWindgram(root);
+  });
+
   it('keeps the natural shape under [data-wg-fit], narrower than the host when height-bound', () => {
     const other = new Window();
     vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
