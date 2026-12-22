@@ -19,7 +19,7 @@ export function loadGlossary(): Promise<GlossaryMod> {
 }
 
 /** Positions a popover relative to its containing block (handles `transform`/`backdrop-filter` ancestors) and flips above when near the bottom edge. */
-export function positionTip(trigger: Element | null, body: Element | null, preferAbove = false): void {
+export function positionTip(trigger: Element | null, body: Element | null): void {
   if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) return;
   body.style.setProperty('--tip-x', '0px');
   body.style.setProperty('--tip-y', '0px');
@@ -31,8 +31,7 @@ export function positionTip(trigger: Element | null, body: Element | null, prefe
   const minY = clip ? clip.top + pad : pad, maxY = (clip ? clip.bottom : vh) - pad;
   const x = Math.max(minX, Math.min(maxX, r.left));
   const below = r.bottom + 4;
-  const above = r.top - 4 - o.height;
-  const y = (preferAbove && above >= minY) || below + o.height > maxY ? Math.max(minY, above) : below;
+  const y = below + o.height <= maxY ? below : Math.max(minY, r.top - 4 - o.height);
   body.style.setProperty('--tip-x', `${Math.round(x - o.left)}px`);
   body.style.setProperty('--tip-y', `${Math.round(y - o.top)}px`);
 }

@@ -127,12 +127,13 @@
   .point-line .tol-badge::before { z-index: 1; }
   .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(:is(.ceiling-terrain, .term-tip)[open]) { z-index: var(--av-z-open); }
   .point-verdict { overflow: visible; flex-wrap: wrap; height: auto; min-height: var(--point-row); }
-  .point-verdict:has(button, summary) { min-height: var(--av-hit); row-gap: 24px; }
+  /* A lone visibility chip fits beside the stars. Only a wider warning row needs to wrap. */
+  .point-verdict:has([data-vis]) { flex-wrap: nowrap; }
+  .point-verdict:has(button:not([data-vis]), summary) { flex-wrap: wrap; min-height: var(--av-hit); row-gap: 24px; }
   .point-verdict :is(button, summary) { min-width: 40px; justify-content: center; }
   .point-verdict :is(button, summary)::before { inset-inline: -2px; }
-  .point-verdict .point-hazard { min-height: 24px; }
+  .point-verdict .point-hazard:not([data-vis]) { min-height: 24px; max-width: 100%; flex-wrap: wrap; padding: 0 5px; gap: 2px 4px; }
   .point-verdict .point-airspace { margin-block: 0; }
-  .point-verdict:has(.parent-check, .point-airspace, .term-tip) .point-rough { display: none; }
   .point-verdict .term-tip { display: flex; align-items: center; }
   .point-summary-failed { display: grid; flex: 1; min-width: 0; font-size: 0.81rem; }
   .point-summary-failed button { min-width: 0; min-height: var(--av-hit); white-space: nowrap; }

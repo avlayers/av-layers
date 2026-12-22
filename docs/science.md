@@ -434,8 +434,9 @@ also accounts for smoke and dust extinction. Both feeds supply `VIS:surface`.
 Local fog, ridge obscuration and the view from launch can differ from the model cell.
 
 - The point card uses the native profile cell and valid hour of the star assessment.
-  Hover, tap or focus the weather symbol to see the surface reading or
-  “unavailable” for that run. An older saved profile can lack the field.
+  Below 5 km, the warning chip adds the Visibility glyph. Hover or tap the chip
+  for the distance. The threshold follows the experimental map colours.
+  Missing readings, older saves and stale runs can leave the chip absent.
   Selecting the separate map layer in Auto can switch to a coarser model.
 - The field is clamped to 0–60,000 m. Overview tiles pool minima so a poor
   pocket remains visible. Experimental map bands are magenta below 1.5 km,

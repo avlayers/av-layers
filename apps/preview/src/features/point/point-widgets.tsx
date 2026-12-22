@@ -120,7 +120,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   </>;
 }
 
-const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk';
+const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk', ROUGH_ALOFT = 'Rough aloft';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
@@ -141,7 +141,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   addBandWind('wind-low', values?.lowBandWind);
   const crest = values?.aloft;
   if (rough && crest && !flagged('wind-aloft')) {
-    details.push(`${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
+    details.push(`${ROUGH_ALOFT} · ${formatAltitude(ALOFT_M, units)} AGL ${wind(crest.mps, crest.fromDeg)}`);
   } else {
     addBandWind('wind-aloft', values?.aloftBandWind);
   }
@@ -170,20 +170,22 @@ export function verdictItems(stars: PointCardStars) {
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, visibility, rough, inlineEdge, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; visibility?: string | null; rough?: boolean; inlineEdge?: boolean; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', hasHazard = hazard || stars.hazards.length > 0, items = verdictItems(stars);
   const stormOnly = stars.windChecks === 'read' && stars.hazardInputs === 'read' && stars.missing.length === 1 &&
     items.some(item => item.word === NO_STORM_DATA);
   const incomplete = (inlineEdge && stars.boundaryIncomplete) || (checkedHour(stars) === 'unknown' && !stormOnly);
   const aloft = rough && !items.some(item => item.glyph === 'wind-aloft');
-  const words = [...items.map(item => item.word), aloft && 'Rough aloft', incomplete && 'Incomplete checks'].filter(Boolean).join(' · ');
+  const words = [...items.map(item => item.word), aloft && ROUGH_ALOFT, incomplete && 'Incomplete checks', visibility].filter(Boolean).join(' · ');
   const glyphs = <>
     {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
-    {aloft && <><Glyph id="wind-aloft" width={14} height={14} /><span class="point-rough">Rough aloft</span></>}
+    {aloft && <><Glyph id="wind-aloft" width={14} height={14} />{!onToggleCue && <span class="point-rough">{ROUGH_ALOFT}</span>}</>}
     {incomplete && <b class="point-incomplete">?</b>}
+    {visibility && <Glyph id="visibility" width={14} height={14} stroke-width="2.2" />}
   </>;
-  const pureCaution = !hasHazard && Boolean(stars.cautions?.length);
+  const visibilityOnly = visibility && !items.length && !aloft;
+  const pureCaution = !hasHazard && Boolean(stars.cautions?.length || visibilityOnly);
   const badgeLabel = words ? (pureCaution && stars.stars === 0 ? `Caution: ${words}` : words) : '';
   const badgeAttrs = { class: 'point-hazard', 'data-hazard': hazard ? '' : undefined, 'data-caution': pureCaution ? '' : undefined };
   return (
@@ -195,7 +197,7 @@ export function Verdict({ stars, rough, inlineEdge, cue, cueOpen, onToggleCue }:
           <div class="point-cue pop-body" role="region" aria-label={hasHazard ? 'Hazard' : 'Caution'}>{cue}</div>
         </details>
       ) : onToggleCue ? (
-        <button type="button" {...badgeAttrs} aria-label={badgeLabel} title={badgeLabel}
+        <button type="button" {...badgeAttrs} data-vis={visibilityOnly && !incomplete ? '' : undefined} aria-label={badgeLabel} title={badgeLabel}
           aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
           onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
       ) : <span {...badgeAttrs} role="img" aria-label={badgeLabel} title={badgeLabel}>{glyphs}</span> : null}
@@ -212,10 +214,10 @@ export function ShearBadge() {
 }
 
 /** Terse grid-edge cue shown when the 15 km hazard neighbourhood clipped a grid boundary or missing donor. */
-export function EdgeBadge() {
+export function EdgeBadge({ compact = false }: { compact?: boolean }) {
   return (
     <TermTip term="grid-edge" class="point-edge" ariaLabel="Grid edge · < 15 km">
-      <Glyph id="grid-edge" width={12} height={12} />Edge
+      <Glyph id="grid-edge" width={12} height={12} />{!compact && 'Edge'}
     </TermTip>
   );
 }

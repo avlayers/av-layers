@@ -1,5 +1,8 @@
 import { baseUnitSystem, type DisplayUnits } from '@av/client';
 
+/** The upper edge of the reduced-visibility colours on the map, in metres. */
+export const REDUCED_VISIBILITY_M = 5_000;
+
 /** Surface horizontal visibility in km/m (metric) or mi (imperial), floored to each tier's step and capped at the map limit (10 km). */
 export function formatVisibility(metres: number, units: DisplayUnits): { readonly text: string; readonly capped: boolean } {
   if (baseUnitSystem(units) === 'imperial') {
@@ -12,6 +15,6 @@ export function formatVisibility(metres: number, units: DisplayUnits): { readonl
   if (metres >= 10_000) return { text: '10+ km', capped: true };
   if (metres < 100) return { text: '< 100 m', capped: false };
   if (metres < 1000) return { text: `${Math.floor(metres / 100) * 100} m`, capped: false };
-  if (metres < 5000) return { text: `${Number((Math.floor(metres / 500) * 0.5).toFixed(1))} km`, capped: false };
+  if (metres < REDUCED_VISIBILITY_M) return { text: `${Number((Math.floor(metres / 500) * 0.5).toFixed(1))} km`, capped: false };
   return { text: `${Math.floor(metres / 1000)} km`, capped: false };
 }

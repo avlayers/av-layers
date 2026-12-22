@@ -1,11 +1,6 @@
-import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
-import { assessHour, type DisplayUnits, type PointCardStars, type PointFrame } from '@av/client';
+import { assessHour, type PointCardStars, type PointFrame } from '@av/client';
 import { solarPosition } from '@av/solar';
 import { RAIN_MIN_MM, HEAVY_MM, SNOW_C, CLEAR_PERCENT, CLOUDY_PERCENT } from '@av/windgram/sky';
-import { formatVisibility } from '../../layers/visibility';
-import { Glyph } from '../../ui/glyphs';
-import { positionTip } from '../../ui/term-tip';
 import type { PreviewStore } from '../../stores/app-store';
 
 /** One forecast sample. Nearby storms stay in the hazard row. */
@@ -28,66 +23,14 @@ export function pointWeather(frame: PointFrame | undefined, stars: PointCardStar
 
 export type Weather = ReturnType<typeof pointWeather>;
 
-export function PointSky({ point, size, reading }: {
-  point: PreviewStore['view']['point']['value'];
-  size: number;
-  reading?: { units: DisplayUnits; current: boolean };
-}) {
-  const { at, validMs, card, series } = point;
-  if (!at || validMs == null) return null;
-  const frame = series?.frames.find(f => Date.parse(f.validTime) === validMs);
-  const weather = pointWeather(frame, card?.stars ?? null);
-  const icon = <WeatherIcon weather={weather} night={!solarPosition(at.lat, at.lon, validMs).isDaylight} size={size} />;
-  if (!reading) return icon;
-  const vis = reading.current ? frame?.layers.visibility : undefined;
-  const distance = vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value <= 60_000
-    ? formatVisibility(vis.value, reading.units).text : 'unavailable';
-  return <SkyReading selection={`${validMs}/${at.lat}/${at.lon}/${point.seriesBuild?.manifest.buildId}`}
-    weather={weather} distance={distance}>{icon}</SkyReading>;
+export function pointHourFrame(point: PreviewStore['view']['point']['value']) {
+  return point.series?.frames.find(f => Date.parse(f.validTime) === point.validMs);
 }
 
-function SkyReading({ selection, weather, distance, children }: {
-  selection: string; weather: Weather; distance: string; children: ComponentChildren;
-}) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const preview = useRef(false);
-  // Keep the focused trigger mounted so the dismiss stack receives the close on an hour step.
-  useLayoutEffect(() => {
-    const el = details.current!;
-    const close = () => { el.open = false; preview.current = false; };
-    close();
-    window.addEventListener('resize', close);
-    return () => window.removeEventListener('resize', close);
-  }, [selection]);
-  const show = (el: HTMLDetailsElement) => {
-    if (el.open) return;
-    preview.current = true;
-    el.open = true;
-  };
-  const leave = (el: HTMLDetailsElement) => { if (preview.current) el.open = false; };
-  const label = `Surface visibility ${distance}`;
-  return (
-    <details ref={details} class="pop point-visibility"
-      onPointerEnter={e => { if (e.pointerType === 'mouse') show(e.currentTarget); }}
-      onPointerLeave={e => { if (e.pointerType === 'mouse') leave(e.currentTarget); }}
-      onFocusIn={e => { if (e.currentTarget.querySelector(':focus-visible')) show(e.currentTarget); }}
-      onFocusOut={e => leave(e.currentTarget)}
-      onToggle={e => {
-        const el = e.currentTarget;
-        if (el.open) positionTip(el.firstElementChild, el.lastElementChild, true);
-        else preview.current = false;
-      }}>
-      <summary class="point-sky" aria-label={`${weather}. ${label}`} onClick={e => {
-        // A click pins the preview already opened by hover or keyboard focus.
-        if (preview.current && details.current?.open) e.preventDefault();
-        preview.current = false;
-      }}>
-        {children}
-        <Glyph id="visibility" width={11} height={11} />
-      </summary>
-      <div class="pop-body term-tip-body"><span>Surface visibility <strong>{distance}</strong></span></div>
-    </details>
-  );
+export function PointSky({ point, frame = pointHourFrame(point), size }: { frame?: PointFrame | undefined; point: PreviewStore['view']['point']['value']; size: number }) {
+  const { at, validMs, card } = point;
+  if (!at || validMs == null) return null;
+  return <WeatherIcon weather={pointWeather(frame, card?.stars ?? null)} night={!solarPosition(at.lat, at.lon, validMs).isDaylight} size={size} />;
 }
 
 export function WeatherIcon({ weather, night, size }: { weather: Weather; night: boolean; size: number }) {

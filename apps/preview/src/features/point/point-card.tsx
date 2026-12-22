@@ -7,6 +7,7 @@ import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
+import { formatVisibility, REDUCED_VISIBILITY_M } from '../../layers/visibility';
 import { Glyph } from '../../ui/glyphs';
 import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { positionTip, TermTip } from '../../ui/term-tip';
@@ -15,7 +16,7 @@ import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { RIDGE_EXPERIMENTAL_LABEL, RIDGE_EXPERIMENTAL_NOTE } from '../ridge/ridge-status';
 import { climbSwatch } from './tier-colours';
-import { PointSky } from './point-weather';
+import { pointHourFrame, PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
 import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
@@ -185,8 +186,13 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   </>;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
+  const pointFrame = open && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
+  const vis = !actionsOff && child && point.seriesBuild?.manifest.buildId === build
+    ? pointFrame?.layers.visibility : undefined;
+  const visibility = vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
+    ? `Surface visibility ${formatVisibility(vis.value, units).text}` : null;
   const cue = stars ? hazardCue(stars, values, units, hour.rough) : null;
-  const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
+  const cueKey = open && !failed ? `${build}/${validMs}/${at?.lat}/${at?.lon}/${place}/${stars?.text}/${visibility}` : '';
   const [cueAt, setCueAt] = useState('');
   const [parentClearKey, setParentClearKey] = useState('');
   const parentKey = open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
@@ -319,9 +325,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <circle cx="10" cy="13" r="5" stroke="currentColor" stroke-width="2" fill="var(--av-marker)" />
           </svg>
         </button>}
-        {ambientDayKey && at && <PointSky point={point} size={34} reading={{
-          units, current: !actionsOff && !!child && point.seriesBuild?.manifest.buildId === build
-        }} />}
+        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} frame={pointFrame} size={34} /></span>}
         <div class="point-summary-title">
           {place ? (
             <span class="point-summary-name">
@@ -409,9 +413,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
               {open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent &&
                 <ParentCheck request={{ ...point.parent, child, validMs, cold: loadHeld }} stars={stars} units={units}
                   onClear={clear => setParentClearKey(clear ? parentKey : '')} key={parentKey} />}
-              <Verdict stars={stars} rough={hour.rough} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
+              <Verdict stars={stars} visibility={visibility} rough={hour.rough} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
               {values?.sheared && <ShearBadge />}
-              {stars?.boundaryIncomplete && !(parentKey && parentClearKey === parentKey) ? <EdgeBadge /> : null}
+              {stars?.boundaryIncomplete && !(parentKey && parentClearKey === parentKey) ? <EdgeBadge compact /> : null}
               {point.airspace && !launchPending
                 ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />
                 : !point.airspace && point.airspaceNearby && !launchPending
@@ -429,6 +433,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
         <div id="point-cue" class="point-cue pop-body" role="region" aria-label={stars && (stars.status === 'hazard' || stars.hazards.length > 0) ? 'Hazard' : 'Caution'} onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>
           {cue.details.map(item => <span key={item}>{item}</span>)}
+          {visibility && <span>{visibility}</span>}
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}

@@ -92,19 +92,33 @@ distinct observations. Keep these pairs separate from AV stars.
 
 ## Point card
 
-The weather symbol carries the Visibility layer glyph. Hover, tap or focus
-for the distance. The small mark requires a deliberate check even at
-39 m. Missing or expired data reads “unavailable”. An older save keeps
-its original warnings and may lack the distance until replaced.
+The [revised plan](https://github.com/avlayers/av-layers/issues/1517#issuecomment-7951064754)
+uses the experimental map boundary of 5 km. Below it the existing
+warning chip shows a 14 px Visibility glyph. The chip is amber alone.
+Other warnings keep their colour and come first. Hover or tap for
+the surface distance. A missing glyph can also mean no reading.
+An older save retains its other warnings and may lack visibility
+until replaced.
 
-![Synthetic phone and desktop cards before, after and on opening visibility](img/visibility.webp)
+Replay the metric card with the profile wind at 750 m, terrain off,
+no map wind override, launch sectors or airspace. All 48 frames below
+5 km already had a chip. Of those, 42 had a hard hazard, four had
+wind cautions and two showed rough air aloft alone. At KCHO the five
+no-lift hours all showed rough air aloft and four had wind cautions.
+Overall, 44 of the 48 had no usable lift. Map wind can change the
+rough-air flag. The isolated warning, clear sky with low visibility
+and conflict with a recommended window are synthetic checks.
 
-Across 54 paired Chromium views, the closed card kept prior control
-positions and every existing warning. The 48 collapsed views opened at
-the glyph. In two short layouts the open tip temporarily covers the
-wind dial (300 × 280, 200% text) or lift and climb (568 × 320, crowded,
-150%). The smallest view already clips the header. Human interpretation
-and physical device use remain untested.
+Across the 1,232 forecast cards, 284 showed rough air aloft, including
+18 below 5 km. On the [compact row](https://github.com/avlayers/av-layers/issues/1517#issuecomment-7951401076)
+the rough-air and grid-edge symbols keep their names on inspection.
+The replay checked the original warning glyphs in order, severity,
+accessible names and underlying values, including the overlapping
+1,008 day cards.
+
+![Synthetic phone and desktop cards before and after](img/visibility.webp)
+
+Human interpretation and physical device use remain untested.
 
 ## Limits
 

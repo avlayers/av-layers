@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import type { PointCardValues, PointSeries } from '@av/client';
+import { starHour } from '~tests/hour-fixture';
+import { assessHour, type PointCardValues, type PointSeries } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
@@ -224,8 +225,10 @@ describe('PointCard + PointWindRibbon', () => {
     }
   });
 
-  it('shows only the matching point hour’s surface visibility, independently of sky, hazards and lift', () => {
+  it('adds a warning only below 5 km at the selected hour and keeps the distance inside the chip', () => {
     const w = makeHourlyWorld(), point = w.store.view.point.value, series = point.series!;
+    const sample = starHour(4, 'climb', 0, { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 10, 'storm-level': 0 });
+    const stars = { ...assessHour(sample, null), text: '4★ · Climb', windChecks: 'read' as const, hazardInputs: 'read' as const };
     const frames = series.frames.map((frame, i) => {
       const value = [800, 10_000, 0, 1_500, 5_000, null][i]!;
       return { ...frame, layers: { ...frame.layers, visibility: {
@@ -235,49 +238,65 @@ describe('PointCard + PointWindRibbon', () => {
     const read = (index: number) => {
       w.store.writer.point({ validMs: Date.parse(frames[index]!.validTime) });
       render(<PointCard store={w.store} commands={w.as} />, host);
-      const trigger = host.querySelector('.point-visibility summary')!;
-      const reading = host.querySelector('.point-visibility .pop-body')?.textContent;
-      expect(trigger.getAttribute('aria-label')).toContain(reading);
-      return reading;
+      return host.querySelector<HTMLButtonElement>('button.point-hazard');
     };
-    expect(read(0)).toBe('Surface visibility unavailable');
-    w.store.writer.point({ series: { ...series, frames }, card: { ...point.card!, noLift: true } });
-    expect(read(0)).toBe('Surface visibility 0.4 mi');
+    w.store.writer.point({ card: { ...point.card!, stars } });
+    expect(read(0)).toBeNull();
+    w.store.writer.point({ series: { ...series, frames } });
+    const chip = read(0)!;
+    expect(chip.hasAttribute('data-caution')).toBe(true);
+    expect(chip.title).toBe('Surface visibility 0.4 mi');
+    expect(chip.getAttribute('aria-label')).toBe(chip.title);
     expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Clear sky');
-    expect(read(2)).toBe('Surface visibility < 0.1 mi');
+    expect(host.querySelector('.point-stars')?.textContent).toBe('4★');
+    expect(host.textContent).not.toContain('0.4 mi');
+    host.querySelector<HTMLElement>('.point-stars')!.click();
+    expect(w.commands.hint).toHaveBeenCalledWith(stars.text);
+    act(() => chip.click());
+    expect(host.querySelector('#point-cue')?.textContent).toContain(chip.title);
+    expect(read(4)).toBeNull();
+    expect(host.querySelector('#point-cue')).toBeNull();
+    expect(read(2)?.title).toBe('Surface visibility < 0.1 mi');
     w.store.writer.intent({ units: 'metric' });
-    expect(read(1)).toBe('Surface visibility 10+ km');
-    expect(read(3)).toBe('Surface visibility 1.5 km');
-    expect(read(4)).toBe('Surface visibility 5 km');
-    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Thunderstorm');
-    expect(read(5)).toBe('Surface visibility unavailable');
+    expect(read(1)).toBeNull();
+    expect(read(3)?.title).toBe('Surface visibility 1.5 km');
+    expect(read(5)).toBeNull();
     w.store.writer.forecast({ expired: true });
-    expect(read(0)).toBe('Surface visibility unavailable');
-    w.store.writer.forecast({ expired: false });
+    expect(read(0)).toBeNull();
+    w.store.writer.forecast({ expired: false, pendingModel: 'rrfs' });
+    expect(read(0)).toBeNull();
+    w.store.writer.forecast({ pendingModel: null });
     w.store.writer.point({ seriesBuild: fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' }) });
-    expect(read(0)).toBe('Surface visibility unavailable');
+    expect(read(0)).toBeNull();
   });
 
-  it('keeps the sky preview on a mouse click and clears it when the hour changes', () => {
-    const w = makeHourlyWorld();
-    const show = () => render(<PointCard store={w.store} commands={w.as} />, host);
-    show();
-    const sky = host.querySelector<HTMLDetailsElement>('.point-visibility')!;
-    expect(sky.open).toBe(false);
-    pointer(sky, 'pointerenter', {});
-    expect(sky.open).toBe(false);
-    pointer(sky, 'pointerenter', { pointerType: 'mouse' });
-    expect(sky.open).toBe(true);
-    const trigger = sky.querySelector('summary')!;
-    trigger.focus();
-    trigger.click();
-    pointer(sky, 'pointerleave', { pointerType: 'mouse' });
-    expect(sky.open).toBe(true);
-    w.commands.selectFrameId(w.frames[3]!.id);
-    show();
-    expect(document.activeElement).toBe(trigger);
-    expect(sky.open).toBe(false);
-    expect(w.commands.pointAction).not.toHaveBeenCalled();
+  it('keeps storms first and uses the same warning control for a native low visibility reading, even without lift', () => {
+    const w = makeHourlyWorld(), point = w.store.view.point.value, series = point.series!;
+    const sample = starHour('hazard', 'storm', 0, { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 10, 'storm-level': 3 });
+    const stars = { ...assessHour(sample, null), boundaryIncomplete: true, text: 'Thunderstorm' };
+    w.store.writer.intent({ units: 'metric' });
+    const read = (value: number, interpolated = false) => {
+      const visibility = { value, status: 'valid' as const, support: 0, interpolated, surfaceId: 'gfs-native' };
+      const frames = series.frames.map(f => ({ ...f, layers: { ...f.layers, visibility } }));
+      w.store.writer.point({ series: { ...series, frames }, card: { ...point.card!, noLift: true, stars } });
+      render(<PointCard store={w.store} commands={w.as} />, host);
+      const chips = host.querySelectorAll<HTMLButtonElement>('button.point-hazard');
+      expect(chips).toHaveLength(1);
+      expect(chips[0]!.hasAttribute('data-hazard')).toBe(true);
+      expect(chips[0]!.hasAttribute('data-caution')).toBe(false);
+      return chips[0]!.title;
+    };
+    const storm = read(5_000);
+    const edge = host.querySelector<HTMLElement>('.point-edge')!;
+    expect(edge.textContent).toBe('');
+    expect(edge.title).toBe('Grid edge · < 15 km');
+    expect(edge.getAttribute('aria-label')).toBe(edge.title);
+    expect(storm).toMatch(/storm/i);
+    expect(read(-1)).toBe(storm);
+    expect(read(39, true)).toBe(storm);
+    expect(read(4_999)).toBe(storm + ' · Surface visibility 4.5 km');
+    expect(read(39)).toBe(storm + ' · Surface visibility < 100 m');
+    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Thunderstorm');
   });
 
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
