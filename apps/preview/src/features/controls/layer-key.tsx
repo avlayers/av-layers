@@ -92,7 +92,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   }, [ridgeOn, intent.ridgeHatches, intent.units]);
   const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
   const layer = ridgeOn ? null : displayed?.layer ?? null;
-  const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+  const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
   const lineNote = overlay || ridgeOn ? null : linesNote(intent, notes, displayed);
   // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.

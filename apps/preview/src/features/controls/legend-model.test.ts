@@ -168,9 +168,11 @@ it('keys Visibility with 3 flight-category bands in km or mi, omitting the clear
   expect(metric).toMatchObject({
     title: 'Visibility (km)',
     banded: true,
+    note: 'Experimental · still calibrating from model visibility.',
     noLift: 'Clear: ≥ 10 km',
     reference: 'Surface visibility (fog, mist & precip)'
   });
+  expect(fieldNotes({ ...createPreviewStore(createStartup('', null, false).initial).view.intent.value, model: 'auto', requestedLayer: 'visibility', customLayer: null }, fixtureBuild({ model: 'wrf-va-1km' }), null, true).field).toBe('');
   expect(metric.stops).toHaveLength(3);
   expect(metric.stops.map(s => s.label)).toEqual(['< 1.5', '1.5–5', '5–10']);
   const imperial = legendModel(build, 'visibility', 'imperial', 'stone')!;

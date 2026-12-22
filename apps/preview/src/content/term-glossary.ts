@@ -118,8 +118,8 @@ export const TERMS = {
     group: 'Overlays & weather'
   },
   visibility: {
-    label: 'Visibility',
-    plain: 'Horizontal surface visibility (fog, mist, and precipitation). Clear air at 10 km (6.2 mi) or more stays transparent.',
+    label: 'Visibility (experimental)',
+    plain: 'Experimental horizontal surface visibility (fog, mist, and precipitation). Clear air at 10 km (6.2 mi) or more stays transparent.',
     group: 'Overlays & weather'
   },
   isobars: {

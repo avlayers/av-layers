@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { AUTO_MODEL_ID } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
-import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
+import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatus } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
@@ -19,6 +20,9 @@ const PRESS_MS = LONG_PRESS_MS;
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
 function fieldRamp(store: PreviewStore, field: 'lift' | LayerId): string | null {
   const intent = store.view.intent.value, { build, layers } = store.view.forecast.value;
+  if (field === 'visibility' && intent.model === AUTO_MODEL_ID && !fixture) {
+    return spectrumGradientCss(visibilitySwatches(intent.theme).map(color => ({ color, label: '' })));
+  }
   if (!build || !layers.some(option => option.id === field)) return null;
   const drawn = field === 'lift' ? liftLayerFor(intent.reference) : fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const legend = legendModel(build, drawn, intent.units, intent.theme);
@@ -49,7 +53,8 @@ export function fieldChoice(store: PreviewStore, commands: PreviewCommands, fiel
   const intent = store.view.intent.value, record = fieldButton(field);
   const selected = field === (intent.ridge ? 'ridge' : fieldOf(intent.requestedLayer ?? null));
   const status = field === 'ridge' ? ridgeStatus(store) : null;
-  const has = field === 'ridge' ? !status : store.view.forecast.value.layers.some(option => option.id === field);
+  const autoVisibility = field === 'visibility' && intent.model === AUTO_MODEL_ID && !fixture;
+  const has = field === 'ridge' ? !status : autoVisibility || store.view.forecast.value.layers.some(option => option.id === field);
   const fill = field === 'ridge' ? climbGradient : fieldRamp(store, field);
   const note = status ?? (selected && !has && missing ? missing : undefined);
   const prepare = field !== 'ridge' && has ? () => commands.prepareLayer(field) : undefined;
@@ -78,7 +83,7 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
  */
 export function FieldDock({ store, commands, loading = null, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
-  const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
+  const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), disabled = controlsDisabled(forecast);
   const shown = intent.ridge ? null : fieldOf(intent.requestedLayer ?? null);
   const expert = shown && !ROW_FIELDS.some(field => field === shown) ? fieldChoice(store, commands, shown, notes.field) : null;
   const why = (expert && drawsNothing(store)) || undefined;

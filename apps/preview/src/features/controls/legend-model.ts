@@ -141,6 +141,15 @@ export function convergenceLinesNote(build: PinnedBuild, units: DisplayUnits): s
   return bandLegend(build, 'bl-convergence', record.bands, units, DEFAULT_THEME, false, true).noLift || null;
 }
 
+/** The three visible Visibility band swatches blended over land for `theme`. */
+export function visibilitySwatches(theme: MapTheme): string[] {
+  const land = swatchLand(theme), themeStops = scalarLayer('visibility')!.stops[theme];
+  return [0, 1, 2].map(i => {
+    const { r, g, b, a } = themeStops[2 * i]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
+    return rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]);
+  });
+}
+
 /**
  * A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands;
  * `linesVisible` adds the traced line levels.
@@ -158,18 +167,15 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   };
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
   if (layer === 'visibility') {
-    const imperial = baseUnitSystem(units) === 'imperial', land = swatchLand(theme);
+    const imperial = baseUnitSystem(units) === 'imperial';
     const labels = imperial ? ['< 0.9', '0.9–3.1', '3.1–6.2'] : ['< 1.5', '1.5–5', '5–10'];
-    const themeStops = record!.stops[theme];
-    const visibleStops = labels.map((label, i) => {
-      const { r, g, b, a } = themeStops[2 * i]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
-      return { color: rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]), label };
-    });
+    const colors = visibilitySwatches(theme);
     return {
       title: `${name} (${imperial ? 'mi' : 'km'})`,
-      stops: visibleStops,
+      stops: labels.map((label, i) => ({ color: colors[i]!, label })),
       banded: true,
       reference: scalarHelp(layer, build),
+      note: 'Experimental · still calibrating from model visibility.',
       noLift: imperial ? 'Clear: ≥ 6.2 mi' : 'Clear: ≥ 10 km',
       cutoff: km ? `${km} km grid` : ''
     };
@@ -214,11 +220,11 @@ interface FieldNotes {
  * Notes for the pinned `build`. A Field the build lacks stays chosen; lines on a grid too coarse stay on
  * and say why nothing draws. `fixture` names the offline fixture's model, or null.
  */
-export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fixture: ModelId | null): FieldNotes {
+export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fixture: ModelId | null, resolving = false): FieldNotes {
   const convergence = !!build && drawable(build, 'bl-convergence');
   const label = fixture ? 'This fixture' : build ? modelLabel(build.manifest.model) : '';
   const km = build && !fixture ? formatModelResolutionKm(build.manifest.model) : null;
-  const missing = !!build && !!intent.requestedLayer && fieldOf(intent.requestedLayer) !== fieldOf(intent.customLayer);
+  const missing = !resolving && !!build && !!intent.requestedLayer && fieldOf(intent.requestedLayer) !== fieldOf(intent.customLayer);
   return {
     convergence,
     linesBlocked: convergence && !convergenceLinesTraceable(build) ? `Too coarse: ${label}${km ? ` ${km}` : ''}` : undefined,

@@ -740,7 +740,14 @@ describe('sheets', () => {
     expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[1]]);
     expect(tiles[1]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
     expect(tiles[2]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
+    expect(tiles[7]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
     expect(tiles[0]!.querySelector('.exp-badge')).toBeNull();
+    // In Auto mode, Visibility stays enabled with its ramp even when the shown build lacks it.
+    w.store.writer.intent({ model: 'auto' });
+    show();
+    const autoVis = host.querySelector<HTMLButtonElement>('.layers-tile[data-field="visibility"]')!;
+    expect(autoVis.hasAttribute('data-elsewhere')).toBe(false);
+    expect(autoVis.querySelector<HTMLElement>('.layers-tile-ramp')?.style.getPropertyValue('--swatch-bg')).toContain('linear-gradient');
     expect(host.querySelector('#toggle-convergence-lines .exp-badge')?.textContent).toBe('Experimental');
     const dry = tiles[4]!;
     expect(dry.getAttribute('aria-keyshortcuts')).toBe('T');
