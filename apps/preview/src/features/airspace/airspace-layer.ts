@@ -146,6 +146,7 @@ export class AirspaceLayer {
   constructor(private readonly map: MapLibreMap, private theme: MapTheme) {
     map.on('style.load', this.install);
     map.on('moveend', this.refreshFloor);
+    map.on('terrain', this.onTerrain);
     this.install();
   }
 
@@ -195,6 +196,8 @@ export class AirspaceLayer {
     this.demCache.clear();
     this.map.off('style.load', this.install);
     this.map.off('moveend', this.refreshFloor);
+    this.map.off('terrain', this.onTerrain);
+    this.map.off('render', this.onRaisedFrame);
     try { removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]); } catch { /* map already removed */ }
   }
 
@@ -251,6 +254,21 @@ export class AirspaceLayer {
       return null;
     }
   }
+
+  // An already tilted map can raise the ground without moving. During a render,
+  // MapLibre dispatches new once listeners immediately, before the new mesh draws.
+  private readonly onTerrain = (): void => {
+    this.map.off('render', this.onRaisedFrame);
+    if (this.shown && this.map.terrain?.exaggeration) {
+      this.floorAbort?.abort();
+      this.map.on('render', this.onRaisedFrame);
+    }
+  };
+
+  private readonly onRaisedFrame = (): void => {
+    this.map.off('render', this.onRaisedFrame);
+    if (!this.map.isMoving()) this.refreshFloor();
+  };
 
   private readonly refreshFloor = (): void => {
     if (this.destroyed || !this.shown || !this.map.getLayer(EDGE)) return;

@@ -342,6 +342,45 @@ describe('AirspaceChannel', () => {
     expect(heard.at(-1)).toBe(false);
   });
 
+  it('refreshes Airspace once on the first raised frame even without a camera move', async () => {
+    const map = fakeMap(BASEMAP);
+    const terrain = { exaggeration: 0, getDrawnElevationForLngLat: vi.fn(() => 3750) };
+    let moving = false;
+    Object.assign(map, {
+      terrain, getZoom: () => 10, isMoving: () => moving,
+      getBounds: () => ({ getWest: () => 6, getEast: () => 7, getSouth: () => 45, getNorth: () => 46 })
+    });
+    const channel = new AirspaceChannel(map as unknown as Map);
+    const offline = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(true);
+    try {
+      channel.update(view());
+      await waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+      map.emit('terrain');
+      map.emit('render');
+      expect(terrain.getDrawnElevationForLngLat).not.toHaveBeenCalled();
+      terrain.exaggeration = 1.25;
+      map.emit('terrain');
+      expect(terrain.getDrawnElevationForLngLat).not.toHaveBeenCalled();
+      map.emit('render');
+      for (const type of ['point', 'line']) expect(JSON.stringify(map.specs[`av-airspace-${type}-label`]!.filter)).toContain('6500');
+      map.setFilter.mockClear();
+      map.emit('render');
+      expect(terrain.getDrawnElevationForLngLat).toHaveBeenCalledTimes(25);
+
+      moving = true;
+      map.emit('terrain');
+      map.emit('render');
+      expect(terrain.getDrawnElevationForLngLat).toHaveBeenCalledTimes(25);
+      moving = false;
+      map.emit('moveend');
+      expect(terrain.getDrawnElevationForLngLat).toHaveBeenCalledTimes(50);
+      expect(map.setFilter).not.toHaveBeenCalled();
+      map.emit('terrain');
+    } finally { channel.destroy(); offline.mockRestore(); }
+    map.emit('render');
+    expect(terrain.getDrawnElevationForLngLat).toHaveBeenCalledTimes(50);
+  });
+
   it('raises the strong floor threshold in high-mountain terrain with hysteresis and antimeridian support', async () => {
     expect(strongFloorM(null)).toBe(3500);
     expect(strongFloorM(NaN)).toBe(3500);
