@@ -68,10 +68,20 @@ function formatSplitClocks(
   return `${model}Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
 }
 
+const soundingFormatters = new Map<string, { readonly weekday: Intl.DateTimeFormat; readonly clock: Intl.DateTimeFormat }>();
+
 /** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
 function soundingHourLabel(validAt: string, timeZone: string): string {
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
-  return `${weekday} ${formatWindgramClock(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }))}`;
+  let fmt = soundingFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = {
+      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
+      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
+    };
+    if (soundingFormatters.size >= 64) soundingFormatters.clear();
+    soundingFormatters.set(timeZone, fmt);
+  }
+  return `${fmt.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, fmt.clock)}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
@@ -449,7 +459,10 @@ function createPointWindgram(
     // A fitted chart stays under the Models view (windgram-panel.css), so its shape still sizes the card.
     const wasFit = activeFit, fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
     // Keep the card chart's height so the card does not jump between views; a fitted or just-unfitted chart is another size.
-    if (!chartHost.hidden && !fit && !wasFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
+    if ((showCompare || showSounding || showMeteogram) && !chartHost.hidden && !fit && !wasFit) {
+      const h = chartHost.offsetHeight;
+      if (h > 0) chartHeightPx = h;
+    }
     bar.hidden = !showChart;
     chartHost.hidden = !showChart || ((showCompare || showSounding || showMeteogram) && !fit);
     const wasInert = chartHost.inert;
@@ -597,8 +610,10 @@ function createPointWindgram(
     // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.
     const svg = chartHost.querySelector<SVGSVGElement>('svg.windgram'), scale = fit && heightPx ? Math.min(hostWidth / view.width, heightPx / view.height) : 0;
     if (svg) {
-      svg.style.width = scale ? `${Math.floor(view.width * scale)}px` : '';
-      svg.style.height = scale ? `${Math.floor(view.height * scale)}px` : '';
+      const nextW = scale ? `${Math.floor(view.width * scale)}px` : '';
+      const nextH = scale ? `${Math.floor(view.height * scale)}px` : '';
+      if (svg.style.width !== nextW) svg.style.width = nextW;
+      if (svg.style.height !== nextH) svg.style.height = nextH;
       pinAxis(svg, view, hostWidth === Infinity ? scale : 0, selectedValidAt);
     }
   };
@@ -725,23 +740,36 @@ function createPointWindgram(
 
   let scrolledFor: string | null = null;
   let scrolledChart = '';
+  let pinned: { svg: SVGSVGElement; el: Element; view: WindgramView; scale: number; theme: string } | null = null;
   /**
    * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
    * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
    * the drawn hour nearest it, scrolls into view.
    */
   const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
-    chartHost.querySelector('.wg-axis-pin')?.remove();
-    const axis = svg.querySelector('[data-wg-axis]');
-    if (!scale || !axis) { scrolledChart = ''; return; }
+    if (!scale) {
+      (pinned?.el ?? chartHost.querySelector('.wg-axis-pin'))?.remove();
+      pinned = null;
+      scrolledChart = '';
+      return;
+    }
     const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
     const fade = Math.round(Math.max(24, view.hours.length > 1 ? (view.hours[1]!.x - view.hours[0]!.x) / 2 : 0) * scale);
     const pinTheme = svg.getAttribute('data-wg-theme') ?? theme;
-    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" data-wg-theme="${pinTheme}" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,var(--wg-pin, var(--wg-frame)) ${width}px ${width + fade / 2}px,transparent)"></svg>`);
-    const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
-    // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
-    pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
-    pinned.firstElementChild?.setAttribute('rx', '0');
+    const samePin = pinned !== null && pinned.el.parentNode === chartHost && pinned.svg === svg && pinned.view === view && pinned.scale === scale && pinned.theme === pinTheme;
+    if (!samePin) {
+      (pinned?.el ?? chartHost.querySelector('.wg-axis-pin'))?.remove();
+      pinned = null;
+      const axis = svg.querySelector('[data-wg-axis]');
+      if (!axis) { scrolledChart = ''; return; }
+      svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" data-wg-theme="${pinTheme}" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,var(--wg-pin, var(--wg-frame)) ${width}px ${width + fade / 2}px,transparent)"></svg>`);
+      const pinEl = svg.nextElementSibling!;
+      const cloned = pinEl.appendChild(axis.cloneNode(true) as Element);
+      // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
+      cloned.firstElementChild?.setAttribute('width', String(view.left + 1));
+      cloned.firstElementChild?.setAttribute('rx', '0');
+      pinned = { svg, el: pinEl, view, scale, theme: pinTheme };
+    }
     const chart = `${view.hours[0]?.validAt}/${view.hours.length}`;
     if (chart === scrolledChart && selectedValidAt === scrolledFor) return;
     const first = chart !== scrolledChart;

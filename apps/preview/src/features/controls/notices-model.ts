@@ -47,8 +47,16 @@ export function overlayStatus(view: View): { frameStatus: string; tileError: str
   return overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible ? 'Field hidden' : view.intent.value.ridge ? 'Ridge' : undefined });
 }
 
+/** The tile notice alone, without formatting `frameStatus` on every scrub. */
+export function overlayTileError(view: View): string {
+  const pendingModel = view.forecast.value.pendingModel, intent = view.intent.value;
+  if (!intent.liftVisible || intent.ridge) return pendingModel ? `Loading ${pendingModel}…` : '';
+  const { replacementFailed, incomplete } = view.overlay.value;
+  return replacementFailed ? 'Couldn\'t load this time' : incomplete ? 'Some tiles failed to load' : pendingModel ? `Loading ${pendingModel}…` : '';
+}
+
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: View['notices']['value'], tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
+export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'error' | 'errorLink'>, tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },

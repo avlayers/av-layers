@@ -6,17 +6,27 @@ import { fixture } from '../../app/services';
 import { lateRun } from '@av/client';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
+import { useSelect } from '../../stores/use-select';
 import { Glyph } from '../../ui/glyphs';
 import { deviceHeldModels, modelChip, modelChoices, modelRunInfo } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge;
-  const build = forecast.build && !forecast.expired ? forecast.build : null;
-  const offline = !online.value || Boolean(build?.fromDevice);
-  const chip = modelChip(intent.model, build, fixture);
-  const choices = modelChoices(chip, fixture, deviceHeldModels(heldModels.value, build));
-  const pinned = Boolean(intent.requestedRun);
+  const { model, pinned, build, disabled, runAge, isOnline, held } = useSelect(() => {
+    const intent = store.view.intent.value, forecast = store.view.forecast.value;
+    return {
+      model: intent.model,
+      pinned: Boolean(intent.requestedRun),
+      build: forecast.build && !forecast.expired ? forecast.build : null,
+      disabled: forecast.mapFailed || forecast.pendingModel !== null,
+      runAge: store.view.notices.value.runAge,
+      isOnline: online.value,
+      held: heldModels.value
+    };
+  });
+  const offline = !isOnline || Boolean(build?.fromDevice);
+  const chip = modelChip(model, build, fixture);
+  const choices = modelChoices(chip, fixture, deviceHeldModels(held, build));
   // Show late state past lateAfterHours on both latest and pinned runs; forcing vs build cycle is named in the tooltip and popover.
   const late = Boolean(runAge && build && lateRun(build.manifest.model, build.manifest.cycle));
   const runInfo = runAge ? modelRunInfo(build, pinned, late) : null;
@@ -53,8 +63,8 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
             data-away={away.has(choice.modelId) ? '' : undefined}
             data-held={choice.held ? '' : undefined}
             data-unavailable={offline && !choice.held ? '' : undefined}
-            aria-pressed={fixture !== null || choice.modelId === intent.model}
-            disabled={forecast.mapFailed || forecast.pendingModel !== null}
+            aria-pressed={fixture !== null || choice.modelId === model}
+            disabled={disabled}
             onClick={() => commands.selectModel(choice.modelId)}
           >
             <span class="model-choice-lead">

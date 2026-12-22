@@ -301,12 +301,14 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     shownPrevious = previousAt(context);
     const siteTerrain = shownSiteTerrain(context, payload);
     const windgramInput = siteTerrain === payload.siteTerrain ? payload : { ...payload, siteTerrain };
+    const frame = series.frameId, mapFrame = options.getDisplayedFrame(), mapOffset = options.getMapOffset();
+    const currentUnits = options.getUnits(), theme = options.getTheme?.() ?? 'paper';
     updatePointSeries = windgram.renderPointWindgram(host, windgramInput, context.build, {
       point: context.point,
-      frameId: series.frameId,
-      mapFrameId: options.getDisplayedFrame(),
-      mapOffsetMinutes: options.getMapOffset(),
-      unitSystem: options.getUnits(),
+      frameId: frame,
+      mapFrameId: mapFrame,
+      mapOffsetMinutes: mapOffset,
+      unitSystem: currentUnits,
       theme: options.getTheme?.(),
       timeZone: activeTimeZone,
       launchM: options.getLaunchM?.(),
@@ -328,7 +330,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         options.publish.changed();
       }
     });
-    selection = null;
+    selection = { update: updatePointSeries, frame, units: currentUnits, mapFrame, mapOffset, theme };
     host.tabIndex = 0;
     options.publish.changed();
   }
@@ -360,6 +362,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.onVisibleDaysChange?.(visibleDays);
     try { await loadWindgram(); } catch { setStatus('Windgram unavailable: try again'); return; }
     if (lastRendered !== progress) renderWindgram();
+    else updateSelection();
   }
 
   function collapse(): void {
@@ -398,7 +401,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       onLoading() { options.publish.busy(true); setStatus('Loading forecast…'); options.publish.changed(); },
       onProgress(payload, totalFrames, loading) { showPoint(context, payload, totalFrames, loading); },
       onError(detail) {
-        updatePointSeries?.(series.frameId, options.getUnits(), options.getDisplayedFrame(), false);
+        if (progress) progress = { ...progress, loading: false };
+        if (expanded()) updatePointSeries?.(series.frameId, options.getUnits(), options.getDisplayedFrame(), false);
+        else lastRendered = null;
         options.publish.busy(false);
         setStatus(progress ? detail : `Forecast unavailable. ${detail}`);
         if (!progress) options.publish.card?.({ ...NO_CARD, failed: true });
@@ -426,12 +431,13 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   function syncViewMode(): void {
     publishCard();
     if (!lastRendered || !series.current || lastRendered.context !== series.current) return;
+    if (!expanded()) { lastRendered = null; return; }
     renderWindgram();
   }
 
   function updateSelection(): void {
     publishCard();
-    if (!updatePointSeries) return;
+    if (!updatePointSeries || !expanded()) return;
     const frame = series.frameId, mapFrame = options.getDisplayedFrame();
     const theme = options.getTheme?.() ?? 'paper';
     const currentUnits = options.getUnits();

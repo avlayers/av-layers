@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from 'preact';
+import { options, render, type VNode } from 'preact';
 import { act } from 'preact/test-utils';
 import { renderToString } from 'preact-render-to-string';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -860,5 +860,58 @@ describe('App', () => {
     expect(zoom(page({ atMaxZoom: true, atMinZoom: false }))).toEqual([true, false]);
     expect(zoom(page({ atMaxZoom: false, atMinZoom: true }))).toEqual([false, true]);
     expect(zoom(page({ mapFailed: true }))).toEqual([true, true]);
+  });
+
+  it('does not re-render TopRight, RouteButton, MapTools, Scale, Freshness, PlaceSheet, ModelPicker, FieldDock, ClockRamp, WindColumn, or Toasts on hour scrub and unrelated updates', () => {
+    const counts = new Map<string, number>();
+    const opts = options as unknown as { __r?: (vnode: VNode) => void };
+    const prev = opts.__r;
+    opts.__r = (vnode: VNode) => {
+      if (typeof vnode.type === 'function' && vnode.type.name) {
+        counts.set(vnode.type.name, (counts.get(vnode.type.name) ?? 0) + 1);
+      }
+      prev?.(vnode);
+    };
+    try {
+      const w = world(['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-convergence', 'star-rating']);
+      const commands = { ...w.as, pointElsewhere: () => null, modelInView: () => true };
+      act(() => render(<App store={w.store} commands={commands} />, host));
+
+      counts.clear();
+      const nextFrame = w.build.manifest.frames[1]!;
+      act(() => {
+        w.store.writer.forecast({ selectedFrame: nextFrame.id!, mapCenter: { lat: 46.5, lng: 7.5 } });
+        w.store.writer.intent({ requestedTime: nextFrame.validTime });
+        w.store.writer.overlay({ ...emptyOverlay, displayed: { build: w.build, layer: 'usable-lift-agl', frame: nextFrame.id! } });
+        w.store.writer.wind({ groundM: 900 });
+      });
+
+      for (const name of ['TopRight', 'RouteButton', 'MapTools', 'Scale', 'Freshness', 'PlaceSheet', 'ModelPicker', 'FieldDock', 'ClockRamp', 'WindColumn', 'Reference', 'Toasts']) {
+        expect(counts.get(name) ?? 0, `${name} should not re-render on scrub/pan`).toBe(0);
+      }
+
+      // Unrelated notice updates (scaleWidth/scaleText) should only re-render Scale, not Freshness, ModelPicker, FieldDock, or Toasts.
+      counts.clear();
+      act(() => { w.store.writer.notices({ scaleWidth: 84, scaleText: '20 km' }); });
+      expect(counts.get('Scale')).toBe(1);
+      for (const name of ['Freshness', 'ModelPicker', 'FieldDock', 'ClockRamp', 'Toasts', 'TopRight']) {
+        expect(counts.get(name) ?? 0, `${name} should not re-render on scale change`).toBe(0);
+      }
+
+      // Relevant updates still trigger re-renders.
+      counts.clear();
+      act(() => {
+        w.store.writer.intent({ ridge: true, windHeight: 1000 });
+        w.store.writer.notices({ hint: 'Saved', freshness: '2 min ago', runAge: '12Z · 2 h old' });
+      });
+      expect(counts.get('FieldDock')).toBeGreaterThan(0);
+      expect(counts.get('ClockRamp')).toBeGreaterThan(0);
+      expect(counts.get('WindColumn')).toBeGreaterThan(0);
+      expect(counts.get('Toasts')).toBeGreaterThan(0);
+      expect(counts.get('Freshness')).toBeGreaterThan(0);
+      expect(counts.get('ModelPicker')).toBeGreaterThan(0);
+    } finally {
+      opts.__r = prev;
+    }
   });
 });

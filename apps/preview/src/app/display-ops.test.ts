@@ -6,8 +6,9 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 const network = vi.hoisted(() => ({ online: null as unknown as { value: boolean; peek(): boolean } }));
 vi.mock('../platform/network', async () => ({ online: network.online = (await import('@preact/signals')).signal(true) }));
 
+import { signal } from '@preact/signals';
 import type { PreviewContext } from './context';
-import { createDisplayOps, type PreviewOps } from './display-ops';
+import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 
 /** The link flag `updateTimeUi` hands the Clock for `model`'s build seen at `lat`. */
 function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null } = {}): boolean {
@@ -44,4 +45,40 @@ it('takes the band from GFS coverage in models.json', () => {
   expect([south, north]).toEqual([-55, 65]);
   const [, bandSouth, , bandNorth] = MODEL_OPTIONS.find(option => option.modelId === DEFAULT_MODEL)!.bounds;
   expect([bandSouth, bandNorth]).toEqual([south, north]);
+});
+
+it('does not rewrite root chrome or windgram theme dataset attributes when requestedTime scrubs', () => {
+  const intent = signal({ theme: 'stone', windgramTheme: 'paper', liftVisible: true, requestedTime: '2026-06-01T10:00:00Z' });
+  const forecast = signal({ build: null, timeZone: 'UTC' });
+  const overlay = signal({ requested: null, previewReadyFrames: [], detailReadyFrames: [], viewLoading: false });
+  const writes: Array<[string, string]> = [];
+  const backing: Record<string, string> = {};
+  const dataset = new Proxy(backing, {
+    set(target, prop: string, value: string) {
+      writes.push([prop, value]);
+      target[prop] = value;
+      return true;
+    },
+  });
+  const root = { dataset } as unknown as HTMLElement;
+  const ctx = {
+    store: { writer: { notices: vi.fn() }, view: { intent, forecast, overlay } },
+    live: { timeline: { setShowing: vi.fn(), rewarm: vi.fn() } },
+  } as unknown as PreviewContext;
+  const controller = new AbortController();
+  installDerivedViews(ctx, root, controller.signal);
+  expect(writes).toEqual([['chrome', 'light'], ['wgTheme', 'paper']]);
+  writes.length = 0;
+
+  intent.value = { ...intent.value, requestedTime: '2026-06-01T11:00:00Z' };
+  intent.value = { ...intent.value, requestedTime: '2026-06-01T12:00:00Z' };
+  expect(writes).toEqual([]);
+
+  intent.value = { ...intent.value, theme: 'slate' };
+  expect(writes).toEqual([['chrome', 'dark']]);
+  writes.length = 0;
+
+  intent.value = { ...intent.value, windgramTheme: 'navy' };
+  expect(writes).toEqual([['wgTheme', 'navy']]);
+  controller.abort();
 });

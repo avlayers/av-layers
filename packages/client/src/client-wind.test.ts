@@ -1,6 +1,6 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, encodeWindByte, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
@@ -2822,4 +2822,47 @@ it('preserves fine-DEM below-terrain masks in the core-narrowed feather band ins
   expect(await seedHigh.load({ build: pinned, frame, bounds: [0, 0, 140, 80], overview: true, height: 2500, reference: 'msl' })).toBe('ready');
   seedHigh.dispose();
   expect(source.field(2500, 'msl').sample(15, 19.5).status).toBe(STATUS_VALID);
+});
+
+it('time-slices projected foreground overview preparation and matches sample() byte-for-byte', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'lambert-conformal' as const, width: 64, height: 64, earthRadiusM: 6_370_000,
+    centralMeridianDeg: 44.5, latitudeOfOriginDeg: 40.2, standardParallel1Deg: 38.5, standardParallel2Deg: 41.8,
+    x0M: -96_000, y0M: -96_000, dxM: 3000, dyM: 3000, wrapLongitude: false as const };
+  pinned.manifest.descriptors.bounds = [42.5, 38.8, 46.5, 41.6];
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = [stubLevel(2)];
+  const uVals = Float32Array.from({ length: 1024 }, (_, i) => -10 + (i % 32) * 0.7);
+  const vVals = Float32Array.from({ length: 1024 }, (_, i) => -8 + Math.floor(i / 32) * 0.6);
+  const stVals = Uint8Array.from({ length: 1024 }, (_, i) => i % 17 === 0 ? STATUS_NO_LIFT : STATUS_VALID);
+  const ovChunk = encodeOverviewMode(uVals, vVals, stVals);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return reply(ovChunk);
+    return reply(fine);
+  });
+  const cache = new WindDataCache();
+  const source = src({ fetchImpl: fetcher, cache, priority: 'foreground' });
+  try {
+    expect(await source.load({ build: pinned, frame, bounds: [43.2, 39.4, 45.8, 41.0], overview: true })).toBe('ready');
+    const pending = source.prepareAsync('surface', { size: 32 });
+    // Foreground projected overview yields between row batches rather than blocking synchronously.
+    expect(source.hasPrepared('surface', 32)).toBe(false);
+    const prepared = (await pending)!;
+    expect(prepared.data.some(b => b !== 0)).toBe(true);
+    // Every pixel matches direct sample() byte-for-byte.
+    const [west, south, east, north] = prepared.bounds;
+    const expected = new Uint8Array(32 * 32 * 4);
+    for (let y = 0; y < 32; y++) {
+      const lat = south + (north - south) * (y + 0.5) / 32;
+      for (let x = 0; x < 32; x++) {
+        const s = source.sample(lat, west + (east - west) * (x + 0.5) / 32, 'surface');
+        if (s.status !== 'valid' || s.u === null || s.v === null) continue;
+        const off = (y * 32 + x) * 4;
+        expected[off] = encodeWindByte(s.u); expected[off + 1] = encodeWindByte(s.v); expected[off + 3] = 255;
+      }
+    }
+    expect(prepared.data).toEqual(expected);
+  } finally { source.dispose(); cache.clear(); }
 });

@@ -174,9 +174,11 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     }
   });
 
-  it('caps RainAnimator drawing near 60 fps at 90/120/144 Hz without dropping jittered 60 Hz frames', () => {
-    const run = (periodMs: number, jitterMs: number, frames: number) => {
+  it('caps RainAnimator at 30 fps across refresh rates and redraws immediately on moveend', () => {
+    const run = (periodMs: number, jitterMs: number, frames: number, moving = false) => {
       const callbacks: FrameRequestCallback[] = [];
+      const listeners = new Map<string, () => void>();
+      let isMoving = moving;
       vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb));
       vi.stubGlobal('cancelAnimationFrame', vi.fn());
       vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
@@ -189,28 +191,44 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
       const draw = vi.spyOn(RainAnimator.prototype as unknown as { drawFrame(dt: number): void }, 'drawFrame').mockImplementation(dt => void dts.push(dt));
       try {
         const map = {
-          getCanvasContainer: () => ({ appendChild: vi.fn() }), getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }), on: vi.fn(), off: vi.fn(),
+          getCanvasContainer: () => ({ appendChild: vi.fn() }), getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }),
+          on: vi.fn((ev: string, fn: () => void) => listeners.set(ev, fn)), off: vi.fn(),
+          isMoving: () => isMoving,
           getBounds: () => ({ getWest: () => 44.1, getEast: () => 44.9, getSouth: () => 40.1, getNorth: () => 40.9 })
         };
         const animator = new RainAnimator(map as never, { darkChrome: false, opacity: 0.8, visible: true });
         animator.setField(precipFieldFromRates(new Float32Array(16 * 16).fill(5), 16, 16, { west: 44, south: 40, east: 45, north: 41 }, 'wet'));
         // Vsync timestamps with a deterministic ±jitter; the first one lands just before `performance.now()`.
         for (let i = 0; i < frames; i++) callbacks.shift()!(999 + i * periodMs + jitterMs * Math.sin(i * 2.3));
+        const drawsBeforeEnd = draw.mock.calls.length;
+        // Verify immediate redraw on the very next rAF after moveend.
+        let drewAfterMoveEnd = false;
+        if (moving) {
+          isMoving = false;
+          listeners.get('moveend')?.();
+          callbacks.shift()!(999 + frames * periodMs + 4);
+          drewAfterMoveEnd = draw.mock.calls.length === drawsBeforeEnd + 1;
+        }
         animator.destroy();
-        return { draws: draw.mock.calls.length, dts };
+        return { draws: drawsBeforeEnd, dts, drewAfterMoveEnd };
       } finally {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
       }
     };
-    // 2 s at each refresh rate: every frame at 60 Hz, 120 ± 1 draws above it.
+    // 2 s at each refresh rate: 60 ± 1 draws (30 fps cap).
     for (const [hz, jitterMs] of [[60, 2], [90, 1], [120, 1], [144, 0.5]]) {
       const res = run(1000 / hz, jitterMs, 2 * hz);
-      expect(res.draws, `${hz} Hz`).toBeGreaterThanOrEqual(hz === 60 ? 120 : 119);
-      expect(res.draws, `${hz} Hz`).toBeLessThanOrEqual(121);
+      expect(res.draws, `${hz} Hz`).toBeGreaterThanOrEqual(59);
+      expect(res.draws, `${hz} Hz`).toBeLessThanOrEqual(61);
       // Skipped frames still advance the simulation: dt spans the whole gap.
-      expect(res.dts.slice(1).every(dt => dt >= 0.004 && dt <= 0.03), `${hz} Hz`).toBe(true);
+      expect(res.dts.slice(1).every(dt => dt >= 0.004 && dt <= 0.045), `${hz} Hz`).toBe(true);
     }
+    // Keeps 30 fps registration while panning and redraws immediately on moveend.
+    const moved = run(1000 / 60, 1, 120, true);
+    expect(moved.draws).toBeGreaterThanOrEqual(59);
+    expect(moved.draws).toBeLessThanOrEqual(61);
+    expect(moved.drewAfterMoveEnd).toBe(true);
   });
 
   it('deconflicts isobar low centers from crimson thermal lift and separates Chart Topo isobars from purple borders', () => {

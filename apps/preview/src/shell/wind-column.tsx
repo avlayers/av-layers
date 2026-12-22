@@ -7,6 +7,7 @@ import { compactWindHeight, isMslStopBelowGround, lowestAboveGroundMslStop, WIND
 import { WEATHER_CHANNELS } from '../layers/channels';
 import { isLiftLayer, liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
+import { useSelect } from '../stores/use-select';
 import { Glyph } from '../ui/glyphs';
 import { SLOP_PX } from './gesture-tokens';
 
@@ -15,16 +16,28 @@ import { SLOP_PX } from './gesture-tokens';
  * and a tap swaps it, so nothing of it lies over the map where a pan starts. Where neither reads a height it is dimmed and a tap says why.
  */
 function Reference({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, wind = store.view.wind.value, point = store.view.point.value;
-  const ribbonWind = Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
-  const off = referenceOff(intent.customLayer, (intent.windVisible && wind.supported) || ribbonWind, typeof intent.windHeight === 'number');
-  const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference, next = reference === 'agl' ? 'msl' : 'agl';
-  const drawn = store.view.overlay.value.displayed?.layer ?? null;
-  const prepareLift = () => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
+  const { customLayer, windVisible, numericWind, intentRef, windSupported, ribbonWind, disabled } = useSelect(() => {
+    const intent = store.view.intent.value, point = store.view.point.value;
+    return {
+      customLayer: intent.customLayer,
+      windVisible: intent.windVisible,
+      numericWind: typeof intent.windHeight === 'number',
+      intentRef: intent.reference,
+      windSupported: store.view.wind.value.supported,
+      ribbonWind: Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside),
+      disabled: controlsDisabled(store.view.forecast.value)
+    };
+  });
+  const off = referenceOff(customLayer, (windVisible && windSupported) || ribbonWind, numericWind);
+  const reference = off !== null && customLayer === 'surface-lcl-msl' ? 'msl' : intentRef, next = reference === 'agl' ? 'msl' : 'agl';
+  const prepareLift = () => {
+    const drawn = store.view.overlay.peek().displayed?.layer ?? null;
+    if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next));
+  };
   const label = `${reference.toUpperCase()}, ${reference === 'agl' ? 'above ground level' : 'above mean sea level'}`;
   return (
     <button type="button" class="sh-ref" aria-label={label} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
-      aria-keyshortcuts="A" disabled={controlsDisabled(store.view.forecast.value)} title={off ?? `${label} (A)`}
+      aria-keyshortcuts="A" disabled={disabled} title={off ?? `${label} (A)`}
       onPointerEnter={prepareLift} onPointerDown={prepareLift}
       onClick={() => { if (off) commands.hint(off); else commands.selectReference(next); }}>
       <span aria-hidden="true">{reference.toUpperCase()}</span>{off ? <span id="reference-off" class="sr-only">{off}</span> : null}
@@ -41,9 +54,23 @@ const DRAG_PX = SLOP_PX;
  * the whole ladder, ends included. The pill names the height in use; the map's reticle and hover readout give the wind there.
  */
 export function WindColumn({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
-  const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
-  const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
+  const { height, reference, units, windVisible, peeking, windStyle, disabled, windSupported, windStatus, groundM } = useSelect(() => {
+    const intent = store.view.intent.value, wind = store.view.wind.value;
+    return {
+      height: intent.windHeight,
+      reference: intent.reference,
+      units: intent.units,
+      windVisible: intent.windVisible,
+      peeking: intent.peeking,
+      windStyle: intent.windStyle,
+      disabled: controlsDisabled(store.view.forecast.value),
+      windSupported: wind.supported,
+      windStatus: wind.status,
+      groundM: intent.reference === 'msl' ? wind.groundM ?? null : null
+    };
+  });
+  const stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
+  const on = windVisible && !peeking && windSupported && !disabled;
   const track = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
   // A press on the slide (TOL, the ladder, SFC): its pointer, where it began and how far it went, the track's box as pressed, whether it
   // is still a press on an end (a tap until it travels), the height last asked for, and whether it changed the height.
@@ -72,13 +99,13 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
       if (opener?.isConnected && column.contains(opener)) { opener.inert = false; opener.focus({ preventScroll: true }); } else (document.activeElement as HTMLElement).blur();
     };
   }, [open]);
-  const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
+  const status = on ? WIND_STATUS_LABELS[windStatus] : '', failing = status && windStatus !== 'loading' ? status : '';
   const set = (next: WindHeight, live = false) => {
-    if (!wind.supported) { commands.hint(NO_WIND); return; }
+    if (!windSupported) { commands.hint(NO_WIND); return; }
     // The height already chosen, hatched: a tap says why nothing draws.
     if (failing && next === height) { commands.hint(failing); return; }
     if (next !== height || !on) {
-      const state = { style: intent.windStyle, visible: true, paused: intent.windPaused, height: next };
+      const state = { style: windStyle, visible: true, paused: store.view.intent.peek().windPaused, height: next };
       if (live) { commands.setWind(state, true); if (press.current) press.current.changed = true; } else commands.setWind(state);
     }
     commands.showReticle?.();
@@ -88,11 +115,10 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     const held = press.current;
     press.current = null;
     if (!held?.changed) return;
-    const now = store.view.intent.value;
+    const now = store.view.intent.peek();
     if (now.windVisible) commands.setWind({ style: now.windStyle, visible: true, paused: now.windPaused, height: now.windHeight });
   };
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
-  const groundM = reference === 'msl' ? wind.groundM ?? null : null;
   const isBelow = (stop: number) => isMslStopBelowGround(stop, groundM);
   const lowestAbove = reference === 'msl' ? lowestAboveGroundMslStop(groundM) : undefined;
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
@@ -133,10 +159,10 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const undergroundNote = isBelow(stops[0]!) ? (lowestAbove === undefined ? 'Below terrain' : `${windStopLabel(lowestAbove, units)} ${unit}+`) : undefined;
   const channel = WEATHER_CHANNELS.wind;
   return (
-    <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}
+    <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={windStatus}
 >
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
-      <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
+      <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? windStatus : undefined}
         onClick={() => { if (failing) commands.hint(failing); }}
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
         {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
@@ -188,7 +214,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             onClick={event => { if (event.currentTarget.offsetHeight) setOpen(true); }} />
           <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
             aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={place} aria-valuetext={name}
-            aria-description={undergroundNote} aria-disabled={disabled || !wind.supported || undefined}
+            aria-description={undergroundNote} aria-disabled={disabled || !windSupported || undefined}
             onKeyDown={event => {
               const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : event.key === 'End' ? ladder.length : event.key === 'Home' ? -ladder.length : 0;
               if (!by || disabled) return;
@@ -209,13 +235,13 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label={WIND_ENDS.surface.name} title="Surface" disabled={disabled} onClick={() => set('surface')}><span>{WIND_ENDS.surface.label}</span></button>
         </div>
         <Reference store={store} commands={commands} />
-        <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
-          data-status={failing ? wind.status : undefined}
-          aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
-          title={!wind.supported ? NO_WIND : status || `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
-          onPointerEnter={event => { if (event.pointerType !== 'touch' && !intent.windVisible) commands.prepareWeatherChannel('wind'); }}
-          onClick={() => { if (!wind.supported) commands.hint(NO_WIND); else commands.toggleWeatherLayer('wind'); }}>
-          <Glyph id={channel.styleGlyphs?.[intent.windStyle] ?? channel.glyph} width={20} height={20} />
+        <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && windStatus === 'loading' || undefined}
+          data-status={failing ? windStatus : undefined}
+          aria-disabled={windSupported ? undefined : 'true'} aria-label={`${channel.title}${windSupported ? '' : `: ${NO_WIND}`}`}
+          title={!windSupported ? NO_WIND : status || `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
+          onPointerEnter={event => { if (event.pointerType !== 'touch' && !windVisible) commands.prepareWeatherChannel('wind'); }}
+          onClick={() => { if (!windSupported) commands.hint(NO_WIND); else commands.toggleWeatherLayer('wind'); }}>
+          <Glyph id={channel.styleGlyphs?.[windStyle] ?? channel.glyph} width={20} height={20} />
         </button>
       </div>
       <span class="sr-only" role="status">{status}</span>

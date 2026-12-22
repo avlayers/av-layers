@@ -14,7 +14,12 @@ export const RIDGE_EXPERIMENTAL_LABEL = 'Experimental';
 export const RIDGE_EXPERIMENTAL_NOTE = 'Slope lift from terrain and wind · still calibrating';
 
 /** Why Ridge draws nothing in view, or null. */
+export function ridgeStatusFor(ridge: boolean, ridgeFar?: boolean, ridgeFailed?: boolean): string | null {
+  return ridgeFar ? 'Zoom in to see ridge lift' : ridge && ridgeFailed ? 'Ridge didn\'t load' : null;
+}
+
+/** Why Ridge draws nothing in view, or null. */
 export function ridgeStatus(store: PreviewStore): string | null {
   const notices = store.view.notices.value;
-  return notices.ridgeFar ? 'Zoom in to see ridge lift' : store.view.intent.value.ridge && notices.ridgeFailed ? 'Ridge didn\'t load' : null;
+  return ridgeStatusFor(store.view.intent.value.ridge, notices.ridgeFar, notices.ridgeFailed);
 }
