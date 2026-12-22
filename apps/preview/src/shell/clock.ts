@@ -112,6 +112,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
    * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
    */
   const hourCells = el(doc, 'div', 'ck-cells');
+  // A saved Glide pin can subscribe before the first forecast arrives.
+  track.append(hourCells);
   function cells(day: string): void {
     const group = win.days.find(item => item.day === day), [from, to] = dayParts(day)[1] ?? [-Infinity, Infinity];
     hourCells.replaceChildren(...(group?.indices ?? []).flatMap(index => {
@@ -293,7 +295,14 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     scale = scaleOver(days.map(group => group.day));
     // A scale redrawn under a finger: the drag goes on from where the tape is.
     if (drag) { drag.ms = needleMs; drag.x = drag.lastX; }
-    if (!days.length) { originMs = endMs = 0; place(); if (focused !== undefined) tape.focus({ preventScroll: true }); return; }
+    if (!days.length) {
+      hourCells.replaceChildren();
+      track.append(hourCells);
+      originMs = endMs = 0;
+      place();
+      if (focused !== undefined) tape.focus({ preventScroll: true });
+      return;
+    }
     originMs = localMs(days[0]!.day, 0, win.timeZone);
     endMs = localMs(nextDay(days.at(-1)!.day), 0, win.timeZone);
     const width = x(endMs);
@@ -681,7 +690,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = false) {
       if (destroyed) return;
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
-      const built = same && nextDisabled === win.disabled && track.childElementCount > 0;
+      const built = same && nextDisabled === win.disabled && band !== null;
       const busy = drag !== null || motion !== 0 || owed || pending !== 0, own = nextIndex >= 0 && nextIndex === win.sceneIndex;
       // The scene echoing the tape's own choice, at rest or mid-gesture: the tape already shows where the pilot is going.
       if (built && own && (busy || nextIndex === win.selectedIndex)) { warm(); return; }
