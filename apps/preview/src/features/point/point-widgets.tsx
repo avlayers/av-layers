@@ -367,7 +367,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
-  const face = off ? HAZARD_SWATCH : gustSwatch(gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
+  const face = off ? HAZARD_SWATCH : gustSwatch(mps === null ? null : gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
   const interactive = Boolean(onToggle);
   const svg = (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
