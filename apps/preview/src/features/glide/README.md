@@ -38,9 +38,9 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
   threshold or an apparent reversal of the arrival warning hides the flight.
   Fit keeps the bearing. A tilt that hides a pin refits the view. Clock
   stars and cautions follow the committed launch until Glide closes.
-- **Hours** ([glide-scale.ts](glide-scale.ts), [glide-hours.ts](glide-hours.ts)):
-  the launch's hazard and storm hours, hour-bar reach and idle warming at a
-  fixed pin.
+- **Hours** ([glide-hours.ts](glide-hours.ts)) marks launch hazards and the
+  selected arrival. [Forecast](glide-forecast.ts) loads wind and warms other
+  hours for a settled pin. Still air skips that download.
 - **Worker** ([glide-reach.worker.ts](glide-reach.worker.ts)): retains terrain
   across hours and runs only the latest queued hour.
 

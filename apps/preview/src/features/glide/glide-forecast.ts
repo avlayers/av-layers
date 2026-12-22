@@ -1,3 +1,7 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type { HourPin, launchHours } from './glide-hours';
+import type { HourTerrain } from './glide-hours.worker';
+import type { tracePin } from './glide-view';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
@@ -41,4 +45,61 @@ export async function windField(source: WindSource, build: PinnedBuild, frame: s
     }
   }
   return maxSquared < 0 ? null : { size, stepM, levels, east, north, maxWindMs: Math.sqrt(maxSquared) };
+}
+
+/** Background arrivals share the foreground wind download. The caller owns the selected hour and pin lifetime. */
+export function warmHours(row: Element, cells: (row: Element) => HTMLElement[], hours: ReturnType<typeof launchHours>,
+  pin: HourPin & { index: number },
+  selected: ReadonlySignal<string | null>, trace: typeof tracePin, paint: () => void) {
+  const { surface: { grid, height }, at, settings, index } = pin;
+  const { ground, size, stepM } = grid;
+  const controller = new AbortController();
+  const results = hours.arrivals;
+  let worker: Worker | undefined, busy = false, request = 0, activeToken = 0;
+  async function next() {
+    if (busy || controller.signal.aborted || !worker) return;
+    const current = hours.frames.findIndex(frame => frame.id === selected.peek());
+    const [index] = cells(row).map(cell => Number(cell.dataset.index)).filter(i => i !== current && !results.has(hours.frames[i]?.id ?? ''))
+      .sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
+    if (index === undefined || !hours.frames[index]) return;
+    busy = true;
+    const id = hours.frames[index]!.id;
+    const wind = await hours.read(id, controller.signal, 'background');
+    if (controller.signal.aborted || !worker) { busy = false; return; }
+    if (id === selected.peek() || results.has(id)) { busy = false; void next(); return; }
+    const finish = (value: number | null) => {
+      busy = false;
+      if (controller.signal.aborted) return;
+      if (!results.has(id)) results.set(id, value);
+      paint();
+      void next();
+    };
+    if (!wind) { finish(null); return; }
+    const token = ++request;
+    activeToken = token;
+    worker.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
+      if (token !== activeToken) return;
+      activeToken = 0;
+      const flight = data ? trace(grid, data, at, height, { ...settings, field: wind }) : undefined;
+      finish(flight === undefined || flight === 'Wind gap' ? null : flight?.arrival ?? NaN);
+    };
+    worker.postMessage(wind);
+  }
+  const observer = new MutationObserver(() => { void next(); });
+  const halt = () => {
+    activeToken = 0;
+    busy = false;
+    observer.disconnect();
+    controller.abort();
+    worker?.terminate();
+    worker = undefined;
+  };
+  try {
+    worker = new Worker(new URL('./glide-hours.worker.ts', import.meta.url), { type: 'module' });
+    worker.onerror = event => { event.preventDefault(); halt(); };
+    worker.postMessage({ ground, size, stepM, index, ...settings } satisfies HourTerrain);
+  } catch { halt(); return; }
+  observer.observe(row, { childList: true });
+  void next();
+  return halt;
 }

@@ -9,7 +9,6 @@ import type { WindField } from './glide-wind';
 import { arrivalColour, formatClearance } from './glide-scale';
 import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
-import type { HourTerrain } from './glide-hours.worker';
 import { cautionItems, hazardItems, hourMarks } from '../point/hazard-items';
 
 type Priority = 'foreground' | 'background';
@@ -99,57 +98,23 @@ export function paintHours(root: HTMLElement, hours: ReturnType<typeof launchHou
   };
 }
 
+export interface HourPin {
+  surface: Awaited<ReturnType<typeof loadTerrain>>;
+  at: GeoPoint;
+  settings: Settings;
+}
+
 /** Solve the pinned arrival for each visible hour cell. One background read and solve at a time, nearest visible hour first. */
 export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHours>,
-  pin: { surface: Awaited<ReturnType<typeof loadTerrain>>; at: GeoPoint; settings: Settings },
+  pin: HourPin,
   selected: ReadonlySignal<string | null>, settled: () => ReturnType<typeof inspectGlide> | null) {
   const row = root.querySelector('.ck-cells');
   if (!row) return;
-  const { surface: { grid, height }, at, settings } = pin;
-  const { ground, size, stepM } = grid, index = grid.index(at);
-  if (index < 0 || index === ground.length >> 1 || !Number.isFinite(height(at))) return;
-  const controller = new AbortController();
+  const { grid, height } = pin.surface, index = grid.index(pin.at);
+  if (index < 0 || index === grid.ground.length >> 1 || !Number.isFinite(height(pin.at))) return;
   const results = hours.arrivals;
   const paint = () => { hours.changed.value = hours.changed.peek() + 1; };
-  let stop: (() => void) | undefined;
-  let worker: Worker | undefined, busy = false, request = 0, activeToken = 0;
-  async function next() {
-    if (busy || controller.signal.aborted || !worker) return;
-    const current = hours.frames.findIndex(frame => frame.id === selected.peek());
-    const [index] = rowCells(row!).map(cell => Number(cell.dataset.index)).filter(i => i !== current && !results.has(hours.frames[i]?.id ?? ''))
-      .sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
-    if (index === undefined || !hours.frames[index]) return;
-    busy = true;
-    const id = hours.frames[index]!.id;
-    const wind = await hours.read(id, controller.signal, 'background');
-    if (controller.signal.aborted || !worker) { busy = false; return; }
-    if (id === selected.peek() || results.has(id)) { busy = false; void next(); return; }
-    const finish = (value: number | null) => {
-      busy = false;
-      if (controller.signal.aborted) return;
-      if (!results.has(id)) results.set(id, value);
-      paint();
-      void next();
-    };
-    if (!wind) { finish(null); return; }
-    const token = ++request;
-    activeToken = token;
-    worker.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
-      if (token !== activeToken) return;
-      activeToken = 0;
-      const flight = data ? tracePin(grid, data, at, height, { ...settings, field: wind }) : undefined;
-      finish(flight === undefined || flight === 'Wind gap' ? null : flight?.arrival ?? NaN);
-    };
-    worker.postMessage(wind);
-  }
-  const observer = new MutationObserver(() => { void next(); });
-  const halt = () => {
-    activeToken = 0;
-    busy = false;
-    controller.abort();
-    worker?.terminate();
-    worker = undefined;
-  };
+  let stop: (() => void) | undefined, halt: (() => void) | undefined;
   // Wait for the pin or slider to settle before copying a terrain grid.
   const timer = setTimeout(() => {
     // The foreground result owns its hour, including recovery after a failed background read.
@@ -158,20 +123,17 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
       if (id && hit) results.set(id, hit.flight?.arrival ?? (hit.missing === 'Out of reach' ? NaN : null));
       paint();
     });
-    observer.observe(row, { childList: true });
     if (constrainedNetwork() || typeof Worker === 'undefined') return;
-    try { worker = new Worker(new URL('./glide-hours.worker.ts', import.meta.url), { type: 'module' }); }
-    catch { return; }
-    worker.onerror = event => { event.preventDefault(); halt(); };
-    worker.postMessage({ ground, size, stepM, index, ...settings } satisfies HourTerrain);
-    void next();
+    void import('./glide-forecast').then(({ warmHours }) => {
+      if (stop) halt = warmHours(row, rowCells, hours, { ...pin, index }, selected, tracePin, paint);
+    }, () => { /* The selected hour still comes from the foreground result. */ });
   }, 250);
   return () => {
     clearTimeout(timer);
-    halt();
+    halt?.();
     results.clear();
-    observer.disconnect();
     stop?.();
+    stop = undefined;
     paint();
   };
 }
