@@ -1,6 +1,6 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
-import { formatNumber } from '@av/client';
+import { baseUnitSystem, formatNumber } from '@av/client';
 import { shearedLift } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
@@ -16,7 +16,7 @@ import {
   outlookClimbMps,
   svgNumber as fmt,
   unitLabel,
-  type UnitSystem,
+  type DisplayUnits,
 } from './windgram-format.ts';
 import { cloudDepthText, outlookSpan, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -57,11 +57,12 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
 }
 
 /** A clearance (`Base +`, `Top -`, by `sign`); on an outlook hour, one under a step reads `<250 m`, never `+0 m`. */
-function formatClearance(metres: number, system: UnitSystem, outlook: boolean | undefined, sign: string): string {
+function formatClearance(metres: number, system: DisplayUnits, outlook: boolean | undefined, sign: string): string {
   if (outlook) return outlookSpan(metres, system, true, sign);
+  const imperial = baseUnitSystem(system) === 'imperial';
   const value = convertQuantity(Math.max(10, metres), 'elevation', system)!;
-  if (system === 'imperial' && value >= 10_000) return `${sign}${(value / 1000).toFixed(1)}k ft`;
-  const step = system === 'imperial' ? 50 : value >= 100 ? 10 : 5;
+  if (imperial && value >= 10_000) return `${sign}${(value / 1000).toFixed(1)}k ft`;
+  const step = imperial ? 50 : value >= 100 ? 10 : 5;
   return `${sign}${formatNumber(Math.round(value / step) * step)} ${unitLabel('elevation', system)}`;
 }
 
@@ -112,7 +113,7 @@ export type TileConditions = ReturnType<typeof tileConditions>;
 export function paintWindCell(
   el: TileElements,
   reading: WindgramReading,
-  unitSystem: UnitSystem,
+  unitSystem: DisplayUnits,
 ): { readonly effectiveAlert: ParagliderWindLevel; readonly nearSurface: boolean } {
   const { back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir } = el;
   // Quadrant 1: wind dial (face = wind barb colour, ring = gust barb colour) + speed + compass direction + 10 m surface gust
@@ -176,7 +177,7 @@ export function paintClimbCell(
   reading: WindgramReading,
   conditions: TileConditions,
   useTol: boolean,
-  unitSystem: UnitSystem,
+  unitSystem: DisplayUnits,
 ): { readonly displayClimbMps: number | null; readonly thermalClimb: boolean } {
   const { climbFill, climbVal, climbSub } = el;
   const { inInversion, hasRain, precipMm, inConvectiveTower, activeLayer } = conditions;
@@ -258,7 +259,7 @@ export function paintSkyCell(
   reading: WindgramReading,
   conditions: TileConditions,
   useTol: boolean,
-  unitSystem: UnitSystem,
+  unitSystem: DisplayUnits,
 ) {
   const { cloudBg, oktas, skyCodeEl, cloudText } = el;
   const {

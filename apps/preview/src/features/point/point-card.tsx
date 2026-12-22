@@ -1,6 +1,6 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
-import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
+import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
@@ -123,7 +123,7 @@ export function pointLaunchHref(
 
 /** The card for the store's point while its Windgram is closed: place and height; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions. */
 function Nearest({ at, model, build, frame, units, open, list }: {
-  at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
+  at: GeoPoint; model: string; build: string; frame: string; units: DisplayUnits;
   open(point: GeoPoint & { name: string }): void; list(): void;
 }) {
   const [offer, setOffer] = useState<Awaited<ReturnType<typeof import('../packs/pack-panel').nearestHeld>>>(null);
@@ -137,8 +137,8 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   if (!offer) return <button type="button" class="point-action" onClick={list}>Saved Windgrams</button>;
   const { metres, name } = offer;
   const distance = metres < 1000
-    ? units === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
-    : units === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
+    ? baseUnitSystem(units) === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
+    : baseUnitSystem(units) === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
     <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
       onClick={() => open({ ...offer.point, name })}><span class="point-summary-place">{name}</span> · {distance} →</button>

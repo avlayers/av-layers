@@ -224,8 +224,8 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
 
     const unitButtons = [...app.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Units"] button')];
-    const kmBtn = unitButtons.find(btn => btn.textContent === 'km');
-    const miBtn = unitButtons.find(btn => btn.textContent === 'mi');
+    const kmBtn = unitButtons.find(btn => btn.textContent === 'km · m');
+    const miBtn = unitButtons.find(btn => btn.textContent === 'mi · ft');
     expect(kmBtn).toBeDefined();
     expect(miBtn).toBeDefined();
     const target = kmBtn!.getAttribute('aria-pressed') === 'true' ? miBtn! : kmBtn!;
@@ -424,7 +424,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     pick('Altitude reference', 'MSL').click();
     pick('Forecast span', '1d').click();
     await flush();
-    pick('Units', 'mi').click();
+    pick('Units', 'mi · ft').click();
     const map = () => app.querySelector<HTMLAnchorElement>('a.launch-map-btn')!.href;
     await waitFor(() => expect(map()).toContain('units=imperial'));
     expect(map()).toContain('ref=msl');
@@ -448,9 +448,9 @@ describe('standalone /launches boot under blocked or missing storage', () => {
 
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const defaultUnits = resolveUnits(null, memoryStorage, win!.navigator.language ?? '', zone);
-    const defaultUnitLabel = defaultUnits === 'imperial' ? 'mi' : 'km';
-    const overrideUnits = defaultUnits === 'imperial' ? 'metric' : 'imperial';
-    const overrideUnitLabel = overrideUnits === 'imperial' ? 'mi' : 'km';
+    const defaultUnitLabel = defaultUnits.system === 'imperial' ? 'mi · ft' : 'km · m';
+    const overrideUnits = defaultUnits.system === 'imperial' ? 'metric' : 'imperial';
+    const overrideUnitLabel = overrideUnits === 'imperial' ? 'mi · ft' : 'km · m';
 
     await waitFor(() => {
       expect(app.textContent).toContain('Col de la Forclaz');

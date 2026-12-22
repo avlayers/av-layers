@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID, type GeoPoint, type UnitSystem } from '@av/client';
+import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../platform/units';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
@@ -27,7 +28,7 @@ export interface LaunchRoute {
   readonly span: PointViewMode | null;
   readonly theme: MapTheme | null;
   readonly wgTheme: WindgramTheme | null;
-  readonly units: UnitSystem | null;
+  readonly units: LinkedUnits | null;
 }
 
 const LAUNCHES_PREFIX = /^\/launches(?:\/(.+?))?\/?$/;
@@ -50,7 +51,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
   const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : null;
   const region = params.get('region')?.trim() || null;
   const rawSpan = params.get('span');
-  const rawUnits = params.get('units');
+  const units = parseLinkedUnits(params);
   const model = queryModel(params, offline);
   const run = model && model !== AUTO_MODEL_ID ? queryRun(params) : null;
   const validTime = normalizeValidTime(params.get('t'));
@@ -69,7 +70,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
     span: rawSpan === '1d' || rawSpan === '3d' ? rawSpan : null,
     theme: parseMapTheme(params.get('theme')),
     wgTheme: parseChartTheme(params.get('wg')),
-    units: rawUnits === 'metric' || rawUnits === 'imperial' ? rawUnits : null
+    units
   };
 }
 
@@ -107,7 +108,7 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
   readonly reference: AltitudeReference;
   readonly validTime?: string | null;
   readonly theme: MapTheme;
-  readonly units?: UnitSystem | null;
+  readonly units?: LinkedUnits | UnitSystem | null;
 }): string {
   const run = options.model !== AUTO_MODEL_ID ? normalizeRunId(options.run) : null;
   const validTime = normalizeValidTime(options.validTime);
@@ -121,6 +122,6 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
   if (run) params.set('run', run);
   if (validTime) params.set('t', validTime);
   if (options.theme !== DEFAULT_THEME) params.set('theme', options.theme);
-  if (options.units) params.set('units', options.units);
+  appendLinkedUnits(params, options.units);
   return `/?${params}&site=${point.lat.toFixed(5)},${point.lon.toFixed(5)}`;
 }

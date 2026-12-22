@@ -1,5 +1,5 @@
 /** The Ridge key: net climb on Climb's colours, then the four hatches as the map paints them (ridge-render.ts). */
-import type { UnitSystem } from '@av/client';
+import type { DisplayUnits } from '@av/client';
 import { displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { rgba } from '../../layers/bands';
 import { displayUnit, type LegendModel } from '../controls/legend-model';
@@ -13,9 +13,9 @@ const stripe = (deg: number, bands: string, period = 5.66) => `repeating-linear-
 // A narrower dark stroke drops out at 1× on a light key.
 const twoTone = (deg: number) => stripe(deg, `${ink(RidgeState.TooStrong)} 0 1.4px, #ffffffe6 0 2.1px`);
 
-export function ridgeLegend(units: UnitSystem, hatches: boolean): LegendModel {
+export function ridgeLegend(units: DisplayUnits, hatches: boolean): LegendModel {
   const shown = displayUnit('m/s', units), height = displayUnit('m', units);
-  const text = (value: number, unit = shown) => String(unit.digits < 0 ? Math.round(value * unit.factor / 10) * 10 : value);
+  const text = (value: number, unit = shown) => String(unit.digits < 0 ? Math.round(value * unit.factor / 10) * 10 : Number((value * unit.factor).toFixed(unit.digits)));
   return {
     title: `Ridge (${shown.unit})`,
     stops: RIDGE_STOPS.slice(1).map(({ at, r, g, b, a }, i) => ({ color: rgba([r, g, b, a]), label: i % 2 ? '' : text(at) })),

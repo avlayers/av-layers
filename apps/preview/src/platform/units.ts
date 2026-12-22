@@ -1,7 +1,12 @@
-import type { UnitSystem } from '@av/client';
+import {
+  baseUnitSystem, resolvedClimbUnit, resolvedWindUnit,
+  type ClimbUnit, type DisplayUnits, type UnitPreferences, type UnitSystem, type WindSpeedUnit,
+} from '@av/client';
 import type { StorageLike } from './storage';
 
-export const UNITS_STORAGE_KEY = 'av.units';
+const UNITS_STORAGE_KEY = 'av.units';
+const CLIMB_UNIT_STORAGE_KEY = 'av.climbUnit';
+const WIND_UNIT_STORAGE_KEY = 'av.windUnit';
 const LEGACY_UNITS_STORAGE_KEY = 'preview-units';
 
 /** The 50 states' zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
@@ -12,8 +17,81 @@ export function localeUnits(language: string, zone: string): UnitSystem {
   try { return new Intl.Locale(language).region === 'US' && US_ZONE.test(zone) ? 'imperial' : 'metric'; } catch { return 'metric'; }
 }
 
+function parseClimbUnit(value: string | null): ClimbUnit | null {
+  return value === 'm/s' || value === 'ft/min' || value === 'ft/s' ? value : null;
+}
+
+function parseWindUnit(value: string | null): WindSpeedUnit | null {
+  return value === 'km/h' || value === 'mph' ? value : null;
+}
+
+/** URL-safe climb unit query parameter (`ms`, `fpm`, `fps`). */
+function parseClimbUnitParam(value: string | null): ClimbUnit | null {
+  if (value === 'ms') return 'm/s';
+  if (value === 'fpm') return 'ft/min';
+  if (value === 'fps') return 'ft/s';
+  return null;
+}
+
+function serializeClimbUnitParam(climb: ClimbUnit): 'ms' | 'fpm' | 'fps' {
+  return climb === 'ft/min' ? 'fpm' : climb === 'ft/s' ? 'fps' : 'ms';
+}
+
+/** URL-safe wind speed query parameter (`kmh`, `mph`). */
+function parseWindUnitParam(value: string | null): WindSpeedUnit | null {
+  if (value === 'kmh') return 'km/h';
+  if (value === 'mph') return 'mph';
+  return null;
+}
+
+function serializeWindUnitParam(wind: WindSpeedUnit): 'kmh' | 'mph' {
+  return wind === 'mph' ? 'mph' : 'kmh';
+}
+
+/** Explicit unit preferences carried in URL query parameters (`units`, optional `climb` and `wind`). */
+export interface LinkedUnits {
+  readonly system?: UnitSystem;
+  readonly climb?: ClimbUnit;
+  readonly wind?: WindSpeedUnit;
+}
+
+export function parseLinkedUnits(params: URLSearchParams): LinkedUnits | null {
+  const rawUnits = params.get('units');
+  const system: UnitSystem | undefined = rawUnits === 'metric' || rawUnits === 'imperial' ? rawUnits : undefined;
+  const climb = parseClimbUnitParam(params.get('climb')) ?? undefined;
+  const wind = parseWindUnitParam(params.get('wind')) ?? undefined;
+  if (!system && !climb && !wind) return null;
+  return { ...(system ? { system } : {}), ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
+}
+
+export function appendLinkedUnits(params: URLSearchParams, units: LinkedUnits | UnitSystem | null | undefined): void {
+  if (!units) return;
+  if (typeof units === 'string') { params.set('units', units); return; }
+  if (units.system) params.set('units', units.system);
+  if (units.climb) params.set('climb', serializeClimbUnitParam(units.climb));
+  if (units.wind) params.set('wind', serializeWindUnitParam(units.wind));
+}
+
+export function toUnitPreferences(units: DisplayUnits): UnitPreferences {
+  return typeof units === 'string' ? { system: units } : units;
+}
+
+export function isMixedUnits(units: DisplayUnits): boolean {
+  const system = baseUnitSystem(units);
+  return resolvedClimbUnit(units) !== (system === 'imperial' ? 'ft/min' : 'm/s')
+    || resolvedWindUnit(units) !== (system === 'imperial' ? 'mph' : 'km/h');
+}
+
+export function withBaseSystem(current: UnitPreferences, system: UnitSystem): UnitPreferences {
+  return {
+    system,
+    ...(current.climb ? { climb: current.climb } : {}),
+    ...(current.wind ? { wind: current.wind } : {}),
+  };
+}
+
 /**
- * Reads the pilot's saved unit preference (`av.units`), falling back to legacy `preview-units === 'imperial'`.
+ * Reads the pilot's saved base unit preference (`av.units`), falling back to legacy `preview-units === 'imperial'`.
  * Before `av.units`, every start wrote `preview-units`, so only its `'imperial'` was a pick.
  */
 export function readSavedUnits(storage: StorageLike | null): UnitSystem | null {
@@ -25,12 +103,43 @@ export function readSavedUnits(storage: StorageLike | null): UnitSystem | null {
   }
 }
 
-/** Resolves units in the shared precedence: saved preference, then explicit URL units, then locale default. */
+function readSavedClimbUnit(storage: StorageLike | null): ClimbUnit | null {
+  try { return parseClimbUnit(storage?.getItem(CLIMB_UNIT_STORAGE_KEY) ?? null); } catch { return null; }
+}
+
+function readSavedWindUnit(storage: StorageLike | null): WindSpeedUnit | null {
+  try { return parseWindUnit(storage?.getItem(WIND_UNIT_STORAGE_KEY) ?? null); } catch { return null; }
+}
+
+export function readSavedUnitPreferences(storage: StorageLike | null): LinkedUnits | null {
+  const system = readSavedUnits(storage) ?? undefined;
+  const climb = readSavedClimbUnit(storage) ?? undefined;
+  const wind = readSavedWindUnit(storage) ?? undefined;
+  if (!system && !climb && !wind) return null;
+  return { ...(system ? { system } : {}), ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
+}
+
+export function writeUnitPreferences(storage: StorageLike | null, units: UnitPreferences): void {
+  try {
+    storage?.setItem(UNITS_STORAGE_KEY, units.system);
+    if (units.climb) storage?.setItem(CLIMB_UNIT_STORAGE_KEY, units.climb);
+    else storage?.removeItem?.(CLIMB_UNIT_STORAGE_KEY);
+    if (units.wind) storage?.setItem(WIND_UNIT_STORAGE_KEY, units.wind);
+    else storage?.removeItem?.(WIND_UNIT_STORAGE_KEY);
+  } catch { /* ignore */ }
+}
+
+/** Resolves unit preferences in the shared precedence: saved preference, then explicit URL units, then locale default. */
 export function resolveUnits(
-  routeUnits: UnitSystem | null,
+  routeUnits: LinkedUnits | UnitSystem | null,
   storage: StorageLike | null,
   language: string,
   zone: string
-): UnitSystem {
-  return readSavedUnits(storage) ?? routeUnits ?? localeUnits(language, zone);
+): UnitPreferences {
+  const saved = readSavedUnitPreferences(storage);
+  const route: LinkedUnits | null = typeof routeUnits === 'string' ? { system: routeUnits } : routeUnits;
+  const system = saved?.system ?? route?.system ?? localeUnits(language, zone);
+  const climb = saved?.climb ?? (saved ? undefined : route?.climb);
+  const wind = saved?.wind ?? (saved ? undefined : route?.wind);
+  return { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
 }

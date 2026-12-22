@@ -2922,7 +2922,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
   it('preserves ?units= from a shared link on canonicalisation and Map links (LP-11)', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000012', BASE_TIME_MS + 300_000, 'gfs');
     mocks.latest.mockResolvedValue(build);
-    mountPage({ route: makeRoute({ units: 'imperial' }), units: 'imperial' });
+    mountPage({ route: makeRoute({ units: { system: 'imperial' } }), units: 'imperial' });
     await flushEffects(6);
     expect(new URL(win.location.href).searchParams.get('units')).toBe('imperial');
     const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href') ?? '';

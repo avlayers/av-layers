@@ -82,6 +82,36 @@ describe('DisplaySettingsPopover and LaunchDirectory credits', () => {
     expect(credits.querySelector('a[href="https://www.openaip.net/"]')).toBeNull();
   });
 
+  it('supports independent base, wind, and climb units (m/s, ft/min, ft/s; no knots) with reset when mixed', () => {
+    const onUnitsChange = vi.fn();
+    render(
+      <DisplaySettingsPopover
+        theme="stone"
+        wgTheme="paper"
+        units={{ system: 'imperial', climb: 'm/s', wind: 'km/h' }}
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={onUnitsChange}
+      />,
+      host
+    );
+
+    const text = host.textContent ?? '';
+    expect(text).not.toMatch(/\b(kt|knots)\b/i);
+    const groupButtons = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${label}"] button`)];
+    expect(groupButtons('Units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['km · m', 'false'], ['mi · ft', 'true']]);
+    expect(groupButtons('Wind units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['km/h', 'true'], ['mph', 'false']]);
+    expect(groupButtons('Climb units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['m/s', 'true'], ['ft/min', 'false'], ['ft/s', 'false']]);
+
+    groupButtons('Climb units').find(b => b.textContent === 'ft/s')!.click();
+    expect(onUnitsChange).toHaveBeenLastCalledWith({ system: 'imperial', climb: 'ft/s', wind: 'km/h' });
+
+    const resetBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Reset');
+    expect(resetBtn).toBeDefined();
+    resetBtn!.click();
+    expect(onUnitsChange).toHaveBeenLastCalledWith({ system: 'imperial' });
+  });
+
   it('credits openAIP (CC BY-NC 4.0) with snapshot date when AIRSPACE_TAG is set', () => {
     airspaceRelease.tag = 'airspace-2026-12-14-7';
     render(

@@ -1,4 +1,4 @@
-import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
+import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
@@ -73,7 +73,7 @@ interface StripProps {
   readonly expired?: boolean;
   readonly speedKmh: number;
   readonly speedMode?: SpeedMode;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly theme: WindgramTheme;
   /** Airspace along the route on the chart: the map's airspace switch. */
   readonly airspace: boolean;
@@ -134,7 +134,7 @@ const NO_HEIGHTS = 'No ground heights';
 
 const EXPORT_FAILED = 'Export unavailable';
 const MPH = 1.609344;
-const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
+const speedText = (kmh: number, units: DisplayUnits) => resolvedWindUnit(units) === 'mph' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
 
 function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone: string, roughMark: boolean, coarse: boolean): string {
   if (!Number.isFinite(durMs)) return '—';
@@ -558,11 +558,11 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
 }
 
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
-const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40, 55], imperial: [10, 12, 15, 20, 25, 34] };
+const SPEED_PRESETS: Readonly<Record<WindSpeedUnit, readonly number[]>> = { 'km/h': [15, 20, 25, 30, 40, 55], mph: [10, 12, 15, 20, 25, 34] };
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, and 5–80 km/h presets. */
-function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: UnitSystem; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
-  const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
+function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: DisplayUnits; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
+  const wind = resolvedWindUnit(units), unit = wind === 'mph' ? MPH : 1, shown = Math.round(kmh / unit);
   return (
     <div class="route-speed" role="group" aria-label={mode === 'ground' ? 'Ground average speed' : 'Still-air average speed'}>
       <div class="route-speed-head">
@@ -575,15 +575,15 @@ function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: Speed
         <button type="button" aria-label="Faster" onClick={() => onSpeed((shown + 1) * unit)}>+</button>
       </div>
       <div class="route-chips">
-        {SPEED_PRESETS[units].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
+        {SPEED_PRESETS[wind].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
       </div>
     </div>
   );
 }
 
 const SCENARIO_IDS: readonly SensitivityId[] = ['delay30', 'delay60', 'slower'];
-const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
-  id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
+const scenarioTag = (id: SensitivityId, units: DisplayUnits): string =>
+  id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : resolvedWindUnit(units) === 'mph' ? '−3 mph' : '−5 km/h';
 
 /** Only the ±15m steps change the start. Each scenario previews its own crux. */
 function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
@@ -591,7 +591,7 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
   open: boolean;
   scenarios: readonly SensitivityScenario[] | null;
   stale: boolean;
-  units: UnitSystem;
+  units: DisplayUnits;
   timeZone: string;
   coarse: boolean;
   canStepEarlier: boolean;
@@ -685,7 +685,7 @@ function savedWhen(ms: number | null): string {
 }
 
 /** Routes closed lately: the launch it starts on, its length and turnpoints, and when; a tap brings it back. */
-function Recent({ actions, units }: { actions: RouteActions; units: UnitSystem }) {
+function Recent({ actions, units }: { actions: RouteActions; units: DisplayUnits }) {
   const routes = actions.recent();
   if (!routes.length) return null;
   return (

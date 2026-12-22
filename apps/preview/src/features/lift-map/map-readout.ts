@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type UnitSystem } from '@av/client';
+import { baseUnitSystem, formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type DisplayUnits } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
@@ -23,7 +23,7 @@ const EDGE_SLACK_PX = 24;
  * One reading as its value in display units, or why there is none; a coarse value reads `≈` and a block's peak `≤`, an up/down field signs
  * its rising values and Climb reads the peak net climb (`–` at or below zero).
  */
-export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
+export function formatReadout(readout: NumericReadout, units: DisplayUnits): string {
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
@@ -67,7 +67,7 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * A map reading: dry top behind its `▲` badge (0 where there is no lift), climb on the Windgram's
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
-export function readoutHtml(readout: MapReading, units: UnitSystem, hazards?: HazardLookup): string {
+export function readoutHtml(readout: MapReading, units: DisplayUnits, hazards?: HazardLookup): string {
   const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout, units) : fieldHtml(readout, units, hazards);
   return field + (readout.storm ? stormChip(readout.storm) : '');
 }
@@ -78,7 +78,7 @@ function stormChip({ level, coarse }: NonNullable<NumericReadout['storm']>): str
   return `<span class="readout-chip">${glyphHtml('storm', { width: 11, height: 11 })} ${word}</span>`;
 }
 
-function fieldHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
+function fieldHtml(readout: NumericReadout, units: DisplayUnits, hazards?: HazardLookup): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ Dry top</span>${readout.status === 'no-lift' ? '0' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
     return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
@@ -96,15 +96,15 @@ function fieldHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardL
 const CLOUD_WORDS = ['', 'maybe', '', 'spreads out'] as const;
 
 /** Cloud base: `blue`, or the base to 100 (`≈` when coarse), then the tier's and the hilltop mark's chips. */
-function cloudReadout(readout: NumericReadout, units: UnitSystem): string {
-  const step = units === 'imperial' ? 100 * 0.3048 : 100;
+function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
+  const step = baseUnitSystem(units) === 'imperial' ? 100 * 0.3048 : 100;
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
   const chips = [CLOUD_WORDS[readout.cloudTier!], readout.hills ? 'base near hilltops' : ''].filter(Boolean);
   return `<span>${text}</span>${chips.map(chip => `<span class="readout-chip">${chip}</span>`).join('')}`;
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */
-function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
+function formatValue(value: number, unit: string, units: DisplayUnits, digits: number): string {
   if (unit === 'stars') return `${halfStars(value)}★`;
   if (unit === 'J/kg') return `${formatNumber(Math.round(value / 25) * 25)} J/kg`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);

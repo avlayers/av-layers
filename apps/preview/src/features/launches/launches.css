@@ -464,6 +464,16 @@
     color: var(--av-text-soft);
   }
 
+  .launch-display-reset {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
   .launch-display-credits {
     padding-top: 8px;
     border-top: 1px solid var(--av-border-subtle);

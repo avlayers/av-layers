@@ -203,7 +203,7 @@ it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through 
   const startup = createStartup(units ? `?units=${units}` : '', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
   const store = createPreviewStore(startup.initial);
   store.writer.forecast({ build: test.build, selectedFrame: test.build.manifest.frames[0]!.id, mapReady: true });
-  expect(store.view.intent.value.units).toBe('imperial');
+  expect(store.view.intent.value.units).toEqual({ system: 'imperial' });
   const ctx = {
     store, startup, history: test.history,
     live: { map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10 } },

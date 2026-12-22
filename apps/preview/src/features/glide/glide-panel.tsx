@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, windFromComponents, type UnitSystem } from '@av/client';
+import { baseUnitSystem, formatAltitude, formatClimbRate, windFromComponents, type DisplayUnits } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
@@ -19,7 +19,7 @@ interface PanelProps {
   wind?: Wind | null;
   status: string | null;
   area?: ReturnType<typeof footprint>;
-  units: UnitSystem;
+  units: DisplayUnits;
   hit: ReturnType<typeof inspectGlide> | null;
   onMode(mode: Mode): void;
   onChange(settings: Settings): void;
@@ -34,14 +34,14 @@ interface PanelProps {
   pending: boolean;
 }
 
-const speed = (ms: number, units: UnitSystem) => displayedWindSpeed(ms, units) + ' ' + windSpeedUnitLabel(units);
-function windText(wind: Wind, units: UnitSystem) {
+const speed = (ms: number, units: DisplayUnits) => displayedWindSpeed(ms, units) + ' ' + windSpeedUnitLabel(units);
+function windText(wind: Wind, units: DisplayUnits) {
   const flow = windFromComponents(wind.eastMs, wind.northMs);
   const direction = flow.directionDeg !== null && displayedWindSpeed(flow.speedMps!, units) ? compassPoint(flow.directionDeg, 16) + ' ' : '';
   return direction + speed(flow.speedMps!, units);
 }
-function areaText(m2: number, units: UnitSystem) {
-  const imperial = units === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
+function areaText(m2: number, units: DisplayUnits) {
+  const imperial = baseUnitSystem(units) === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
   return (area > 0 && area < 0.05 ? '<0.1' : area.toFixed(1)) + (imperial ? ' mi²' : ' km²');
 }
 
@@ -49,14 +49,14 @@ function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>
   if (!area) return null;
   return <div class="glide-key">
     <div class="glide-row">
-      <b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b>
+      <b>Arrival AGL · {baseUnitSystem(units) === 'metric' ? 'm' : 'ft'}</b>
       <span>{area.missingWind && <b>Wind gap · </b>}{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
     </div>
     <div class="glide-ramp">
       <div style={{ '--glide-gradient': gradient }}>
         {hit?.flight && <i style={{ '--glide-x': arrivalPosition(hit.flight.arrival) }} />}
       </div>
-      {heightTicks[units].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
+      {heightTicks[baseUnitSystem(units)].map(({ label, left }) => <span key={label} style={{ '--glide-x': left }}>{label}</span>)}
     </div>
   </div>;
 }

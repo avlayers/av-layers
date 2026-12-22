@@ -78,7 +78,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, airspaceVisible: false, peeking: false, theme: 'stone' };
+  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: { system: 'metric' as const }, opacity: 0.5, ascentOnly: false, airspaceVisible: false, peeking: false, theme: 'stone' };
   const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
   const commands = {
     selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setAirspace: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
@@ -125,7 +125,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(commands.toggleWeatherLayer.mock.calls).toEqual([['convergenceLines'], ['clouds'], ['rain'], ['lift']]);
   key('a'); key('u'); key('.');
   expect(commands.selectReference).toHaveBeenCalledWith('msl');
-  expect(commands.setUnits).toHaveBeenCalledWith('imperial');
+  expect(commands.setUnits).toHaveBeenCalledWith({ system: 'imperial' });
   expect(commands.setOpacity).toHaveBeenCalledWith(0.6);
   // Ascent only holds for every Field, so S switches it from any of them.
   key('s');

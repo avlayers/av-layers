@@ -1,4 +1,4 @@
-import { formatAltitude, type UnitSystem } from '@av/client';
+import { formatAltitude, type DisplayUnits } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import { HAZARD_GLYPH, HAZARD_WORD } from '../point/hazard-items';
 import type { GlyphId } from '../../ui/glyphs';
@@ -7,7 +7,7 @@ import { roundShown } from './route-profile';
 import type { Verdict } from './route-reading';
 
 /** The head's badge for a verdict: a glyph, a figure where one helps, a tone, and the words for a screen reader. */
-export function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; figure: string | null; tone: string; label: string } {
+export function verdictBadge(verdict: Verdict, units: DisplayUnits): { glyph: GlyphId; figure: string | null; tone: string; label: string } {
   const altitude = (m: number) => formatAltitude(roundShown(m, units), units);
   switch (verdict.kind) {
     case 'hazard': {

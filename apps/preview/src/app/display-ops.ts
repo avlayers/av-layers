@@ -1,4 +1,5 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
+import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
@@ -42,7 +43,7 @@ export interface PreviewOps {
   focusRegion(model: ModelId): void;
   /** Whether `model` draws any of the camera's view or the open point. */
   inView(model: ModelId): boolean;
-  setUnits(units: UnitSystem): void;
+  setUnits(units: DisplayUnits): void;
   writeUrl(mode: 'push' | 'replace'): boolean;
   applyHistory(): Promise<void>;
   /** Opens the pending site's forecast, if one waits and a build is shown. */
@@ -250,7 +251,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       return !view || modelInView(model, [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()], live.point?.at());
     },
 
-    setUnits(units) {
+    setUnits(rawUnits) {
+      const units = toUnitPreferences(rawUnits);
       writer.intent({ units, linkedUnits: ctx.intent().linkedUnits ? units : null });
       ctx.startup.preferences.setUnits(units);
       ops.syncChannels();

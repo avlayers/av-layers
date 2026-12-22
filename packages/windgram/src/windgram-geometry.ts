@@ -1,11 +1,12 @@
 // Banded field contours (inversion lids, cloud decks) and structured temperature contours
 // with their connected components and label candidates.
 
+import { baseUnitSystem } from '@av/client';
 import type { HourSampling } from './internal-meteo.ts';
 import {
   celsiusToFahrenheit,
   convertQuantity,
-  type UnitSystem,
+  type DisplayUnits,
 } from './windgram-format.ts';
 import { crossings, sampleField, sampleHeight, type Point } from './windgram-sampling.ts';
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
@@ -373,7 +374,7 @@ export function temperatureContours(
     leftBound?: number;
     rightBound?: number;
   },
-  system: UnitSystem,
+  system: DisplayUnits,
 ): TemperatureContour[] {
   const hourCount = view.hours.length;
   if (hourCount < 2) return [];
@@ -391,7 +392,7 @@ export function temperatureContours(
   }
   if (!Number.isFinite(minTempC)) return [];
 
-  const metric = system === 'metric';
+  const metric = baseUnitSystem(system) === 'metric';
   const step = metric ? 5 : 8;
   const low = Math.floor(convertQuantity(minTempC, 'temperature', system)! / step) * step;
   const high = Math.ceil(convertQuantity(maxTempC, 'temperature', system)! / step) * step;

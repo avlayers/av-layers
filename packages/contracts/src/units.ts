@@ -9,9 +9,47 @@ export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
 export const MM_PER_INCH = 25.4;
 
+export type UnitSystem = 'metric' | 'imperial';
+export type ClimbUnit = 'm/s' | 'ft/min' | 'ft/s';
+export type WindSpeedUnit = 'km/h' | 'mph';
+
+export interface UnitPreferences {
+  readonly system: UnitSystem;
+  readonly climb?: ClimbUnit;
+  readonly wind?: WindSpeedUnit;
+}
+
+/** A base unit system (`'metric' | 'imperial'`) or mixed per-quantity preferences. */
+export type DisplayUnits = UnitSystem | UnitPreferences;
+
+export function baseUnitSystem(units: DisplayUnits): UnitSystem {
+  return typeof units === 'string' ? units : units.system;
+}
+
+export function resolvedClimbUnit(units: DisplayUnits): ClimbUnit {
+  if (typeof units !== 'string' && units.climb) return units.climb;
+  return baseUnitSystem(units) === 'imperial' ? 'ft/min' : 'm/s';
+}
+
+export function resolvedWindUnit(units: DisplayUnits): WindSpeedUnit {
+  if (typeof units !== 'string' && units.wind) return units.wind;
+  return baseUnitSystem(units) === 'imperial' ? 'mph' : 'km/h';
+}
+
+export function sameDisplayUnits(a: DisplayUnits, b: DisplayUnits): boolean {
+  return baseUnitSystem(a) === baseUnitSystem(b)
+    && resolvedClimbUnit(a) === resolvedClimbUnit(b)
+    && resolvedWindUnit(a) === resolvedWindUnit(b);
+}
+
+/** Stable cache key for any `DisplayUnits` combination. */
+export function unitsKey(units: DisplayUnits): string {
+  return `${baseUnitSystem(units)}:${resolvedClimbUnit(units)}:${resolvedWindUnit(units)}`;
+}
+
 /** A precipitation amount or rate, without units. Keep a positive trace distinct from zero. */
-export function formatPrecipitation(mm: number, system: 'metric' | 'imperial'): string {
-  const imperial = system === 'imperial';
+export function formatPrecipitation(mm: number, units: DisplayUnits): string {
+  const imperial = baseUnitSystem(units) === 'imperial';
   const text = imperial ? (mm / MM_PER_INCH).toFixed(2) : mm.toFixed(1);
   return mm > 0 && Number(text) === 0 ? imperial ? '<0.01' : '<0.1' : text;
 }
@@ -20,27 +58,25 @@ export function formatPrecipitation(mm: number, system: 'metric' | 'imperial'): 
  * A ground clearance as shown, in metres: rounded down to 50 m or 100 ft, so the figure never overstates the room.
  * A ceiling under the ground stays negative.
  */
-export function shownClearanceM(clearanceM: number, system: 'metric' | 'imperial'): number {
-  const step = system === 'imperial' ? 100 * METRES_PER_FOOT : 50;
+export function shownClearanceM(clearanceM: number, units: DisplayUnits): number {
+  const step = baseUnitSystem(units) === 'imperial' ? 100 * METRES_PER_FOOT : 50;
   // The nudge keeps an exact multiple of the step (304.8 m is 1,000 ft) on its own figure.
   return Math.floor(clearanceM / step + 1e-9) * step;
 }
 
-export type WindSpeedSystem = 'metric' | 'imperial';
-
-export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' {
-  return system === 'imperial' ? 'mph' : 'km/h';
+export function windSpeedUnitLabel(units: DisplayUnits): WindSpeedUnit {
+  return resolvedWindUnit(units);
 }
 
-const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
+const displaySpeed = (speedMps: number, units: DisplayUnits): number => speedMps * (resolvedWindUnit(units) === 'mph' ? MPH_PER_MPS : KPH_PER_MPS);
 /** Map and point labels round the converted display speed. */
-export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
-  const speed = displaySpeed(speedMps, system);
+export function displayedWindSpeed(speedMps: number, units: DisplayUnits): number | null {
+  const speed = displaySpeed(speedMps, units);
   return Number.isFinite(speed) && speed >= 0 ? Math.round(speed) : null;
 }
 /** A gust rounds up, so it never reads below the gust that judged it. */
-export function displayedGustSpeed(speedMps: number, system: WindSpeedSystem): number | null {
-  const speed = displaySpeed(speedMps, system);
+export function displayedGustSpeed(speedMps: number, units: DisplayUnits): number | null {
+  const speed = displaySpeed(speedMps, units);
   return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - 1e-6)) : null;
 }
 

@@ -1,8 +1,8 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
-import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
+import { baseUnitSystem, formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatGust, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, surfaceGustMps, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatGust, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, surfaceGustMps, type DisplayUnits } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -12,7 +12,7 @@ import type { WindgramReading } from './scene-types.ts';
 type MapLiftSummary = WindgramView['sourceHours'][number]['mapLift'];
 
 const SHORT_WEEKDAYS_UTC = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const barbSpeed = (knots: number, system: UnitSystem) => formatQuantity(knotsToMps(knots), 'wind', undefined, system);
+const barbSpeed = (knots: number, system: DisplayUnits) => formatQuantity(knotsToMps(knots), 'wind', undefined, system);
 const windSources = {
   'surface-10m': 'Native 10 m wind',
   'model-level': 'Model level',
@@ -104,7 +104,7 @@ function isMapLiftDonorReference(
 export function formatSnappedMapLiftAgl(
   lift: MapLiftSummary,
   reading: WindgramReading,
-  system: UnitSystem,
+  system: DisplayUnits,
   includeSiteClearance = false,
 ): string {
   const cappedDropM = lift.mslM !== null && reading.heightM < lift.mslM - 0.5 ? lift.mslM - reading.heightM : 0;
@@ -196,13 +196,13 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
   ].filter((text): text is string => text !== null);
 }
 
-export function outlookSpan(metres: number, system: UnitSystem, clearance: boolean, sign = '') {
+export function outlookSpan(metres: number, system: DisplayUnits, clearance: boolean, sign = '') {
   const m = outlookHeightM(metres, system, clearance);
   return (m ? sign : '<') + formatQuantity(m || outlookStepM(system), 'elevation', 0, system);
 }
 
 /** The tile and live readout use the full interval even when its top is off scale. */
-export function cloudDepthText(reading: WindgramReading, system: UnitSystem): string | null {
+export function cloudDepthText(reading: WindgramReading, system: DisplayUnits): string | null {
   const span = reading.activeCloudLayer ?? reading.cloudGap;
   if (!span || !(span.topM > span.baseM)) return null;
   const depth = span.topM - span.baseM;
@@ -227,7 +227,7 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
     reading.windSource === null ? null : windSources[reading.windSource],
     reading.windShear === null
       ? 'Layer wind shear unavailable'
-      : system === 'imperial'
+      : baseUnitSystem(system) === 'imperial'
         ? `Layer wind shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/1,000 ft (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`
         : `Layer wind shear ${reading.windShear.perKmMps.toFixed(1)} m/s per km (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`,
     reading.dewPointC === null ? 'Dew point unavailable' : `Dew point ${formatQuantity(reading.dewPointC, 'temperature', 1, system)}`,
@@ -245,7 +245,7 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
 }
 
 /** One-line readout of an hour at Top of Lift when it lies inside the scale, else 90 m above ground. */
-export function formatHourReadout(view: WindgramView, hourIndex: number, system: UnitSystem): string {
+export function formatHourReadout(view: WindgramView, hourIndex: number, system: DisplayUnits): string {
   const hour = view.hours[hourIndex]!;
   const sourceHour = view.sourceHours[hourIndex]!;
   const when = formatWindgramHourStamp(view, hourIndex, hour.validAt);

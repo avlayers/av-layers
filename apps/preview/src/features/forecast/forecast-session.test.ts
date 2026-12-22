@@ -23,7 +23,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   const builds = [build(), build()];
   const calls: string[] = [];
   const intent: PreviewIntent = {
-    model: 'gfs', reference: 'agl', customLayer: null, requestedLayer: null, opacity: 0.5, opacityChoices: {}, units: 'metric',
+    model: 'gfs', reference: 'agl', customLayer: null, requestedLayer: null, opacity: 0.5, opacityChoices: {}, units: { system: 'metric' },
     theme: 'stone',
     liftVisible: true, ridge: false, ridgeHatches: false, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, terrainWave: true, peeking: false,
     windStyle: 'trails', windVisible: true, windPaused: false,
@@ -52,7 +52,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     api: { ...discovery, run, sample } as unknown as ApiClient, handoff,
     writer: {
       forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
-      intent: update => { current = { ...current, ...update }; calls.push(`intent:${JSON.stringify(update)}`); },
+      intent: update => { current = { ...current, ...update, units: update.units ? (typeof update.units === 'string' ? { system: update.units } : update.units) : current.units }; calls.push(`intent:${JSON.stringify(update)}`); },
       notices: update => { calls.push(`notices:${JSON.stringify(update)}`); }
     },
     intent: () => current,

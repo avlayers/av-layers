@@ -1,4 +1,6 @@
+import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { ComponentChildren } from 'preact';
+import { isMixedUnits } from '../platform/units';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
@@ -180,18 +182,31 @@ export function HelpSheet({ onClose }: Pick<Props, 'onClose'>) {
 
 /** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
 export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { readonly onHelp: () => void }) {
-  const intent = store.view.intent.value;
+  const intent = store.view.intent.value, u = intent.units;
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
+  const wind = resolvedWindUnit(u), climb = resolvedClimbUnit(u);
+  const seg = (label: string, aria: string, opts: readonly (readonly [string, string, boolean, () => void])[], extra?: ComponentChildren) => (
+    <div class="more-row" role="group" aria-label={aria}>
+      <span class="more-row-label">{label}{extra}</span>
+      <span class="more-choices">{opts.map(([id, text, on, pick]) => <button key={id} id={id} type="button" aria-pressed={on} onClick={pick}>{text}</button>)}</span>
+    </div>
+  );
   return (
     <Sheet id="settings-sheet" title="Settings" rail onClose={onClose}>
-      <div class="more-row" role="group" aria-label="Units">
-        <span class="more-row-label">Units</span>
-        <span class="more-choices">
-          <button id="units-metric" type="button" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km · m</button>
-          <button id="units-imperial" type="button" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi · ft</button>
-        </span>
-      </div>
+      {seg('Units', 'Units', [
+        ['units-metric', 'km · m', u.system === 'metric', () => commands.setUnits({ ...u, system: 'metric' })],
+        ['units-imperial', 'mi · ft', u.system === 'imperial', () => commands.setUnits({ ...u, system: 'imperial' })],
+      ], isMixedUnits(u) ? <> · <button id="units-reset" type="button" class="about-clear" onClick={() => commands.setUnits({ system: u.system })}>Reset</button></> : null)}
+      {seg('Wind', 'Wind units', [
+        ['wind-kmh', 'km/h', wind === 'km/h', () => commands.setUnits({ ...u, wind: 'km/h' })],
+        ['wind-mph', 'mph', wind === 'mph', () => commands.setUnits({ ...u, wind: 'mph' })],
+      ])}
+      {seg('Climb', 'Climb units', [
+        ['climb-ms', 'm/s', climb === 'm/s', () => commands.setUnits({ ...u, climb: 'm/s' })],
+        ['climb-fpm', 'ft/min', climb === 'ft/min', () => commands.setUnits({ ...u, climb: 'ft/min' })],
+        ['climb-fps', 'ft/s', climb === 'ft/s', () => commands.setUnits({ ...u, climb: 'ft/s' })],
+      ])}
       <div class="more-row more-themes" role="group" aria-label="Map theme ([ and ])">
         <span class="more-row-label">Map</span>
         <span class="more-swatches">

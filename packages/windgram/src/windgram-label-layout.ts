@@ -1,7 +1,7 @@
 // Label collision avoidance and wind-barb spacing for Windgram charts.
 // Consumes structured `ContourComponent` geometry directly.
 
-import { convertQuantity, fahrenheitToCelsius, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, fahrenheitToCelsius, type DisplayUnits } from './windgram-format.ts';
 import type { TemperatureContour } from './windgram-geometry.ts';
 import { cloudGlyphBounds, freezingGlyphBounds, windBarbGlyph } from './windgram-glyphs.ts';
 import type { WindgramBarb, WindgramCloud, WindgramView } from './windgram-view.ts';
@@ -39,7 +39,7 @@ function placeTemperatureLabels(
   cloudScale: number,
   clouds: readonly WindgramCloud[] = view.clouds,
   barbs: readonly WindgramBarb[] = view.barbs,
-  system: UnitSystem = view.unitSystem,
+  system: DisplayUnits = view.unitSystem,
 ): PlacedTemperatureLabel[] {
   const presentation = view.presentation;
   const occupied: LabelBox[] = [

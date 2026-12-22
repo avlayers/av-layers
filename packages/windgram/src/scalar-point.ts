@@ -1,12 +1,12 @@
-import { formatPlaceTime, formatPointMapTimes, placeDateKey, pointFrameView, seriesTable, type GeoPoint, type PinnedBuild, type PointSeries, type UnitSystem } from '@av/client';
+import { formatPlaceTime, formatPointMapTimes, placeDateKey, pointFrameView, sameDisplayUnits, seriesTable, unitsKey, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeries } from '@av/client';
 import { formatSitePlaceTime, pointOffsetMinutesAt } from '@av/client/timezone';
 import { elementFactory } from './panel-dom.ts';
 
 /** Mount one bounded series; frame/unit updates reuse its bars and cached values. */
 export function renderPointSeries(
   container: HTMLElement, payload: Pick<PointSeries, 'frames'>, build: PinnedBuild,
-  options: { point: GeoPoint; frameId: string | null; mapFrameId?: string | null; mapOffsetMinutes?: number; unitSystem: UnitSystem; totalFrames?: number; loading?: boolean; onFrame(id: string): void }
-): (frameId: string | null, units?: UnitSystem, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number) => void {
+  options: { point: GeoPoint; frameId: string | null; mapFrameId?: string | null; mapOffsetMinutes?: number; unitSystem: DisplayUnits; totalFrames?: number; loading?: boolean; onFrame(id: string): void }
+): (frameId: string | null, units?: DisplayUnits, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number) => void {
   const owner = container.ownerDocument;
   const node = elementFactory(owner);
   const previous = container.querySelector<HTMLElement>('.av-point-chart');
@@ -45,8 +45,8 @@ export function renderPointSeries(
     }
     table.replaceChildren(values);
   });
-  const viewsByUnit: Partial<Record<UnitSystem, ReturnType<typeof pointFrameView>[]>> = {};
-  const getViews = (units: UnitSystem) => viewsByUnit[units] ??= payload.frames.map(frame => pointFrameView(frame, build, units));
+  const viewsByUnit: Record<string, ReturnType<typeof pointFrameView>[]> = {};
+  const getViews = (units: DisplayUnits) => viewsByUnit[unitsKey(units)] ??= payload.frames.map(frame => pointFrameView(frame, build, units));
   const views = getViews(options.unitSystem);
   const knownFloors = views.filter(view => view.terrainM !== null).length;
   legend.textContent = `MSL · blue lift · gold LCL${knownFloors ? ' · gray ground' : ''}${views.some(view => view.thermalTopM !== null) ? ' · purple model top' : ''}`;
@@ -128,7 +128,7 @@ export function renderPointSeries(
   let selectedFrameId = options.frameId;
   let mapFrameId = options.mapFrameId === undefined ? options.frameId : options.mapFrameId;
   let explicitMapOffset = options.mapOffsetMinutes;
-  let labelledUnits: UnitSystem | undefined;
+  let labelledUnits: DisplayUnits | undefined;
   const update = (frameId: string | null, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset) => {
     units = nextUnits;
     if (typeof nextMapOffset === 'number') explicitMapOffset = nextMapOffset;
@@ -154,7 +154,7 @@ export function renderPointSeries(
       const frame = payload.frames[index], selected = frame.id === frameId;
       bar.ariaPressed = String(selected);
       bar.tabIndex = selected || (!hasSelection && index === 0) ? 0 : -1;
-      if (labelledUnits !== units) {
+      if (!labelledUnits || !sameDisplayUnits(labelledUnits, units)) {
         bar.ariaLabel = `${formatPlaceTime(Date.parse(frame.validTime), offsetAt(frame.validTime), 'stamp')}${elapsed[index] > 1 ? ` · ${elapsed[index]} h after previous shown time` : ''} · ${currentViews[index].summary}`;
         bar.title = bar.ariaLabel;
       }

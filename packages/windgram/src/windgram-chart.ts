@@ -1,4 +1,4 @@
-import { outlookDayName } from '@av/client';
+import { outlookDayName, resolvedClimbUnit } from '@av/client';
 import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
 import { cloudDrawing, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
@@ -14,7 +14,7 @@ import {
   roundedElevationLabel,
   svgNumber as fmt,
   unitLabel,
-  type UnitSystem,
+  type DisplayUnits,
 } from './windgram-format.ts';
 import { airspaceLinesMarkup } from './windgram-airspace.ts';
 import { barbShapeMarkup, boltPath, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
@@ -32,8 +32,8 @@ import { windBarbTierClass } from './windgram-wind-tiers.ts';
 
 const DAY_BANNER_HIT = 24;
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
-const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
-const barbSpeed = (knots: number, system: UnitSystem) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
+const temperature = (f: number, system: DisplayUnits) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
+const barbSpeed = (knots: number, system: DisplayUnits) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
 
 function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): string {
   return labels
@@ -44,7 +44,7 @@ function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): 
     .join('');
 }
 
-function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; label: string }[] {
+function elevationTicks(view: WindgramView, system: DisplayUnits): { y: number; label: string }[] {
   return elevationTickMeters(view.floorM, view.topM, system, view.plotHeight)
     .map(heightM => ({ y: heightToY(view, heightM), label: roundedElevationLabel(heightM, system) }))
     .filter(tick => tick.label !== '' && tick.y > view.top + 18 && tick.y < view.bottom - 6);
@@ -60,7 +60,7 @@ const stormHourXs = (view: WindgramView) =>
 
 const majorTick = (label: string) => Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0;
 
-function heightAxisLabels(view: WindgramView, system: UnitSystem) {
+function heightAxisLabels(view: WindgramView, system: DisplayUnits) {
   return elevationTicks(view, system).map(tick =>
     `<path d="M${view.left - 5} ${fmt(tick.y)}h5" class="wg-tick" stroke="#fff" stroke-width="1"/>` +
     text(view.left - 9, tick.y + 4, tick.label, `text-anchor="end" class="wg-axis-feet"${majorTick(tick.label) ? ' data-major=""' : ''}`)).join('') + launchTick(view);
@@ -297,7 +297,7 @@ export function renderWindgramSvg(
     const peak = source && source.mapLift.msl?.status !== 'no-usable-lift' ? cappedPeakNetClimbMps(
       source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hour?.usableLiftTopM ?? null,
     ) : null;
-    const lift = convertQuantity(peak, 'lift', system), step = system === 'metric' ? 1 : 100;
+    const lift = convertQuantity(peak, 'lift', system), climb = resolvedClimbUnit(system), step = climb === 'ft/min' ? 100 : climb === 'ft/s' ? 2 : 1;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
     const chip = chips ? liftChipMarkup(x, liftY, climbBandForNet(peak), liftStr) : null;

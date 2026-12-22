@@ -1,12 +1,12 @@
 // Hover-tile quadrant 4: temperature, dewpoint, and the single highest-priority hazard cue.
 
-import { formatNumber } from '@av/client';
+import { baseUnitSystem, formatNumber } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shearedLift } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
-import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
@@ -15,7 +15,7 @@ export function paintWeatherCell(
   reading: WindgramReading,
   conditions: TileConditions,
   useTol: boolean,
-  unitSystem: UnitSystem,
+  unitSystem: DisplayUnits,
   prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly hazardChars: number; readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
 ): void {
   const { back, tempEl, dewpointEl, rainBg, hazardEl } = el;
@@ -56,7 +56,7 @@ export function paintWeatherCell(
   const cape = highCape ? `CAPE ${formatNumber(Math.round(reading.capeJkg!))}` : '';
   const perKm = reading.windShear?.perKmMps;
   const shear = perKm !== undefined && perKm >= 6
-    ? unitSystem === 'imperial'
+    ? baseUnitSystem(unitSystem) === 'imperial'
       ? `Shear ${((perKm * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
       : `Shear ${perKm.toFixed(1)} m/s per km`
     : '';

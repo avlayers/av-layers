@@ -11,7 +11,7 @@ import {
   type TileElements,
 } from './windgram-callout-tile-cells.ts';
 import { paintWeatherCell } from './windgram-callout-tile-weather.ts';
-import { svgNumber as fmt, type UnitSystem } from './windgram-format.ts';
+import { svgNumber as fmt, type DisplayUnits } from './windgram-format.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
 interface TilePaint {
@@ -22,7 +22,7 @@ interface TilePaint {
   /** `compactTime` labels the header hour, such as `15:00` or `Sat 15:00`. */
   readonly telemetry: { readonly compactTime: string };
   readonly reading: WindgramReading;
-  readonly unitSystem: UnitSystem;
+  readonly unitSystem: DisplayUnits;
 }
 
 const TILE_WIDTH = 204;

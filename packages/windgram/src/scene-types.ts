@@ -1,5 +1,5 @@
 import type { ChartAirspace } from './airspace-limit.ts';
-import type { UnitSystem } from './windgram-format.ts';
+import type { DisplayUnits } from './windgram-format.ts';
 
 export interface WindgramHour {
   readonly validAt: string;
@@ -10,7 +10,7 @@ export interface WindgramHour {
   readonly thermalVelocityMps: number | null;
 }
 export interface WindgramLayout {
-  readonly unitSystem: UnitSystem;
+  readonly unitSystem: DisplayUnits;
   readonly timeZone: string;
   readonly isUtcFallback?: boolean;
   readonly width: number;
@@ -35,7 +35,7 @@ export interface WindgramHourFilterOptions {
   hours?: readonly { validAt: string }[] | { timeZone: string; dateKey: string };
 }
 export interface WindgramOptions extends WindgramHourFilterOptions {
-  unitSystem: UnitSystem;
+  unitSystem: DisplayUnits;
   widthPx?: number;
   /** Maximum rendered chart height, including the axes. */
   heightPx?: number;

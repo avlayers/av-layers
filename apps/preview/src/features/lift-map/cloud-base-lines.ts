@@ -1,4 +1,4 @@
-import type { FieldMosaic, MosaicBox, PinnedBuild, UnitSystem } from '@av/client';
+import { baseUnitSystem, type FieldMosaic, type MosaicBox, type PinnedBuild, type UnitSystem } from '@av/client';
 import { STATUS_MASK, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { Grid, GridGeometry } from '@av/contracts/geometry';
@@ -171,7 +171,7 @@ export class CloudBaseLinesChannel implements MapChannel {
       this.lastPicture = now; this.planes = planes;
     }
     if (now < this.settleAt) { this.traced = null; this.lines.show(null); this.timer = setTimeout(this.follow, this.settleAt - now); return; }
-    this.lines.show({ planes, mosaic: scene.mosaic, geometry: scene.geometry, units });
+    this.lines.show({ planes, mosaic: scene.mosaic, geometry: scene.geometry, units: baseUnitSystem(units) });
     // A trace slower than the settle time must not make the next step of a scrub look like a pause.
     if (this.traced !== planes) { this.traced = planes; this.lastPicture = Date.now(); }
   };

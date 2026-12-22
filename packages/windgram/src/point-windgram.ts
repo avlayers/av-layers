@@ -13,7 +13,8 @@ import {
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
-  type UnitSystem,
+  unitsKey,
+  type DisplayUnits,
 } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { createPointForecast } from './from-av-profile.ts';
@@ -87,7 +88,7 @@ interface PointWindgramOptions {
   readonly point: GeoPoint;
   readonly frameId: string | null;
   readonly mapFrameId?: string | null;
-  readonly unitSystem: UnitSystem;
+  readonly unitSystem: DisplayUnits;
   readonly theme?: WindgramTheme;
   readonly timeZone?: string;
   /** The launch's catalog elevation, m MSL, when the point is a launch. */
@@ -110,7 +111,7 @@ interface PointWindgramOptions {
   onFrame(id: string): void;
 }
 
-type Update = (frameId: string | null, units?: UnitSystem, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number, theme?: WindgramTheme) => void;
+type Update = (frameId: string | null, units?: DisplayUnits, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number, theme?: WindgramTheme) => void;
 
 interface PointWindgramState {
   readonly section: HTMLElement;
@@ -166,7 +167,7 @@ function createPointWindgram(
     return Number.isFinite(ms) ? timeZoneOffsetMinutesAt(ms, initialProbeSite.timeZone) : 0;
   };
 
-  let units: UnitSystem = options.unitSystem;
+  let units: DisplayUnits = options.unitSystem;
   let theme: WindgramTheme = options.theme ?? 'paper';
   let explicitMapOffset = options.mapOffsetMinutes;
   let loading = options.loading ?? false;
@@ -331,7 +332,7 @@ function createPointWindgram(
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
-    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
+    const key = `${dayKey}|${unitsKey(units)}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
       const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: height.range, launchM, airspace } as const;
@@ -350,7 +351,7 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${unitsKey(units)}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
@@ -464,7 +465,7 @@ function createPointWindgram(
     }
 
     const southernHemisphere = options.point.lat < 0;
-    const nextKeySig = `${units}|${theme}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
+    const nextKeySig = `${unitsKey(units)}|${theme}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
     const dayForecastHours = dayHours.map(hour => forecastHourAt(hour.validAt));
     windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);
     soundingDom.button.ariaPressed = String(showSounding);
@@ -648,7 +649,7 @@ function createPointWindgram(
       const span = dayKeys.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] })), hours = span.flatMap(day => day.hours);
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const pending = loading && frames.includes(undefined);
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}|${pending}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitsKey(units)}|${theme}|${data.siteTerrainKey}|${pending}`;
       if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,

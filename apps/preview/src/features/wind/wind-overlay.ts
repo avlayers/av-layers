@@ -2,6 +2,7 @@ import type { Map } from 'maplibre-gl';
 import type { WindPreparedGrid } from '@av/client/wind';
 import type { PreparationBudget } from '@av/client';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { resolvedWindUnit } from '@av/contracts/units';
 import { themeOption } from '../../themes/registry';
 import { WindDeck, type WindDeckOptions, type WindField } from './wind-deck';
 
@@ -99,7 +100,7 @@ export class WindOverlay implements MapChannel {
     };
     const current = this.options;
     if (next.style === current.style && next.visible === current.visible && next.paused === current.paused
-      && next.units === current.units && next.darkChrome === current.darkChrome) return;
+      && resolvedWindUnit(next.units) === resolvedWindUnit(current.units) && next.darkChrome === current.darkChrome) return;
     this.applyOptions(next);
   }
 

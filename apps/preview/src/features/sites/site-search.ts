@@ -1,4 +1,4 @@
-import { formatAltitude, formatNumber, type GeoPoint, type UnitSystem } from '@av/client';
+import { baseUnitSystem, formatAltitude, formatNumber, type DisplayUnits, type GeoPoint } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
 import { spotKey } from './saved-places';
 import { countryName, matchSites, type CountryLabel, type Site } from '@av/client/sites';
@@ -28,7 +28,7 @@ export interface SearchMarks {
   readonly gustWindowH?: number | null;
 }
 
-export function formatSurfaceWind(wind: SearchWind | null, units: UnitSystem): string {
+export function formatSurfaceWind(wind: SearchWind | null, units: DisplayUnits): string {
   if (!wind) return '–';
   const speed = wind.mps === null ? null : displayedWindSpeed(wind.mps, units);
   const gust = wind.gustMps === null ? null : displayedGustSpeed(wind.gustMps, units);
@@ -164,14 +164,15 @@ export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: numb
 }
 
 /** "3 km SE" or "1.9 mi SE"; "here" within 50 m. */
-export function formatAway(item: SiteHit, units: UnitSystem): string {
+export function formatAway(item: SiteHit, units: DisplayUnits): string {
   if (item.distanceM < 50) return 'here';
-  const value = item.distanceM / (units === 'imperial' ? 1609.344 : 1000);
-  return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${units === 'imperial' ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
+  const imperial = baseUnitSystem(units) === 'imperial';
+  const value = item.distanceM / (imperial ? 1609.344 : 1000);
+  return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${imperial ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
 }
 
 /** "Otago, New Zealand · 1,240 m": what the launch's index row knows of where it is. */
-export function formatPlace(site: Site, units: UnitSystem): string {
+export function formatPlace(site: Site, units: DisplayUnits): string {
   const area = [site.region, site.country && countryName(site.country)].filter(Boolean).join(', ');
   return [area, site.altitude ? formatAltitude(site.altitude, units) : ''].filter(Boolean).join(' · ');
 }

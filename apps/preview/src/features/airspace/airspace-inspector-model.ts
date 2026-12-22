@@ -1,4 +1,4 @@
-import type { UnitSystem } from '@av/client';
+import { baseUnitSystem, type DisplayUnits } from '@av/client';
 import type { SliceShelf } from './airspace-slice';
 
 export type AirspaceScaleId = '10k' | 'fl180' | 'fl250';
@@ -66,9 +66,9 @@ export function azimuthAxisLabels(deg: number): { readonly left: string; readonl
 }
 
 /** Lateral distance readout in the active unit system. */
-export function formatLateralDist(metres: number, units: UnitSystem): string {
+export function formatLateralDist(metres: number, units: DisplayUnits): string {
   const m = Math.max(0, metres);
-  if (units === 'imperial') {
+  if (baseUnitSystem(units) === 'imperial') {
     if (m === 0) return '0 mi';
     const mi = m / 1609.344;
     if (mi < 0.1) return '<0.1 mi';
@@ -81,7 +81,7 @@ export function formatLateralDist(metres: number, units: UnitSystem): string {
 }
 
 /** Selected shelf: `[Class] Name · Floor–Ceiling · Lateral dist`. */
-export function formatShelfStrip(shelf: SliceShelf, units: UnitSystem): string {
+export function formatShelfStrip(shelf: SliceShelf, units: DisplayUnits): string {
   const equip = shelf.equipment && !shelf.shortName.includes(shelf.equipment) ? `${shelf.equipment} ` : '';
   const head = shelf.cls ? `[${shelf.cls}] ${equip}${shelf.shortName}` : `${equip}${shelf.shortName}`;
   const distance = formatLateralDist(shelf.lateralDistM, units).replace(' ', '\u00a0');
@@ -91,8 +91,8 @@ export function formatShelfStrip(shelf: SliceShelf, units: UnitSystem): string {
 const FT = 0.3048;
 
 /** Tick step in the unit system's own unit (m or ft) and metres per that unit. */
-function tickStep(scale: AirspaceScaleId, units: UnitSystem): { readonly step: number; readonly unitM: number } {
-  if (units === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
+function tickStep(scale: AirspaceScaleId, units: DisplayUnits): { readonly step: number; readonly unitM: number } {
+  if (baseUnitSystem(units) === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
   return { step: scale === 'fl250' ? 2000 : 1000, unitM: 1 };
 }
 
@@ -100,7 +100,7 @@ function tickStep(scale: AirspaceScaleId, units: UnitSystem): { readonly step: n
  * Chart bottom in metres MSL: the lowest known terrain rounded down to half a tick step, 0 at or below sea level
  * and while no terrain is known, and at least one tick step under the scale top.
  */
-export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: number | null): number {
+export function chartFloorM(scale: AirspaceScaleId, units: DisplayUnits, lowestM: number | null): number {
   if (lowestM === null || !(lowestM > 0)) return 0;
   const { step, unitM } = tickStep(scale, units), half = step / 2;
   const highest = scaleCeilingM(scale) / unitM - step;
@@ -108,14 +108,15 @@ export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: 
 }
 
 /** Altitude grid ticks from `floorM` (from `chartFloorM`) up to the scale top in the active unit system. */
-export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem, floorM: number): readonly { readonly m: number; readonly label: string }[] {
+export function altitudeTicks(scale: AirspaceScaleId, units: DisplayUnits, floorM: number): readonly { readonly m: number; readonly label: string }[] {
+  const imperial = baseUnitSystem(units) === 'imperial';
   const ceilingM = scaleCeilingM(scale), { step, unitM } = tickStep(scale, units);
-  const label = (v: number) => (v === 0 ? '0' : units === 'imperial' ? `${v / 1000}k` : `${v / 1000} km`);
-  const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = units === 'imperial' ? 500 : 400;
+  const label = (v: number) => (v === 0 ? '0' : imperial ? `${v / 1000}k` : `${v / 1000} km`);
+  const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = imperial ? 500 : 400;
   const out: { m: number; label: string }[] = [{ m: floorM, label: label(lowest) }];
   for (let v = Math.floor(lowest / step) * step + step; v < top - margin; v += step) {
     out.push({ m: v * unitM, label: label(v) });
   }
-  out.push({ m: ceilingM, label: scale === 'fl180' ? 'FL180' : scale === 'fl250' ? 'FL250' : units === 'imperial' ? '10k ft' : '3.0 km' });
+  out.push({ m: ceilingM, label: scale === 'fl180' ? 'FL180' : scale === 'fl250' ? 'FL250' : imperial ? '10k ft' : '3.0 km' });
   return out;
 }

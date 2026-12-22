@@ -1,4 +1,4 @@
-import { browserTimeZone, type UnitSystem } from '@av/client';
+import { browserTimeZone, type UnitPreferences, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
@@ -23,7 +23,7 @@ import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../s
 import { initialModel, offlineFixture } from './services';
 import type { FirstVisitArea } from './first-visit';
 import { prefersReducedMotion } from '../platform/layout';
-import { localeUnits, readSavedUnits, UNITS_STORAGE_KEY } from '../platform/units';
+import { localeUnits, readSavedUnitPreferences, writeUnitPreferences, type LinkedUnits } from '../platform/units';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
@@ -31,7 +31,7 @@ import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 
 interface Preferences {
   /** The units the pilot picked; null until a pick. */
-  units(): UnitSystem | null;
+  units(): LinkedUnits | null;
   /** The units before a pick: the browser locale's. */
   defaultUnits(): UnitSystem;
   opacityChoices(): OpacityChoices;
@@ -43,7 +43,7 @@ interface Preferences {
   fields(): StoredFields;
   /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
-  setUnits(units: UnitSystem): void;
+  setUnits(units: UnitPreferences): void;
   setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
   setWindgramTheme(theme: WindgramTheme): void;
@@ -98,9 +98,13 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
+  const savedUnits = preferences.units(), routeUnits = query.units;
+  const system = savedUnits?.system ?? routeUnits?.system ?? preferences.defaultUnits();
+  const climb = savedUnits?.climb ?? (savedUnits ? undefined : routeUnits?.climb);
+  const wind = savedUnits?.wind ?? (savedUnits ? undefined : routeUnits?.wind);
   return {
     // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
-    units: preferences.units() ?? query.units ?? preferences.defaultUnits(),
+    units: { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) },
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
@@ -154,7 +158,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     } catch { return []; }
   };
   const preferences: Preferences = {
-    units() { return readSavedUnits(storage); },
+    units() { return readSavedUnitPreferences(storage); },
     defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
@@ -163,7 +167,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind(reference) { return parseWindPreferences(read(WIND_STORAGE_KEY), reference); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
-    setUnits(units) { write(UNITS_STORAGE_KEY, units); },
+    setUnits(units) { writeUnitPreferences(storage, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setWindgramTheme(theme) { write('preview-windgram-theme', theme); },

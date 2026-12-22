@@ -1,21 +1,23 @@
 // The Windgram's key in the layer Key's form: the climb ramp, the wind tiers, then the marks in titled chip groups.
 
-import { formatNumber } from '@av/client';
+import { baseUnitSystem, formatNumber, resolvedClimbUnit } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { CLIMB_BANDS } from '@av/contracts/units';
 import { isCaution, isNoGo } from './airspace-limit.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
-import { convertQuantity, formatQuantity, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, formatQuantity, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { boltPath, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { cloudDeckPatterns, escapeMarkup as escape, missingDataPattern, tolPathMarkup } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { windgramSeriesDefinitions, type WindgramView } from './windgram-view.ts';
 
 /** A climb in the pilot's unit, as the key's ramp labels it. */
-const climbLimit = (mps: number, system: UnitSystem): string => {
+const climbLimit = (mps: number, system: DisplayUnits): string => {
   const val = convertQuantity(mps, 'lift', system)!;
-  return system === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
+  const climb = resolvedClimbUnit(system);
+  if (climb === 'ft/min') return String(Math.round(val / 5) * 5);
+  return String(Number(val.toFixed(climb === 'ft/s' ? 1 : 2)));
 };
 
 /** Marks a chart only sometimes draws, so the key lists them only then. */
@@ -46,11 +48,11 @@ export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanel
 }
 
 /** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
-const examplesLink = (system: UnitSystem) =>
-  `<a class="key-action wg-key-examples" href="/windgram-fixtures.html?units=${system}" target="_blank" rel="noopener">Examples</a>`;
+const examplesLink = (system: DisplayUnits) =>
+  `<a class="key-action wg-key-examples" href="/windgram-fixtures.html?units=${baseUnitSystem(system)}" target="_blank" rel="noopener">Examples</a>`;
 
 /** The marks in titled chip groups: each swatch is the chart's own markup and classes on its plot, in its theme. */
-function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks): string {
+function markGroups(system: DisplayUnits, chart: KeyChart, marks: WindgramKeyMarks): string {
   const row = (swatch: string, label: string, title?: string) => keyChip(chart, swatch, label, title);
   const halves = (weak: string, strong: string) => `<rect x="0" width="11" height="12" class="${weak}"/><rect x="11" width="11" height="12" class="${strong}"/>`;
   const line = 'M1 6H21';
@@ -115,10 +117,10 @@ function markGroups(system: UnitSystem, chart: KeyChart, marks: WindgramKeyMarks
   ].join('');
 }
 
-export function renderWindgramKey(system: UnitSystem, marks: WindgramKeyMarks = {}, theme: WindgramTheme = 'paper'): string {
+export function renderWindgramKey(system: DisplayUnits, marks: WindgramKeyMarks = {}, theme: WindgramTheme = 'paper'): string {
   const chart: KeyChart = { view: '', theme };
   const liftUnit = unitLabel('lift', system);
-  const sink = formatNumber(convertQuantity(SINK_RATE_MPS, 'lift', system)!, system === 'metric' ? 1 : 0);
+  const sink = formatNumber(convertQuantity(SINK_RATE_MPS, 'lift', system)!, resolvedClimbUnit(system) === 'ft/min' ? 0 : 1);
   // The layer Key's banded ramp: each label names where its band starts; the band's name and range on hover.
   const stops = CLIMB_BANDS.map(({ color, label, minMps, maxMps }, i) => {
     const start = climbLimit(minMps, system), open = maxMps === Infinity;

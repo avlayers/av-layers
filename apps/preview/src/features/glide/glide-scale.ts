@@ -1,4 +1,4 @@
-import { formatAltitude, type UnitSystem } from '@av/client';
+import { baseUnitSystem, formatAltitude, type DisplayUnits } from '@av/client';
 import { METRES_PER_FOOT } from '@av/contracts/units';
 import { sampleStops } from '../../themes/palette';
 
@@ -40,7 +40,7 @@ export function arrivalColour(m: number) {
   return `rgb(${rgba[i]} ${rgba[i + 1]} ${rgba[i + 2]})`;
 }
 
-export function formatClearance(m: number, units: UnitSystem) {
-  const one = units === 'metric' ? 1 : METRES_PER_FOOT;
+export function formatClearance(m: number, units: DisplayUnits) {
+  const one = baseUnitSystem(units) === 'metric' ? 1 : METRES_PER_FOOT;
   return m > 0 && m < one ? '<' + formatAltitude(one, units) : formatAltitude(m, units);
 }

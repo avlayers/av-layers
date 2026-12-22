@@ -1,5 +1,5 @@
 /** Lazy-loaded fixed-hour mountain-wave cross-section for Route Planner Wave mode. */
-import { formatAltitude, formatClimbRate, type PinnedBuild, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, type DisplayUnits, type PinnedBuild } from '@av/client';
 import { fetchTransect } from '@av/client/transect';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectColumn, TransectResponse } from '@av/contracts/transect';
@@ -21,7 +21,7 @@ interface WaveTransectProps {
   readonly points: readonly Turnpoint[];
   readonly frameId: string | null;
   readonly baseUrl: string;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly onScrub: (atM: number | null) => void;
   readonly fetchImpl?: typeof fetch;

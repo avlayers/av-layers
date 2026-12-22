@@ -1,7 +1,7 @@
 // One cached day panel of a stitched windgram: time ticks, fields, marks, and series clipped to the panel.
 
 import type { SiteForecast } from './internal-meteo.ts';
-import type { UnitSystem } from './windgram-format.ts';
+import type { DisplayUnits } from './windgram-format.ts';
 import type { WindgramPresentation } from './windgram-presentation.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
 import { windgramCadence, visibleWindgramHourIndices, type selectWindgramHours } from './windgram-time-axis.ts';
@@ -13,7 +13,7 @@ interface StitchedPanelInput {
   readonly dateKey: string;
   readonly selection: ReturnType<typeof selectWindgramHours>;
   readonly timeZone: string;
-  readonly system: UnitSystem;
+  readonly system: DisplayUnits;
   readonly presentation: WindgramPresentation;
   readonly panelLeft: number;
   readonly panelWidth: number;

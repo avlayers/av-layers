@@ -6,7 +6,7 @@ import {
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
-  type UnitSystem,
+  type DisplayUnits,
 } from '@av/client';
 import type { ChartAirspace } from './airspace-limit.ts';
 import { createPointForecast } from './from-av-profile.ts';
@@ -54,7 +54,7 @@ interface LaunchDeckHosts {
 interface LaunchDeckOptions {
   readonly point: GeoPoint;
   readonly frameId: string | null;
-  readonly unitSystem: UnitSystem;
+  readonly unitSystem: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly timeZone?: string;
   readonly launchM?: number | null;

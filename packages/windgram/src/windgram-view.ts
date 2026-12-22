@@ -25,7 +25,7 @@ import {
   roundedElevationLabel,
   gustNoun,
   mpsToKnots,
-  type UnitSystem,
+  type DisplayUnits,
 } from './windgram-format.ts';
 import { temperatureContours, type TemperatureContour } from './windgram-geometry.ts';
 import {
@@ -135,7 +135,7 @@ type WindgramSeriesSpec = readonly [
   heightFn: (hour: ProfileHour, floorM: number) => number | null,
 ];
 
-function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
+function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: DisplayUnits): string[] {
   return hours
     .flatMap(hour => [
       hour.modelTerrainM,
@@ -361,7 +361,7 @@ export function buildWindgramDay(
   selection: ReturnType<typeof selectWindgramHours>,
   presentation: WindgramPresentation,
   scale: WindgramScale,
-  system: UnitSystem,
+  system: DisplayUnits,
   labelTime: Intl.DateTimeFormat,
   stitchedCadence?: number,
 ) {

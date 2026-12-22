@@ -19,11 +19,12 @@ import {
   selectAutoFrame,
   setNumberLanguage,
   type AutoForecastSelection,
+  type DisplayUnits,
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
   type PointSeries,
-  type UnitSystem
+  type UnitPreferences,
 } from '@av/client';
 import { resolveSiteTimeZone, shortTimeZoneNameAt } from '@av/client/timezone';
 import { locateSampleCell, withinGeographicBounds } from '@av/contracts/geometry';
@@ -76,10 +77,10 @@ export interface LaunchPageProps {
   readonly onToggleSaved: (place: SavedPlace) => void;
   readonly theme: MapTheme;
   readonly wgTheme: WindgramTheme;
-  readonly units: UnitSystem;
+  readonly units: DisplayUnits;
   readonly onThemeChange: (theme: MapTheme) => void;
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
-  readonly onUnitsChange: (units: UnitSystem) => void;
+  readonly onUnitsChange: (units: UnitPreferences) => void;
   readonly onDirectoryChange?: (directory: string, page: string | null) => void;
   readonly onNavigate: (url: string) => void;
   readonly now?: () => number;
@@ -205,7 +206,7 @@ interface PreviousHour {
   readonly replacement: PinnedBuild;
 }
 
-function summaryWind(values: PointCardValues | null, units: UnitSystem) {
+function summaryWind(values: PointCardValues | null, units: DisplayUnits) {
   const speed = values?.windMps != null ? displayedWindSpeed(values.windMps, units) : null;
   const gust = values?.gustMps != null ? displayedGustSpeed(values.gustMps, units) : null;
   const direction = values?.windFromDeg != null ? compassPoint(values.windFromDeg) : null;
@@ -216,7 +217,7 @@ function summaryWind(values: PointCardValues | null, units: UnitSystem) {
 }
 
 function WindHours({ build, series, frameId, site, units, timeZone }: {
-  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: UnitSystem; timeZone: string;
+  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: DisplayUnits; timeZone: string;
 }) {
   const frames = build.manifest.frames;
   const start = frames.findIndex(f => f.id === frameId);
