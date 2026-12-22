@@ -22,7 +22,7 @@ describe('point weather', () => {
     expect(pointWeather(undefined, null)).toBe('Weather unavailable');
     expect(sky(undefined, 0)).toBe('Weather unavailable');
     expect(sky(0)).toBe('Weather unavailable');
-    expect(sky(0, 0)).toBe('Clear');
+    expect(sky(0, 0)).toBe('Clear sky');
     expect(sky(0, 20)).toBe('Partly cloudy');
     expect(sky(0, 70)).toBe('Cloudy');
   });

@@ -224,6 +224,62 @@ describe('PointCard + PointWindRibbon', () => {
     }
   });
 
+  it('shows only the matching point hour’s surface visibility, independently of sky, hazards and lift', () => {
+    const w = makeHourlyWorld(), point = w.store.view.point.value, series = point.series!;
+    const frames = series.frames.map((frame, i) => {
+      const value = [800, 10_000, 0, 1_500, 5_000, null][i]!;
+      return { ...frame, layers: { ...frame.layers, visibility: {
+        value, status: value === null ? 'unavailable' as const : 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native'
+      } } };
+    });
+    const read = (index: number) => {
+      w.store.writer.point({ validMs: Date.parse(frames[index]!.validTime) });
+      render(<PointCard store={w.store} commands={w.as} />, host);
+      const trigger = host.querySelector('.point-visibility summary')!;
+      const reading = host.querySelector('.point-visibility .pop-body')?.textContent;
+      expect(trigger.getAttribute('aria-label')).toContain(reading);
+      return reading;
+    };
+    expect(read(0)).toBe('Surface visibility unavailable');
+    w.store.writer.point({ series: { ...series, frames }, card: { ...point.card!, noLift: true } });
+    expect(read(0)).toBe('Surface visibility 0.4 mi');
+    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Clear sky');
+    expect(read(2)).toBe('Surface visibility < 0.1 mi');
+    w.store.writer.intent({ units: 'metric' });
+    expect(read(1)).toBe('Surface visibility 10+ km');
+    expect(read(3)).toBe('Surface visibility 1.5 km');
+    expect(read(4)).toBe('Surface visibility 5 km');
+    expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Thunderstorm');
+    expect(read(5)).toBe('Surface visibility unavailable');
+    w.store.writer.forecast({ expired: true });
+    expect(read(0)).toBe('Surface visibility unavailable');
+    w.store.writer.forecast({ expired: false });
+    w.store.writer.point({ seriesBuild: fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' }) });
+    expect(read(0)).toBe('Surface visibility unavailable');
+  });
+
+  it('keeps the sky preview on a mouse click and clears it when the hour changes', () => {
+    const w = makeHourlyWorld();
+    const show = () => render(<PointCard store={w.store} commands={w.as} />, host);
+    show();
+    const sky = host.querySelector<HTMLDetailsElement>('.point-visibility')!;
+    expect(sky.open).toBe(false);
+    pointer(sky, 'pointerenter', {});
+    expect(sky.open).toBe(false);
+    pointer(sky, 'pointerenter', { pointerType: 'mouse' });
+    expect(sky.open).toBe(true);
+    const trigger = sky.querySelector('summary')!;
+    trigger.focus();
+    trigger.click();
+    pointer(sky, 'pointerleave', { pointerType: 'mouse' });
+    expect(sky.open).toBe(true);
+    w.commands.selectFrameId(w.frames[3]!.id);
+    show();
+    expect(document.activeElement).toBe(trigger);
+    expect(sky.open).toBe(false);
+    expect(w.commands.pointAction).not.toHaveBeenCalled();
+  });
+
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
     const w = makeHourlyWorld();
     const show = () => render(<>
@@ -232,7 +288,7 @@ describe('PointCard + PointWindRibbon', () => {
     </>, host);
     show();
     expect([...host.querySelectorAll('.pw-weather svg')].map(el => el.getAttribute('aria-label')))
-      .toEqual(['Clear', 'Clear', 'Partly cloudy', 'Rain', 'Thunderstorm', 'Clear']);
+      .toEqual(['Clear sky', 'Clear sky', 'Partly cloudy', 'Rain', 'Thunderstorm', 'Clear sky']);
     for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain'], [4, 'Thunderstorm']] as const) {
       w.store.writer.point({ validMs: Date.parse(w.frames[i]!.validTime) });
       show();
@@ -262,7 +318,7 @@ describe('PointCard + PointWindRibbon', () => {
     const tape = host.querySelector('.ck-tape')!;
     act(() => { pointer(tape, 'pointerdown', {}); });
     expect(host.querySelector('.hour-loupe-time')?.textContent).toContain('02:00');
-    expect(host.querySelector('.hour-loupe-sky [aria-label="Clear"] path')).not.toBeNull();
+    expect(host.querySelector('.hour-loupe-sky [aria-label="Clear sky"] path')).not.toBeNull();
     expect(host.querySelector('.hour-loupe-sky circle')).toBeNull();
     act(() => { pointer(tape, 'pointerup', { buttons: 0 }); });
     act(() => { pointer(host.querySelector('.av-windgram-host')!, 'pointerdown', {}); });

@@ -105,7 +105,7 @@ export function hasNativeProfiles(build: PinnedBuild): boolean {
   return nativeSurface(build)?.profiles !== undefined;
 }
 
-function pointSelection(build: PinnedBuild) {
+function pointSelection(build: PinnedBuild, visibility = false) {
   const native = nativeSurface(build);
   if (!native?.profiles) {
     const { manifest } = build;
@@ -124,7 +124,7 @@ function pointSelection(build: PinnedBuild) {
   const sample = lift.layers.length > 0 && extra.length > 0
     ? { layers: [...lift.layers, ...extra], frames: lift.frames }
     : lift;
-  const selected = native.layers.filter(layer => profileFields.includes(layer));
+  const selected = native.layers.filter(layer => profileFields.includes(layer) || (visibility && layer === 'visibility'));
   // The profile route requires a scalar selection alongside the atmospheric levels.
   const layers = selected.length ? selected : native.layers.slice(0, 1);
   return { layers: [...lift.layers, ...layers], sample, profile: { layers, levelCount: native.profiles.levelCount } };
@@ -155,11 +155,12 @@ export function createPointSeriesLoader(
   readProfile: ReadPage,
   assertLive: () => void,
   readTerrain?: (signal: AbortSignal) => Promise<PointTerrain | null>,
+  visibility = false,
 ): PointSeriesLoader {
   const m = build.manifest, native = nativeSurface(build), cache = new Map<string, PointFrame>();
   const sampled = new Set<string>(), profiled = new Set<string>();
   let siteTerrain: PointTerrain | null | undefined;
-  const { layers, sample, profile } = pointSelection(build);
+  const { layers, sample, profile } = pointSelection(build, visibility);
   const sources: PointSource[] = [];
   if (sample.layers.length) sources.push({ read: readSample, layers: sample.layers, frames: sample.frames,
     ready: sampled, pageSize: () => Math.floor(m.descriptors.maxSampleValues / sample.layers.length) });

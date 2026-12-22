@@ -426,11 +426,23 @@ its own cover; weather symbols read total cover.
 
 ## Visibility
 
-`visibility` (`native-visibility-v1`, unit `m`, surface) publishes each model's native horizontal surface visibility diagnostic where available:
+`native-visibility-v1` carries modelled horizontal distance at the surface in metres.
+[GFS v16](https://github.com/NOAA-EMC/UPP/blob/release/gfs_v16/sorc/ncep_post.fd/CALVIS.f#L150-L164)
+uses cloud and precipitation species.
+[RRFSv1](https://repository.library.noaa.gov/view/noaa/72271/noaa_72271_DS1.pdf#page=31)
+also accounts for smoke and dust extinction. Both feeds supply `VIS:surface`.
+Local fog, ridge obscuration and the view from launch can differ from the model cell.
 
-- **Sources**: GFS (`VIS:surface`, GRIB2 `[19, 0, "m"]`, UPP Stoelinga-Warner / hydrometeor + RH extinction) and RRFS (`VIS:surface`, UPP hydrometeor + RH visibility). Both parameterize hydrometeors (cloud, fog, precip) and RH haze only — not wildfire smoke or dust. ICON-EU, ICON, and HRDPS do not publish a full surface visibility field on open feeds; in `Auto` mode, selecting `Visibility` over those domains falls back to GFS (`28 km`), which cannot resolve narrow valley fog or local terrain inversions.
-- **Encoding & pooling**: clamped to `[0, 60 000]` m in `uint16` (`scale: 1`, `offset: 0`) and **min-pooled** across pyramid levels (`aggregate: 'min'`) so zoomed-out tiles never hide localized fog or low-visibility pockets behind clear neighbours.
-- **Display**: hard-stepped flight-category bands (`< 1.5 km` magenta, `1.5–5 km` vermilion, `5–10 km` steel blue), transparent at `≥ 10 km` (`≥ 6.2 mi`), with rain fill suppressed (`rainFill: 0`) so blue precip fill never collides with the 5–10 km band.
+- The point card uses the native profile cell and valid hour of the star assessment.
+  Hover, tap or focus the weather symbol to see the surface reading or
+  “unavailable” for that run. An older saved profile can lack the field.
+  Selecting the separate map layer in Auto can switch to a coarser model.
+- The field is clamped to 0–60,000 m. Overview tiles pool minima so a poor
+  pocket remains visible. Experimental map bands are magenta below 1.5 km,
+  vermilion from 1.5 km, steel blue from 5 km and transparent from 10 km
+  (6.2 mi). Rain fill is suppressed.
+- Stars and suggested windows are independent of this reading.
+  See the [archived comparison](research/visibility.md).
 
 ## Algorithm sources
 

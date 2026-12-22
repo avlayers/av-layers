@@ -206,7 +206,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
   const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, mapDataLift = true, currentBuild = null, signal } = options;
-  /** Visibility is published only on GFS, RRFS, and WRF, so Auto falls back past regional models that lack it. */
+  /** Allow a coarser fallback when a regional model lacks visibility. */
   const fieldFactor = field === 'visibility' ? Infinity : 2;
   const point = finitePoint(lat, lon);
   const liftLayer = (build: PinnedBuild): LayerId | undefined =>

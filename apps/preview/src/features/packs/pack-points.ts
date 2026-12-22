@@ -25,7 +25,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
       const response = fromApi(await deps.fetch(input, { ...init, cache: 'no-store' })), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
       if (!response.ok || (!route && !data)) return response;
       // Read whole before the client sees it: the client aborts the request once it has read its own copy, and that cuts a copy still being read.
-      const bytes = await response.arrayBuffer(), copy = () => new Response(bytes.slice(0), { status: response.status, statusText: response.statusText, headers: response.headers });
+      const bytes = await response.arrayBuffer(), copy = () => new Response(bytes, response);
       if (route) {
         const query = new URL(url).searchParams, point = { lat: Number(query.get('lat')), lon: Number(query.get('lon')) };
         writes.push(copy().json().then((body: { frames: Array<{ id: string }> }) => writePoint(deps.store, build.buildId, route, point, body)));
@@ -41,7 +41,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
   for (const point of points) {
     signal.throwIfAborted();
     if (!(await hasPoint(deps.store, build.buildId, point))) {
-      const loader = api.pointSeries(pinned, point);
+      const loader = api.pointSeries(pinned, point, { visibility: true });
       try {
         await loader.load('forecast', signal);
         await Promise.all(writes);

@@ -3,6 +3,7 @@ import { LAYERS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { formatVisibility } from '../../layers/visibility';
 import { fieldButton } from '../../layers/channels';
 import { glyphHtml, type GlyphId } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
@@ -106,22 +107,6 @@ function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
   const chips = [CLOUD_WORDS[readout.cloudTier!], readout.hills ? 'base near hilltops' : ''].filter(Boolean);
   return `<span>${text}</span>${chips.map(chip => `<span class="readout-chip">${chip}</span>`).join('')}`;
-}
-
-/** Surface horizontal visibility in km/m (metric) or mi (imperial), floored to each tier's step and capped at clear air (10 km). */
-function formatVisibility(metres: number, units: DisplayUnits): { readonly text: string; readonly capped: boolean } {
-  if (baseUnitSystem(units) === 'imperial') {
-    if (metres >= 10_000) return { text: '6.2+ mi', capped: true };
-    const mi = metres / 1609.344;
-    if (mi < 0.1) return { text: '< 0.1 mi', capped: false };
-    if (mi < 1) return { text: `${Number((Math.floor(mi * 10) / 10).toFixed(1))} mi`, capped: false };
-    return { text: `${Number((Math.floor(mi * 2) / 2).toFixed(1))} mi`, capped: false };
-  }
-  if (metres >= 10_000) return { text: '10+ km', capped: true };
-  if (metres < 100) return { text: '< 100 m', capped: false };
-  if (metres < 1000) return { text: `${Math.floor(metres / 100) * 100} m`, capped: false };
-  if (metres < 5000) return { text: `${Number((Math.floor(metres / 500) * 0.5).toFixed(1))} km`, capped: false };
-  return { text: `${Math.floor(metres / 1000)} km`, capped: false };
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */

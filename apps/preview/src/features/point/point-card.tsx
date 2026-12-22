@@ -319,7 +319,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <circle cx="10" cy="13" r="5" stroke="currentColor" stroke-width="2" fill="var(--av-marker)" />
           </svg>
         </button>}
-        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} size={34} /></span>}
+        {ambientDayKey && at && <PointSky point={point} size={34} reading={{
+          units, current: !actionsOff && !!child && point.seriesBuild?.manifest.buildId === build
+        }} />}
         <div class="point-summary-title">
           {place ? (
             <span class="point-summary-name">
@@ -329,7 +331,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                     role={actionsOff ? 'link' : undefined} tabIndex={actionsOff ? 0 : undefined} aria-disabled={actionsOff ? 'true' : undefined}
                     title={actionsOff ?? place} aria-label={`${place}, open launch page`} onClick={actionsOff ? event => event.preventDefault() : undefined}>
                     <span class="point-summary-place">{place}</span>
-                    <Glyph id="external" class="point-launch" width={11} height={11} />
+                    <Glyph id="external" width={11} height={11} />
                   </a>
                 ) : <span class="point-summary-place" title={place}>{place}</span>}
             </span>

@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
-import { fixturePointSample } from '~tests/client-point-fixture';
+import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
@@ -757,6 +757,39 @@ it('answers a stored launch forecast through the app client offline, under the r
   const pinned = await client.latest('gfs');
   expect(pinned.manifest.expiresAt).not.toBe(manifest.expiresAt);
   expect((await client.sample(pinned, { ...launch, frames, layers })).frames.map(frame => frame.id)).toEqual(frames);
+});
+
+it.each(['online', 'offline', 'outside-domain'])('keeps a saved profile missing only visibility (%s)', async mode => {
+  const pinned = fixtureProfileBuild({ frameHours: [1, 2] }), { buildId, cycle } = pinned.manifest;
+  const now = () => Date.parse(cycle);
+  await db.put('packs', pack([build({ buildId, cycle, throughMs: now() + 7_200_000 })]));
+  const launch = { lat: 45.5, lon: 6.5 }, frames = ['f001', 'f002'];
+  const url = `${API}/v1/models/gfs/runs/${buildId}/profile?lat=${launch.lat}&lon=${launch.lon}&frame=${frames.join(',')}&layers=storm-level`;
+  const saved = fixtureProfileResponse(pinned, url);
+  const outside = mode === 'outside-domain';
+  if (outside) {
+    saved.cell = null;
+    for (const frame of saved.frames) {
+      frame.profile = { status: 'outside-domain', modelTerrainM: null, surfacePressureHpa: null, levels: [] };
+      frame.layers['storm-level'] = { ...frame.layers['storm-level'], status: 'outside-domain', value: null };
+    }
+  } else {
+    saved.frames[0]!.layers['storm-level'].value = 2;
+    saved.frames[1]!.layers.visibility = { ...saved.frames[1]!.layers['storm-level'], value: 0 };
+  }
+  await writePoint(db, buildId, 'profile', launch, saved);
+  const network = vi.fn<typeof fetch>(mode === 'online' ? async () => Response.json(fixtureProfileResponse(pinned, `${url},visibility`)) : offline);
+  const held = responder(network, cacheStorage(), now);
+  const client = new ApiClient({ baseUrl: API, now, fetchImpl: async (input, init) => { const request = new Request(input, init); return held.respond(request, new URL(request.url)); } });
+  const read = await client.profile(pinned, { ...launch, frames, layers: ['storm-level', 'visibility'] });
+  expect(network).not.toHaveBeenCalled();
+  const visibility = { status: outside ? 'outside-domain' : 'unavailable', value: null, support: 0, interpolated: false, surfaceId: 'gfs-native' };
+  expect(read).toEqual({ ...saved, frames: saved.frames.map(frame => ({ ...frame, layers: { visibility, ...frame.layers } })) });
+  if (mode === 'offline') {
+    expect((await get(held, `${url},visibility,precip-rate`)).status).toBe(404);
+    await writePoint(db, buildId, 'sample', launch, fixturePointSample(pinned, url));
+    expect((await get(held, `${url.replace('/profile', '/sample')},visibility`)).status).toBe(404);
+  }
 });
 
 it('upgrades a legacy held route pack to live version 2 online and falls back to legacy offline or after server eviction', async () => {

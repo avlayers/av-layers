@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { PointFrame } from '@av/client';
 import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@av/client/rollback';
 import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -270,12 +271,23 @@ export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint)
  */
 export async function readPoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, frames: readonly string[], layers: readonly string[]): Promise<string | null> {
   const key = pointKey(point), tx = db.transaction('points'), [rest, ...stored] = await Promise.all(['', ...frames].map(frame => tx.store.get([buildId, route, key, frame])));
-  if (rest === undefined || stored.includes(undefined)) return null;
-  const picked = stored.map(text => {
-    const frame = JSON.parse(text!) as { layers: Record<string, unknown> };
-    return { ...frame, layers: Object.fromEntries(layers.map(layer => [layer, frame.layers[layer]])) };
-  });
-  if (picked.some(frame => layers.some(layer => frame.layers[layer] === undefined))) return null;
+  if (!rest) return null;
+  const picked = [];
+  for (const text of stored) {
+    if (!text) return null;
+    const frame = JSON.parse(text) as PointFrame, cells = frame.layers;
+    frame.layers = {};
+    for (const layer of layers) {
+      if (Object.hasOwn(cells, layer)) frame.layers[layer] = cells[layer];
+      else if (route === 'profile' && layer === 'visibility') {
+        // Older packs lack visibility. All profile scalars share one native cell and coverage.
+        const cell = Object.values(cells)[0];
+        if (!cell) return null;
+        frame.layers[layer] = { ...cell, value: null, support: 0, status: cell.status === 'outside-domain' ? cell.status : 'unavailable' };
+      } else return null;
+    }
+    picked.push(frame);
+  }
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 

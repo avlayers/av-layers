@@ -121,7 +121,7 @@ const CLOUD_BASE_BANDS: readonly Band[] = [
   { from: 3000, color: '#005E90', alpha: 255 }, { from: 4000, color: '#21265F', alpha: 255 }
 ];
 const CLOUD_BASE_RANGE = [0, 5000] as const, CLOUD_BASE = bandStops(CLOUD_BASE_BANDS, CLOUD_BASE_RANGE);
-/** Visibility (m) in Windy's flight-category progression: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
+/** Visibility (m) in experimental map bands: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
 const VISIBILITY_BANDS: readonly Band[] = [
   { from: -Infinity, color: '#7A1F7A', alpha: 215 }, { from: 1500, color: '#D94E2A', alpha: 205 },
   { from: 5000, color: '#6A9BD1', alpha: 185 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
@@ -189,7 +189,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'cloud-cover-high': { hidden: true },
   visibility: { shortName: 'Visibility', scalar: {
     range: VISIBILITY_RANGE, stops: { stone: VISIBILITY, chart: VISIBILITY, classic: VISIBILITY, slate: VISIBILITY_DARK },
-    bands: VISIBILITY_BANDS, help: 'Surface visibility (fog, mist & precip)'
+    bands: VISIBILITY_BANDS, help: 'Horizontal visibility at the surface'
   }, sky: { cloud: 0.5, rainFill: 0 } }
 };
 

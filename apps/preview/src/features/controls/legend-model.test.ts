@@ -162,7 +162,7 @@ it('keys Cloud base in m MSL or ft MSL to the hundred, with its marks and no hel
   expect(key('gfs', 'metric').noLift).toBe('');
 });
 
-it('keys Visibility with 3 flight-category bands in km or mi, omitting the clear band and brightening on slate', () => {
+it('keys Visibility with 3 distance bands in km or mi, omitting the clear band and brightening on slate', () => {
   const build = fixtureBuild({ model: 'gfs', layers: ['usable-lift-msl', 'usable-lift-agl', 'visibility'] });
   const metric = legendModel(build, 'visibility', 'metric', 'stone')!;
   expect(metric).toMatchObject({
@@ -170,7 +170,7 @@ it('keys Visibility with 3 flight-category bands in km or mi, omitting the clear
     banded: true,
     note: 'Experimental · still calibrating from model visibility.',
     noLift: 'Clear: ≥ 10 km',
-    reference: 'Surface visibility (fog, mist & precip)'
+    reference: 'Horizontal visibility at the surface'
   });
   expect(fieldNotes({ ...createPreviewStore(createStartup('', null, false).initial).view.intent.value, model: 'auto', requestedLayer: 'visibility', customLayer: null }, fixtureBuild({ model: 'wrf-va-1km' }), null, true).field).toBe('');
   expect(metric.stops).toHaveLength(3);

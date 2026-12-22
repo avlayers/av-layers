@@ -28,6 +28,25 @@ const isPath = (url: URL, end: string, frame?: string) => url.pathname.endsWith(
 const frameParam = (input: unknown) => new URL(String(input)).searchParams.get('frame')!.split(',');
 
 describe('cached point forecast pages', () => {
+  it('only adds visibility to supported profiles when requested, with no extra page', async () => {
+    for (const supported of [true, false]) {
+      const build = fixtureProfileBuild({ frameHours: [1, 2], ...(!supported && { layers: ['usable-lift-agl', 'precip-rate'] }) });
+      const { api, fetchImpl, loader } = pointApi(build);
+      const normal = await loader.load('day');
+      const calls = fetchImpl.mock.calls.length;
+      expect(normal.layers).not.toContain('visibility');
+      fetchImpl.mockClear();
+      const series = await api.pointSeries(build, point, { visibility: true }).load('day');
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+      for (const [input] of fetchImpl.mock.calls) {
+        const url = new URL(String(input));
+        expect(url.searchParams.get('layers')!.split(',').includes('visibility')).toBe(supported && isPath(url, '/profile'));
+      }
+      if (supported) expect(series.frames[0]!.layers.visibility).toMatchObject({ status: 'valid', value: 0, interpolated: false });
+      else expect(series).toEqual(normal);
+    }
+  });
+
   it('pages native profiles within the byte budget and merges fine-surface lift', async () => {
     const max = maxProfileFrames(30, 24);
     expect(estimateProfileResponseBytes(max, 30, 24)).toBeLessThanOrEqual(MAX_POINT_RESPONSE_BYTES);
