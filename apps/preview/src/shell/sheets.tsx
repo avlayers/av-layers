@@ -106,7 +106,7 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 /** What draws over the map beside the Field: the expert Fields, the line overlays and the wind's drawing style. */
 export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
-  const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
+  const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), disabled = controlsDisabled(forecast);
   const shown = fieldOf(intent.requestedLayer ?? null), fields = useFieldIntent();
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;

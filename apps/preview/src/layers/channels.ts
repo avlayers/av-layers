@@ -65,6 +65,6 @@ export function fieldButton(field: 'lift' | 'ridge' | LayerId): FieldButtonRecor
   if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift · experimental', glyph: 'terrain', experimental: true };
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
-  const experimental = field === 'bl-convergence' || field === 'bl-w' ? true : undefined;
+  const experimental = field === 'bl-convergence' || field === 'bl-w' || field === 'visibility' ? true : undefined;
   return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field], experimental };
 }
