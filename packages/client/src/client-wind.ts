@@ -231,9 +231,8 @@ export class WindDataSource {
     }
     this.aimHorizon(height, reference);
     const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE, reference);
-    // An overview grid is small: on a regular lat/lon grid its rows fill in a few milliseconds, and the hour on screen
-    // (a pilot's switch) finishes in one turn on any grid; other hours' projected grids stay sliced.
-    const whole = !!this.current?.overview && (this.current.native.kind === 'regular-latlon' || this.transport.foreground);
+    // An overview on a regular lat/lon grid fills in a few milliseconds; projected and detail grids yield between slices.
+    const whole = !!this.current?.overview && this.current.native.kind === 'regular-latlon';
     return task && 'step' in task ? (whole ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
   }
 
@@ -354,16 +353,67 @@ export class WindDataSource {
   }
 
   /**
-   * Row filler for an overview on a regular lat/lon grid, where lattice columns and rows map to grid
-   * columns and rows independently. It applies the rules of `sample` and `sampleOverview` with the
-   * per-axis work done once, and writes the same bytes.
+   * Row filler for an overview grid. On regular lat/lon grids the per-axis work runs once; on projected
+   * grids it hoists bounds, longitudes, mode maps, and tile lookups out of the per-pixel path, writing the same bytes.
    */
   private overviewRows(current: NonNullable<WindDataSource['current']>, height: WindHeight, reference: WindReference, bounds: GeographicBounds, lattice: number): WindRowFiller | null {
     const overview = current.overview, grid = current.native, mode = overviewMode(height, reference, current.version);
     const data = mode >= 0 ? overview?.modes.get(mode) : undefined, surface = height === 'lift' ? overview?.modes.get(0) : undefined;
-    if (!overview || !data || grid.kind !== 'regular-latlon') return null;
+    if (!overview || !data) return null;
     const [west, south, east, north] = bounds, span = east - west, { stride, width, height: rows, tilesAcross } = overview, size = WIND_OVERVIEW_TILE_SIZE;
     const limits = [current.bounds, current.build.manifest.descriptors.bounds] as const;
+    const tile = (tiles: Map<number, DataView>, row: number, column: number) => tiles.get(Math.floor(row / size) * tilesAcross + Math.floor(column / size));
+    const cell = (row: number, column: number) => (row % size) * size + column % size;
+    if (grid.kind !== 'regular-latlon') {
+      const lons = new Float64Array(lattice);
+      for (let x = 0; x < lattice; x++) lons[x] = normalizeLon(west + span * (x + 0.5) / lattice);
+      const [curBounds, descBounds] = limits;
+      const geometry = current.nativeGeometry, nativeW = grid.width, nativeH = grid.height, wrap = grid.wrapLongitude;
+      return (row, out) => {
+        const lat = south + (north - south) * (row + 0.5) / lattice;
+        if (lat < curBounds[1] || lat > curBounds[3] || (descBounds && (lat < descBounds[1] || lat > descBounds[3]))) return;
+        const rowOff = row * lattice;
+        let lastTiles: Map<number, DataView> | undefined, lastIdx = -1, lastView: DataView | undefined;
+        const tileCached = (tiles: Map<number, DataView>, r: number, c: number) => {
+          const idx = Math.floor(r / size) * tilesAcross + Math.floor(c / size);
+          if (tiles === lastTiles && idx === lastIdx) return lastView;
+          lastTiles = tiles; lastIdx = idx; lastView = tiles.get(idx);
+          return lastView;
+        };
+        for (let x = 0; x < lattice; x++) {
+          const lon = lons[x]!;
+          if (!withinGeographicBounds(lat, lon, curBounds) || (descBounds && !withinGeographicBounds(lat, lon, descBounds))) continue;
+          const point = geometry.geographicToGrid(lat, lon);
+          if (!point || point.x < 0 || point.y < 0 || (!wrap && point.x > nativeW - 1) || point.y > nativeH - 1) continue;
+          const ox = wrap ? Math.floor((point.x + 0.5) / stride) % width : Math.min(width - 1, Math.floor((point.x + 0.5) / stride));
+          const oy = Math.min(rows - 1, Math.floor((point.y + 0.5) / stride));
+          let tiles = data, owner = tileCached(tiles, oy, ox);
+          if (!owner) continue;
+          const own = cell(oy, ox);
+          let status = overviewStatus(owner, own);
+          if (status === STATUS_NO_LIFT && surface) {
+            tiles = surface; owner = tileCached(tiles, oy, ox);
+            if (!owner) continue;
+            status = overviewStatus(owner, own);
+          }
+          if (status !== STATUS_VALID) continue;
+          const gx = overviewCoordinate(point.x, nativeW, stride, wrap), gy = overviewCoordinate(point.y, nativeH, stride);
+          const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+          let u = 0, v = 0;
+          blend: for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+            const weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+            if (!weight) continue;
+            const col = wrap ? ((x0 + dx) % width + width) % width : Math.max(0, Math.min(width - 1, x0 + dx));
+            const r = Math.max(0, Math.min(rows - 1, y0 + dy));
+            const donor = tileCached(tiles, r, col), pos = cell(r, col);
+            if (!donor || overviewStatus(donor, pos) !== STATUS_VALID) { u = overviewU(owner, own); v = overviewV(owner, own); break blend; }
+            u += overviewU(donor, pos) * weight; v += overviewV(donor, pos) * weight;
+          }
+          const offset = (rowOff + x) * 4;
+          out[offset] = encodeWindByte(u); out[offset + 1] = encodeWindByte(v); out[offset + 3] = 255;
+        }
+      };
+    }
     // Each axis: 1 when the point passes the bounds and grid checks, then owner and donor cells and the blend fraction.
     const axis = (count: number, cells: number, wrap: boolean, probe: (i: number) => { ok: boolean; point: number | undefined }, length: number) => {
       const ok = new Uint8Array(count), owner = new Int32Array(count), lower = new Int32Array(count), upper = new Int32Array(count), fraction = new Float64Array(count);
@@ -388,8 +438,6 @@ export class WindDataSource {
       const lat = south + (north - south) * (y + 0.5) / lattice;
       return { ok: limits.every(box => withinGeographicBounds(lat, box?.[0] ?? 0, box)), point: current.nativeGeometry.geographicToGrid(lat, grid.lon0)?.y };
     }, grid.height);
-    const tile = (tiles: Map<number, DataView>, row: number, column: number) => tiles.get(Math.floor(row / size) * tilesAcross + Math.floor(column / size));
-    const cell = (row: number, column: number) => (row % size) * size + column % size;
     return (row, out) => {
       if (!lines.ok[row]) return;
       const oy = lines.owner[row], fy = lines.fraction[row];

@@ -1,3 +1,4 @@
+import { useComputed } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { compassPoint, windSpeedUnitLabel } from '@av/contracts/units';
 import { cautionItems, hazardItems } from '../features/point/hazard-items';
@@ -11,7 +12,6 @@ import './hour-loupe.css';
 
 /** Surface conditions while scrubbing the clock or hourly wind strip. */
 export function HourLoupe({ store }: { readonly store: PreviewStore }) {
-  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const [source, setSource] = useState<'clock' | 'ribbon' | null>(null);
   const [closing, setClosing] = useState(false);
   const activePointer = useRef<number | null>(null);
@@ -50,9 +50,18 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
     };
   }, []);
 
-  if (!source || !point.open || point.failed || point.outside || !point.card || point.validMs == null) return null;
-  const cell = surfaceReadout(point.card, point.site ?? {}, intent.units);
-  const unit = windSpeedUnitLabel(intent.units);
+  if (!source) return null;
+  return <HourLoupeBody store={store} source={source} closing={closing} />;
+}
+
+function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStore; readonly source: 'clock' | 'ribbon'; readonly closing: boolean }) {
+  const point = store.view.point.value;
+  const timeZone = useComputed(() => store.view.forecast.value.timeZone).value;
+  const units = useComputed(() => store.view.intent.value.units).value;
+
+  if (!point.open || point.failed || point.outside || !point.card || point.validMs == null) return null;
+  const cell = surfaceReadout(point.card, point.site ?? {}, units);
+  const unit = windSpeedUnitLabel(units);
   const compass = cell.sfcFromDeg !== null ? compassPoint(cell.sfcFromDeg) : '';
   const validWind = cell.sfcStatus === 'valid';
   const validGust = cell.gustStatus === 'valid';
@@ -68,13 +77,13 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
     : caution ? caution.word
     : stars?.factor === 'night' ? 'Night'
     : stars?.stars === 0 ? 'No lift'
-    : cardWeekday(point.validMs, forecast.timeZone);
+    : cardWeekday(point.validMs, timeZone);
 
   return (
     <output class="hour-loupe" data-at={source} data-closing={closing ? '' : undefined} aria-live="off">
       <span class="hour-loupe-sky"><PointSky point={point} size={26} /></span>
       <span class="hour-loupe-meta">
-        <span class="hour-loupe-time">{`${cardWeekday(point.validMs, forecast.timeZone)} ${cardHour(point.validMs, forecast.timeZone)}`}</span>
+        <span class="hour-loupe-time">{`${cardWeekday(point.validMs, timeZone)} ${cardHour(point.validMs, timeZone)}`}</span>
         <span class="hour-loupe-sub" data-hazard={subHazard ? '' : undefined} data-caution={subCaution ? '' : undefined}>{subLabel}</span>
       </span>
       <span class="hour-loupe-wind">

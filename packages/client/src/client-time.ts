@@ -22,6 +22,7 @@ interface PlaceClock {
 }
 
 const MONTH_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', month: 'short', day: 'numeric' };
+const monthDayFormatter = new Intl.DateTimeFormat('en-US', MONTH_DAY);
 
 /** Local calendar date `YYYY-MM-DD` for a fixed offset from UTC. */
 export function placeDateKey(utcMs: number, offsetMinutes: number): string {
@@ -35,7 +36,7 @@ function clockDigits(utcMs: number): string {
 }
 
 function monthDay(utcMs: number): string {
-  return new Date(utcMs).toLocaleDateString('en-US', MONTH_DAY);
+  return monthDayFormatter.format(utcMs);
 }
 
 /** Local time for a fixed offset. The clock and full stamp include UTC. */
@@ -63,6 +64,22 @@ function viewerFallback(utcMs: number): string {
   return `${monthDay(utcMs)}, ${year}, ${clock} (${clock} UTC)`;
 }
 
+const viewerFormatters = new Map<string, { readonly date: Intl.DateTimeFormat; readonly monthDay: Intl.DateTimeFormat; readonly clock: Intl.DateTimeFormat }>();
+
+function viewerFormatsFor(timeZone: string) {
+  let fmt = viewerFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = {
+      date: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }),
+      monthDay: new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }),
+      clock: new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    };
+    if (viewerFormatters.size >= 64) viewerFormatters.clear();
+    viewerFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
 /** Browser wall-clock time, with UTC in parentheses. */
 export function formatViewerTime(utcMs: number, timeZone: string): string {
   if (!Number.isFinite(utcMs)) return '—';
@@ -72,9 +89,10 @@ export function formatViewerTime(utcMs: number, timeZone: string): string {
   let minute = '';
   try {
     const date = new Date(utcMs);
-    localDate = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-    localMonthDay = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(date);
-    const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+    const fmt = viewerFormatsFor(timeZone);
+    localDate = fmt.date.format(date);
+    localMonthDay = fmt.monthDay.format(date);
+    const clock = fmt.clock.formatToParts(date);
     const part = (type: Intl.DateTimeFormatPartTypes) => clock.find(item => item.type === type)?.value ?? '';
     hour = Number(part('hour')) % 24;
     minute = part('minute');

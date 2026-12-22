@@ -131,34 +131,46 @@ export function renderSmoothCloudRgba(
   h: number
 ): void {
   const lut = getBillowLut();
-  const yNorth = mercY(field.north), ySouth = mercY(field.south);
-  const invSpanLat = 1 / Math.max(1e-5, field.north - field.south);
-  const spanLon = Math.max(0.04, field.east - field.west);
+  const cover = 'sample' in field ? field : null;
+  const synoptic = 'sample' in field ? null : field;
+  const cols = synoptic ? synoptic.cols : 0, rows = synoptic ? synoptic.rows : 0;
+  const totalGrid = synoptic?.total, lowGrid = synoptic?.low;
+  const west = field.west, north = field.north;
+  const yNorth = mercY(north), ySouth = mercY(field.south);
+  const ySpan = yNorth - ySouth;
+  const invW = 1 / (w - 1), invH = 1 / (h - 1);
+  const invSpanLat = 1 / Math.max(1e-5, north - field.south);
+  const spanLon = Math.max(0.04, field.east - west);
   const freq = Math.max(2.2, Math.min(48, 22 / Math.sqrt(spanLon)));
+  const isIr = style === 'satellite-ir';
+  const isNeph = style === 'nephanalysis';
+  const ink = darkChrome ? 250 : 44;
+  const nephLum = darkChrome ? 212 : 54;
+  const nephScale = darkChrome ? 62 : 52;
 
   for (let py = 0; py < h; py++) {
-    const my = yNorth - (py / (h - 1)) * (yNorth - ySouth);
+    const my = yNorth - py * invH * ySpan;
     const lat = invMercY(my);
-    const v = (field.north - lat) * invSpanLat;
+    const v = (north - lat) * invSpanLat;
     const nfy = lat * freq;
-    const cosLat = Math.max(0.35, Math.cos(lat * DEG));
+    const freqCosLat = freq * Math.max(0.35, Math.cos(lat * DEG));
+    const rowOff = py * w * 4;
 
     for (let px = 0; px < w; px++) {
-      const off = (py * w + px) * 4;
-      const u = px / (w - 1);
-      const lon = field.west + u * spanLon;
-      const packed = 'sample' in field ? field.sample(lat, lon) : 0;
-      const tot = 'sample' in field ? packed ? (packed & 255) / 100 : NaN : sampleGridSmooth(field.total, field.cols, field.rows, u, v);
+      const off = rowOff + (px << 2);
+      const u = px * invW;
+      const lon = west + u * spanLon;
+      const packed = cover ? cover.sample(lat, lon) : 0;
+      const tot = cover ? (packed ? (packed & 255) / 100 : NaN) : sampleGridSmooth(totalGrid!, cols, rows, u, v);
       if (!Number.isFinite(tot)) {
         outData[off + 3] = 0;
         continue;
       }
       // Texture only: unknown low cloud draws as a typical low share of total cloud.
-      const lower = 'sample' in field ? field.sample(lat, lon, true) : 0;
-      const sampledLow = 'sample' in field ? lower ? (lower & 255) / 100 : NaN : sampleGridSmooth(field.low, field.cols, field.rows, u, v);
+      const lower = cover ? cover.sample(lat, lon, true) : 0;
+      const sampledLow = cover ? (lower ? (lower & 255) / 100 : NaN) : sampleGridSmooth(lowGrid!, cols, rows, u, v);
       const support = packed ? (packed >> 16) / 63 : 1;
       if ((px + py * 3) % 5 === 0 && (higherTier(packed) || higherTier(lower))) {
-        const ink = darkChrome ? 250 : 44;
         outData[off] = outData[off + 1] = outData[off + 2] = ink;
         outData[off + 3] = 170 * Math.sqrt(support);
         continue;
@@ -166,7 +178,7 @@ export function renderSmoothCloudRgba(
       const lo = Number.isFinite(sampledLow) ? sampledLow : tot * 0.55;
       const highOnly = Math.max(0, tot - lo);
       // Soaring-weighted optical depth for BL modes; satellite-ir weights upper cold decks directly.
-      const opticalCover = style === 'satellite-ir'
+      const opticalCover = isIr
         ? Math.min(1, lo * 0.88 + highOnly * 0.92)
         : Math.min(1, lo + highOnly * 0.42);
 
@@ -175,7 +187,7 @@ export function renderSmoothCloudRgba(
         continue;
       }
 
-      const nfx = lon * freq * cosLat;
+      const nfx = lon * freqCosLat;
       const billow = sampleBillowBilinear(lut, nfx, nfy);
       const billowNW = sampleBillowBilinear(lut, nfx - 0.55, nfy + 0.55);
       const sunRelief = Math.max(-1, Math.min(1, (billow - billowNW) * 2.8));
@@ -189,16 +201,15 @@ export function renderSmoothCloudRgba(
         continue;
       }
 
-      if (style === 'nephanalysis') {
-        const lum = darkChrome ? 212 : 54;
-        outData[off] = lum;
-        outData[off + 1] = lum + 4;
-        outData[off + 2] = lum + 10;
-        outData[off + 3] = support * Math.round(Math.max(0, opticalCover - 0.22) * (darkChrome ? 62 : 52));
+      if (isNeph) {
+        outData[off] = nephLum;
+        outData[off + 1] = nephLum + 4;
+        outData[off + 2] = nephLum + 10;
+        outData[off + 3] = support * Math.round(Math.max(0, opticalCover - 0.22) * nephScale);
         continue;
       }
 
-      if (style === 'satellite-ir') {
+      if (isIr) {
         const upperShare = tot > 0.05 ? Math.min(1, highOnly / Math.max(0.20, tot * 0.75)) : 0;
         const warmBase = 136 + 24 * billow + 12 * sunRelief;
         const coldTop = 224 + 20 * billow + 10 * sunRelief;
@@ -244,29 +255,42 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover): Clo
 
   if (!field.hasClouds) return { type: 'FeatureCollection' as const, features };
 
-  const width = 'sample' in field ? CLOUD_CANVAS_W / 2 : CONTOUR_GRID_W;
-  const height = 'sample' in field ? CLOUD_CANVAS_H / 2 : CONTOUR_GRID_H;
+  const cover = 'sample' in field ? field : null;
+  const synoptic = 'sample' in field ? null : field;
+  const cols = synoptic ? synoptic.cols : 0, rows = synoptic ? synoptic.rows : 0;
+  const totalGrid = synoptic?.total;
+  const width = cover ? CLOUD_CANVAS_W / 2 : CONTOUR_GRID_W;
+  const height = cover ? CLOUD_CANVAS_H / 2 : CONTOUR_GRID_H;
   const grid = new Float32Array(width * height);
-  const yNorth = mercY(field.north), ySouth = mercY(field.south);
-  const invSpanLat = 1 / Math.max(1e-5, field.north - field.south);
+  const west = field.west, north = field.north, spanLon = field.east - west;
+  const yNorth = mercY(north), ySouth = mercY(field.south);
+  const ySpan = yNorth - ySouth;
+  const invW = 1 / (width - 1), invH = 1 / (height - 1);
+  const invSpanLat = 1 / Math.max(1e-5, north - field.south);
 
   let maxCover = 0;
   for (let y = 0; y < height; y++) {
-    const my = yNorth - (y / (height - 1)) * (yNorth - ySouth);
+    const my = yNorth - y * invH * ySpan;
     const lat = invMercY(my);
-    const v = (field.north - lat) * invSpanLat;
+    const v = (north - lat) * invSpanLat;
+    const rowOff = y * width;
     for (let x = 0; x < width; x++) {
-      const u = x / (width - 1);
-      const value = 'sample' in field && field.sample(lat, field.west + u * (field.east - field.west));
-      const c = 'sample' in field ? value ? (value & 255) / 100 : NaN : sampleGridSmooth(field.total, field.cols, field.rows, u, v, true);
-      grid[y * width + x] = c;
+      const u = x * invW;
+      let c: number;
+      if (cover) {
+        const value = cover.sample(lat, west + u * spanLon);
+        c = value ? (value & 255) / 100 : NaN;
+      } else {
+        c = sampleGridSmooth(totalGrid!, cols, rows, u, v, true);
+      }
+      grid[rowOff + x] = c;
       if (c > maxCover) maxCover = c;
     }
   }
 
   const toGeo = (gx: number, gy: number): GeoPt => {
-    const lon = field.west + (gx / (width - 1)) * (field.east - field.west);
-    const my = yNorth - (gy / (height - 1)) * (yNorth - ySouth);
+    const lon = west + gx * invW * spanLon;
+    const my = yNorth - gy * invH * ySpan;
     return [lon, invMercY(my)];
   };
 

@@ -13,8 +13,8 @@ import { getRainSpriteAtlas, SLANT_TAN, SPRITE_CELL_H, SPRITE_CELL_W } from './r
 
 const MAX_DROPS = 2_500;
 const MAX_SPLASHES = 100;
-/** Draws are due every 1/60 s; a frame up to `FRAME_SLACK_MS` early still draws, so jittered 60 Hz keeps every frame. */
-const FRAME_MS = 1000 / 60;
+/** Draws are due every 1/30 s; a frame up to `FRAME_SLACK_MS` early still draws, so jittered displays keep a steady cadence. */
+const FRAME_MS = 1000 / 30;
 const FRAME_SLACK_MS = 4;
 
 interface RainDrop {
@@ -42,17 +42,19 @@ interface RainSplash {
 }
 
 /**
- * Screen-space 60 fps particle renderer for tapered optical raindrops and downpour splash ripples.
+ * Screen-space 30 fps particle renderer for tapered optical raindrops and downpour splash ripples.
  */
 export class RainAnimator {
   private readonly canvas: HTMLCanvasElement | null;
   private readonly ctx: CanvasRenderingContext2D | null;
   private readonly drops: RainDrop[] = [];
   private readonly splashes: RainSplash[] = [];
+  private readonly splashScratch = new Float64Array(MAX_SPLASHES * 6);
   private readonly projScratch: [number, number] = [0, 0];
   private field: PrecipField | null = null;
   private spawnDist: ViewportSpawnDistribution | null = null;
   private activeDropCount = 0;
+  private activeSplashes = false;
   private darkChrome: boolean;
   private opacity: number;
   /** Over a Field the drops draw lighter (`skyOverField`); none stops the animation. */
@@ -60,6 +62,7 @@ export class RainAnimator {
   private visible: boolean;
   private rafId: number | null = null;
   private lastTickMs = 0;
+  private dueMs = -Infinity;
   private rngState = 0x9e3779b9;
   private splashCursor = 0;
   private cssW = 0;
@@ -84,6 +87,7 @@ export class RainAnimator {
 
   private readonly onCameraMoveEnd = (): void => {
     this.cachedProjector = undefined;
+    this.dueMs = -Infinity;
     this.rebuildViewportDistribution(false);
     if (!this.rafId && this.shouldRenderStatic()) this.drawFrame(0);
   };
@@ -235,6 +239,7 @@ export class RainAnimator {
       }
       if (reseedAll) {
         for (const s of this.splashes) s.age = s.life;
+        this.activeSplashes = false;
       }
     }
   }
@@ -282,6 +287,7 @@ export class RainAnimator {
     s.life = 0.24 + this.rand() * 0.14;
     s.maxRx = 3.6 + Math.min(6.4, Math.sqrt(mmh) * 1.05);
     s.doubleRing = mmh >= 11;
+    this.activeSplashes = true;
   }
 
   private syncCanvasSize(): void {
@@ -320,13 +326,13 @@ export class RainAnimator {
     if (this.rafId !== null || typeof requestAnimationFrame !== 'function') return;
     this.lastTickMs = performance.now();
     // The first frame always draws: its rAF timestamp can precede `lastTickMs`.
-    let dueMs = -Infinity;
+    this.dueMs = -Infinity;
     const tick = (now: number): void => {
       this.rafId = null;
       if (this.disposed || !this.hasActiveRain() || (typeof document !== 'undefined' && document.hidden)) return;
-      if (now >= dueMs - FRAME_SLACK_MS) {
-        // Advance the due time by a whole frame (≤60 fps at any refresh rate); resync after a stall.
-        dueMs = (now - dueMs > FRAME_MS ? now : dueMs) + FRAME_MS;
+      if (now >= this.dueMs - FRAME_SLACK_MS) {
+        // Advance the due time by a whole frame (≤30 fps at any refresh rate); resync after a stall.
+        this.dueMs = (now - this.dueMs > FRAME_MS ? now : this.dueMs) + FRAME_MS;
         const dt = Math.min(0.055, Math.max(0.004, (now - this.lastTickMs) * 0.001));
         this.lastTickMs = now;
         this.drawFrame(dt);
@@ -364,60 +370,89 @@ export class RainAnimator {
       this.cachedProjLat = centerLat;
     }
     const fastProj = this.cachedProjector;
-    const casingStroke = dark ? '#020814' : '#0c1424';
-    const coreStroke = dark ? '#e0f2fe' : '#ffffff';
-    const casingBaseAlpha = dark ? 0.72 : 0.58;
-    const coreBaseAlpha = dark ? 0.94 : 0.95;
+    const cssW = this.cssW, cssH = this.cssH;
 
     // 1. Expanding puddle splash ripples under moderate-to-heavy cores (>= 3.2 mm/h)
-    ctx.lineCap = 'round';
-    for (let i = 0; i < MAX_SPLASHES; i++) {
-      const s = this.splashes[i]!;
-      if (s.age >= s.life) continue;
-      if (dt > 0) {
-        s.age += dt;
+    if (this.activeSplashes) {
+      const scratch = this.splashScratch;
+      let anyAlive = false, visible = 0;
+      for (let i = 0; i < MAX_SPLASHES; i++) {
+        const s = this.splashes[i]!;
         if (s.age >= s.life) continue;
-      }
-      const wrappedLon = s.lon + 360 * Math.floor((centerLon - s.lon) / 360 + 0.5);
-      let px: number, py: number;
-      if (fastProj) {
-        px = fastProj.cx + (wrappedLon - fastProj.cLon) * fastProj.kx;
-        py = fastProj.cy + (fastProj.cMy - s.my) * fastProj.ky;
-      } else {
-        this.projScratch[0] = wrappedLon;
-        this.projScratch[1] = s.lat;
-        const pt = this.map.project(this.projScratch);
-        px = pt.x;
-        py = pt.y;
-      }
-      if (px < -24 || px > this.cssW + 24 || py < -24 || py > this.cssH + 24) continue;
+        if (dt > 0) {
+          s.age += dt;
+          if (s.age >= s.life) continue;
+        }
+        anyAlive = true;
+        let wrappedLon = s.lon;
+        const dl = centerLon - wrappedLon;
+        if (dl > 180 || dl < -180) wrappedLon += 360 * Math.floor(dl / 360 + 0.5);
+        let px: number, py: number;
+        if (fastProj) {
+          px = fastProj.cx + (wrappedLon - fastProj.cLon) * fastProj.kx;
+          py = fastProj.cy + (fastProj.cMy - s.my) * fastProj.ky;
+        } else {
+          this.projScratch[0] = wrappedLon;
+          this.projScratch[1] = s.lat;
+          const pt = this.map.project(this.projScratch);
+          px = pt.x;
+          py = pt.y;
+        }
+        if (px < -24 || px > cssW + 24 || py < -24 || py > cssH + 24) continue;
 
-      const t = s.age / s.life;
-      const rx = 1.4 + (s.maxRx - 1.4) * Math.sqrt(t);
-      const ry = rx * 0.40;
-      const fade = (1 - t) * masterAlpha;
-
-      ctx.beginPath();
-      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
-      if (s.doubleRing && t > 0.22) {
-        const rx2 = rx * 0.56;
-        ctx.moveTo(px + rx2, py);
-        ctx.ellipse(px, py, rx2, ry * 0.56, 0, 0, Math.PI * 2);
+        const t = s.age / s.life;
+        const rx = 1.4 + (s.maxRx - 1.4) * Math.sqrt(t);
+        const off = visible * 6;
+        scratch[off] = px;
+        scratch[off + 1] = py;
+        scratch[off + 2] = rx;
+        scratch[off + 3] = rx * 0.40;
+        scratch[off + 4] = s.doubleRing && t > 0.22 ? rx * 0.56 : 0;
+        scratch[off + 5] = (1 - t) * masterAlpha;
+        visible++;
       }
-      ctx.strokeStyle = casingStroke;
-      ctx.globalAlpha = casingBaseAlpha * fade;
-      ctx.lineWidth = 2.3;
-      ctx.stroke();
-
-      ctx.strokeStyle = coreStroke;
-      ctx.globalAlpha = coreBaseAlpha * fade;
-      ctx.lineWidth = 1.05;
-      ctx.stroke();
+      this.activeSplashes = anyAlive;
+      if (visible > 0) {
+        const casingBaseAlpha = dark ? 0.72 : 0.58;
+        const coreBaseAlpha = dark ? 0.94 : 0.95;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = dark ? '#020814' : '#0c1424';
+        ctx.lineWidth = 2.3;
+        for (let i = 0; i < visible; i++) {
+          const off = i * 6;
+          const px = scratch[off]!, py = scratch[off + 1]!, rx = scratch[off + 2]!, ry = scratch[off + 3]!, rx2 = scratch[off + 4]!;
+          ctx.beginPath();
+          ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+          if (rx2 > 0) {
+            ctx.moveTo(px + rx2, py);
+            ctx.ellipse(px, py, rx2, ry * 0.56, 0, 0, Math.PI * 2);
+          }
+          ctx.globalAlpha = casingBaseAlpha * scratch[off + 5]!;
+          ctx.stroke();
+        }
+        ctx.strokeStyle = dark ? '#e0f2fe' : '#ffffff';
+        ctx.lineWidth = 1.05;
+        for (let i = 0; i < visible; i++) {
+          const off = i * 6;
+          const px = scratch[off]!, py = scratch[off + 1]!, rx = scratch[off + 2]!, ry = scratch[off + 3]!, rx2 = scratch[off + 4]!;
+          ctx.beginPath();
+          ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+          if (rx2 > 0) {
+            ctx.moveTo(px + rx2, py);
+            ctx.ellipse(px, py, rx2, ry * 0.56, 0, 0, Math.PI * 2);
+          }
+          ctx.globalAlpha = coreBaseAlpha * scratch[off + 5]!;
+          ctx.stroke();
+        }
+      }
     }
 
-    // 2. Multi-depth tapered optical raindrop sprites scaled by local mm/h
+    // 2. Multi-depth tapered optical raindrop sprites scaled by local mm/h; halve count while panning to keep 30 fps tightly registered.
     const atlasRowY = dark ? SPRITE_CELL_H : 0;
-    const count = fastProj ? this.activeDropCount : Math.min(this.activeDropCount, 480);
+    const baseCount = fastProj ? this.activeDropCount : Math.min(this.activeDropCount, 480);
+    const count = this.map.isMoving?.() ? Math.max(24, baseCount >> 1) : baseCount;
+    const padW = cssW + 48, padH = cssH + 64;
+    const cellW = SPRITE_CELL_W * 0.52, cellH = SPRITE_CELL_H * 0.52;
 
     for (let i = 0; i < count; i++) {
       const drop = this.drops[i]!;
@@ -431,7 +466,9 @@ export class RainAnimator {
         }
       }
 
-      const wrappedLon = drop.lon + 360 * Math.floor((centerLon - drop.lon) / 360 + 0.5);
+      let wrappedLon = drop.lon;
+      const dl = centerLon - wrappedLon;
+      if (dl > 180 || dl < -180) wrappedLon += 360 * Math.floor(dl / 360 + 0.5);
       let px: number, py: number;
       if (fastProj) {
         px = fastProj.cx + (wrappedLon - fastProj.cLon) * fastProj.kx;
@@ -443,7 +480,7 @@ export class RainAnimator {
         px = pt.x;
         py = pt.y;
       }
-      if (px < -48 || px > this.cssW + 48 || py < -64 || py > this.cssH + 64) continue;
+      if (px < -48 || px > padW || py < -64 || py > padH) continue;
 
       const phase = drop.age / Math.max(0.05, drop.life);
       const env = phase < 0.16 ? phase / 0.16 : phase > 0.88 ? (1 - phase) / 0.12 : 1;
@@ -451,8 +488,8 @@ export class RainAnimator {
       const tipX = px + travel * SLANT_TAN;
       const tipY = py + travel;
 
-      const dw = SPRITE_CELL_W * 0.52 * drop.scale;
-      const dh = SPRITE_CELL_H * 0.52 * drop.scale;
+      const dw = cellW * drop.scale;
+      const dh = cellH * drop.scale;
       ctx.globalAlpha = Math.min(1, drop.alpha * env * masterAlpha);
       ctx.drawImage(
         atlas as CanvasImageSource,

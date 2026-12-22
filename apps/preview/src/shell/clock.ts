@@ -52,6 +52,8 @@ const CANCEL_UP_PX = CLOCK_CANCEL_UP_PX;
 const WARM_REST_MS = 150;
 /** Wheel travel to tape travel: one mouse notch (100 px) is 28 px, about an hour and a half of daylight. */
 const WHEEL_GAIN = 0.28;
+const DAY_NAME_FORMAT = new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' });
+const dayName = (day: string, length: number): string => DAY_NAME_FORMAT.format(Date.parse(`${day}T12:00:00Z`)).slice(0, length);
 
 const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = doc.createElement(tag);
@@ -196,7 +198,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     time: new Intl.DateTimeFormat('en', { timeZone: win.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
     utc: new Intl.DateTimeFormat('en', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   };
-  const dayName = (day: string, length: number) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`)).slice(0, length);
 
   /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks, the open point's storm hours (`StarPaint.storms`) as a hatched strip over their colour. */
   function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: Mark[] } {

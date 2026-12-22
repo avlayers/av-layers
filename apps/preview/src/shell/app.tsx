@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { effect } from '@preact/signals';
+import { effect, useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { FirstVisitArea } from '../app/first-visit';
@@ -25,13 +25,15 @@ import './shell.css';
 
 /** The run's freshness for screen readers; its own component, so a notices change re-renders only this line. */
 function Freshness({ store }: { store: PreviewStore }) {
-  return <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>;
+  const freshness = useComputed(() => store.view.notices.value.freshness).value;
+  return <p id="freshness" class="sr-only">{freshness}</p>;
 }
 
 /** The map's scale bar. */
 function Scale({ store }: { store: PreviewStore }) {
-  const notices = store.view.notices.value;
-  return <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${notices.scaleWidth}px` }}>{notices.scaleText}</p>;
+  const scaleWidth = useComputed(() => store.view.notices.value.scaleWidth).value;
+  const scaleText = useComputed(() => store.view.notices.value.scaleText).value;
+  return <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${scaleWidth}px` }}>{scaleText}</p>;
 }
 
 /** What the map draws, for screen readers. */
@@ -41,8 +43,11 @@ function FrameStatus({ store }: { store: PreviewStore }) {
 
 /** The bottom of the screen, which knows whether a place is open; its children come from `App`, so a point update redraws none of them here. */
 function Bottom({ store, children }: { store: PreviewStore; children: ComponentChildren }) {
-  const point = store.view.point.value;
-  return <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>{children}</div>;
+  const place = useComputed(() => {
+    const point = store.view.point.value;
+    return point.open ? point.expanded ? 'detail' : 'glance' : undefined;
+  }).value;
+  return <div id="map-controls" class="map-controls sh-bottom" data-place={place}>{children}</div>;
 }
 
 type SheetId = 'layers' | 'key' | 'clouds' | 'rain' | 'settings' | 'help';
@@ -54,18 +59,22 @@ const WARM_MS = 1500;
  * `#help-open` (shortcuts.ts). `loading` names the sheet whose code is still on its way.
  */
 function TopRight({ store, commands, help, loading, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, location = store.view.location.value;
-  const alert = packsFailed.value && packsProgress.value === null;
+  const units = useComputed(() => store.view.intent.value.units).value;
+  const mapFailed = useComputed(() => store.view.forecast.value.mapFailed).value;
+  const atMaxZoom = useComputed(() => store.view.forecast.value.atMaxZoom).value;
+  const atMinZoom = useComputed(() => store.view.forecast.value.atMinZoom).value;
+  const busy = useComputed(() => store.view.location.value.busy).value;
+  const alert = useComputed(() => packsFailed.value && packsProgress.value === null).value;
   return (
     <aside id="right-rail" class="right-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
-      <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
-      <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}>
+      <SiteSearch units={units} disabled={mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
+      <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={busy} disabled={busy || mapFailed} onClick={commands.locate}>
         <Glyph id="locate" width={21} height={21} />
       </button>
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
-        <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
-        <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
+        <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={mapFailed || atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
+        <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={mapFailed || atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
       <button id="settings-open" type="button" class="rail-button settings-button glass" aria-haspopup="dialog" aria-busy={loading === 'settings' || undefined} aria-label="Settings" title="Settings" onClick={onSettings}>
         <Glyph id="settings" width={21} height={21} />
@@ -78,9 +87,10 @@ function TopRight({ store, commands, help, loading, onSettings, onHelp }: { stor
 
 /** Top left, under the model chip: the route planner. */
 function RouteButton({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const mapFailed = useComputed(() => store.view.forecast.value.mapFailed).value;
   return (
     <button id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value} aria-label="Route planner" title="Plan a route (X)"
-      aria-keyshortcuts="X" disabled={store.view.forecast.value.mapFailed} onClick={commands.toggleRoute}>
+      aria-keyshortcuts="X" disabled={mapFailed} onClick={commands.toggleRoute}>
       <Glyph id="route-planner" width={21} height={21} />
     </button>
   );
@@ -88,7 +98,9 @@ function RouteButton({ store, commands }: { store: PreviewStore; commands: Previ
 
 /** Bottom left, at the left thumb: the bare terrain. */
 function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  return <PeekButton peeking={store.view.intent.value.peeking} disabled={controlsDisabled(store.view.forecast.value)} onPeek={commands.setPeeking} />;
+  const peeking = useComputed(() => store.view.intent.value.peeking).value;
+  const disabled = useComputed(() => controlsDisabled(store.view.forecast.value)).value;
+  return <PeekButton peeking={peeking} disabled={disabled} onPeek={commands.setPeeking} />;
 }
 
 const staleStyles = new Set<HTMLLinkElement>();
@@ -161,20 +173,26 @@ function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => v
 
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
 function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void }) {
-  const point = store.view.point.value, intent = store.view.intent.value;
+  const open = useComputed(() => store.view.point.value.open).value;
+  const expanded = useComputed(() => Boolean(store.view.point.value.expanded)).value;
+  const full = useComputed(() => Boolean(store.view.point.value.full)).value;
+  const windOpen = useComputed(() => Boolean(store.view.point.value.windOpen)).value;
+  const failed = useComputed(() => Boolean(store.view.point.value.failed)).value;
+  const outside = useComputed(() => Boolean(store.view.point.value.outside)).value;
+  const pointViewMode = useComputed(() => store.view.point.value.expanded ? store.view.intent.value.pointViewMode : '3d').value;
   const sheetRef = useRef<HTMLElement>(null);
   const [quickWind, setQuickWind] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => { if (!point.expanded) setQuickWind(false); }, [point.expanded]);
-  const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
-  const ribbonWanted = Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
-  const quickRibbonWanted = Boolean(point.open && point.expanded && quickWind && !point.failed && !point.outside);
+  useEffect(() => { if (!expanded) setQuickWind(false); }, [expanded]);
+  const toggle = () => { if (expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
+  const ribbonWanted = Boolean(open && windOpen && !expanded && !failed && !outside);
+  const quickRibbonWanted = Boolean(open && expanded && quickWind && !failed && !outside);
   const onRibbonFail = useCallback(() => {
     commands.togglePointWind?.(false);
     commands.hint("Couldn't load: try again");
   }, [commands]);
-  const Ribbon = usePointWindRibbon(point.open, ribbonWanted || quickRibbonWanted, onRibbonFail);
-  const Loupe = useHourLoupe(point.open);
+  const Ribbon = usePointWindRibbon(open, ribbonWanted || quickRibbonWanted, onRibbonFail);
+  const Loupe = useHourLoupe(open);
   const ribbonMounted = Boolean(Ribbon && ribbonWanted);
   const quickRibbonMounted = Boolean(Ribbon && quickRibbonWanted);
   const quickRef = useRef<HTMLDivElement>(null);
@@ -185,8 +203,8 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
   }, [quickRibbonMounted]);
   const bar = useRef<HTMLDivElement>(null), thumbLayer = useRef<HTMLDivElement>(null);
   // Keep latest state in a ref so the lazy-loaded sheetDrag closure never goes stale.
-  const stateRef = useRef({ expanded: point.expanded, ribbonWanted });
-  stateRef.current = { expanded: point.expanded, ribbonWanted };
+  const stateRef = useRef({ expanded, ribbonWanted });
+  stateRef.current = { expanded, ribbonWanted };
   // Load thumb-switch and elastic sheetDrag apart from the entry bundle so firstForecast caps stay flat.
   useEffect(() => {
     let undoThumb: (() => void) | undefined, undoDrag: (() => void) | undefined, live = true;
@@ -214,8 +232,8 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
     return () => { live = false; undoThumb?.(); undoDrag?.(); clearTimeout(hoverTimer.current); };
   }, [commands]);
   return (
-    <section ref={sheetRef} class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
-      <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded} onClick={toggle}>
+    <section ref={sheetRef} class="sh-place" aria-label="Place" hidden={!open} data-full={full ? '' : undefined}>
+      <button type="button" class="sh-grip" aria-label={expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={expanded} onClick={toggle}>
         <i aria-hidden="true" />
       </button>
       <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} />
@@ -226,7 +244,7 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
         </div>
       ) : null}
       <PointPanel store={store} commands={commands} />
-      <div class="sh-place-bar" ref={bar} hidden={!point.expanded}>
+      <div class="sh-place-bar" ref={bar} hidden={!expanded}>
         <button type="button" class="sh-quick-btn" aria-pressed={quickWind} aria-label="Hourly wind" title="Hourly wind"
           // Releasing chart capture over this button also fires pointerenter.
           onPointerMove={event => {
@@ -239,7 +257,7 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
           <Glyph id="wind" width={15} height={15} />
         </button>
         <div id="windgram-bar" class="windgram-bar" />
-        <DayViewSwitch mode={intent.pointViewMode} hidden={!point.expanded} onMode={commands.setPointViewMode} />
+        <DayViewSwitch mode={pointViewMode} hidden={!expanded} onMode={commands.setPointViewMode} />
         <button type="button" class="sh-quick-btn sh-quick-layers" aria-label="Layers" title="Layers" onClick={onLayers}>
           <Glyph id="field" width={15} height={15} />
         </button>
