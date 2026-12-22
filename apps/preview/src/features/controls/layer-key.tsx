@@ -16,44 +16,10 @@ import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-m
 import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
 import { useEffect, useState } from 'preact/hooks';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { ridgeStatus } from '../ridge/ridge-status';
 
 const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
-
-interface KeyProps {
-  readonly build: PinnedBuild | null;
-  readonly frame: string | null;
-  readonly layer: LayerId | null;
-  readonly overlay?: 'clouds' | 'rain';
-  readonly theme: MapTheme;
-  readonly cloudsVisible: boolean;
-  readonly coarseClouds?: boolean;
-  readonly rainVisible: boolean;
-  readonly isobarsVisible: boolean;
-  readonly airspace: boolean;
-  /** What the convergence lines over another field show, or why they cannot draw; null without lines. */
-  readonly linesNote: string | null;
-  /** Switches the Field to Convergence; offered when lines cannot draw here but the fill can. */
-  readonly onShowConvergence?: () => void;
-  /** Why the pilot's chosen field is not drawn on this build, or why Cloud base draws nothing in view; empty otherwise. */
-  readonly fieldNote: string;
-  readonly ascentOnly: boolean;
-  /** Convergence lines draw: the Convergence key lists their levels. */
-  readonly linesVisible: boolean;
-  readonly units: UnitSystem;
-  readonly disabled: boolean;
-  readonly opacity: number;
-  readonly onOpacity: (value: number) => void;
-  readonly onOpacityStart: () => void;
-  readonly onOpacityReset: () => void;
-  readonly onAscentOnly: (ascentOnly: boolean) => void;
-  /** Ridge draws: its key replaces the Field's, with no opacity (its colours carry their own). */
-  readonly ridge?: boolean;
-}
-
-interface ResolvedKeyProps extends KeyProps {
-  readonly model: LegendModel | null;
-}
 
 function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
   const term = props.layer && LAYER_TERM_IDS.has(props.layer) ? props.layer as LayerTermId : props.model.term;
@@ -113,63 +79,78 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
   };
 }
 
-function LayerKeyBody(props: ResolvedKeyProps) {
-  const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
-  const b = cloudTheme.basemap;
-  const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
-  const rainStops = cloudTheme.rainLegend;
-  const precip = precipLegendMeta(props.build, props.frame);
+/** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
+export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
+  const displayed = store.view.overlay.value.displayed, ridgeOn = intent.ridge && !overlay;
+  const [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
+  useEffect(() => {
+    if (!ridgeOn) return;
+    let live = true;
+    void import('../ridge/ridge-key').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(intent.units, intent.ridgeHatches)); }).catch(() => {});
+    return () => { live = false; };
+  }, [ridgeOn, intent.ridgeHatches, intent.units]);
+  const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
+  const layer = ridgeOn ? null : displayed?.layer ?? null;
+  const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+  const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
+  const lineNote = overlay || ridgeOn ? null : linesNote(intent, notes, displayed);
+  // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
+  const showConv = !ridgeOn && notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence';
+  const model = ridgeOn ? ridgeModel : overlay ? null : cachedLegendModel(build, layer, intent.units, intent.theme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
+  const disabled = controlsDisabled(forecast), cloudTheme = themeOption(intent.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
+  const b = cloudTheme.basemap, contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle), rainStops = cloudTheme.rainLegend;
+  const precip = precipLegendMeta(build, frame);
   // Products that can mark model lightning key both storm symbols, larger.
-  const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
-  const opacityPct = `${Math.round(props.opacity * 100)}%`;
+  const lightning = build !== null && LIGHTNING_MODELS.includes(build.manifest.model);
 
   return (
     <div class="key-body">
-      {!props.overlay ? (
+      {!overlay ? (
         <div class="key-rows">
-          {props.ridge ? null : <label class="opacity-label key-row" aria-label="Layer opacity">
+          {ridgeOn ? null : <label class="opacity-label key-row" aria-label="Layer opacity">
             <span class="key-row-title">Opacity</span>
             <input
               id="opacity" class="opacity"
               aria-label="Layer opacity"
               type="range" min="0" max="1" step="0.05"
-              value={props.opacity}
-              disabled={props.disabled}
-              onPointerDown={props.onOpacityStart}
-              onInput={event => props.onOpacity(Number((event.currentTarget as HTMLInputElement).value))}
-              onChange={props.onOpacityReset}
+              value={intent.opacity}
+              disabled={disabled}
+              onPointerDown={commands.beginOpacityGesture}
+              onInput={event => commands.setOpacity(Number((event.currentTarget as HTMLInputElement).value))}
+              onChange={commands.resetOpacityGesture}
             />
-            <span class="opacity-readout">{opacityPct}</span>
+            <span class="opacity-readout">{`${Math.round(intent.opacity * 100)}%`}</span>
           </label>}
-          {props.model ? (
+          {model ? (
             <div class="key-scale">
-              <ScaleStops model={props.model} layer={props.layer} />
+              <ScaleStops model={model} layer={layer} />
             </div>
           ) : null}
           {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
-          {props.model?.ascentOnly !== undefined ? (
+          {model?.ascentOnly !== undefined ? (
             <div id="ascent-only" class="key-row">
-              <input type="checkbox" aria-label="Ascent only" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+              <input type="checkbox" aria-label="Ascent only" checked={intent.ascentOnly} disabled={disabled} onChange={event => commands.setAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
               <TermTip term="ascent-only">Ascent only</TermTip>
             </div>
           ) : null}
         </div>
       ) : null}
-      {props.fieldNote ? <p id="legend-field-note">{props.fieldNote}</p> : null}
-      {props.model ? ([['reference', props.model.reference], ['note', props.model.note], ['no-lift', props.model.noLift], ['cutoff', props.model.cutoff]] as const)
+      {fieldNote ? <p id="legend-field-note">{fieldNote}</p> : null}
+      {model ? ([['reference', model.reference], ['note', model.note], ['no-lift', model.noLift], ['cutoff', model.cutoff]] as const)
         .map(([id, text]) => text ? <p key={id} id={`legend-${id}`}>{text}</p> : null) : null}
-      {props.linesNote ? (
+      {lineNote ? (
         <div id="legend-convergence-lines" class="mini-scale-block">
           <div class="mini-scale-label"><TermTip term="convergence">Convergence lines</TermTip></div>
-          <p>{props.linesNote}</p>
-          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="key-action" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
+          <p>{lineNote}</p>
+          {showConv ? <button id="show-convergence-field" type="button" class="key-action" disabled={disabled} onClick={() => commands.selectLayer('bl-convergence')}>Show Convergence</button> : null}
         </div>
       ) : null}
-      {props.cloudsVisible ? (
+      {(overlay ? overlay === 'clouds' : intent.cloudsVisible) ? (
         <div class="mini-scale-block">
           {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
               low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
-          <p class="mini-scale-label">Cloud{props.coarseClouds ? ' · coarse' : ''}</p>
+          <p class="mini-scale-label">Cloud{notices.skyStatus.coarseClouds ? ' · coarse' : ''}</p>
           <div class="mini-scale-row">
             {/* A ramp without numbers: only the lines carry cover percentages. */}
             <span class="mini-chip" role="img" aria-label="Less to more cloud">
@@ -184,14 +165,14 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </div>
         </div>
       ) : null}
-      {props.rainVisible ? (
+      {(overlay ? overlay === 'rain' : intent.rainVisible) ? (
         <div class="mini-scale-block" data-precip-window={precip.windowTag}>
           <div class="mini-scale-label"><TermTip term="precip-window">{precip.label}</TermTip></div>
           <div class="mini-scale-row">
             {rainStops.map(stop => {
               let label = stop.label;
               if (label === '8+ mm/h') {
-                const amount = (mm: number) => props.units === 'imperial' ? `${formatPrecipitation(mm, props.units)}+ in` : `${mm}+ mm`;
+                const amount = (mm: number) => intent.units === 'imperial' ? `${formatPrecipitation(mm, intent.units)}+ in` : `${mm}+ mm`;
                 label = `${amount(8)}/h`;
                 if (precip.windowH != null && precip.windowH > 1) label += ` (${amount(8 * precip.windowH)} / ${precip.windowH}h)`;
               }
@@ -219,14 +200,14 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </div>
         </div>
       ) : null}
-      {props.isobarsVisible ? (
+      {!overlay && intent.isobarsVisible ? (
         <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
       ) : null}
-      {props.airspace ? (
+      {!overlay && AIRSPACE_TAG !== '' && intent.airspaceVisible ? (
         <div class="mini-scale-block">
           <p class="mini-scale-label">Airspace</p>
           <div class="mini-scale-row">
-            {([['Controlled', b.airspaceControl], ['No-go', b.airspaceNoGo], ['Caution', b.airspaceCaution, '5 3']] as const).map(([l, c, d]) => (
+            {([['Controlled', b.airspaceControl], ['No-go', b.airspaceNoGo], ['Caution', b.airspaceCaution, '4 3']] as const).map(([l, c, d]) => (
               <span key={l} class="mini-chip">
                 <svg class="mini-line" viewBox="0 0 18 4" aria-hidden="true" style={{ '--swatch-bg': c }}><line x1="1.5" y1="2" x2="16.5" y2="2" stroke-width="2" stroke-dasharray={d} /></svg>
                 {l}
@@ -235,7 +216,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </div>
         </div>
       ) : null}
-      {!props.overlay ? (
+      {!overlay ? (
         <div id="legend-launches" class="mini-scale-block">
         <p class="mini-scale-label">Launches</p>
         <div class="mini-scale-row">
@@ -243,11 +224,10 @@ function LayerKeyBody(props: ResolvedKeyProps) {
             ['Wind on', LAUNCH_GREEN, b.textHalo, 1.5],
             ['Check', b.textHalo, LAUNCH_GREEN, 2],
             ['Plain', b.siteMarker, b.textHalo, 1.5],
-            ['Wind off', b.siteMarker, b.textHalo, 1.5, 0.4],
-            ['Unchecked', 'none', UNKNOWN_RING, 1.6, undefined, '3 1.6']
-          ] as const).map(([label, fill, stroke, w, opacity, dash]) => (
+            ['Wind off', b.siteMarker, b.textHalo, 1.5, 0.4]
+          ] as const).map(([label, fill, stroke, w, opacity]) => (
             <span key={label} class="mini-chip">
-              <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={fill} stroke={stroke} stroke-width={w} opacity={opacity} stroke-dasharray={dash} /></svg>
+              <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={fill} stroke={stroke} stroke-width={w} opacity={opacity} /></svg>
               {label}
             </span>
           ))}
@@ -257,6 +237,10 @@ function LayerKeyBody(props: ResolvedKeyProps) {
               <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill={HAZARD_RED} stroke={HAZARD_RIM} stroke-width="1.2" stroke-linejoin="round" />
             </svg>
             Hazard
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke={UNKNOWN_RING} stroke-width="1.6" stroke-dasharray="3 1.6" /></svg>
+            Unchecked
           </span>
         </div>
       </div>
@@ -287,35 +271,4 @@ function cachedLegendModel(
   const model = legendModel(build, layer, units, theme, ascentOnly, linesVisible);
   legendCache = { key, model };
   return model;
-}
-
-/** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
-function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clouds' | 'rain', note?: string | null, ridge?: LegendModel | null): ResolvedKeyProps {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, layerState = store.view.overlay.value;
-  const notices = store.view.notices.value, displayed = layerState.displayed;
-  const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
-  const props: KeyProps = {
-    build: displayed?.build ?? (overlay ? forecast.build : null), frame: displayed?.frame ?? forecast.selectedFrame, layer: displayed?.layer ?? null, overlay, theme: intent.theme,
-    cloudsVisible: overlay ? overlay === 'clouds' : intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: overlay ? overlay === 'rain' : intent.rainVisible, isobarsVisible: !overlay && intent.isobarsVisible, airspace: !overlay && intent.airspaceVisible,
-    linesNote: overlay ? null : linesNote(intent, notes, displayed),
-    // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
-    onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: overlay ? note ?? '' : notes.field || cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
-    disabled: controlsDisabled(forecast), opacity: intent.opacity, onOpacity: commands.setOpacity,
-    onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
-  };
-  if (intent.ridge && !overlay) return { ...props, ridge: true, layer: null, linesNote: null, onShowConvergence: undefined, fieldNote: ridgeStatus(store) ?? '', model: ridge ?? null };
-  return { ...props, model: overlay ? null : cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible) };
-}
-
-/** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
-export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
-  const { ridge, ridgeHatches, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
-  useEffect(() => {
-    if (!ridge || overlay) return;
-    let live = true;
-    void import('../ridge/ridge-key').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units, ridgeHatches)); }).catch(() => {});
-    return () => { live = false; };
-  }, [ridge, ridgeHatches, units, overlay]);
-  return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;
 }

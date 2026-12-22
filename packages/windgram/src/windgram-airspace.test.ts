@@ -223,6 +223,7 @@ describe('charts', () => {
         });
         expect(svg, theme).toContain('id="route-section-airspace-ctl"');
         expect(svg, theme).toContain('id="route-section-airspace-nogo"');
+        expect(svg, theme).toContain('id="route-section-airspace-caution"');
         expect(svg.indexOf('wg-climb-'), theme).toBeLessThan(svg.indexOf('wg-as-shade'));
         expect(svg.indexOf('wg-as-shade'), theme).toBeLessThan(svg.indexOf('class="wg-as-line"'));
         expect(svg.indexOf('class="wg-as-line"'), theme).toBeLessThan(svg.indexOf('route-section-ground'));

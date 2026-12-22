@@ -229,6 +229,13 @@ describe('AirspaceChannel', () => {
     expect(evalExpr(bandPaint['line-opacity'], 8, strongNogo)).toBeCloseTo(0.22, 6);
     expect(evalExpr(dashPaint['line-dasharray'], 8, strongDanger)).toEqual([5, 3]);
     expect(evalExpr(dashPaint['line-dasharray'], 8, strongRadio)).toEqual([3, 2]);
+    // Aloft danger moves to BAND_QUIET (z10+); ground-up danger and aloft nogo stay on BAND (z7+).
+    const matchBand = (id: string, props: Record<string, unknown>) =>
+      evalExpr(map.specs[id]!.filter, 8, { ...props, '$type': 'Polygon' });
+    expect(matchBand('av-airspace-band', { k: 'danger', f: '3000 ft MSL', lo: 914 })).toBe(false);
+    expect(matchBand('av-airspace-band-quiet', { k: 'danger', f: '3000 ft MSL', lo: 914 })).toBe(true);
+    expect(matchBand('av-airspace-band', { k: 'danger', f: '0 ft GND', lo: 0 })).toBe(true);
+    expect(matchBand('av-airspace-band', { k: 'nogo', f: '3000 ft MSL', lo: 914 })).toBe(true);
     expect(evalExpr(edgePaint['line-width'], 8, strongNotice)).toBeCloseTo(0.8, 6);
     expect(evalExpr(edgePaint['line-width'], 8, highCtl)).toBeCloseTo(0.8, 6);
     expect(evalExpr(edgePaint['line-width'], 12, strongCtl)).toBeCloseTo(1.6, 6);

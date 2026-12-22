@@ -315,6 +315,8 @@ describe('AirspaceInspector component', () => {
     expect(footprint.getAttribute('stroke-dasharray')).toBe('2 1.5');
     shelf.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flush();
-    expect(host.querySelector('[role="status"] svg')).not.toBeNull();
+    expect(host.querySelector('[role="status"] .as-caution-icon svg')).not.toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Caution PARACHUTING SKYDIVE');
+    expect(host.querySelectorAll('select option')[1]?.textContent).toContain('Caution PARACHUTING SKYDIVE');
   });
 });

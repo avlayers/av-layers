@@ -18,6 +18,7 @@ import { hoverHtml } from './hover';
 import { HelpSheet, KeySheet, LayersSheet, SettingsSheet } from './sheets';
 import { WindColumn } from './wind-column';
 
+vi.mock('../features/airspace/airspace-release', () => ({ AIRSPACE_TAG: 'airspace-test', AIRSPACE_MIN_ZOOM: 7 }));
 vi.mock('../features/ridge/ridge-release', () => ({ RIDGE_BUILD: 'ridge-v2-test', RIDGE_VISIBLE_ZOOM: 8.5 }));
 
 type Layers = NonNullable<Parameters<typeof fixtureBuild>[0]>['layers'];
@@ -763,7 +764,7 @@ describe('sheets', () => {
     const chips = [...host.querySelectorAll('#key-sheet .mini-chip')].map(el => el.textContent?.trim());
     expect(chips).toEqual(expect.arrayContaining(['Controlled', 'No-go', 'Caution']));
     const cautionLine = [...host.querySelectorAll('#key-sheet .mini-chip')].find(el => el.textContent?.trim() === 'Caution')?.querySelector('line');
-    expect(cautionLine?.getAttribute('stroke-dasharray')).toBe('5 3');
+    expect(cautionLine?.getAttribute('stroke-dasharray')).toBe('4 3');
   });
 });
 
