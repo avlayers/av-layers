@@ -702,8 +702,7 @@ export class LiftMapOverlay implements LiftSurface {
   private async loadCpu(fallback?: () => Promise<LiftLayerHost>): Promise<void> {
     const version = ++this.hostVersion;
     const current = () => !this.disposed && this.hostVersion === version;
-    const timeout = fallback ? undefined : setTimeout(() => { if (current()) exitTerrain(this.map); }, 5_000);
-    this.host = { show: () => true, destroy: () => clearTimeout(timeout) };
+    this.host = { show: () => true, destroy() {} };
     try {
       if (fallback) {
         const host = await fallback();
@@ -715,7 +714,6 @@ export class LiftMapOverlay implements LiftSurface {
         this.host = cpuLiftHost(this.map);
       }
     } catch { if (current()) this.hostFailure(); return; }
-    finally { clearTimeout(timeout); }
     if (!this.render()) this.hostFailure();
   }
 

@@ -49,8 +49,11 @@ pnpm --filter @av/preview build
   holds units, themes, offline areas, Help and About. Sheets load after the
   first forecast. State persists in `av.fields.v1` and URL flags.
 - **3D** beside Locate raises terrain under the current forecast or Glide.
-  Drag the pad to turn and tilt, tap to step the tilt, or focus it and press
-  Shift + arrows. **2D** levels the view. The compass also faces north.
+  A level map opens at 48°. A tilted map keeps its angle. Right-drag or
+  Ctrl-drag to rotate and tilt. Shift-drag zooms to a box. Twist two fingers
+  to turn or slide them up and down together to tilt. Drag the pad with one
+  finger or tap to step the tilt. Shift + arrows work on the map, the active
+  switch and the pad. **2D** levels the view. The compass also faces north.
   Links, Route and Offline areas open flat. [Terrain view](src/features/map/terrain-view.ts)
   owns the display scale and returns to 2D if the centre has no terrain.
 - **Model selection and updates**: Auto model selection follows

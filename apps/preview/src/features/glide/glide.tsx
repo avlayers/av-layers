@@ -51,6 +51,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
   const field = signal<WindField | null | undefined>(undefined);
   const dragging = signal<GeoPoint | null>(null);
+  const aiming = signal<GeoPoint | null>(null);
   const queued = signal<{ readonly from: Launch; readonly to: GeoPoint } | null>(null);
   const cancelPlan = () => { queued.value = null; };
   const wind = computed(() => {
@@ -72,7 +73,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   let dragFrame = 0;
   function cancelDrag() {
     cancelAnimationFrame(dragFrame);
-    dragging.value = null;
+    dragging.value = aiming.value = null;
   }
   function interrupt() {
     if (!visible.peek()) return;
@@ -80,6 +81,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
     cancelDrag();
     overlay.launch(launch.peek());
   }
+  window.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' && !event.isPrimary && overlay.editing()) interrupt();
+  }, { capture: true, signal: options.signal });
   for (const type of ['blur', 'touchcancel'] as const) window.addEventListener(type, interrupt, { signal: options.signal });
   watch(() => {
     const at = visible.value ? launch.value : null;
@@ -120,7 +124,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   });
   watch(() => {
     const source = needsWind.value && hours.value, loaded = surface.value;
-    const at = pinned.value && !dragging.value && target.value;
+    const at = pinned.value && !dragging.value && !aiming.value && target.value;
     if (!source || !loaded || !at) return;
     return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, () => {
       const hour = frame.value, flow = wind.value;
@@ -157,7 +161,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   stops.push(background.stop);
   const preview = signal<ReturnType<typeof footprint> | null>(null);
   const pending = computed(() => fetching.value || background.pending.value || !!preview.value);
-  const settling = computed(() => pending.value || terrain.value === undefined || (needsWind.value && field.value === undefined));
+  const settling = computed(() => !!aiming.value || !!dragging.value || pending.value || terrain.value === undefined || (needsWind.value && field.value === undefined));
   const forecast = computed(() => dragging.value ? solve(wind.value) : background.reach.value);
   const scene = computed(() => {
     const grid = terrain.value, reach = grid && (needsWind.value ? forecast.value : still.value);
@@ -190,7 +194,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     else overlay.clear();
   });
   const inspection = computed(() => {
-    const current = shown.value, at = target.value;
+    const current = shown.value, at = aiming.value ?? target.value;
     if (!at || !current) return null;
     const flow = needsWind.value ? wind.value : null;
     return inspectGlide(current.grid, current.reach, at, surface.value!.height,
@@ -201,7 +205,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     overlay.status(pending.value, pinned.value);
     if (pending.value && (hit || preview.value)) {
       const arrival = hit ? hours.value?.arrivals.get(frame.value ?? '') : null;
-      overlay.inspect(target.value, null, units.value, '…', minArrival.value, arrival);
+      overlay.inspect(aiming.value ?? target.value, null, units.value, '…', minArrival.value, arrival);
       return;
     }
     overlay.inspect(hit?.at ?? null, hit?.flight ?? null, units.value, hit?.missing ?? '', minArrival.value);
@@ -239,7 +243,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   function reveal() {
     requestAnimationFrame(() => {
       const pad = padding();
-      if (!active.peek() || !pad || dragging.peek()) return;
+      if (!active.peek() || !pad || dragging.peek() || aiming.peek() || map.isMoving()) return;
       for (const point of [launch.peek(), pinned.peek() && target.peek()]) {
         if (!point) continue;
         const p = map.project([point.lon, point.lat]);
@@ -292,7 +296,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   });
   function release() {
     cancelPlan();
-    batch(() => { pinned.value = false; target.value = null; });
+    batch(() => { pinned.value = false; target.value = aiming.value = null; });
     options.changed?.();
   }
   function moveLaunch(at: GeoPoint, done: boolean) {
@@ -315,11 +319,13 @@ export function installGlide(options: GlideHost, initial: Launch) {
   }
   function moveArrival(at: GeoPoint, done: boolean) {
     cancelPlan();
+    if (!done) { aiming.value = at; return; }
     batch(() => {
+      aiming.value = null;
       pinned.value = true;
       target.value = at;
     });
-    if (done) options.changed?.();
+    options.changed?.();
   }
   function pick(at: GeoPoint) {
     if (!active.peek()) return false;
@@ -341,11 +347,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
   function relocate(event: MapMouseEvent) {
     if (!visible.peek()) return;
     event.preventDefault();
-    // Right-drag orbits terrain. The origin pin remains draggable.
-    if (map.getTerrain()) return;
+    // MapLibre emits contextmenu for a stationary press and discards it on rotation.
     moveLaunch({ lat: event.lngLat.lat, lon: lonNear(event.lngLat.lng, 0) }, true);
   }
-  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', overlay.terrain], ['pitchend', reveal], ['resize', reveal], ['contextmenu', relocate]] as const;
+  // Only the 3D switch or compass can reframe a pin. A manual tilt keeps the pilot's chosen view.
+  const switched = (event: { terrainCamera?: unknown }) => { if (event.terrainCamera === true) reveal(); };
+  const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', overlay.terrain], ['moveend', switched], ['resize', reveal], ['contextmenu', relocate]] as const;
   for (const [e, fn] of events) map.on(e, fn as () => void);
 
   let lastArea: ReturnType<typeof footprint> | undefined;
@@ -433,7 +440,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
         if (config?.mode) mode.value = config.mode;
         if (config?.settings) settings.value = config.settings;
         pinned.value = !!to;
-        dragging.value = null;
+        dragging.value = aiming.value = null;
         target.value = to;
         spanM.value = radiusM;
         launch.value = at;

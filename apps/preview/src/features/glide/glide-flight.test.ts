@@ -117,7 +117,7 @@ it('drops pending mounts across rapid toggles, Peek and disposal', async () => {
   const container = document.createElement('div');
   let raised = true;
   const map = {
-    getContainer: () => container, getCenter: () => ({ lng: 0 }), project: () => ({ x: 0, y: 0 }),
+    getCanvasContainer: () => container, getCenter: () => ({ lng: 0 }), project: () => ({ x: 0, y: 0 }),
     getTerrain: () => raised ? { source: 'mesh' } : null,
     addLayer: vi.fn(), getLayer: (id: string) => id === 'glide-air', removeLayer: vi.fn()
   };
@@ -136,4 +136,32 @@ it('drops pending mounts across rapid toggles, Peek and disposal', async () => {
   expect(map.addLayer).toHaveBeenCalledOnce();
   overlay.launch(null);
   expect(map.removeLayer).toHaveBeenCalledExactlyOnceWith('glide-air');
+});
+
+it('keeps modified mouse drags and two-finger starts available to the map over a pin', () => {
+  const container = document.createElement('div');
+  const map = {
+    getCanvasContainer: () => container, getCenter: () => ({ lng: 0 }), project: () => ({ x: 0, y: 0 }),
+    getTerrain: () => null, getLayer: () => null
+  };
+  const overlay = glideMap(map as never, vi.fn(), vi.fn(), vi.fn(), vi.fn());
+  overlay.launch({ lon: 0, lat: 0 });
+  const pin = container.querySelector<HTMLElement>('.glide-origin')!;
+  pin.setPointerCapture = vi.fn();
+  for (const extra of [{ button: 2 }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { isPrimary: false }]) {
+    pin.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true, ...extra }));
+    expect(overlay.editing()).toBe(false);
+  }
+  const start = vi.fn();
+  container.addEventListener('touchstart', start);
+  const touch = (count: number) => pin.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: Array(count) }));
+  touch(1);
+  expect(start).not.toHaveBeenCalled();
+  touch(2);
+  expect(start).toHaveBeenCalledOnce();
+  pin.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true, pointerId: 1 }));
+  expect(overlay.editing()).toBe(true);
+  pin.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+  expect(overlay.editing()).toBe(false);
+  overlay.launch(null);
 });

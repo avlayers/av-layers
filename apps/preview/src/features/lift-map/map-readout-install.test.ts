@@ -12,26 +12,60 @@ function world() {
   container.append(canvas);
   document.body.append(container);
   const handlers = new Map<string, (event: unknown) => void>();
-  const isMoving = vi.fn(() => false);
-  const map = { isMoving, getTerrain: () => ({ source: 'mesh' }), getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
+  const isMoving = vi.fn(() => false), unproject = vi.fn(() => ({ lat: 47, lng: 8 }));
+  const map = { isMoving, unproject, getTerrain: () => ({ source: 'mesh' }), getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
   // Returns 0, so a later move paints again: the readout takes a pending frame's id as "one is owed".
   vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
-  const readout = installMapReadout(map, { read: () => ({}) as NumericReadout, enabled: () => true, html: () => 'value' });
-  const move = (x = 10) => handlers.get('mousemove')!({ lngLat: { lat: 46, lng: 7 }, point: { x, y: 10 } });
+  const read = vi.fn(() => ({}) as NumericReadout);
+  const readout = installMapReadout(map, { read, enabled: () => true, html: (_, lat) => lat === 46 ? 'value' : String(lat) });
+  const move = (x = 10, lat = 46) => handlers.get('mousemove')!({ lngLat: { lat, lng: 7 }, point: { x, y: 10 } });
   const pointer = (pointerType: string) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType }));
   const tile = (sourceId: string) => handlers.get('sourcedata')!({ sourceId, tile: {} });
-  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer, isMoving, start: () => handlers.get('movestart')!(null), readout, tile };
+  return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer, isMoving, start: () => handlers.get('movestart')!(null), readout, tile, read, unproject };
 }
 
-it('drops a stationary reading only when the displayed ground can have moved', () => {
-  const { chip, move, tile } = world();
-  move();
+function deferPaint() {
+  const frames: (() => void)[] = [];
+  vi.stubGlobal('requestAnimationFrame', (paint: () => void) => frames.push(paint));
+  return () => { expect(frames).toHaveLength(1); frames.shift()!(); };
+}
+
+it('rechecks a stationary mouse once per frame as terrain arrives without hiding the reading', () => {
+  const { chip, move, tile, read, unproject, readout } = world();
+  move(17);
   tile('roads');
-  expect(chip.hidden).toBe(false);
+  expect(read).toHaveBeenCalledExactlyOnceWith(46, 7);
+  const paint = deferPaint();
   tile('mesh');
-  expect(chip.hidden).toBe(true);
-  move();
+  tile('mesh');
+  expect(unproject).not.toHaveBeenCalled();
   expect(chip.hidden).toBe(false);
+  paint();
+  expect(unproject).toHaveBeenCalledExactlyOnceWith([17, 10]);
+  expect(read).toHaveBeenLastCalledWith(47, 8);
+  expect(chip.textContent).toBe('47');
+  expect(chip.hidden).toBe(false);
+  readout.refresh();
+  paint();
+  expect(unproject).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenLastCalledWith(47, 8);
+});
+
+it('drops a pending terrain pick when the mouse moves or the camera starts moving', () => {
+  const { chip, move, tile, read, unproject, start } = world();
+  move();
+  const paint = deferPaint();
+  tile('mesh');
+  move(23, 45);
+  paint();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith(45, 7);
+  tile('mesh');
+  start();
+  paint();
+  expect(chip.hidden).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(unproject).not.toHaveBeenCalled();
 });
 
 it('drops pointer positions captured mid-zoom before refreshing a replacement crop', () => {

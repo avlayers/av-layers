@@ -19,12 +19,14 @@ export function exitTerrain(map: Map): void {
 }
 
 /** One finger rotates and tilts around the current centre. A tap steps the tilt. */
-function installOrbit(map: Map, pad: HTMLElement, signal: AbortSignal, holdCentre: () => void): void {
+function installOrbit(map: Map, button: HTMLElement, pad: HTMLElement, signal: AbortSignal, holdCentre: () => void): void {
   const listen = { signal };
-  const move = (bearing: number, pitch: number, duration = 200) => {
+  const move = (bearing: number, pitch: number, direct = false) => {
     if (!map.getTerrain()) return;
     holdCentre();
-    map.easeTo({ bearing, pitch: Math.max(0, Math.min(map.getMaxPitch(), pitch)), duration, easeId: MESH }, CAMERA);
+    // Follow the finger on the next frame. Keep one gesture open across samples, even with reduced motion.
+    const motion = direct ? { duration: 100, easing: () => 1, essential: true } : { duration: 180 };
+    map.easeTo({ bearing, pitch: Math.max(0, Math.min(map.getMaxPitch(), pitch)), ...motion, easeId: MESH }, { terrainCamera: 'orbit' });
   };
   let drag: { id: number; x: number; y: number; bearing: number; pitch: number } | null = null, moved = false;
   pad.addEventListener('pointerdown', event => {
@@ -38,7 +40,7 @@ function installOrbit(map: Map, pad: HTMLElement, signal: AbortSignal, holdCentr
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (!moved && Math.hypot(dx, dy) < 4) return;
     moved = true;
-    move(drag.bearing - dx, drag.pitch - dy / 2, 80);
+    move(drag.bearing - dx, drag.pitch - dy / 2, true);
   }, listen);
   const release = (event: PointerEvent) => { if (drag?.id === event.pointerId) drag = null; };
   pad.addEventListener('lostpointercapture', release, listen);
@@ -46,16 +48,20 @@ function installOrbit(map: Map, pad: HTMLElement, signal: AbortSignal, holdCentr
   pad.addEventListener('click', event => {
     if (!event.detail || !moved) move(map.getBearing(), map.getPitch() >= 55 ? 20 : map.getPitch() + 15);
   }, listen);
-  pad.addEventListener('keydown', event => {
-    if (!event.shiftKey || !event.key.startsWith('Arrow')) return;
+  const key = (event: KeyboardEvent) => {
+    if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
+        !event.key.startsWith('Arrow') || !map.getTerrain()) return;
     event.preventDefault();
     const turn = event.key === 'ArrowRight' ? 15 : event.key === 'ArrowLeft' ? -15 : 0;
     move(map.getBearing() + turn, map.getPitch() + (turn ? 0 : event.key === 'ArrowUp' ? 10 : -10));
-  }, listen);
+  };
+  button.addEventListener('keydown', key, listen);
+  pad.addEventListener('keydown', key, listen);
 }
 
 /** The map owns the camera and the mesh. Renderers follow its synchronous terrain event. */
-export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTMLButtonElement, signal: AbortSignal, hint: (text: string) => void, holdCentre: () => void) {
+export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTMLButtonElement, signal: AbortSignal, hint: (text: string) => void,
+  holdCentre: () => void, prepare?: () => Promise<unknown>) {
   let active = false, recovering = false, timeout: ReturnType<typeof setTimeout> | undefined;
   const paint = (on: boolean) => {
     active = on;
@@ -69,7 +75,18 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
       button.append(scale);
     } else if (pad.matches(':focus-visible')) button.focus({ preventScroll: true });
   };
+  let pending: (() => void) | undefined;
+  const cancel = () => {
+    if (!pending) return;
+    pending = undefined;
+    clearTimeout(timeout);
+    map.off('movestart', cancel);
+    map.off('webglcontextlost', cancel);
+    button.removeAttribute('aria-busy');
+    paint(false);
+  };
   const flat = (north = false) => {
+    cancel();
     if (!active || (recovering && !signal.aborted)) return;
     paint(false);
     clearTimeout(timeout);
@@ -112,8 +129,7 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     clearTimeout(timeout);
     timeout = setTimeout(check, 10000);
   }
-  const toggle = () => {
-    if (active) { flat(); return; }
+  const raise = () => {
     const source = map.getSource<RasterDEMTileSource>(TERRAIN_SOURCE_ID)?.serialize();
     if (!source) { hint('3D unavailable'); return; }
     paint(true);
@@ -128,10 +144,34 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
       map.on('moveend', arm);
       map.on('style.load', restored);
       map.on('webglcontextlost', lost);
-      map.easeTo({ pitch: PITCH, duration: 360 }, CAMERA);
+      map.easeTo({ pitch: map.getPitch() || PITCH, duration: 240 }, CAMERA);
     } catch { failed(); }
   };
-  installOrbit(map, pad, signal, holdCentre);
+  const toggle = () => {
+    if (active || pending) { flat(); return; }
+    if (!prepare) { raise(); return; }
+    // Keep the flat forecast visible and interactive until its drape code is local.
+    button.setAttribute('aria-busy', 'true');
+    button.setAttribute('aria-label', 'Cancel 3D');
+    button.title = 'Cancel 3D';
+    button.textContent = '…';
+    map.on('movestart', cancel);
+    map.on('webglcontextlost', cancel);
+    const ready = pending = () => {
+      if (pending !== ready) return;
+      cancel();
+      prepare = undefined;
+      raise();
+    };
+    const fail = () => {
+      if (pending !== ready) return;
+      cancel();
+      hint('3D unavailable');
+    };
+    timeout = setTimeout(fail, 5000);
+    void prepare().then(ready, fail);
+  };
+  installOrbit(map, button, pad, signal, holdCentre);
   button.addEventListener('click', toggle, { signal });
   failures.set(map, failed);
   signal.addEventListener('abort', () => { failures.delete(map); flat(); }, { once: true });

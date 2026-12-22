@@ -468,24 +468,6 @@ it('ignores cancelled imports and late draws and failures across rapid terrain t
   expect(fallback.load).not.toHaveBeenCalled();
 });
 
-it('restores the Field when a drape import stalls and ignores its late completion', async () => {
-  const f = fixture(), item = await f.start();
-  terrain.create.mockReturnValue(cpuStub().host);
-  terrain.exit.mockImplementation(() => f.setTerrain(false));
-  vi.useFakeTimers();
-  f.setTerrain(true);
-  // Advance the deadline before yielding to the import.
-  vi.advanceTimersByTime(5_000);
-  expect(terrain.exit).toHaveBeenCalledOnce();
-  expect(f.last()!.mosaic).toBe(item);
-  vi.useRealTimers();
-  await vi.dynamicImportSettled();
-  expect(terrain.create).not.toHaveBeenCalled();
-  expect(f.overlay.deviceUnavailable).toBe(false);
-  expect(f.source.load).toHaveBeenCalledOnce();
-  f.overlay.destroy();
-});
-
 it('returns flat on a failed drape, leaving the permanent CPU fallback for a genuine shader failure', async () => {
   const drape = cpuStub(), fallback = cpuStub(), f = fixture({ cpuHost: fallback.load });
   terrain.exit.mockImplementation(() => f.setTerrain(false));

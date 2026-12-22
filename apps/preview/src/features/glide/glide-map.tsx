@@ -34,7 +34,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       element.remove();
       return;
     }
-    if (!element.isConnected) map.getContainer().append(element);
+    if (!element.isConnected) map.getCanvasContainer().append(element);
     const p = project(at.lon, at.lat);
     element.style.transform = `translate3d(${p.x}px,${p.y}px,0) translate(-50%,${element === launch ? '-50%' : '-100%'})`;
     return p;
@@ -43,9 +43,11 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
   launch.title = 'Drag launch';
   tip.title = 'Drag arrival';
   for (const element of [launch, tip]) {
+    // Let the map see both fingers, even when one lands on a pin.
+    element.ontouchstart = event => { if (event.touches.length === 1) event.stopPropagation(); };
     element.onpointerdown = event => {
       const at = element === launch ? origin : arrival;
-      if (drag || !at || event.button !== 0 || !event.isPrimary) return;
+      if (drag || !at || event.button !== 0 || !event.isPrimary || event.ctrlKey || event.shiftKey || event.metaKey) return;
       event.preventDefault();
       const p = project(at.lon, at.lat);
       element.setPointerCapture(event.pointerId);
@@ -116,6 +118,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
   };
 
   return {
+    editing: () => !!drag,
     separateLabels,
     terrain,
     probe(at: GeoPoint | null, label?: string) {

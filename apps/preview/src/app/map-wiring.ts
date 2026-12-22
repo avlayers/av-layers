@@ -68,6 +68,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
     // While planning or downloading, map clicks belong to that view: one opens no forecast over it.
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
+    const input = event.originalEvent;
+    if (input?.ctrlKey || input?.shiftKey || input?.metaKey) return;
     history.cancelRestore();
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     state.pendingSite = null; state.pendingGlide = null; state.arriving = false;
@@ -92,6 +94,12 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   const hasTag = (event: unknown, tag: string): boolean => Boolean(event && typeof event === 'object' && tag in event);
   let spotAutoTarget: SpotDestination | null = null;
   map.on('movestart', event => {
+    // MapLibre 6.16 can also count a short pinch, twist or tilt as a two-finger tap on release.
+    const input = event?.originalEvent;
+    if (input?.type === 'touchmove' && 'touches' in input && input.touches.length === 2 && map.doubleClickZoom.isEnabled()) {
+      map.doubleClickZoom.disable();
+      map.doubleClickZoom.enable();
+    }
     moving = true;
     turning = false;
     const pointCamera = hasTag(event, 'pointCamera'), spotCamera = hasTag(event, 'spotCamera');

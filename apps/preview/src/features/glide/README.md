@@ -36,8 +36,10 @@ Method, defaults and terrain clearance: [science](../../../../../docs/science.md
   mesh. The solid flight and arrival drop use the profile's MSL samples.
   Missing terrain, a ground intersection, a discrepancy over the 50 m low
   threshold or an apparent reversal of the arrival warning hides the flight.
-  Fit keeps the bearing. A tilt that hides a pin refits the view. Clock
-  stars and cautions follow the committed launch until Glide closes.
+  Fit keeps the bearing. Switching modes can reframe hidden pins. A manual
+  tilt keeps the chosen view. Right-click or hold on the map to move launch.
+  Drag either pin with one finger. A second finger cancels the edit and
+  controls the map. Clock stars and cautions follow the committed launch.
 - **Hours** ([glide-hours.ts](glide-hours.ts)) marks launch hazards and the
   selected arrival. [Forecast](glide-forecast.ts) loads wind and warms other
   hours for a settled pin. Still air skips that download.

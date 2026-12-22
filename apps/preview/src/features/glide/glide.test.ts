@@ -13,7 +13,7 @@ import { DEM_TILE_SIZE as TILE } from '../map/dem';
 
 vi.mock('./glide-map', () => ({
   glideMap: vi.fn(() => ({
-    launch: vi.fn(), clear: vi.fn(), draw: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn(),
+    editing: () => true, launch: vi.fn(), clear: vi.fn(), draw: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn(),
     probe: vi.fn(), terrain: vi.fn(), separateLabels: vi.fn()
   }))
 }));
@@ -28,7 +28,7 @@ vi.mock('./glide-hours', async importOriginal => {
 
 function previewMap(root: HTMLElement) {
   return {
-    getTerrain: vi.fn<() => object | null>(() => null), getBearing: () => 117,
+    getTerrain: vi.fn<() => object | null>(() => null), getBearing: () => 117, isMoving: vi.fn(() => false),
     on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }),
     fitBounds: vi.fn(), easeTo: vi.fn()
   };
@@ -76,7 +76,8 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     map.getTerrain.mockReturnValue({});
     orbit(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
-    expect(glide.viewState()?.from).toEqual(at);
+    expect(glide.viewState()?.from).toEqual(moved);
+    glide.open(at);
     map.getTerrain.mockReturnValue(null);
     peeking.value = true;
     expect(glide.pick(moved)).toBe(true);
@@ -133,10 +134,16 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     map.easeTo.mockClear();
     map.on.mock.calls.find(([event]) => event === 'move')![1]();
     expect(map.easeTo).not.toHaveBeenCalled();
-    map.on.mock.calls.find(([event]) => event === 'pitchend')![1]();
+    const end = map.on.mock.calls.find(([event]) => event === 'moveend')![1];
+    end({ originalEvent: { type: 'pointermove' } });
+    end({ terrainCamera: 'orbit' });
+    map.isMoving.mockReturnValueOnce(true);
+    end({ terrainCamera: true });
+    expect(map.easeTo).not.toHaveBeenCalled();
+    end({ terrainCamera: true });
     expect(map.easeTo).toHaveBeenCalledOnce();
     map.project = () => ({ x: 550, y: 250 });
-    map.on.mock.calls.find(([event]) => event === 'pitchend')![1]();
+    end({ terrainCamera: true });
     expect(map.easeTo).toHaveBeenCalledOnce();
 
     expect(sources).toHaveLength(1);
@@ -519,8 +526,22 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     expect(changed).toHaveBeenCalledTimes(2);
     expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch, to: arrivalA });
 
-    // Wait for launch move terrain + reach to settle.
+    // Neither a late route import nor a new shortcut can use an uncommitted arrival.
     await waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
+    expect(glide.plan()).toBe(true);
+    const current = plan.mock.calls[0]![2];
+    plan.mockClear();
+    moveArrival(arrivalB, false);
+    expect(current()).toBe(false);
+    expect(glide.plan()).toBe(true);
+    expect(plan).not.toHaveBeenCalled();
+
+    // A second finger takes over the drag. The old arrival and the route stay put.
+    win.dispatchEvent(new win.PointerEvent('pointerdown', { pointerType: 'touch', isPrimary: false }));
+    expect(glide.viewState()?.to).toEqual(arrivalA);
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    expect(plan).not.toHaveBeenCalled();
 
     // Switch hour -> pending. Pressing plan() queues a hand-off that fires once on settle.
     frame.value = 'h2';

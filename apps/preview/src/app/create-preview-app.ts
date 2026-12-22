@@ -673,7 +673,8 @@ export function createPreviewApp(options: {
       anchor = { point: centre(), lat, lng, zoom: map.getZoom() };
     };
     const terrain = root.querySelector<HTMLButtonElement>('#terrain-toggle'), orbit = root.querySelector<HTMLButtonElement>('#terrain-orbit');
-    const flat = terrain && orbit && !offlineFixture ? installTerrainView(map, terrain, orbit, signal, commands.hint, holdCentre) : undefined;
+    const flat = terrain && orbit && !offlineFixture ? installTerrainView(map, terrain, orbit, signal, commands.hint, holdCentre,
+      () => import('../features/lift-map/cpu-lift-host')) : undefined;
     if (flat) signal.addEventListener('abort', effect(() => {
       if (packsOpen.value || routeOpen.value) flat();
     }), { once: true });

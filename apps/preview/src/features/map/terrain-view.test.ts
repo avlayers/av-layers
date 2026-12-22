@@ -4,7 +4,7 @@ import type { Map as MapLibre, TerrainSpecification } from 'maplibre-gl';
 import { TERRAIN_SOURCE_ID } from './basemap';
 import { drawnHeight, exitTerrain, installTerrainView, TERRAIN_EXAGGERATION } from './terrain-view';
 
-function mount() {
+function mount(pitch = 48, prepare?: () => Promise<unknown>) {
   const controller = new AbortController(), hint = vi.fn(), events = new Map<string, () => void>();
   const button = document.createElement('button'), pad = document.createElement('button');
   const getDrawnElevationForLngLat = vi.fn<() => number | undefined>(() => 0);
@@ -20,18 +20,18 @@ function mount() {
     removeSource: vi.fn(() => { mesh = false; }),
     getTerrain: () => terrain, setTerrain: vi.fn((value: TerrainSpecification | null) => { terrain = value; }),
     getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat },
-    getPitch: () => 48, getMaxPitch: () => 60, getBearing: () => 31,
+    getPitch: () => pitch, getMaxPitch: () => 60, getBearing: () => 31,
     stop: vi.fn(), isMoving: () => false, easeTo: vi.fn(), jumpTo: vi.fn()
   };
   const view = map as unknown as MapLibre;
-  const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn());
+  const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn(), prepare);
   return { controller, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
 }
 
 afterEach(() => vi.useRealTimers());
 
 it('loads a separate mesh only on demand and respects genuine zero and drawn parent coverage', () => {
-  const { map, gl, button, source, events, view, getDrawnElevationForLngLat } = mount();
+  const { map, gl, button, source, events, view, getDrawnElevationForLngLat } = mount(0);
   expect(map.addSource).not.toHaveBeenCalled();
   button.click();
   const mesh = map.getTerrain()!;
@@ -39,7 +39,7 @@ it('loads a separate mesh only on demand and respects genuine zero and drawn par
   expect(map.addSource).toHaveBeenCalledWith(mesh.source, source);
   expect(mesh.exaggeration).toBe(TERRAIN_EXAGGERATION);
   expect(button.textContent).toBe(`2D${TERRAIN_EXAGGERATION}×`);
-  expect(map.easeTo).toHaveBeenCalledWith({ pitch: 48, duration: 360 }, { terrainCamera: true });
+  expect(map.easeTo).toHaveBeenCalledWith({ pitch: 48, duration: 240 }, { terrainCamera: true });
   events.get('idle')!();
   expect(drawnHeight(view, 7, 46)).toBe(0);
   getDrawnElevationForLngLat.mockReturnValue(125);
@@ -86,9 +86,9 @@ it('caps tilt, reserves ordinary arrows for time and distinguishes compass reset
   pad.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
   expect(map.easeTo).toHaveBeenCalledOnce();
   pad.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true }));
-  expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ bearing: 16 }), { terrainCamera: true });
+  expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ bearing: 16 }), { terrainCamera: 'orbit' });
   pad.click();
-  expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ pitch: 60 }), { terrainCamera: true });
+  expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ pitch: 60 }), { terrainCamera: 'orbit' });
   flat(true);
   expect(map.jumpTo).toHaveBeenCalledWith({ bearing: 0, pitch: 0 }, { terrainCamera: true });
   button.click();
@@ -100,4 +100,52 @@ it('caps tilt, reserves ordinary arrows for time and distinguishes compass reset
   expect(map.getTerrain()).toBeNull();
   expect(hint).not.toHaveBeenCalled();
   expect(events.size).toBe(0);
+});
+
+it('keeps an existing tilt and accepts Shift arrows immediately without stealing OS shortcuts', () => {
+  const { map, button, pad } = mount(32);
+  const down = (target: HTMLElement, extra = {}) => {
+    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, cancelable: true, ...extra });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(down(button)).toBe(false);
+  button.click();
+  expect(map.easeTo.mock.calls[0]![0].pitch).toBe(32);
+  expect(down(button)).toBe(true);
+  expect(map.easeTo.mock.calls[1]![0].pitch).toBe(22);
+  for (const target of [button, pad]) {
+    for (const extra of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) expect(down(target, extra)).toBe(false);
+  }
+  expect(map.easeTo).toHaveBeenCalledTimes(2);
+});
+
+it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('keeps the flat forecast while 3D loads and cancels on %s', async reason => {
+  vi.useFakeTimers();
+  let finish!: () => void;
+  const first = new Promise<void>(resolve => { finish = resolve; });
+  const prepare = vi.fn().mockReturnValueOnce(first).mockResolvedValue(undefined);
+  const { map, controller, events, hint, button } = mount(0, prepare);
+  button.click();
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  expect(map.stop).not.toHaveBeenCalled();
+  if (reason === 'second press') button.click();
+  else if (reason === 'abort') controller.abort();
+  else if (reason === 'timeout') vi.advanceTimersByTime(5000);
+  else events.get(reason)!();
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(events.size).toBe(0);
+  expect(hint).toHaveBeenCalledTimes(reason === 'timeout' ? 1 : 0);
+  finish();
+  await first;
+  expect(map.setTerrain).not.toHaveBeenCalled();
+  if (reason === 'abort') return;
+  button.click();
+  await Promise.resolve();
+  expect(map.setTerrain).toHaveBeenCalledOnce();
+  button.click();
+  button.click();
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(map.getTerrain()).toBeTruthy();
+  controller.abort();
 });
