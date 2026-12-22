@@ -31,8 +31,8 @@ export const TERMS = {
   tol: launch['tol'],
   'peak-net': launch['peak-net'],
   ridge: {
-    label: 'Ridge',
-    plain: 'Net climb at 50 m above the slope. Shelter can extend past the lee hatch. Cliffs read unknown. Relief under 30 m stays blank.',
+    label: 'Ridge (experimental)',
+    plain: 'Experimental slope lift at 50 m AGL, still calibrating. Shelter can extend past the lee hatch. Cliffs read unknown. Relief under 30 m stays blank.',
     group: 'Lift & sky'
   },
   inversion: {

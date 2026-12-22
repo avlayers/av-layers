@@ -5,7 +5,7 @@ import { fixture } from '../app/services';
 import { convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
-import { climbGradient, ridgeStatus } from '../features/ridge/ridge-status';
+import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatus } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
@@ -130,7 +130,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const { has, selected, record, fill, note, prepare, choose } = fieldChoice(store, commands, field, notes.field);
-          const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : field === 'ridge' && note ? note : record.title;
+          const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : field === 'ridge' && note ? note : record.experimental ? `${record.title} · ${RIDGE_EXPERIMENTAL_LABEL}` : record.title;
           const action = field === 'ridge' ? 'key' : 'key and opacity';
           return (
             <button key={field} type="button" class="sh-dock-btn" data-field={field} data-key={selected ? '' : undefined} data-elsewhere={has ? undefined : ''}

@@ -13,6 +13,7 @@ import { positionTip, TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
+import { RIDGE_EXPERIMENTAL_LABEL, RIDGE_EXPERIMENTAL_NOTE } from '../ridge/ridge-status';
 import { climbSwatch } from './tier-colours';
 import { PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
@@ -392,8 +393,11 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                   onPointerLeave={e => { if (e.pointerType === 'mouse') e.currentTarget.open = false; }}
                   onFocusIn={e => { if (e.currentTarget.querySelector(':focus-visible')) e.currentTarget.open = true; }}
                   onFocusOut={e => { e.currentTarget.open = false; }}>
-                  <summary aria-label={ridge}><Glyph id="ridge" width={23} height={18} /></summary>
-                  <span class="pop-body">{ridge}</span>
+                  <summary aria-label={`${ridge} · ${RIDGE_EXPERIMENTAL_LABEL}`}><Glyph id="ridge" width={23} height={18} /></summary>
+                  <span class="pop-body">
+                    <div><strong>{ridge} · {RIDGE_EXPERIMENTAL_LABEL}</strong></div>
+                    <div>{RIDGE_EXPERIMENTAL_NOTE}</div>
+                  </span>
                 </details>
               )}
             </div>

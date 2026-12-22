@@ -260,7 +260,9 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
   store.writer.point({ open: true, card: { ...values, climbMps: 1.2, sheared: true, stars: stars({ flags: STAR_FLAG_STORM }) } });
   const ridge = show(0.6)!, trigger = ridge.querySelector('summary')!;
   expect(ridge.open).toBe(false);
-  expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s');
+  expect(trigger.getAttribute('aria-label')).toBe('Ridge +0.6 m/s · Experimental');
+  expect(ridge.querySelector('.pop-body strong')?.textContent).toBe('Ridge +0.6 m/s · Experimental');
+  expect(ridge.querySelector('.pop-body')?.textContent).toContain('terrain and wind');
   expect(ridge.parentElement?.querySelector('.tier-pill')?.textContent).toBe('1.2 m/s');
   expect(host.querySelector('.point-verdict .point-sheared svg')).toBeTruthy();
   expect(host.querySelector('.point-verdict')?.textContent).toContain('3½★');
@@ -276,10 +278,10 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
   expect(ridge.open).toBe(false);
   trigger.click();
   expect(ridge.open).toBe(true);
-  expect(show(0.0495)?.querySelector('.pop-body')?.textContent).toBe('Ridge +0.05 m/s');
+  expect(show(0.0495)?.querySelector('.pop-body strong')?.textContent).toBe('Ridge +0.05 m/s · Experimental');
   store.writer.intent({ units: 'imperial' });
   store.writer.point({ card: { ...values, noLift: true, climbMps: null, stars: stars({ factor: 'no-thermals', stars: 0 }) } });
-  expect(show(0.6)?.querySelector('.pop-body')?.textContent).toBe('Ridge +120 ft/min');
+  expect(show(0.6)?.querySelector('.pop-body strong')?.textContent).toBe('Ridge +120 ft/min · Experimental');
   expect(host.querySelector('.point-stars')).toBeNull();
   for (const mps of [null, 0, -0.5]) expect(show(mps)).toBeNull();
 });

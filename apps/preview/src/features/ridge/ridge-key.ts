@@ -3,7 +3,7 @@ import type { UnitSystem } from '@av/client';
 import { displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { rgba } from '../../layers/bands';
 import { displayUnit, type LegendModel } from '../controls/legend-model';
-import { RIDGE_STOPS } from './ridge-status';
+import { RIDGE_EXPERIMENTAL_NOTE, RIDGE_STOPS } from './ridge-status';
 import { HATCH, HATCH_GROUND, RidgeState, SINK_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
 
 const ink = (state: RidgeState) => rgba(HATCH[state]!);
@@ -20,6 +20,7 @@ export function ridgeLegend(units: UnitSystem, hatches: boolean): LegendModel {
     title: `Ridge (${shown.unit})`,
     stops: RIDGE_STOPS.slice(1).map(({ at, r, g, b, a }, i) => ({ color: rgba([r, g, b, a]), label: i % 2 ? '' : text(at) })),
     reference: `${text(50, height)} ${height.unit} AGL · sink ${text(SINK_MPS)} ${shown.unit}`,
+    note: RIDGE_EXPERIMENTAL_NOTE,
     noLift: '',
     cutoff: '',
     marks: [

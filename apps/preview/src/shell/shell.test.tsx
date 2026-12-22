@@ -737,6 +737,8 @@ describe('sheets', () => {
     const tiles = [...host.querySelectorAll<HTMLButtonElement>('.layers-tile')];
     expect(tiles.map(tile => tile.dataset.field)).toEqual(['lift', 'ridge', 'bl-convergence', 'star-rating', 'thermal-velocity', 'cape-jkg', 'surface-lcl-msl']);
     expect(tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true')).toEqual([tiles[1]]);
+    expect(tiles[1]!.querySelector('.exp-badge')?.textContent).toBe('Experimental');
+    expect(tiles[0]!.querySelector('.exp-badge')).toBeNull();
     const dry = tiles[4]!;
     expect(dry.getAttribute('aria-keyshortcuts')).toBe('T');
     dry.click();
@@ -746,6 +748,13 @@ describe('sheets', () => {
     show();
     dry.click();
     expect(onKey).toHaveBeenCalledOnce();
+  });
+
+  it('marks the Ridge KeySheet as Experimental with its explanation', async () => {
+    const w = world(undefined, { ridge: true });
+    render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    expect(host.querySelector('#key-sheet .sh-sheet-head .exp-badge')?.textContent).toBe('Experimental');
+    await vi.waitFor(() => expect(host.querySelector('#legend-note')?.textContent).toContain('terrain and wind'));
   });
 });
 

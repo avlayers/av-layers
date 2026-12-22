@@ -33,6 +33,8 @@ export interface LegendModel {
   readonly banded?: boolean;
   /** Marks drawn over the bands (Cloud base tiers and hatch): CSS background and word. */
   readonly marks?: readonly { readonly color: string; readonly label: string; readonly term?: TermKey }[];
+  /** Short note shown with the key's reference line (e.g. Ridge experimental status). */
+  readonly note?: string;
   /** Glossary entry behind the title, where the layer has none of its own. */
   readonly term?: TermKey;
 }
