@@ -30,6 +30,7 @@ interface KeyProps {
   readonly coarseClouds?: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
+  readonly airspace: boolean;
   /** What the convergence lines over another field show, or why they cannot draw; null without lines. */
   readonly linesNote: string | null;
   /** Switches the Field to Convergence; offered when lines cannot draw here but the fill can. */
@@ -114,7 +115,7 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
 
 function LayerKeyBody(props: ResolvedKeyProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
-  const { siteMarker, textHalo } = cloudTheme.basemap;
+  const b = cloudTheme.basemap;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = cloudTheme.rainLegend;
   const precip = precipLegendMeta(props.build, props.frame);
@@ -155,14 +156,8 @@ function LayerKeyBody(props: ResolvedKeyProps) {
         </div>
       ) : null}
       {props.fieldNote ? <p id="legend-field-note">{props.fieldNote}</p> : null}
-      {props.model ? (
-        <>
-          {props.model.reference ? <p id="legend-reference">{props.model.reference}</p> : null}
-          {props.model.note ? <p id="legend-note">{props.model.note}</p> : null}
-          {props.model.noLift ? <p id="legend-no-lift">{props.model.noLift}</p> : null}
-          {props.model.cutoff ? <p id="legend-cutoff">{props.model.cutoff}</p> : null}
-        </>
-      ) : null}
+      {props.model ? ([['reference', props.model.reference], ['note', props.model.note], ['no-lift', props.model.noLift], ['cutoff', props.model.cutoff]] as const)
+        .map(([id, text]) => text ? <p key={id} id={`legend-${id}`}>{text}</p> : null) : null}
       {props.linesNote ? (
         <div id="legend-convergence-lines" class="mini-scale-block">
           <div class="mini-scale-label"><TermTip term="convergence">Convergence lines</TermTip></div>
@@ -183,8 +178,9 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </div>
           <div class="mini-scale-label"><TermTip term="bkn-ovc">Total cover</TermTip></div>
           <div class="mini-scale-row">
-            <span class="mini-chip"><ContourChip tier="broken" color={contours.brokenColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.broken}% BKN</span>
-            <span class="mini-chip"><ContourChip tier="overcast" color={contours.overcastColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.overcast}% OVC</span>
+            {([['broken', contours.brokenColor, 'BKN'], ['overcast', contours.overcastColor, 'OVC']] as const).map(([tier, color, code]) => (
+              <span key={tier} class="mini-chip"><ContourChip tier={tier} color={color} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS[tier]}% {code}</span>
+            ))}
           </div>
         </div>
       ) : null}
@@ -226,36 +222,41 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       {props.isobarsVisible ? (
         <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
       ) : null}
+      {props.airspace ? (
+        <div class="mini-scale-block">
+          <p class="mini-scale-label">Airspace</p>
+          <div class="mini-scale-row">
+            {([['Controlled', b.airspaceControl], ['No-go', b.airspaceNoGo], ['Caution', b.airspaceCaution, '5 3']] as const).map(([l, c, d]) => (
+              <span key={l} class="mini-chip">
+                <svg class="mini-line" viewBox="0 0 18 4" aria-hidden="true" style={{ '--swatch-bg': c }}><line x1="1.5" y1="2" x2="16.5" y2="2" stroke-width="2" stroke-dasharray={d} /></svg>
+                {l}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {!props.overlay ? (
         <div id="legend-launches" class="mini-scale-block">
         <p class="mini-scale-label">Launches</p>
         <div class="mini-scale-row">
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={LAUNCH_GREEN} stroke={textHalo} stroke-width="1.5" /></svg>
-            Wind on
-          </span>
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={textHalo} stroke={LAUNCH_GREEN} stroke-width="2" /></svg>
-            Check
-          </span>
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" /></svg>
-            Plain
-          </span>
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" opacity="0.4" /></svg>
-            Wind off
-          </span>
+          {([
+            ['Wind on', LAUNCH_GREEN, b.textHalo, 1.5],
+            ['Check', b.textHalo, LAUNCH_GREEN, 2],
+            ['Plain', b.siteMarker, b.textHalo, 1.5],
+            ['Wind off', b.siteMarker, b.textHalo, 1.5, 0.4],
+            ['Unchecked', 'none', UNKNOWN_RING, 1.6, undefined, '3 1.6']
+          ] as const).map(([label, fill, stroke, w, opacity, dash]) => (
+            <span key={label} class="mini-chip">
+              <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={fill} stroke={stroke} stroke-width={w} opacity={opacity} stroke-dasharray={dash} /></svg>
+              {label}
+            </span>
+          ))}
           <span class="mini-chip">
             <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true">
               <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
               <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill={HAZARD_RED} stroke={HAZARD_RIM} stroke-width="1.2" stroke-linejoin="round" />
             </svg>
             Hazard
-          </span>
-          <span class="mini-chip">
-            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke={UNKNOWN_RING} stroke-width="1.6" stroke-dasharray="3 1.6" /></svg>
-            Unchecked
           </span>
         </div>
       </div>
@@ -295,7 +296,7 @@ function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clo
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const props: KeyProps = {
     build: displayed?.build ?? (overlay ? forecast.build : null), frame: displayed?.frame ?? forecast.selectedFrame, layer: displayed?.layer ?? null, overlay, theme: intent.theme,
-    cloudsVisible: overlay ? overlay === 'clouds' : intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: overlay ? overlay === 'rain' : intent.rainVisible, isobarsVisible: !overlay && intent.isobarsVisible,
+    cloudsVisible: overlay ? overlay === 'clouds' : intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: overlay ? overlay === 'rain' : intent.rainVisible, isobarsVisible: !overlay && intent.isobarsVisible, airspace: !overlay && intent.airspaceVisible,
     linesNote: overlay ? null : linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,

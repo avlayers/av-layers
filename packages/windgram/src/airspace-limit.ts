@@ -31,8 +31,10 @@ export const zoneName = (tag: string) => tag === UNKNOWN_TAG ? 'airspace didn\'t
 /** The airspace over a point whose tile failed to load: no lines; `?` under the Windgram's cursor and on the card. */
 export const UNKNOWN_AIRSPACE: ChartAirspace = { tag: UNKNOWN_TAG, kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true };
 
-/** No-go and danger airspace draw in the no-go hue. */
-export const isNoGo = (zone: Pick<ChartAirspace, 'kind'>) => zone.kind === 'nogo' || zone.kind === 'danger';
+/** Hard no-go airspace draws in the no-go hue. */
+export const isNoGo = (zone: Pick<ChartAirspace, 'kind'>) => zone.kind === 'nogo';
+/** Conditional / activity airspace draws in the caution hue with dashed boundaries. */
+export const isCaution = (zone: Pick<ChartAirspace, 'kind'>) => zone.kind === 'danger';
 
 /** What a limit's height needs from an hour: its pressure levels and its ground. */
 type LimitHour = Pick<PublishedForecastHour, 'levels' | 'modelTerrainM' | 'fineTerrainM'>;

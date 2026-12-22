@@ -286,6 +286,25 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
   for (const mps of [null, 0, -0.5]) expect(show(mps)).toBeNull();
 });
 
+it('renders conditional/caution (danger) AirspaceBox in violet with warn glyph instead of no-go', () => {
+  const store = createPreviewStore(createStartup('', null).initial);
+  store.writer.intent({ theme: 'stone' });
+  store.writer.point({
+    open: true, at: { lat: 45.9, lon: 6.1 },
+    card: { ...values, stars: stars({}) },
+    airspace: { kind: 'danger', cls: '', inside: true, top: 'FL150', bottom: 'SFC', tags: ['PJE SKYDIVE SFC–FL150'] }
+  });
+  render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+  const btn = host.querySelector<HTMLButtonElement>('.point-airspace')!;
+  expect(btn.style.getPropertyValue('--swatch-bg')).toBe('#6d28d9');
+  expect(btn.getAttribute('aria-label')).toBe('Caution airspace FL150 over SFC: PJE SKYDIVE SFC–FL150');
+  const badge = btn.querySelector('.point-airspace-badge')!;
+  expect(badge.getAttribute('data-kind')).toBe('danger');
+  expect(badge.hasAttribute('data-inside')).toBe(true);
+  // Uses the warn triangle (16x16), not the no-go circle-slash (24x24).
+  expect(badge.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
+});
+
 it('heads a named launch with catalogue MSL and keeps three lines, the clearance signed and the dry top in the cloud\'s title', () => {
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },

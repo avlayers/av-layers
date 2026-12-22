@@ -1,6 +1,6 @@
 import { LIFT_EDGES, SKY_COVER_TIERS } from '@av/contracts/layers';
 
-export const DAYLIGHT = { darkChrome: false, basemap: { airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d' } } as const;
+export const DAYLIGHT = { darkChrome: false, basemap: { airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', airspaceCaution: '#6d28d9' } } as const;
 
 export const DAYLIGHT_CLOUDS = {
   cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
@@ -88,9 +88,10 @@ export interface BasemapTokens {
   readonly poiText: string;
   /** Flying-site dots and wing icons; reads over the lift palette. */
   readonly siteMarker: string;
-  /** Airspace edges and labels: controlled and radio zones, and no-go and caution zones (`features/airspace`). */
+  /** Airspace edges and labels: controlled/radio (`airspaceControl`), hard no-go (`airspaceNoGo`), and conditional/caution (`airspaceCaution`). */
   readonly airspaceControl: string;
   readonly airspaceNoGo: string;
+  readonly airspaceCaution: string;
   readonly textHalo: string;
 }
 

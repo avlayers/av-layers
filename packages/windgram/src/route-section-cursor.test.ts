@@ -207,6 +207,20 @@ describe('route section cursor', () => {
     const nogo = mountRouteSection(host, { ...input(columns), airspace: [{ ...airspace[1]!, tag: 'R 1', kind: 'nogo' as const }] });
     nogo.paint(nogo.near({ atM: 20_000, heightM: 600, snap: null })!, false);
     expect(host.querySelector('[data-cursor-box]')!.hasAttribute('data-nogo')).toBe(true);
+    expect(host.querySelector('[data-cursor-box]')!.hasAttribute('data-caution')).toBe(false);
+    const caution = mountRouteSection(host, {
+      ...input(columns),
+      airspace: [
+        { ...airspace[1]!, tag: 'PJE SKYDIVE', kind: 'danger' as const, floorM: null, ceilingM: 1000 },
+        { ...airspace[0]!, tag: 'TMA', kind: 'ctl' as const, floorM: 1500, ceilingM: 2500 }
+      ]
+    });
+    caution.paint(caution.near({ atM: 20_000, heightM: 600, snap: null })!, false);
+    const cautionBox = host.querySelector('[data-cursor-box]')!;
+    expect(cautionBox.hasAttribute('data-caution')).toBe(true);
+    expect(cautionBox.hasAttribute('data-nogo')).toBe(false);
+    caution.paint(caution.near({ atM: 20_000, heightM: 1900, snap: null })!, false);
+    expect(cautionBox.hasAttribute('data-caution')).toBe(false);
   });
 
   it('notes the conservative 960 hPa floor on Route FL airspace tooltips and cursor description', () => {

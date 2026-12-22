@@ -10,7 +10,7 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
-import { isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
+import { isCaution, isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
 import { airspaceRows, FL_FLOOR_NOTE, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
@@ -197,6 +197,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     box?.setAttribute('visibility', zone ? 'inherit' : 'hidden');
     if (box && zone) {
       box.toggleAttribute('data-nogo', isNoGo(zone));
+      box.toggleAttribute('data-caution', isCaution(zone));
       const rect = routeBoxRect(scale, x, zone);
       for (const key of ['x', 'y', 'width', 'height'] as const) box.firstElementChild!.setAttribute(key, String(rect[key]));
     }

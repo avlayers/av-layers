@@ -419,7 +419,7 @@ export function mountLaunchDeck(
       mountedTheme = theme;
 
       const marks = { usesDsm, southernHemisphere: southern, storms, ...windgramKeyMarks(view) };
-      const nextWgKey = `${units}|${southern ? 'S' : 'N'}|${theme}|${marks.airspace}|${marks.noGo}|${marks.night}`;
+      const nextWgKey = `${units}|${southern ? 'S' : 'N'}|${theme}|${marks.airspace}|${marks.caution}|${marks.noGo}|${marks.night}`;
       if (hosts.windgramKey && wgKeySig !== nextWgKey) {
         hosts.windgramKey.innerHTML = renderWindgramKey(units, marks, theme);
         wgKeySig = nextWgKey;

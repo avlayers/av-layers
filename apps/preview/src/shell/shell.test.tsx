@@ -756,6 +756,15 @@ describe('sheets', () => {
     expect(host.querySelector('#key-sheet .sh-sheet-head .exp-badge')?.textContent).toBe('Experimental');
     await vi.waitFor(() => expect(host.querySelector('#legend-note')?.textContent).toContain('terrain and wind'));
   });
+
+  it('shows the 3-chip Airspace legend in KeySheet when airspace is visible', () => {
+    const w = world(undefined, { airspaceVisible: true });
+    render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    const chips = [...host.querySelectorAll('#key-sheet .mini-chip')].map(el => el.textContent?.trim());
+    expect(chips).toEqual(expect.arrayContaining(['Controlled', 'No-go', 'Caution']));
+    const cautionLine = [...host.querySelectorAll('#key-sheet .mini-chip')].find(el => el.textContent?.trim() === 'Caution')?.querySelector('line');
+    expect(cautionLine?.getAttribute('stroke-dasharray')).toBe('5 3');
+  });
 });
 
 it('reads the hover wind with its height in full and holds the arrow slot when calm', () => {

@@ -3,7 +3,7 @@
 
 import type { ChartAirspace } from '@av/windgram/airspace';
 
-/** How an airspace draws: hard controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), caution (`danger`, dashed magenta), `notice` (thin dashed, no tint or label). */
+/** How an airspace draws: controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), conditional/caution (`danger`, open dashed violet), `notice` (thin dashed, no tint or label). */
 type AirspaceKind = ChartAirspace['kind'] | 'notice';
 
 /** `classed`: controlled unless ICAO class E, F or G. `other`: by class, caution when unclassified. */
