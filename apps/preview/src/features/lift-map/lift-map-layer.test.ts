@@ -1,8 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { SOUTHERN_LAMBERT } from '~tests/lambert-fixtures';
-import { liftGeometry } from './lift-map-layer';
+import { liftGeometry, LiftMapLayer } from './lift-map-layer';
 
 const latlon: Grid = { kind: 'regular-latlon', width: 512, height: 256, lon0: -180, lat0: 90, dx: 360 / 512, dy: -180 / 256, earthRadiusM: 6371000, wrapLongitude: true };
 
@@ -48,4 +48,21 @@ it('keeps projected longitudes continuous where the grid crosses the antimeridia
   }
   expect(widest).toBeLessThan(5);
   expect(Math.max(...Array.from({ length: geometry.positions.length / 2 }, (_, i) => geometry.positions[i * 2]!))).toBeGreaterThan(180);
+});
+
+it('reports a failed shader once per upload serial, including a retried draw after cancelling terrain', () => {
+  const onFailed = vi.fn(), uploaded = { serial: 1 };
+  const model = { draw: () => false, pipeline: { isErrored: true }, setBindings() {}, shaderInputs: { setProps() {} } };
+  const canvas = { getDrawingBufferSize: () => [100, 100], getCSSSize: () => [100, 100] };
+  const layer = {
+    state: { model, uploaded, uniforms: { noLift: [] }, values: {}, flags: {}, ramp: {}, cloudTiers: {}, cloudBases: {} },
+    props: { onFailed, picture: { noLift: [0, 0, 0, 0] } },
+    context: { device: { getDefaultCanvasContext: () => canvas } }
+  };
+  const draw = () => LiftMapLayer.prototype.draw.call(layer);
+  draw(); draw();
+  expect(onFailed).toHaveBeenCalledOnce();
+  uploaded.serial++;
+  draw(); draw();
+  expect(onFailed).toHaveBeenCalledTimes(2);
 });
