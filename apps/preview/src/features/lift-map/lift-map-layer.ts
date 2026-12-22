@@ -262,7 +262,7 @@ interface LiftMapState {
   uploaded?: { serial: number; values: Uint16Array };
   rampSerial?: number;
   drawnSerial?: number;
-  failed?: boolean;
+  failedSerial?: number;
   uniforms: LiftUniforms;
   bindings?: { u_values: Texture; u_flags: Texture; u_ramp: Texture; u_cloudTiers: Texture; u_cloudBases: Texture };
 }
@@ -333,7 +333,10 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.
     if (!model.draw(this.context.renderPass)) {
-      if (model.pipeline.isErrored && !this.state.failed) { this.state.failed = true; this.props.onFailed?.(); }
+      if (model.pipeline.isErrored && this.state.failedSerial !== uploaded.serial) {
+        this.state.failedSerial = uploaded.serial;
+        this.props.onFailed?.();
+      }
       return;
     }
     if (this.state.drawnSerial !== uploaded.serial) {

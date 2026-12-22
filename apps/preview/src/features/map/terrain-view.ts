@@ -61,7 +61,7 @@ function installOrbit(map: Map, button: HTMLElement, pad: HTMLElement, signal: A
 
 /** The map owns the camera and the mesh. Renderers follow its synchronous terrain event. */
 export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTMLButtonElement, signal: AbortSignal, hint: (text: string) => void,
-  holdCentre: () => void, prepare?: () => Promise<unknown>) {
+  holdCentre: () => void, prepare?: (signal: AbortSignal) => Promise<void>) {
   let active = false, recovering = false, timeout: ReturnType<typeof setTimeout> | undefined;
   const paint = (on: boolean) => {
     active = on;
@@ -75,15 +75,20 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
       button.append(scale);
     } else if (pad.matches(':focus-visible')) button.focus({ preventScroll: true });
   };
-  let pending: (() => void) | undefined;
-  const cancel = () => {
-    if (!pending) return;
+  let pending: AbortController | undefined;
+  const finish = () => {
     pending = undefined;
     clearTimeout(timeout);
     map.off('movestart', cancel);
     map.off('webglcontextlost', cancel);
     button.removeAttribute('aria-busy');
     paint(false);
+  };
+  const cancel = () => {
+    const request = pending;
+    if (!request) return;
+    finish();
+    request.abort();
   };
   const flat = (north = false) => {
     cancel();
@@ -116,7 +121,7 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     failed();
   }
   function failed() {
-    if (!active || recovering) return;
+    if ((!active && !pending) || recovering) return;
     flat();
     hint('3D unavailable');
   }
@@ -150,26 +155,22 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   const toggle = () => {
     if (active || pending) { flat(); return; }
     if (!prepare) { raise(); return; }
-    // Keep the flat forecast visible and interactive until its drape code is local.
+    // The drape module can be cached while the first image still needs several tasks.
+    const request = pending = new AbortController();
     button.setAttribute('aria-busy', 'true');
     button.setAttribute('aria-label', 'Cancel 3D');
     button.title = 'Cancel 3D';
     button.textContent = '…';
     map.on('movestart', cancel);
     map.on('webglcontextlost', cancel);
-    const ready = pending = () => {
-      if (pending !== ready) return;
-      cancel();
-      prepare = undefined;
-      raise();
-    };
-    const fail = () => {
-      if (pending !== ready) return;
-      cancel();
-      hint('3D unavailable');
-    };
+    const fail = () => { if (pending === request) failed(); };
     timeout = setTimeout(fail, 5000);
-    void prepare().then(ready, fail);
+    void prepare(request.signal).then(() => {
+      if (pending !== request) return;
+      finish();
+      raise();
+      if (!active) request.abort();
+    }, fail);
   };
   installOrbit(map, button, pad, signal, holdCentre);
   button.addEventListener('click', toggle, { signal });

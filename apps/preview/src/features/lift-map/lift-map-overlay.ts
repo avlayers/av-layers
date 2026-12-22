@@ -683,17 +683,34 @@ export class LiftMapOverlay implements LiftSurface {
     else if (hosted) this.emit();
   }
 
+  /** Keep deck's last picture on screen until its native replacement is ready to drape. */
+  async prepareTerrain(signal: AbortSignal): Promise<void> {
+    const { cpuLiftHost } = await import('./cpu-lift-host');
+    if (signal.aborted || this.disposed || !this.flatHost || this.host !== this.flatHost) return;
+    await new Promise<void>(ready => {
+      const host = cpuLiftHost(this.map, undefined, ready);
+      this.hostVersion++;
+      this.host = host;
+      signal.addEventListener('abort', () => {
+        if (this.host === host) this.terrainChanged();
+        ready();
+      }, { once: true });
+      if (!this.render()) this.hostFailure();
+    });
+  }
+
   /** The deck mesh sits at sea level. MapLibre drapes its native image over terrain. */
   private readonly terrainChanged = (): void => {
     if (!this.flatHost || this.disposed) return;
     if (this.map.getTerrain()) {
-      if (this.host !== this.flatHost) return;
       this.flatHost.show(null);
-      void this.loadCpu();
+      if (this.host === this.flatHost) void this.loadCpu();
     } else if (this.host !== this.flatHost) {
       this.hostVersion++;
       this.host.destroy();
       this.host = this.flatHost;
+      // Deck reports each serial once. Its acknowledgement may have arrived during preparation.
+      if (this.shown && this.shown !== this.drawn) this.shown.serial = ++this.serial;
       if (!this.render()) this.hostFailure();
     }
   };

@@ -53,6 +53,14 @@ Repeat at the surface, 750 m AGL, 3,500 m MSL and top of lift. Compare
 identical coordinates since rounding the pointer to a screen pixel shifted
 the dry top by up to 6 m. These checks measure display consistency.
 
+[Reopening 3D](https://github.com/avlayers/av-layers/issues/1524) after a pan
+and an hour step could briefly expose the basemap. In Chrome 159 at z10.7
+one render lacked the Field on both Lift and Cloud base. A cached module
+still needs time to colour the image. Waiting for the first upload kept both
+Fields present on every sampled terrain frame. Repeat with a cancelled entry
+and check the Clock against the selected hour. Glide shows its own reach
+image in place of the Field.
+
 Compare [Field and Glide](img/terrain-desktop.webp) and [phone views](img/terrain-portrait.webp)
 at 1.25×. GFS by NOAA, relief © [Mapterhorn](https://mapterhorn.com/attribution),
 sites by ParaglidingEarth (CC BY-SA 3.0), OpenFreeMap © OpenMapTiles,

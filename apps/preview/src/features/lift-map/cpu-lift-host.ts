@@ -124,9 +124,12 @@ const RETRY_MS = 1000;
  * Draws the numeric map over terrain or after a shader failure. MapLibre places the image under the labels.
  * A new picture, ramp, grid or settled camera triggers colouring. Opacity changes only restyle.
  * Flat fallback finishes each colouring to avoid starvation during a scrub. Terrain keeps the last accepted picture.
+ * For terrain entry, signal readiness after the first image upload or immediately when hidden.
  * `ATTEMPTS` consecutive failures call `onFailed`. `post` schedules each slice (tests pass their own).
  */
-export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
+export function cpuLiftHost(map: Map, post?: PostTask, ready?: () => void): LiftLayerHost {
+  const draping = () => !!ready || !!map.getTerrain();
+  const prepared = () => { ready?.(); ready = undefined; };
   const tasks = post ? { post, close() {} } : messageTasks();
   const geometries = new WeakMap<Grid, GridGeometry>();
   /** Latest props, and the props and key of the colouring in progress or last shown. */
@@ -183,6 +186,7 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       opacity();
     } catch { failure(shown); return; }
     failures = 0;
+    prepared();
     if (drawn !== shown.mosaicSerial) { drawn = shown.mosaicSerial; shown.onDrawn?.(drawn); }
     if (wanted) request();
   };
@@ -198,7 +202,7 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       if (!geometry) geometries.set(grid, geometry = prepareGridGeometry(grid));
       const bounds = map.getBounds(), zoom = map.getZoom(), lat = (bounds.getSouth() + bounds.getNorth()) / 2;
       const texelMetres = (geometry.rotationAndMetrics(lat, (bounds.getWest() + bounds.getEast()) / 2)?.metersPerColumn ?? 0) * mosaic.stride;
-      const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom), !!map.getTerrain());
+      const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom), draping());
       // An hour step on a still camera reuses the lattice: only the colours change.
       const latticeKey = `${box.join()}|${width}x${height}|${mosaic.stride},${mosaic.originX},${mosaic.originY}`;
       if (lattice?.key !== latticeKey || lattice.grid !== grid) lattice = { key: latticeKey, grid, nodes: createLattice(width, height) };
@@ -217,14 +221,16 @@ export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
       if (!next?.mosaic?.width || !next.mosaic.height || !next.picture || !next.grid) {
         props = null; key = ''; coloured = null; colouredKey = ''; job = null; wanted = false;
         remove();
+        prepared();
         return true;
       }
       const nextKey = `${next.mosaicSerial}|${next.rampSerial}|${pictureKey(next.picture)}`;
       // Compared with the colouring in progress too, so a repeat call does not restart the first image.
       const same = coloured?.picture?.values === next.picture.values && coloured.grid === next.grid && colouredKey === nextKey;
       // The overlay rejects superseded serials. Leave its matching image on the mesh until the latest is ready.
-      if (!same && job && map.getTerrain()) { spare = job.image; job = null; coloured = null; }
+      if (!same && job && draping()) { spare = job.image; job = null; coloured = null; }
       props = next; key = nextKey;
+      if (!next.opacity) prepared();
       if (same && !(stale && next.opacity)) { wanted = false; opacity(); } else request();
       return !failed;
     },

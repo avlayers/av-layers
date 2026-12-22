@@ -4,7 +4,7 @@ import type { Map as MapLibre, TerrainSpecification } from 'maplibre-gl';
 import { TERRAIN_SOURCE_ID } from './basemap';
 import { drawnHeight, exitTerrain, installTerrainView, TERRAIN_EXAGGERATION } from './terrain-view';
 
-function mount(pitch = 48, prepare?: () => Promise<unknown>) {
+function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>) {
   const controller = new AbortController(), hint = vi.fn(), events = new Map<string, () => void>();
   const button = document.createElement('button'), pad = document.createElement('button');
   const getDrawnElevationForLngLat = vi.fn<() => number | undefined>(() => 0);
@@ -134,6 +134,7 @@ it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('
   else if (reason === 'timeout') vi.advanceTimersByTime(5000);
   else events.get(reason)!();
   expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(prepare.mock.calls[0]![0].aborted).toBe(true);
   expect(events.size).toBe(0);
   expect(hint).toHaveBeenCalledTimes(reason === 'timeout' ? 1 : 0);
   finish();
@@ -145,7 +146,28 @@ it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('
   expect(map.setTerrain).toHaveBeenCalledOnce();
   button.click();
   button.click();
-  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(prepare).toHaveBeenCalledTimes(3);
+  expect(map.getTerrain()).toBeNull();
+  await Promise.resolve();
+  expect(map.getTerrain()).toBeTruthy();
+  controller.abort();
+});
+
+it('discards prepared Fields after a renderer failure or failed activation and allows a retry', async () => {
+  const prepare = vi.fn(async (_signal: AbortSignal) => {});
+  const { map, controller, button, view, hint } = mount(0, prepare);
+  button.click();
+  exitTerrain(view);
+  expect(prepare.mock.calls[0]![0].aborted).toBe(true);
+  map.addSource.mockImplementationOnce(() => { throw new Error('no mesh'); });
+  button.click();
+  await Promise.resolve();
+  expect(prepare.mock.calls[1]![0].aborted).toBe(true);
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(map.getTerrain()).toBeNull();
+  expect(hint).toHaveBeenCalledTimes(2);
+  button.click();
+  await Promise.resolve();
   expect(map.getTerrain()).toBeTruthy();
   controller.abort();
 });
