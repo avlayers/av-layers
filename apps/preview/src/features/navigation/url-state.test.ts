@@ -198,3 +198,67 @@ it('round-trips routeMode=ground with routeSpeed and defaults absent or unknown 
   const noSpeedUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeSpeedMode: 'ground' });
   expect(new URLSearchParams(noSpeedUrl.slice(noSpeedUrl.indexOf('?'))).has('routeMode')).toBe(false);
 });
+
+describe('share link contract extensions (#1040)', () => {
+  it('round-trips point chart view, full-screen, span, and day-wind ribbon with parent gating', () => {
+    const chartUrl = previewUrl('/', {
+      model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11,
+      site: { lat: 45.814, lon: 6.247 }, view: 'sounding', full: true, span: '1d'
+    });
+    expect(previewQuery(chartUrl.slice(1), false)).toMatchObject({
+      site: { lat: 45.814, lon: 6.247 }, view: 'sounding', full: true, span: '1d', ribbon: false
+    });
+
+    const ribbonUrl = previewUrl('/', {
+      model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11,
+      site: { lat: 45.814, lon: 6.247 }, ribbon: true
+    });
+    expect(previewQuery(ribbonUrl.slice(1), false)).toMatchObject({
+      site: { lat: 45.814, lon: 6.247 }, view: null, full: false, span: null, ribbon: true
+    });
+
+    // Dependent params are ignored without their parent; invalid t= is nulled.
+    expect(previewQuery('?view=windgram&full=1&span=1d&ribbon=1&t=not-a-date', false)).toMatchObject({
+      site: null, view: null, full: false, span: null, ribbon: false, validTime: null
+    });
+    expect(previewQuery('?site=45.8,6.2&view=meteogram&ribbon=1', false)).toMatchObject({
+      view: 'meteogram', ribbon: false
+    });
+  });
+
+  it('round-trips Glide with non-default polar/wind settings, omits defaults, and enforces route > site > glide precedence', () => {
+    const defaultGlide = previewUrl('/', {
+      model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11,
+      glide: { from: { lat: 45.814, lon: 6.247 }, mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } }
+    });
+    expect(defaultGlide).not.toContain('glideMode=');
+    expect(defaultGlide).not.toContain('glidePolar=');
+    expect(previewQuery(defaultGlide.slice(1), false).glide).toEqual({ from: { lat: 45.814, lon: 6.247 } });
+
+    const customGlide = previewUrl('/', {
+      model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11,
+      glide: {
+        from: { lat: 45.814, lon: 6.247 },
+        to: { lat: 45.782, lon: 6.22 },
+        mode: 'Still air',
+        settings: { ratio: 6.5, speedKmh: 32, extraM: 250, extraSinkMs: 1.5, minArrival: 150 }
+      }
+    });
+    expect(previewQuery(customGlide.slice(1), false).glide).toEqual({
+      from: { lat: 45.814, lon: 6.247 },
+      to: { lat: 45.782, lon: 6.22 },
+      mode: 'Still air',
+      settings: { ratio: 6.5, speedKmh: 32, extraM: 250, extraSinkMs: 1.5, minArrival: 150 }
+    });
+
+    // Glide yields to route and site; route and site may coexist when inspecting a route turnpoint; glideTo without glide is ignored.
+    expect(previewQuery('?route=??????&site=45.8,6.2&glide=45.8,6.2', false)).toMatchObject({ route: '??????', site: { lat: 45.8, lon: 6.2 }, glide: null });
+    expect(previewQuery('?site=45.8,6.2&glide=45.8,6.2', false)).toMatchObject({ site: { lat: 45.8, lon: 6.2 }, glide: null });
+    expect(previewQuery('?glideTo=45.78,6.22', false).glide).toBeNull();
+  });
+
+  it('writes routeFit=1 when requested for route share links and QR codes', () => {
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route: '??????', routeFit: true });
+    expect(previewQuery(url.slice(1), false).fitRoute).toBe(true);
+  });
+});

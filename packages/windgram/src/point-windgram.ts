@@ -102,6 +102,7 @@ interface PointWindgramOptions {
   readonly mapOffsetMinutes?: number;
   readonly viewMode?: PointViewMode;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
+  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the bar. */
@@ -194,6 +195,7 @@ function createPointWindgram(
   let comparing = compare?.isOpen() ?? false;
   // The Sounding or Meteogram stands in for the chart like Models; a new panel opens on the chart.
   let alt: 'sounding' | 'meteogram' | null = null;
+  let lastPanelView: 'windgram' | 'sounding' | 'meteogram' | 'models' | null = null;
   let meteogramModule: Promise<Pick<typeof import('./meteogram.ts'), 'renderMeteogram' | 'meteogramKeyMarkup'>> | null = null;
   let meteogramHeight = 0;
   let meteogram: { drawn: Meteogram; key: string; hours: readonly DayHour[]; frames: readonly (PointFrame | undefined)[] } | null = null, meteogramWidth = 0;
@@ -474,6 +476,11 @@ function createPointWindgram(
 
     const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
     compareBtn.ariaPressed = String(showCompare);
+    const currentPanelView: 'windgram' | 'sounding' | 'meteogram' | 'models' = showCompare ? 'models' : showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram';
+    if (currentPanelView !== lastPanelView) {
+      lastPanelView = currentPanelView;
+      options.onPanelViewChange?.(currentPanelView);
+    }
     const showComparison = (days: readonly string[]) => {
       profileStatus.hidden = true;
       // A panel that opened on Models has no drawn height yet: the cap stands in.

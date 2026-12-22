@@ -479,14 +479,14 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     expect(changed).not.toHaveBeenCalled();
     moveLaunch(movedLaunch, true);
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch });
+    expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch });
 
     // Dragging arrival without finishing does not write history; drag end writes replace once.
     moveArrival(arrivalA, false);
     expect(changed).toHaveBeenCalledTimes(1);
     moveArrival(arrivalA, true);
     expect(changed).toHaveBeenCalledTimes(2);
-    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch, to: arrivalA });
+    expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch, to: arrivalA });
 
     // Wait for launch move terrain + reach to settle.
     await waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
@@ -514,7 +514,13 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     const beforeClear = changed.mock.calls.length;
     expect(glide.escape()).toBe(true);
     expect(changed).toHaveBeenCalledTimes(beforeClear + 1);
-    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch });
+    expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch });
+
+    // Restoring a default-polar Forecast link resets prior custom Still air / mini-wing settings.
+    glide.open(movedLaunch, undefined, undefined, { mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.5, minArrival: 120 } });
+    expect(glide.viewState()).toMatchObject({ mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.5, minArrival: 120 } });
+    glide.open(movedLaunch, undefined, undefined, { mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
+    expect(glide.viewState()).toMatchObject({ mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
   } finally {
     controller.abort();
     await win.happyDOM.close();

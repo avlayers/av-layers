@@ -84,6 +84,8 @@ export interface PointWiring {
   open(point: Coords, view?: PointOpenView, opened?: () => void, options?: { readonly push?: boolean }): Promise<void>;
   /** How the open point shows now, so a reopen can restore it. */
   shownAs(): PointOpenView;
+  /** The active chart view while expanded (`windgram`, `sounding`, `meteogram`, or `models`). */
+  activeView?(): PointPanelView;
   /** Shows the Windgram for the open point, in its Models, Sounding or Meteogram view when asked. */
   expand(show?: PointPanelView): void;
   /** Whether opening the current card pushed a history entry over a closed view. */
@@ -137,6 +139,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
   let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
+  let activeChart: PointPanelView = 'windgram';
   /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
   let asking: Coords | null = null;
   /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
@@ -309,6 +312,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     ensureLive: options.ensureLive,
     selectFrameById: options.selectFrameById,
     onViewModeChange: options.setViewMode,
+    onPanelViewChange: next => {
+      if (activeChart === next) return;
+      activeChart = next;
+      if (view.point.value.expanded) options.viewChanged?.('replace');
+    },
     onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays(days),
     compare: compareView,
@@ -385,10 +393,14 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // The Windgram action leaves the Sounding or Meteogram too, which the panel keeps.
     const windgram = viewButton('windgram');
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
-    if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
+    if (show !== undefined) {
+      wanted = show === 'sounding' || show === 'meteogram' ? show : null;
+      activeChart = show;
+    }
     const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true, windOpen: false });
     if (!wasExpanded) expandedPushed = Boolean(options.viewChanged?.('push'));
+    else if (show !== undefined) options.viewChanged?.('replace');
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
@@ -401,7 +413,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const collapse = (): void => {
     if (!view.point.value.expanded) return;
-    direct = false; wanted = null; expandedPushed = false; fullPushed = false;
+    direct = false; wanted = null; activeChart = 'windgram'; expandedPushed = false; fullPushed = false;
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
@@ -440,6 +452,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (Boolean(cur.windOpen) === next) return;
     const focusFollows = !next && focusIn('#point-wind-ribbon');
     writer.point({ windOpen: next });
+    options.viewChanged?.('replace');
     scheduleFrame(() => {
       anchor.sync();
       if (next && coords && !options.destroyed() && view.point.value.open && !view.point.value.expanded) {
@@ -465,6 +478,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
+    activeView: () => comparing ? 'models' : (wanted ?? activeChart),
     back() {
       const pt = view.point.value;
       if (pt.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }

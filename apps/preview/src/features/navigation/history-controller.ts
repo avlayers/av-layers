@@ -1,19 +1,47 @@
 import { samePoint, type GeoPoint } from '@av/client';
-import { previewQuery, previewUrl } from './url-state';
+import { previewQuery, previewUrl, type GlideUrlMode, type GlideUrlSettings, type PointChartView } from './url-state';
 
 type PreviewUrlState = Parameters<typeof previewUrl>[1];
 
 export type PreviewViewState =
   | { readonly kind: 'map' }
-  | { readonly kind: 'point'; readonly at: GeoPoint; readonly mode: 'card' | 'expanded' | 'windgram'; readonly full?: boolean }
+  | {
+      readonly kind: 'point';
+      readonly at: GeoPoint;
+      readonly mode: 'card' | 'expanded' | 'windgram';
+      readonly chart?: PointChartView;
+      readonly full?: boolean;
+      readonly span?: '1d' | '3d';
+      readonly windOpen?: boolean;
+    }
   | { readonly kind: 'route'; readonly encoded: string }
-  | { readonly kind: 'glide'; readonly from: GeoPoint & { readonly name?: string }; readonly to?: GeoPoint | null }
+  | {
+      readonly kind: 'glide';
+      readonly from: GeoPoint & { readonly name?: string };
+      readonly to?: GeoPoint | null;
+      readonly mode?: GlideUrlMode;
+      readonly settings?: GlideUrlSettings;
+    }
   | { readonly kind: 'packs' };
 
 function isPoint(value: unknown): value is GeoPoint {
   return typeof value === 'object' && value !== null &&
     typeof (value as GeoPoint).lat === 'number' && Number.isFinite((value as GeoPoint).lat) &&
     typeof (value as GeoPoint).lon === 'number' && Number.isFinite((value as GeoPoint).lon);
+}
+
+function isChartView(value: unknown): value is PointChartView {
+  return value === 'windgram' || value === 'sounding' || value === 'meteogram' || value === 'models';
+}
+
+function isGlideSettings(value: unknown): value is GlideUrlSettings {
+  if (typeof value !== 'object' || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return typeof s.ratio === 'number' && Number.isFinite(s.ratio)
+    && typeof s.speedKmh === 'number' && Number.isFinite(s.speedKmh)
+    && typeof s.extraM === 'number' && Number.isFinite(s.extraM)
+    && typeof s.extraSinkMs === 'number' && Number.isFinite(s.extraSinkMs)
+    && typeof s.minArrival === 'number' && Number.isFinite(s.minArrival);
 }
 
 /** Reads the structured preview view from `history.state`, or null when absent or unrecognized. */
@@ -28,22 +56,38 @@ export function readPreviewView(raw: unknown): PreviewViewState | null {
     return typeof encoded === 'string' && encoded.length > 0 ? { kind: 'route', encoded } : null;
   }
   if (kind === 'point') {
-    const { at, mode, full } = view as { at?: unknown; mode?: unknown; full?: unknown };
+    const { at, mode, chart, full, span, windOpen } = view as { at?: unknown; mode?: unknown; chart?: unknown; full?: unknown; span?: unknown; windOpen?: unknown };
     if (!isPoint(at) || (mode !== 'card' && mode !== 'expanded' && mode !== 'windgram')) return null;
-    return { kind: 'point', at: { lat: at.lat, lon: at.lon }, mode, ...(full === true ? { full: true } : {}) };
+    return {
+      kind: 'point',
+      at: { lat: at.lat, lon: at.lon },
+      mode,
+      ...(isChartView(chart) ? { chart } : {}),
+      ...(full === true ? { full: true } : {}),
+      ...(span === '1d' || span === '3d' ? { span } : {}),
+      ...(windOpen === true ? { windOpen: true } : {})
+    };
   }
   if (kind === 'glide') {
-    const { from, to } = view as { from?: unknown; to?: unknown };
+    const { from, to, mode, settings } = view as { from?: unknown; to?: unknown; mode?: unknown; settings?: unknown };
     if (!isPoint(from)) return null;
     const rawName = (from as { name?: unknown }).name;
     const name = typeof rawName === 'string' ? rawName : undefined;
     return {
       kind: 'glide',
       from: { lat: from.lat, lon: from.lon, ...(name ? { name } : {}) },
-      ...(isPoint(to) ? { to: { lat: to.lat, lon: to.lon } } : {})
+      ...(isPoint(to) ? { to: { lat: to.lat, lon: to.lon } } : {}),
+      ...(mode === 'Forecast' || mode === 'Still air' ? { mode } : {}),
+      ...(isGlideSettings(settings) ? { settings: { ratio: settings.ratio, speedKmh: settings.speedKmh, extraM: settings.extraM, extraSinkMs: settings.extraSinkMs, minArrival: settings.minArrival } } : {})
     };
   }
   return null;
+}
+
+function sameGlideSettings(a?: GlideUrlSettings, b?: GlideUrlSettings): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.ratio === b.ratio && a.speedKmh === b.speedKmh && a.extraM === b.extraM && a.extraSinkMs === b.extraSinkMs && a.minArrival === b.minArrival;
 }
 
 function sameView(a: PreviewViewState | null, b: PreviewViewState | null): boolean {
@@ -52,10 +96,12 @@ function sameView(a: PreviewViewState | null, b: PreviewViewState | null): boole
   if (a.kind === 'map' || a.kind === 'packs') return true;
   if (a.kind === 'route' && b.kind === 'route') return a.encoded === b.encoded;
   if (a.kind === 'point' && b.kind === 'point') {
-    return samePoint(a.at, b.at) && a.mode === b.mode && Boolean(a.full) === Boolean(b.full);
+    return samePoint(a.at, b.at) && a.mode === b.mode && (a.chart ?? 'windgram') === (b.chart ?? 'windgram')
+      && Boolean(a.full) === Boolean(b.full) && (a.span ?? '') === (b.span ?? '') && Boolean(a.windOpen) === Boolean(b.windOpen);
   }
   if (a.kind === 'glide' && b.kind === 'glide') {
-    return samePoint(a.from, b.from) && (a.from.name ?? '') === (b.from.name ?? '') && samePoint(a.to ?? null, b.to ?? null);
+    return samePoint(a.from, b.from) && (a.from.name ?? '') === (b.from.name ?? '') && samePoint(a.to ?? null, b.to ?? null)
+      && (a.mode ?? 'Forecast') === (b.mode ?? 'Forecast') && sameGlideSettings(a.settings, b.settings);
   }
   return false;
 }

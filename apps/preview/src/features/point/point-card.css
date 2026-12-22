@@ -17,18 +17,16 @@
   /* The charts under the card (shell.css places it in the Place sheet): a one-row head, then the chart. */
   .point-card { z-index: var(--av-z-card); overflow: visible; color: var(--av-text); }
   /* The head: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
-  .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
+  .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(6, auto); column-gap: 8px; align-items: center; }
   .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
   .point-card > .point-body { margin-top: 8px; }
-  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; }
+  .point-card :is(.point-close, .ceiling-terrain) { position: relative; grid-row: 1; width: 30px; height: 30px; border-radius: 50%; }
   /* Borderless header targets split the gap and leave the grip centre and first chart row clear. */
   .point-card :is(.point-close, .ceiling-button, .point-info-trigger)::before,
   .point-head-tools .point-close::before { inset: min(0px, (100% - var(--av-hit)) / 2); }
-  .point-card :is(.point-card-full, .point-card-close) { margin-left: 14px; }
-  .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
-  .point-card .point-card-back { grid-column: 1; margin-left: 0; }
+  .point-card-back { grid-column: 1; }
   .point-chart-ceiling { display: contents; }
-  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--av-type-3); font-weight: 700; line-height: 1rem; text-align: left; white-space: nowrap; }
+  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: 100%; font-size: var(--av-type-3); font-weight: 700; line-height: 1rem; text-align: left; white-space: nowrap; }
   /* Both lines fill the 30 px row at default text size without fractional baselines. */
   .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
   .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--av-type-1); font-weight: 600; letter-spacing: .02em; line-height: .875rem; }
@@ -40,11 +38,12 @@
   .point-card .ceiling-terrain > summary { width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
   .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
   .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
-  .point-card .point-settings { grid-column: 4; margin-left: 8px; }
-  .point-card .point-card-save { grid-column: 5; }
-  .point-card .point-card-full { grid-column: 6; }
-  .point-card .point-card-close { grid-column: 7; }
-  .point-card :is(.ceiling-levels, .point-settings-body) { top: 38px; right: 0; left: auto; bottom: auto; }
+  .point-card .point-settings { grid-column: 4; }
+  .point-card-save { grid-column: 5; }
+  .point-card-share { grid-column: 6; }
+  .point-card-full { grid-column: 7; display: none; }
+  .point-card-close { grid-column: 8; }
+  .point-card :is(.ceiling-levels, .point-settings-body) { inset: 38px 0 auto auto; }
   /* Its open ⓘ shows over toasts. */
   .point-card:has(> .point-settings[open]) { z-index: var(--av-z-open); }
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
@@ -102,7 +101,6 @@
   .point-star[data-status="stopped"] { color: var(--av-text-warn); }
   .point-star-pct { font-variant-numeric: tabular-nums; }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
-  .point-card-full { display: none; }
   @media not ((max-height: 560px) and (orientation: landscape)) {
     .point-card-full { display: grid; }
     /* Full screen: the top bar and right column step aside while it fills the screen; M and / still open theirs. */
@@ -252,13 +250,16 @@
     .point-settings-body { width: min(252px, 100vw - 92px); }
     /* The place keeps the room the head's buttons leave, and none on the narrowest phones. */
     .point-info-trigger { padding: 0 6px; max-width: 100%; }
-    .point-info-trigger:not(:has(.point-info-model)) .point-info-coords { max-width: min(100vw - 308px, max(0px, (100vw - 352px) * 1000)); }
+    .point-info-trigger:not(:has(.point-info-model)) .point-info-coords { max-width: min(100vw - 346px, max(0px, (100vw - 390px) * 1000)); }
     .point-info-coords { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .point-card .point-settings:has(.point-info-model) { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: 100%; margin: 4px 0 0; }
     .point-settings:has(.point-info-model) > .point-settings-body { top: 72px; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
+    .point-card { column-gap: 4px; }
+    .point-card :is(.point-card-save, .point-card-share, .point-card-full, .point-info-trigger)::before { inset-inline: -2px; }
+    .point-card-close::before { left: -2px; }
     .point-summary-head { gap: 4px; }
     .point-summary-body { flex-wrap: wrap; gap: 8px; }
     .point-actions { display: flex; flex: 1 0 100%; }

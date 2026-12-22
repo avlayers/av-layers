@@ -1,5 +1,7 @@
 import { isGlobeView, normalizePoint, watchBuildExpiry, type PinnedBuild } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
 import { createForecastSession } from '../features/forecast/forecast-session';
+import { linkedHourNotice } from '../features/navigation/share-link';
 import { invMercY, MAX_LAT, mercY } from '../features/map/mercator';
 import { spotCameraTarget, type SpotDestination } from '../features/map/spot-camera';
 import type { PreviewContext } from './context';
@@ -58,6 +60,18 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         ops.syncLayers();
         live.wind?.syncSupport(); ops.updateTimeUi(); ops.updateOverlay(); ops.updateFreshness();
         live.point?.buildChanged(next);
+        const linked = state.pendingLinkedTime;
+        if (linked) {
+          state.pendingLinkedTime = null;
+          if (!live.route?.encoded() && !ctx.store.view.notices.peek().hint) {
+            const frames = renderedFrames(next.manifest), frameId = ctx.selectedFrame();
+            void Promise.resolve(live.camera?.zoneReady).then(() => {
+              if (ctx.aborted() || live.route?.encoded() || ctx.store.view.notices.peek().hint) return;
+              const notice = linkedHourNotice(linked, frames, frameId, ctx.forecast().timeZone);
+              if (notice) ops.showHint?.(notice, 'info', 6000);
+            });
+          }
+        }
       },
       onSameBuild(frame) {
         if (live.point?.feature.frameId === ctx.selectedFrame()) live.point.feature.followMapFrame(frame);
@@ -77,8 +91,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         ops.showError('Forecast expired: reload');
         live.armTerrain?.(true);
       },
-      // Every settled load ends here, so a site waiting for its view's build opens now.
-      onUrl() { ops.writeUrl('replace'); ops.openPendingSite(); },
+      // Every settled load ends here, so a site or glide waiting for its view's build opens now.
+      onUrl() { ops.writeUrl('replace'); void ops.openPendingSite(); void ops.openPendingGlide?.(); },
       watchExpiry(next, expire) { return watchBuildExpiry(next.expiresAtMs, expire, [document, window]); },
       startTimer() { if (expiryTimer === null) expiryTimer = window.setInterval(() => ops.updateFreshness(), 5000); },
       stopTimer() { if (expiryTimer !== null) { window.clearInterval(expiryTimer); expiryTimer = null; } }

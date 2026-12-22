@@ -489,7 +489,7 @@ it('steps cleanly through structured view states on Browser Back (Full -> Windgr
   // Forward to Glide -> opens Glide; Back to Map -> dismisses Glide.
   historyState = { avView: { kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' } } };
   await ops.applyHistory();
-  expect(openGlide).toHaveBeenCalledWith({ lat: 46, lon: 7, name: 'Ridge' }, undefined);
+  expect(openGlide).toHaveBeenCalledWith({ lat: 46, lon: 7, name: 'Ridge' }, undefined, { push: false, mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
 
   // Forward to Packs -> opens Packs.
   historyState = { avView: { kind: 'packs' } };
@@ -625,4 +625,76 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
   expect(params.get('site')).toBe('45.86000,6.19000');
 
   test.forecast.resolve();
+});
+
+it('builds share URLs with Auto hour stamped, fixed run preserved, and GFS outlook unmasked (#1040)', () => {
+  const build = fixtureBuild();
+  const t0 = build.manifest.frames[0]!.validTime;
+  const location = { pathname: '/', origin: 'https://www.windmark.app', search: '?model=auto', href: 'https://www.windmark.app/?model=auto' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push() {}, replace() {} }, false);
+  const ops = {} as PreviewOps;
+  const map = { getCenter: () => ({ lat: 45.8, lng: 6.2 }), getZoom: () => 11 };
+  const ctx = {
+    store, startup, history,
+    live: { point: null, map, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, pendingPointView: null, pendingGlide: null, pendingLinkedTime: null, arriving: false, urlReady: true, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(), commitFrame() {} }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  const autoShare = new URL(ops.shareUrl!()!);
+  expect(autoShare.searchParams.get('t')).toBe(t0);
+  expect(autoShare.searchParams.get('run')).toBeNull();
+
+  store.writer.intent({ requestedRun: build.manifest.buildId });
+  const fixedShare = new URL(ops.shareUrl!()!);
+  expect(fixedShare.searchParams.get('run')).toBe(build.manifest.buildId);
+
+  store.writer.intent({ requestedRun: null });
+  ctx.state.outlook = { from: 'icon-eu', requestedTime: null, cancel() {} };
+  const outlookShare = new URL(ops.shareUrl!()!);
+  expect(outlookShare.searchParams.get('model')).toBe(build.manifest.model);
+  expect(outlookShare.searchParams.get('t')).toBe(t0);
+  expect(outlookShare.searchParams.get('run')).toBeNull();
+});
+
+it('restores cold URLs with glide settings', async () => {
+  const build = fixtureBuild();
+  const location = { pathname: '/', origin: 'https://www.windmark.app', search: '?model=gfs&lat=45.8&lon=6.2&z=11&glide=45.814,6.247&glideTo=45.782,6.22&glideMode=still&glidePolar=6.5,32,200,1.2,120' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, state: () => null, push() {}, replace() {} }, false);
+  const openGlide = vi.fn(async () => {});
+  const jumpTo = vi.fn();
+  const ops = {} as PreviewOps;
+  const ctx = {
+    store, startup, history,
+    live: {
+      point: { at: () => null, site: () => null, isOpen: () => false, close: vi.fn(), open: vi.fn(async () => {}), feature: { followMapFrame() {} } },
+      map: { getCenter: () => ({ lat: 45.8, lng: 6.2 }), getZoom: () => 11, jumpTo },
+      camera: { zoneReady: Promise.resolve() },
+      openGlide
+    },
+    state: { pendingSite: null, pendingPointView: null, pendingGlide: null, pendingLinkedTime: null, arriving: false, urlReady: true, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(), loadAuto: vi.fn(), commitFrame() {} }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  await ops.applyHistory();
+  expect(jumpTo).toHaveBeenCalledWith({ center: [6.2, 45.8], zoom: 11 }, { previewHistory: true });
+  expect(openGlide).toHaveBeenCalledWith(
+    { lat: 45.814, lon: 6.247 },
+    { lat: 45.782, lon: 6.22 },
+    { push: false, mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.2, minArrival: 120 } }
+  );
 });

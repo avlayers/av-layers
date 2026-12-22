@@ -7,6 +7,7 @@ import type { createForecastSession } from '../features/forecast/forecast-sessio
 import type { createLocationController } from '../features/location/location-controller';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
+import type { GlideUrlMode, GlideUrlSettings, GlideUrlState, PointChartView } from '../features/navigation/url-state';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SitesChannel } from '../features/sites/sites-layer';
@@ -50,7 +51,7 @@ interface LiveParts {
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
   glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;
-  openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint) => Promise<void>;
+  openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, options?: { readonly push?: boolean; readonly mode?: GlideUrlMode; readonly settings?: GlideUrlSettings }) => Promise<void>;
   clearAside?: () => void;
   /** Starts the terrain fallback timer once the first forecast is requested, or reveals terrain at once when none can load. */
   armTerrain?: (now?: boolean) => void;
@@ -93,8 +94,12 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
-    /** View mode and full-screen flag to restore when `pendingSite` opens from history or search. */
-    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly full?: boolean; readonly windOpen?: boolean } | null,
+    /** View mode, chart, span, ribbon and full-screen flag to restore when `pendingSite` opens from link, history or search. */
+    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly chart?: PointChartView; readonly full?: boolean; readonly span?: '1d' | '3d'; readonly windOpen?: boolean } | null,
+    /** Glide state from a link or history, opened once the map and first build settle. */
+    pendingGlide: startup.query.glide as GlideUrlState | null,
+    /** Shared link's requested timestamp (`t=`) for non-route links; used once to notify if the hour has passed. */
+    pendingLinkedTime: !startup.query.route ? startup.query.validTime : null as string | null,
     /** The pending site came from a search or saved-launch pick: omit `site=` on replace writes so opening it pushes a Back entry. */
     arriving: false,
     /** The run pin came from a shared route link, so closing the route returns to the live run. */

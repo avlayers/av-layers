@@ -128,7 +128,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
-      if (away) { state.pendingSite = null; state.pendingPointView = null; state.arriving = false; }
+      if (away) { state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false; }
       // The next model opens on the hour on screen.
       if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
@@ -221,6 +221,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     selectRidge() { if (RIDGE_BUILD) showLayer({ ridge: true }); },
     hint(text, tone = 'info') {
+      if (ops.showHint) { ops.showHint(text, tone); return; }
       writer.notices({ hint: text, hintTone: tone });
       if (hintTimer !== null) clearTimeout(hintTimer);
       hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '', hintTone: 'info' }); }, 3000);
@@ -234,6 +235,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!at) return;
       const text = pointCoordsText(at);
       (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => commands.hint(`Copied ${text}`), () => commands.hint("Couldn't copy"));
+    },
+    shareView() {
+      ops.shareView?.();
     },
     pointElsewhere() {
       const at = live.point?.feature.current?.point, intent = ctx.intent(), point = ctx.store.view.point.value;
@@ -347,11 +351,13 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       preferences.setPointViewMode(mode);
       if (horizonChanged) void live.point?.feature.loadRange();
       else live.point?.feature.syncViewMode?.();
+      ops.writeUrl('replace');
       // 1 and 3 on the card open the Windgram in that view.
       if (live.point?.isOpen() && !ctx.store.view.point.value.expanded && !ctx.forecast().expired && ctx.forecast().pendingModel === null) live.point.expand();
     },
-    selectFrame(index, mode) { ops.selectIndex(index, mode); },
+    selectFrame(index, mode) { state.pendingLinkedTime = null; ops.selectIndex(index, mode); },
     selectFrameId(id, mode) {
+      state.pendingLinkedTime = null;
       const build = ctx.build(), index = build ? renderedFrames(build.manifest).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) ops.selectIndex(index, mode);
     },
@@ -377,7 +383,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
-      state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+      state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
       const feature = live.point.feature;
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
@@ -498,7 +504,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() {
-      state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+      state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
       const point = live.point;
       if (!point) return;
       const card = point.cardPushed?.() ?? false;

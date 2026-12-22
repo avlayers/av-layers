@@ -4,7 +4,7 @@ import { WindDataSource } from '@av/client/wind';
 import type { Map } from 'maplibre-gl';
 import { installGlide } from '../features/glide/glide';
 import { clearanceM } from '../features/glide/glide-model';
-import type { GlideFlight, Launch } from '../features/glide/glide-view';
+import type { GlideFlight, Launch, Mode, Settings } from '../features/glide/glide-view';
 import { closeCredits } from '../features/map/map-controller';
 import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
@@ -65,7 +65,8 @@ export function createGlideWiring(
   map: Map,
   initial: Launch,
   syncChannels: () => void,
-  writeUrl?: (mode: 'push' | 'replace') => void
+  writeUrl?: (mode: 'push' | 'replace') => void,
+  onShare?: () => void
 ) {
   const { live, services, store: { view }, lifecycle: { signal } } = ctx;
   const glide = installGlide({
@@ -91,6 +92,7 @@ export function createGlideWiring(
       root.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
     changed() { writeUrl?.('replace'); },
+    share: onShare,
     plan: live.route ? (flight, routeSpeed, current, height, minArrival) =>
       live.route?.restore(encodeRoute(glideRoute(flight, height, minArrival)), true, { routeSpeed, routeSpeedMode: 'air' }, current) : undefined
   }, initial);
@@ -110,7 +112,7 @@ export function createGlideWiring(
   signal.addEventListener('abort', () => { stop(); glideOpen.value = false; if (visible) releaseGround(); }, { once: true });
   return {
     ...glide,
-    open(from: Launch, to?: GeoPoint) {
+    open(from: Launch, to?: GeoPoint, openOptions?: { readonly push?: boolean; readonly mode?: Mode; readonly settings?: Settings }) {
       // Suppress URL rewrites during teardown and Glide's initial camera move so the prior view (e.g. PointCard) stays on the history stack underneath Glide.
       const suppressed = ctx.history && !ctx.history.restoring() ? ctx.history.beginRestore() : null;
       try {
@@ -118,11 +120,11 @@ export function createGlideWiring(
         if (live.point?.isOpen()) live.point.close();
         const back = live.route?.suspend(false);
         const sample = import.meta.env.DEV && !back && location.pathname === '/glide' && samePoint(from, { lat: 45.8142, lon: 6.247 });
-        glide.open(from, to ?? (sample ? { lat: 45.782, lon: 6.22 } : undefined), back);
+        glide.open(from, to ?? (sample ? { lat: 45.782, lon: 6.22 } : undefined), back, openOptions);
       } finally {
         if (suppressed !== null) ctx.history.endRestore(suppressed);
       }
-      writeUrl?.('push');
+      writeUrl?.(openOptions?.push === false ? 'replace' : 'push');
     }
   };
 }

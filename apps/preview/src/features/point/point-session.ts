@@ -71,6 +71,7 @@ export interface PointSessionOptions {
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
+  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
   /** Loads the 'forecast' horizon; resolves once it has loaded. */
   readonly onRequestFullHorizon?: () => Promise<void> | void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
@@ -315,6 +316,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       loading,
       viewMode: options.getViewMode?.(),
       onViewModeChange: options.onViewModeChange,
+      onPanelViewChange: options.onPanelViewChange,
       onRequestFullHorizon: options.onRequestFullHorizon,
       onVisibleDaysChange: days => { visibleDays = days; if (expanded()) options.onVisibleDaysChange?.(days); },
       compare: options.compare,

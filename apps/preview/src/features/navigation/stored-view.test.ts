@@ -36,5 +36,6 @@ describe('stored view', () => {
     expect(bare('model=auto')).toBe(false);
     expect(bare('site=45.8,6.2')).toBe(false);
     expect(bare('route=abcd')).toBe(false);
+    expect(bare('glide=45.8,6.2')).toBe(false);
   });
 });

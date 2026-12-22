@@ -147,6 +147,10 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
           <Glyph id={intent.windPaused ? 'play' : 'pause-bars'} width={10} height={12} />
         </button>
       </div>
+      <div class="more-divider" role="separator" />
+      <button id="layers-share" type="button" class="more-row" onClick={() => { onClose(); commands.shareView?.(); }}>
+        <Glyph id="share" width={20} height={20} /><span class="more-row-label">Share view</span>
+      </button>
     </Sheet>
   );
 }
