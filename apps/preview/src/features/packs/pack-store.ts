@@ -56,9 +56,9 @@ export interface Pack {
   readonly moved?: boolean;
   /** The box those stored runs fill, kept while `moved` is set. The next finished sync drops it. */
   readonly covered?: GeographicBounds;
-  /** Set once a sync stored everything the area needs, basemap included; cleared when the area changes. A refresh of a whole pack leaves it whole. */
+  /** Set after a full sync. Moving the area or finding damaged terrain clears both whole and map. */
   readonly whole?: boolean;
-  /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
+  /** Set when the area holds its basemap and terrain. These files do not expire. */
   readonly map?: boolean;
   /** Airspace release tag stored with this pack's assets; empty when built without airspace. */
   readonly airspaceTag?: string;
@@ -194,6 +194,9 @@ function releaseCovered(pack: Pack, served: ReadonlyMap<string, string>, now: nu
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all((['tiles', 'points', 'packs', 'meta'] as const).map(store => db.clear(store)));
 /** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */
 export const packMap = (pack: Pick<Pack, 'map' | 'whole' | 'moved' | 'builds'>): boolean => pack.map ?? pack.whole ?? (!pack.moved && pack.builds.some(build => build.held));
+
+/** A failed terrain repair leaves the area's previous vector coverage, assets and forecasts in place. */
+export const packBasemap = (pack: Pack): boolean => packMap(pack) || (!pack.moved && pack.checkedAt !== undefined);
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 

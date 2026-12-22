@@ -53,7 +53,7 @@ export function vectorMaxZoom(bounds: GeographicBounds): number {
  * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
  */
 const TERRAIN_MARGIN_ZOOM = 9;
-const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
+export const terrainUrls = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM).map(tile => fill(DEM_TILES[0]!, tile));
 
 const siteKeys = (bounds: GeographicBounds): number[] =>
   tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => x * 2 ** SITE_ZOOM + y).filter(hasSiteTile);
@@ -86,9 +86,7 @@ export function estimateAssetBytes(bounds: GeographicBounds, options: AssetEstim
   for (const tile of vectorTiles(bounds)) {
     if (uncached(vectorTemplate ? fill(vectorTemplate, tile) : null)) bytes += VECTOR_TILE_BYTES;
   }
-  for (const tile of terrainTiles(bounds)) {
-    if (uncached(fill(DEM_TILES[0]!, tile))) bytes += TERRAIN_TILE_BYTES;
-  }
+  for (const url of terrainUrls(bounds)) if (uncached(url)) bytes += TERRAIN_TILE_BYTES;
   for (const key of siteKeys(bounds)) {
     if (uncached(origin ? `${origin}/sites/${SITE_TILES.version}/${key}.json` : null)) bytes += SITE_TILE_BYTES;
   }
@@ -129,7 +127,7 @@ export function packAssets(bounds: GeographicBounds, vectorTemplate: string, ori
     : [];
   return [
     ...vectorTiles(bounds).map(tile => ({ url: fill(vectorTemplate, tile), required: false })),
-    ...terrainTiles(bounds).map(tile => ({ url: fill(DEM_TILES[0]!, tile), required: false })),
+    ...terrainUrls(bounds).map(url => ({ url, required: false })),
     ...sites.map(key => ({ url: `${origin}/sites/${SITE_TILES.version}/${key}.json`, required: true })),
     { url: `${origin}/sites/${SITE_TILES.version}/index.json`, required: true },
     ...airspace,

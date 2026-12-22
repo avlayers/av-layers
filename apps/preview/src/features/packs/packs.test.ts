@@ -263,6 +263,9 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
     expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
     expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
 
+    // A shared terrain repair failed. The displaced launch's live point still covers a failed replacement.
+    const reserve = (await db.get('packs', launchPack(oldest)))!;
+    await db.put('packs', { ...reserve, checkedAt: Date.now(), whole: false, map: false });
     sync.mockRejectedValueOnce(new PackQuotaError());
     await packs.sync(saved, true, id);
     expect(packs.state.value.failed).toBe('full');
