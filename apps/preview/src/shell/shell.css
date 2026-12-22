@@ -209,10 +209,10 @@
     /* As wide as the chart at its own shape. */
     .sh-place[data-full] { width: fit-content; min-width: min(520px, 100% - 220px); max-width: calc(100% - 220px); }
   }
-  /* Short landscape screens leave 62px for the map controls and 94px for wind at large text sizes. */
-  @media (300px <= width <= 400px) and (orientation: landscape) {
+  /* Where the wind rose fits beside the readings, leave 62px for tools and 94px for wind. */
+  @media (max-width: 520px) and (orientation: landscape) and (not (max-width: 299px)) {
     .sh-bottom[data-place="glance"] .sh-place { width: calc(100% - 156px); margin-right: 32px; }
-    .point-summary-body, .point-summary-head { column-gap: 0; }
+    .sh-bottom[data-place="glance"] .sh-grip { height: 16px; margin: 0; }
   }
   @keyframes sh-rise { from { transform: translateY(24px); opacity: 0; } }
   @keyframes sh-fade { from { opacity: 0; } }

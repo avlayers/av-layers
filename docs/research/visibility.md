@@ -13,7 +13,9 @@ Cutoff 22 December 2026 11:50 UTC. Compare [69cb9337](https://github.com/avlayer
 with the same retained builds loaded with the optional field. Use the
 latest run and the most recent distinct cycle at least 24 h 30 min old
 per model. All cycles were at 06 UTC. Creation times below are UTC.
-Activation times are unknown.
+Activation times are unknown. Repeating both sides after
+[the point-card performance change](https://github.com/avlayers/av-layers/pull/1519)
+at 5068f7bc gave identical results.
 
 | December | Model | Build | Created | Native cell indices in site order |
 |---|---|---|---|---|
@@ -102,8 +104,8 @@ until replaced.
 
 Replay the metric card with the profile wind at 750 m, terrain off,
 no map wind override, launch sectors or airspace. All 48 frames below
-5 km already had a chip. Of those, 42 had a hard hazard, four had
-wind cautions and two showed rough air aloft alone. At KCHO the five
+5 km already had a chip. Of those, 42 had a hard hazard, four showed
+amber wind cautions and two showed rough air aloft alone. At KCHO the five
 no-lift hours all showed rough air aloft and four had wind cautions.
 Overall, 44 of the 48 had no usable lift. Map wind can change the
 rough-air flag. The isolated warning, clear sky with low visibility
@@ -118,7 +120,23 @@ accessible names and underlying values, including the overlapping
 
 ![Synthetic phone and desktop cards before and after](img/visibility.webp)
 
-Human interpretation and physical device use remain untested.
+The first implementation made the card taller and the wider chip
+intercepted taps intended for adjacent controls. A tap on the final
+glyph could also open Sounding at 568 × 320. The point card now stacks
+actions on narrow screens, wraps symbols within their button and keeps
+the distance out of the temporary rating hint.
+
+In 136 paired Chromium views, all 105 expected visibility glyphs
+opened the correct warning, including 43 mixed cases. All 390 chart
+action centres remained reachable and six expanded views matched
+pixel for pixel. Positions changed in 37 cards. The clock, sky graphic
+and stars held in every case.
+
+At 300–311 px wide by 280 px high the card can cover the centre of
+the model picker, leaving at least a 44 px square on the left. At
+200% text the header and lift height can still clip, and Settings
+can remain obscured. Some touch padding is shared with adjacent
+controls. Physical devices and pilot interpretation remain untested.
 
 ## Limits
 

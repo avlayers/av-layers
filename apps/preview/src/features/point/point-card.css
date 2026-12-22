@@ -131,8 +131,8 @@
   .point-verdict:has([data-vis]) { flex-wrap: nowrap; }
   .point-verdict:has(button:not([data-vis]), summary) { flex-wrap: wrap; min-height: var(--av-hit); row-gap: 24px; }
   .point-verdict :is(button, summary) { min-width: 40px; justify-content: center; }
-  .point-verdict :is(button, summary)::before { inset-inline: -2px; }
-  .point-verdict .point-hazard:not([data-vis]) { min-height: 24px; max-width: 100%; flex-wrap: wrap; padding: 0 5px; gap: 2px 4px; }
+  .point-verdict :is(button, summary)::before { inset-inline: -3px; }
+  .point-verdict .point-hazard:not([data-vis]) { min-height: 24px; max-width: 100%; flex-wrap: wrap; }
   .point-verdict .point-airspace { margin-block: 0; }
   .point-verdict .term-tip { display: flex; align-items: center; }
   .point-summary-failed { display: grid; flex: 1; min-width: 0; font-size: 0.81rem; }
@@ -169,9 +169,6 @@
     font-size: 0.72rem;
     line-height: 1.35;
     overflow-wrap: anywhere;
-  }
-  .point-status:empty {
-    display: none;
   }
   .point-body:empty + .point-status:not(:empty) {
     margin: 0;
@@ -224,7 +221,6 @@
 
   .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-soft); }
   .point-wind, .point-site { margin: 0 0 6px; color: var(--av-text-muted); font-size: 0.69rem; line-height: 1.35; }
-  .point-wind[hidden], .point-wind:empty { display: none; }
   .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .point-site a { color: inherit; }
 
@@ -254,8 +250,8 @@
     .point-card .point-settings:has(.point-info-model) { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: 100%; margin: 4px 0 0; }
     .point-settings:has(.point-info-model) > .point-settings-body { top: 72px; }
   }
-  /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
-  @media (max-width: 400px) {
+  /* Narrow phones stack actions below the readings so chart buttons stay clear of warnings. */
+  @media (max-width: 400px), (max-width: 520px) and (orientation: landscape) {
     .point-card { column-gap: 4px; }
     .point-card :is(.point-card-save, .point-card-share, .point-card-full, .point-info-trigger)::before { inset-inline: -2px; }
     .point-card-close::before { left: -2px; }
@@ -267,11 +263,14 @@
     .point-action-icons > .point-action { flex: none; width: 40px; min-height: 26px; }
     .point-actions .point-action::before { inset: -9px -2px; }
   }
+  @media (max-width: 520px) and (orientation: landscape) and (not (max-width: 299px)) {
+    .point-summary-body, .point-summary-head { column-gap: 0; }
+  }
   /* A short phone screen keeps the card compact, under the right column. */
   @media (max-width: 760px) and (max-height: 560px) {
     .point-summary .point-summary-lines { gap: 2px; }
   }
-  .point-line .ceiling-button > span, .point-summary .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .point-line .ceiling-button > span, .point-summary .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }
   .point-line:first-child { overflow: visible; font-size: calc(0.81 * var(--point-type)); }
   .point-summary .ceiling-terrain summary::before { left: -2px; }
   .point-summary .ceiling-levels { right: 0; margin-inline: auto; }
