@@ -4,25 +4,28 @@ import { cumulativeM, pointAlong } from './route-model';
 import { DEM_PACK_ZOOM } from '../map/dem';
 
 /** Terrarium tiles flat at `fallbackM` except the pixels `spikes` names (`z/x/y px py` → m). */
-function stubDecoder(spikes: Record<string, number>, fallbackM = 100) {
-  vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), close() {} })));
+function stubDecoder(spikes: Record<string, number>, fallbackM = 100, width = 512, height = 512, alpha = 255) {
+  const close = vi.fn();
+  vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), width, height, close })));
   vi.stubGlobal('OffscreenCanvas', class {
     private key = '';
     getContext() {
       return {
         drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
         getImageData: () => {
-          const data = new Uint8ClampedArray(512 * 512 * 4), put = (i: number, m: number) => { data[i * 4] = (m + 32768) >> 8; data[i * 4 + 1] = (m + 32768) & 255; };
+          const data = new Uint8ClampedArray(512 * 512 * 4), put = (i: number, m: number) => { data[i * 4] = (m + 32768) >> 8; data[i * 4 + 1] = (m + 32768) & 255; data[i * 4 + 3] = 255; };
           for (let i = 0; i < 512 * 512; i++) put(i, fallbackM);
           for (const [at, m] of Object.entries(spikes)) {
             const [key, x, y] = at.split(' ');
             if (key === this.key) put(Number(y) * 512 + Number(x), m);
           }
+          data[data.length - 1] = alpha;
           return { data };
         }
       };
     }
   });
+  return close;
 }
 
 describe('groundPixels', () => {
@@ -65,6 +68,24 @@ describe('groundAlong', () => {
     expect(Array.from(await groundAlong(alpine, signal))).toEqual([1850]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it.each([[256, 256, 255], [513, 512, 255], [512, 513, 255], [512, 512, 0], [512, 512, 128]])(
+    'drops unsupported %i × %i terrain with alpha %i and retries on the next read', async (width, height, alpha) => {
+      const points = [{ lat: 46.547556, lon: 7.985444 }, { lat: 46.547556, lon: 7.985544 }];
+      const signal = new AbortController().signal, along = cumulativeM(points);
+      const fetchTile = vi.fn(async () => new Response('tile'));
+      vi.stubGlobal('fetch', fetchTile);
+      const close = stubDecoder({}, 1024, width, height, alpha);
+      const envelope = await groundEnvelope(points, along, along, signal);
+      expect(envelope.failed).toBe(true);
+      for (const field of [envelope.high, envelope.low, envelope.mid, envelope.turnpoints]) expect(field.every(Number.isNaN)).toBe(true);
+      expect(close).toHaveBeenCalledOnce();
+
+      stubDecoder({}, 1024);
+      expect(Array.from(await groundAlong(points, signal))).toEqual([1024, 1024]);
+      expect(fetchTile).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it('keeps valid 0 m sea-level land pixels as 0 m', async () => {
     const coastal = [{ lat: 52.37, lon: 4.89 }];
