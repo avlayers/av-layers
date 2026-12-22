@@ -488,8 +488,11 @@ async function resolvePlanetaryComputerSearchId(
   const pending = (async (): Promise<MosaicSearchCacheEntry> => {
     const response = await fetchImpl(PC_REGISTER_URL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      redirect: 'error',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'WindmarkTiles/1.0 (+https://www.windmark.app)'
+      },
+      redirect: 'manual',
       body: JSON.stringify({
         collections: ['sentinel-2-l2a'],
         'filter-lang': 'cql2-json',
@@ -554,8 +557,16 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
   const localDev = env.AV_LOCAL_DEVELOPMENT === 'true';
   const rules: SatelliteRule[] = [];
   let globalTileSize: 256 | 512 = 256;
+  const regionalEnabled = env.AV_REGIONAL_ORTHO !== 'off' && (env.AV_REGIONAL_ORTHO === 'on' || localDev || Boolean(env.LINZ_API_KEY));
+  const seasonalEnabled = Boolean(
+    env.SATELLITE_SEASONAL_URL ||
+    env.CDSE_WMTS_INSTANCE_ID ||
+    env.AV_SEASONAL_PRESET === 'open' ||
+    (localDev && env.AV_SEASONAL_PRESET !== 'off' && !env.SATELLITE_TILE_URL)
+  );
+  const uses256Grid = regionalEnabled || seasonalEnabled;
 
-  // 1. Global base layer (priority 10).
+  // 1. Global base layer (priority 10..12).
   if (env.SATELLITE_TILE_URL) {
     globalTileSize = env.SATELLITE_TILE_SIZE === '512' ? 512 : 256;
     const compiled = compileStaticRule({
@@ -573,9 +584,10 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
     globalTileSize = 512;
     const both = Boolean(env.MAPBOX_ACCESS_TOKEN && env.MAPTILER_API_KEY);
     if (env.MAPBOX_ACCESS_TOKEN) {
+      const mbSuffix = uses256Grid ? '.jpg90' : '@2x.jpg90';
       const compiled = compileStaticRule({
         id: 'mapbox',
-        url: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.webp?access_token={key}',
+        url: `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}${mbSuffix}?access_token={key}`,
         attribution: '<a href="https://www.mapbox.com/about/maps/" target="_blank">© Mapbox</a> © Maxar',
         minZoom: 0,
         maxZoom: 20,
@@ -589,7 +601,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
     if (env.MAPTILER_API_KEY) {
       const compiled = compileStaticRule({
         id: 'maptiler',
-        url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.webp?key={key}',
+        url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
         attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">© MapTiler</a>',
         minZoom: 0,
         maxZoom: 20,
@@ -618,7 +630,6 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
   if (rules.length === 0) return { rules: [], preferredTileSize: 256 };
 
   // 2. Open high-resolution national orthophoto overrides (priority 40..50), cascading to global base at borders/offshore.
-  const regionalEnabled = env.AV_REGIONAL_ORTHO !== 'off' && (env.AV_REGIONAL_ORTHO === 'on' || localDev || Boolean(env.LINZ_API_KEY));
   if (env.LINZ_API_KEY || (localDev && env.AV_REGIONAL_ORTHO !== 'off')) {
     const linz = compileStaticRule({
       id: 'linz-nz',
@@ -721,7 +732,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
   }
 
   // Keep 256 px tile grid whenever 256 px regional or seasonal sources join the catalog, so every WMTS/XYZ level aligns 1:1.
-  const preferredTileSize: 256 | 512 = rules.length === 1 ? globalTileSize : 256;
+  const preferredTileSize: 256 | 512 = uses256Grid ? 256 : globalTileSize;
   return { rules, preferredTileSize };
 }
 
