@@ -47,13 +47,12 @@ export function formatAltitude(meters: number | null, units: DisplayUnits): stri
   return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(imperial ? meters / METRES_PER_FOOT : meters)} ${imperial ? 'ft' : 'm'}`;
 }
 
-/** A climb rate in m/s, ft/s, or ft/min rounded to 5; '—' without one. */
+/** A climb rate in m/s, or ft/min rounded to 5; '—' without one. */
 export function formatClimbRate(mps: number | null, units: DisplayUnits, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  const climb = resolvedClimbUnit(units);
-  if (climb === 'ft/min') return `${formatNumber(Math.round(mps / FEET_PER_MINUTE_TO_MPS / 5) * 5)} ft/min`;
-  if (climb === 'ft/s') return `${formatNumber(mps / METRES_PER_FOOT, digits)} ft/s`;
-  return `${formatNumber(mps, digits)} m/s`;
+  return resolvedClimbUnit(units) === 'ft/min'
+    ? `${formatNumber(Math.round(mps / FEET_PER_MINUTE_TO_MPS / 5) * 5)} ft/min`
+    : `${formatNumber(mps, digits)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */

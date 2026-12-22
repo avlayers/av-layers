@@ -1,5 +1,5 @@
 import {
-  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
+  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
   type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
 } from '@av/client';
 import { solarPosition } from '@av/solar';
@@ -291,7 +291,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
+    const signature = `${request.key}|${unitsKey(units)}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.

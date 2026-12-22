@@ -82,7 +82,7 @@ describe('DisplaySettingsPopover and LaunchDirectory credits', () => {
     expect(credits.querySelector('a[href="https://www.openaip.net/"]')).toBeNull();
   });
 
-  it('supports independent base, wind, and climb units (m/s, ft/min, ft/s; no knots) with reset when mixed', () => {
+  it('supports independent base, wind, and climb units (m/s, ft/min; no knots or ft/s) with reset when mixed', () => {
     const onUnitsChange = vi.fn();
     render(
       <DisplaySettingsPopover
@@ -97,19 +97,21 @@ describe('DisplaySettingsPopover and LaunchDirectory credits', () => {
     );
 
     const text = host.textContent ?? '';
-    expect(text).not.toMatch(/\b(kt|knots)\b/i);
+    expect(text).not.toMatch(/\b(kt|knots|ft\/s)\b/i);
     const groupButtons = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${label}"] button`)];
     expect(groupButtons('Units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['km · m', 'false'], ['mi · ft', 'true']]);
     expect(groupButtons('Wind units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['km/h', 'true'], ['mph', 'false']]);
-    expect(groupButtons('Climb units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['m/s', 'true'], ['ft/min', 'false'], ['ft/s', 'false']]);
+    expect(groupButtons('Climb units').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['m/s', 'true'], ['ft/min', 'false']]);
 
-    groupButtons('Climb units').find(b => b.textContent === 'ft/s')!.click();
-    expect(onUnitsChange).toHaveBeenLastCalledWith({ system: 'imperial', climb: 'ft/s', wind: 'km/h' });
+    groupButtons('Climb units').find(b => b.textContent === 'ft/min')!.click();
+    expect(onUnitsChange).toHaveBeenLastCalledWith({ system: 'imperial', wind: 'km/h' });
 
     const resetBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Reset');
     expect(resetBtn).toBeDefined();
+    expect(resetBtn!.getAttribute('aria-label')).toBe('Reset wind and climb to mi · ft');
     resetBtn!.click();
     expect(onUnitsChange).toHaveBeenLastCalledWith({ system: 'imperial' });
+    expect(document.activeElement?.textContent).toBe('mi · ft');
   });
 
   it('credits openAIP (CC BY-NC 4.0) with snapshot date when AIRSPACE_TAG is set', () => {

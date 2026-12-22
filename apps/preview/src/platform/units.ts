@@ -18,23 +18,22 @@ export function localeUnits(language: string, zone: string): UnitSystem {
 }
 
 function parseClimbUnit(value: string | null): ClimbUnit | null {
-  return value === 'm/s' || value === 'ft/min' || value === 'ft/s' ? value : null;
+  return value === 'm/s' || value === 'ft/min' ? value : null;
 }
 
 function parseWindUnit(value: string | null): WindSpeedUnit | null {
   return value === 'km/h' || value === 'mph' ? value : null;
 }
 
-/** URL-safe climb unit query parameter (`ms`, `fpm`, `fps`). */
+/** URL-safe climb unit query parameter (`ms`, `fpm`). */
 function parseClimbUnitParam(value: string | null): ClimbUnit | null {
   if (value === 'ms') return 'm/s';
   if (value === 'fpm') return 'ft/min';
-  if (value === 'fps') return 'ft/s';
   return null;
 }
 
-function serializeClimbUnitParam(climb: ClimbUnit): 'ms' | 'fpm' | 'fps' {
-  return climb === 'ft/min' ? 'fpm' : climb === 'ft/s' ? 'fps' : 'ms';
+function serializeClimbUnitParam(climb: ClimbUnit): 'ms' | 'fpm' {
+  return climb === 'ft/min' ? 'fpm' : 'ms';
 }
 
 /** URL-safe wind speed query parameter (`kmh`, `mph`). */
@@ -67,13 +66,19 @@ export function parseLinkedUnits(params: URLSearchParams): LinkedUnits | null {
 export function appendLinkedUnits(params: URLSearchParams, units: LinkedUnits | UnitSystem | null | undefined): void {
   if (!units) return;
   if (typeof units === 'string') { params.set('units', units); return; }
-  if (units.system) params.set('units', units.system);
-  if (units.climb) params.set('climb', serializeClimbUnitParam(units.climb));
-  if (units.wind) params.set('wind', serializeWindUnitParam(units.wind));
+  const system = units.system;
+  if (system) params.set('units', system);
+  if (units.climb && (!system || units.climb !== (system === 'imperial' ? 'ft/min' : 'm/s'))) params.set('climb', serializeClimbUnitParam(units.climb));
+  if (units.wind && (!system || units.wind !== (system === 'imperial' ? 'mph' : 'km/h'))) params.set('wind', serializeWindUnitParam(units.wind));
 }
 
+/** Normalizes unit preferences, omitting `climb`/`wind` overrides that already match `system`'s default. */
 export function toUnitPreferences(units: DisplayUnits): UnitPreferences {
-  return typeof units === 'string' ? { system: units } : units;
+  if (typeof units === 'string') return { system: units };
+  const { system } = units;
+  const climb = units.climb && units.climb !== (system === 'imperial' ? 'ft/min' : 'm/s') ? units.climb : undefined;
+  const wind = units.wind && units.wind !== (system === 'imperial' ? 'mph' : 'km/h') ? units.wind : undefined;
+  return { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
 }
 
 export function isMixedUnits(units: DisplayUnits): boolean {
@@ -83,11 +88,11 @@ export function isMixedUnits(units: DisplayUnits): boolean {
 }
 
 export function withBaseSystem(current: UnitPreferences, system: UnitSystem): UnitPreferences {
-  return {
+  return toUnitPreferences({
     system,
     ...(current.climb ? { climb: current.climb } : {}),
     ...(current.wind ? { wind: current.wind } : {}),
-  };
+  });
 }
 
 /**
@@ -119,7 +124,8 @@ export function readSavedUnitPreferences(storage: StorageLike | null): LinkedUni
   return { ...(system ? { system } : {}), ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
 }
 
-export function writeUnitPreferences(storage: StorageLike | null, units: UnitPreferences): void {
+export function writeUnitPreferences(storage: StorageLike | null, rawUnits: UnitPreferences): void {
+  const units = toUnitPreferences(rawUnits);
   try {
     storage?.setItem(UNITS_STORAGE_KEY, units.system);
     if (units.climb) storage?.setItem(CLIMB_UNIT_STORAGE_KEY, units.climb);
@@ -129,6 +135,19 @@ export function writeUnitPreferences(storage: StorageLike | null, units: UnitPre
   } catch { /* ignore */ }
 }
 
+/** Merges saved, route, and fallback units in shared precedence: saved choice suppresses route overrides. */
+export function mergeUnitPreferences(
+  saved: LinkedUnits | null,
+  routeUnits: LinkedUnits | UnitSystem | null,
+  fallback: UnitSystem
+): UnitPreferences {
+  const route: LinkedUnits | null = typeof routeUnits === 'string' ? { system: routeUnits } : routeUnits;
+  const system = saved?.system ?? route?.system ?? fallback;
+  const climb = saved?.climb ?? (saved ? undefined : route?.climb);
+  const wind = saved?.wind ?? (saved ? undefined : route?.wind);
+  return toUnitPreferences({ system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) });
+}
+
 /** Resolves unit preferences in the shared precedence: saved preference, then explicit URL units, then locale default. */
 export function resolveUnits(
   routeUnits: LinkedUnits | UnitSystem | null,
@@ -136,10 +155,5 @@ export function resolveUnits(
   language: string,
   zone: string
 ): UnitPreferences {
-  const saved = readSavedUnitPreferences(storage);
-  const route: LinkedUnits | null = typeof routeUnits === 'string' ? { system: routeUnits } : routeUnits;
-  const system = saved?.system ?? route?.system ?? localeUnits(language, zone);
-  const climb = saved?.climb ?? (saved ? undefined : route?.climb);
-  const wind = saved?.wind ?? (saved ? undefined : route?.wind);
-  return { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
+  return mergeUnitPreferences(readSavedUnitPreferences(storage), routeUnits, localeUnits(language, zone));
 }

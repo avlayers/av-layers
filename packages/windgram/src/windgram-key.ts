@@ -1,6 +1,6 @@
 // The Windgram's key in the layer Key's form: the climb ramp, the wind tiers, then the marks in titled chip groups.
 
-import { baseUnitSystem, formatNumber, resolvedClimbUnit } from '@av/client';
+import { baseUnitSystem, formatNumber, resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { CLIMB_BANDS } from '@av/contracts/units';
 import { isCaution, isNoGo } from './airspace-limit.ts';
@@ -15,9 +15,7 @@ import { windgramSeriesDefinitions, type WindgramView } from './windgram-view.ts
 /** A climb in the pilot's unit, as the key's ramp labels it. */
 const climbLimit = (mps: number, system: DisplayUnits): string => {
   const val = convertQuantity(mps, 'lift', system)!;
-  const climb = resolvedClimbUnit(system);
-  if (climb === 'ft/min') return String(Math.round(val / 5) * 5);
-  return String(Number(val.toFixed(climb === 'ft/s' ? 1 : 2)));
+  return resolvedClimbUnit(system) === 'ft/min' ? String(Math.round(val / 5) * 5) : String(Number(val.toFixed(2)));
 };
 
 /** Marks a chart only sometimes draws, so the key lists them only then. */
@@ -48,8 +46,11 @@ export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanel
 }
 
 /** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
-const examplesLink = (system: DisplayUnits) =>
-  `<a class="key-action wg-key-examples" href="/windgram-fixtures.html?units=${baseUnitSystem(system)}" target="_blank" rel="noopener">Examples</a>`;
+const examplesLink = (system: DisplayUnits) => {
+  const base = baseUnitSystem(system), climb = resolvedClimbUnit(system), wind = resolvedWindUnit(system);
+  const extra = `${climb !== (base === 'imperial' ? 'ft/min' : 'm/s') ? `&climb=${climb === 'ft/min' ? 'fpm' : 'ms'}` : ''}${wind !== (base === 'imperial' ? 'mph' : 'km/h') ? `&wind=${wind === 'mph' ? 'mph' : 'kmh'}` : ''}`;
+  return `<a class="key-action wg-key-examples" href="/windgram-fixtures.html?units=${base}${extra}" target="_blank" rel="noopener">Examples</a>`;
+};
 
 /** The marks in titled chip groups: each swatch is the chart's own markup and classes on its plot, in its theme. */
 function markGroups(system: DisplayUnits, chart: KeyChart, marks: WindgramKeyMarks): string {

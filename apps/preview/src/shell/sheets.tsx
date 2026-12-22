@@ -197,7 +197,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
       {seg('Units', 'Units', [
         ['units-metric', 'km · m', u.system === 'metric', () => commands.setUnits({ ...u, system: 'metric' })],
         ['units-imperial', 'mi · ft', u.system === 'imperial', () => commands.setUnits({ ...u, system: 'imperial' })],
-      ], isMixedUnits(u) ? <> · <button id="units-reset" type="button" class="about-clear" onClick={() => commands.setUnits({ system: u.system })}>Reset</button></> : null)}
+      ], isMixedUnits(u) ? <> · <button id="units-reset" type="button" class="about-clear" aria-label={`Reset wind and climb to ${u.system === 'imperial' ? 'mi · ft' : 'km · m'}`} onClick={() => { commands.setUnits({ system: u.system }); document.getElementById(`units-${u.system}`)?.focus(); }}>Reset</button></> : null)}
       {seg('Wind', 'Wind units', [
         ['wind-kmh', 'km/h', wind === 'km/h', () => commands.setUnits({ ...u, wind: 'km/h' })],
         ['wind-mph', 'mph', wind === 'mph', () => commands.setUnits({ ...u, wind: 'mph' })],
@@ -205,7 +205,6 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
       {seg('Climb', 'Climb units', [
         ['climb-ms', 'm/s', climb === 'm/s', () => commands.setUnits({ ...u, climb: 'm/s' })],
         ['climb-fpm', 'ft/min', climb === 'ft/min', () => commands.setUnits({ ...u, climb: 'ft/min' })],
-        ['climb-fps', 'ft/s', climb === 'ft/s', () => commands.setUnits({ ...u, climb: 'ft/s' })],
       ])}
       <div class="more-row more-themes" role="group" aria-label="Map theme ([ and ])">
         <span class="more-row-label">Map</span>

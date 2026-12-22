@@ -31,9 +31,8 @@ type QuantitySpec = readonly [scale: number, offset: number, label: string, digi
 
 const LIFT_SPECS = {
   'ft/min': [FPM_PER_MPS, 0, 'ft/min', 0],
-  'ft/s': [FEET_PER_METRE, 0, 'ft/s', 1],
   'm/s': [1, 0, 'm/s', 2],
-} as const satisfies Record<'m/s' | 'ft/min' | 'ft/s', QuantitySpec>;
+} as const satisfies Record<'m/s' | 'ft/min', QuantitySpec>;
 
 const WIND_SPECS = {
   mph: [MPH_PER_MPS, 0, 'mph', 1],
@@ -96,10 +95,9 @@ export function elevationTickMeters(floorM: number, topM: number, system: Displa
   return ticks;
 }
 
-/** An outlook hour's climb: on 0.5 m/s, 100 ft/min, or 2 ft/s, never -0. */
+/** An outlook hour's climb: on 0.5 m/s or 100 ft/min, never -0. */
 export function outlookClimbMps(mps: number, system: DisplayUnits): number {
-  const climb = resolvedClimbUnit(system);
-  const perStep = climb === 'ft/min' ? FPM_PER_MPS / 100 : climb === 'ft/s' ? FEET_PER_METRE / 2 : 2;
+  const perStep = resolvedClimbUnit(system) === 'ft/min' ? FPM_PER_MPS / 100 : 2;
   return Math.round(mps * perStep) / perStep + 0;
 }
 
@@ -112,17 +110,12 @@ export function outlookHeightM(metres: number, system: DisplayUnits, floor = fal
   return (floor ? Math.floor : Math.round)(metres / step) * step + 0;
 }
 
-/** Signed climb rate: ft/min rounded to 5, or m/s / ft/s to one decimal. */
+/** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
 export function formatClimbRate(mps: number, system: DisplayUnits): string {
   const sign = mps < 0 ? '-' : '+';
-  const climb = resolvedClimbUnit(system);
-  const value = climb === 'ft/min'
-    ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5
-    : climb === 'ft/s'
-      ? Math.round(Math.abs(mps) * FEET_PER_METRE * 10) / 10
-      : Math.round(Math.abs(mps) * 10) / 10;
-  const digits = climb === 'ft/min' ? 0 : 1;
-  return `${value > 0 ? sign : ''}${formatNumber(value, digits)} ${unitLabel('lift', system)}`;
+  const fpm = resolvedClimbUnit(system) === 'ft/min';
+  const value = fpm ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
+  return `${value > 0 ? sign : ''}${formatNumber(value, fpm ? 0 : 1)} ${unitLabel('lift', system)}`;
 }
 
 export function formatQuantity(value: number | null | undefined, kind: QuantityKind, digits: number | undefined, system: DisplayUnits): string {
@@ -152,7 +145,7 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
   return 'gust';
 }
 
-/** The hourly climb row: one decimal in m/s or ft/s only when not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
+/** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
 export function compactLift(value: number, system: DisplayUnits): string {
   const rounded = resolvedClimbUnit(system) === 'ft/min' ? Math.round(value) : Math.round(value * 10) / 10;
   return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);

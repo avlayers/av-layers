@@ -1,5 +1,5 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
-import { baseUnitSystem, formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
+import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift, resolvedWindUnit } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatGust, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, surfaceGustMps, type DisplayUnits } from './windgram-format.ts';
@@ -227,7 +227,7 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
     reading.windSource === null ? null : windSources[reading.windSource],
     reading.windShear === null
       ? 'Layer wind shear unavailable'
-      : baseUnitSystem(system) === 'imperial'
+      : resolvedWindUnit(system) === 'mph'
         ? `Layer wind shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/1,000 ft (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`
         : `Layer wind shear ${reading.windShear.perKmMps.toFixed(1)} m/s per km (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`,
     reading.dewPointC === null ? 'Dew point unavailable' : `Dew point ${formatQuantity(reading.dewPointC, 'temperature', 1, system)}`,

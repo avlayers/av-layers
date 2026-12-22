@@ -1,8 +1,8 @@
-import { activePalettes, baseUnitSystem, formatNumber, resolvedClimbUnit, type DisplayUnits, type PinnedBuild } from '@av/client';
+import { activePalettes, baseUnitSystem, formatClimbRate, formatNumber, resolvedClimbUnit, type DisplayUnits, type PinnedBuild } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import { displayedGustSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
+import { displayedGustSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
@@ -73,7 +73,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: DisplayUn
       stops,
       reference: '',
       noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',
-      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${sink} m/s` : ''
+      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${formatClimbRate(sink, units, 2)}` : ''
     };
   }
   return {
@@ -85,13 +85,10 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: DisplayUn
   };
 }
 
-/** A descriptor unit as the user's unit preferences show it: climb in m/s, ft/min, or ft/s; heights in m or ft. */
+/** A descriptor unit as the user's unit preferences show it: climb in m/s or ft/min; heights in m or ft. */
 export function displayUnit(unit: string, units: DisplayUnits): { unit: string; factor: number; digits: number } {
   const imperial = baseUnitSystem(units) === 'imperial';
-  if (unit === 'm/s') {
-    const climb = resolvedClimbUnit(units);
-    return climb === 'ft/min' ? { unit: climb, factor: 1 / 0.00508, digits: -1 } : { unit: climb, factor: climb === 'ft/s' ? 1 / METRES_PER_FOOT : 1, digits: 1 };
-  }
+  if (unit === 'm/s') return resolvedClimbUnit(units) === 'ft/min' ? { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 } : { unit: 'm/s', factor: 1, digits: 1 };
   if (imperial && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
   if (unit === 'm MSL') return imperial ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };

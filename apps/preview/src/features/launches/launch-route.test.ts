@@ -317,11 +317,11 @@ describe('launch unit precedence and locale defaults', () => {
     // Mixed climb and wind params resolve when unsaved, and saved mixed preferences win
     expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial&climb=ms&wind=kmh').units, empty, 'en-US', 'America/New_York'))
       .toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fps').units, empty, 'de-CH', 'Europe/Zurich'))
-      .toEqual({ system: 'metric', climb: 'ft/s' });
-    const savedMixed = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'ft/s', 'av.windUnit': 'km/h' });
-    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=ms&wind=mph').units, savedMixed, 'de-CH', 'Europe/Zurich'))
-      .toEqual({ system: 'imperial', climb: 'ft/s', wind: 'km/h' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fpm').units, empty, 'de-CH', 'Europe/Zurich'))
+      .toEqual({ system: 'metric', climb: 'ft/min' });
+    const savedMixed = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'm/s', 'av.windUnit': 'km/h' });
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fpm&wind=mph').units, savedMixed, 'de-CH', 'Europe/Zurich'))
+      .toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
   });
 
   it('round-trips ?region= in launchDirectoryUrl and parseLaunchRoute', () => {

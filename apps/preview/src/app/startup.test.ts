@@ -85,12 +85,12 @@ describe('resolveDisplay', () => {
     // Without a saved preference, explicit URL units still apply; otherwise locale default.
     expect(resolveDisplay(previewQuery('?units=imperial', true), empty)).toMatchObject({ units: { system: 'imperial' } });
     expect(resolveDisplay(previewQuery('?units=imperial&climb=ms&wind=kmh', true), empty)).toMatchObject({ units: { system: 'imperial', climb: 'm/s', wind: 'km/h' } });
-    expect(resolveDisplay(previewQuery('?units=imperial&climb=fps&wind=bogus', true), empty)).toMatchObject({ units: { system: 'imperial', climb: 'ft/s' } });
+    expect(resolveDisplay(previewQuery('?units=imperial&climb=fps&wind=bogus', true), empty)).toMatchObject({ units: { system: 'imperial' } });
     expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: { system: 'metric' }, opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
     // Saved mixed preferences win over shared URL overrides.
     const mixedStored = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'm/s', 'av.windUnit': 'km/h' });
     const { preferences: mixedPrefs } = createStartup('', mixedStored, true);
-    expect(resolveDisplay(previewQuery('?units=metric&climb=fps&wind=mph', true), mixedPrefs)).toMatchObject({ units: { system: 'imperial', climb: 'm/s', wind: 'km/h' } });
+    expect(resolveDisplay(previewQuery('?units=metric&climb=fpm&wind=mph', true), mixedPrefs)).toMatchObject({ units: { system: 'imperial', climb: 'm/s', wind: 'km/h' } });
   });
 
   it('holds a linked opacity for the linked theme and field only', () => {

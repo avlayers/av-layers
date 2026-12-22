@@ -453,9 +453,10 @@
 
   .launch-display-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 6px 12px;
   }
 
   .launch-display-label {
@@ -601,6 +602,7 @@
 
   .launch-seg {
     display: inline-flex;
+    margin-left: auto;
     gap: 4px;
   }
 
@@ -649,6 +651,7 @@
     min-width: var(--av-hit);
     min-height: var(--av-hit);
     justify-content: center;
+    white-space: nowrap;
   }
 
   .launch-forecast .point-cue { inset-inline: 0; }

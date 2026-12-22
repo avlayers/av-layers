@@ -297,7 +297,7 @@ export function renderWindgramSvg(
     const peak = source && source.mapLift.msl?.status !== 'no-usable-lift' ? cappedPeakNetClimbMps(
       source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hour?.usableLiftTopM ?? null,
     ) : null;
-    const lift = convertQuantity(peak, 'lift', system), climb = resolvedClimbUnit(system), step = climb === 'ft/min' ? 100 : climb === 'ft/s' ? 2 : 1;
+    const lift = convertQuantity(peak, 'lift', system), step = resolvedClimbUnit(system) === 'ft/min' ? 100 : 1;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
     const chip = chips ? liftChipMarkup(x, liftY, climbBandForNet(peak), liftStr) : null;

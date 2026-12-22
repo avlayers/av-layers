@@ -10,7 +10,7 @@ export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
 export const MM_PER_INCH = 25.4;
 
 export type UnitSystem = 'metric' | 'imperial';
-export type ClimbUnit = 'm/s' | 'ft/min' | 'ft/s';
+export type ClimbUnit = 'm/s' | 'ft/min';
 export type WindSpeedUnit = 'km/h' | 'mph';
 
 export interface UnitPreferences {

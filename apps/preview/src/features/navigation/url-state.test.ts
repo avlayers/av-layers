@@ -28,7 +28,7 @@ describe('previewQuery', () => {
     expect(previewQuery('', false).units).toBeNull();
     expect(previewQuery('?units=metric', false).units).toEqual({ system: 'metric' });
     expect(previewQuery('?units=imperial&climb=ms&wind=kmh', false).units).toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
-    expect(previewQuery('?units=metric&climb=fps&wind=kt', false).units).toEqual({ system: 'metric', climb: 'ft/s' });
+    expect(previewQuery('?units=metric&climb=fps&wind=kt', false).units).toEqual({ system: 'metric' });
     expect(previewQuery('?theme=classic', false).theme).toBe('classic');
   });
 
@@ -113,10 +113,10 @@ describe('previewUrl', () => {
     expect(url).toContain('climb=ms');
     expect(url).toContain('wind=kmh');
     expect(previewQuery(url.slice(url.indexOf('?')), false).units).toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
-    const fpsUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 34.3, lon: -118.4, zoom: 11, units: { system: 'imperial', climb: 'ft/s' } });
-    expect(fpsUrl).toContain('climb=fps');
-    expect(fpsUrl).not.toContain('wind=');
-    expect(previewQuery(fpsUrl.slice(fpsUrl.indexOf('?')), false).units).toEqual({ system: 'imperial', climb: 'ft/s' });
+    const fpmUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 34.3, lon: -118.4, zoom: 11, units: { system: 'metric', climb: 'ft/min' } });
+    expect(fpmUrl).toContain('climb=fpm');
+    expect(fpmUrl).not.toContain('wind=');
+    expect(previewQuery(fpmUrl.slice(fpmUrl.indexOf('?')), false).units).toEqual({ system: 'metric', climb: 'ft/min' });
   });
 
   it('writes airspace only while it is on', () => {

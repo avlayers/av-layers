@@ -14,7 +14,7 @@ import { createSavedPlaces, type SavedPlace } from './features/sites/saved-place
 import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
-import { resolveUnits, writeUnitPreferences, type LinkedUnits } from './platform/units';
+import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
 import { DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
@@ -157,7 +157,8 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     writeStored(WG_THEME_STORAGE_KEY, next);
   }, []);
 
-  const setUnits = useCallback((next: UnitPreferences) => {
+  const setUnits = useCallback((rawNext: UnitPreferences) => {
+    const next = toUnitPreferences(rawNext);
     setUnitsState(next);
     setRoute(current => current.units ? { ...current, units: next } : current);
     writeUnitPreferences(safeStorage(), next);

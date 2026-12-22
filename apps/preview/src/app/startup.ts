@@ -23,7 +23,7 @@ import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../s
 import { initialModel, offlineFixture } from './services';
 import type { FirstVisitArea } from './first-visit';
 import { prefersReducedMotion } from '../platform/layout';
-import { localeUnits, readSavedUnitPreferences, writeUnitPreferences, type LinkedUnits } from '../platform/units';
+import { localeUnits, mergeUnitPreferences, readSavedUnitPreferences, writeUnitPreferences, type LinkedUnits } from '../platform/units';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
@@ -98,13 +98,9 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
-  const savedUnits = preferences.units(), routeUnits = query.units;
-  const system = savedUnits?.system ?? routeUnits?.system ?? preferences.defaultUnits();
-  const climb = savedUnits?.climb ?? (savedUnits ? undefined : routeUnits?.climb);
-  const wind = savedUnits?.wind ?? (savedUnits ? undefined : routeUnits?.wind);
   return {
     // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
-    units: { system, ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) },
+    units: mergeUnitPreferences(preferences.units(), query.units, preferences.defaultUnits()),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },

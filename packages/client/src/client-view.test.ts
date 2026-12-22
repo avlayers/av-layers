@@ -191,9 +191,7 @@ it('groups thousands and fixes decimals', () => {
   expect(formatClimbRate(-0.01, 'imperial')).toBe('0 ft/min');
   expect(formatClimbRate(-0.01, 'metric')).toBe('0.0 m/s');
   expect(formatClimbRate(3, { system: 'imperial', climb: 'm/s' })).toBe('3.0 m/s');
-  expect(formatClimbRate(3, { system: 'imperial', climb: 'ft/s' })).toBe('9.8 ft/s');
-  expect(formatClimbRate(1, { system: 'metric', climb: 'ft/s' })).toBe('3.3 ft/s');
-  expect(formatClimbRate(-0.01, { system: 'imperial', climb: 'ft/s' })).toBe('0.0 ft/s');
+  expect(formatClimbRate(3, { system: 'metric', climb: 'ft/min' })).toBe('590 ft/min');
   expect(formatAltitude(3200, { system: 'imperial', climb: 'm/s', wind: 'km/h' })).toBe('10,499 ft');
 });
 
