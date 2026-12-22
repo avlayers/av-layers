@@ -520,6 +520,16 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       moveToSpot(map, { lat: at.lat, lon: at.lon, zoom: site.place ? SITE_ZOOM : Math.max(currentZoom, SITE_ZOOM) });
       if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
+    pickPoint(at) {
+      if (!live.map || ctx.mapFailed() || !live.point) return;
+      history.cancelRestore();
+      state.pendingSite = null;
+      state.pendingPointView = null;
+      state.pendingGlide = null;
+      state.arriving = false;
+      const pt = normalizePoint(at.lat, at.lon);
+      void live.point.open(live.sites?.launchAt(pt) ?? pt, undefined, undefined, { push: false });
+    },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }
       const at = live.point?.at();

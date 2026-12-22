@@ -54,7 +54,12 @@ const MAP_GLYPHS = {
     tag: 'g', attrs: { class: 'reticle-arrow' },
     children: [path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-edge' }), path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-fill' })]
   }),
-  'wind-mini': glyph('0 0 16 12', stroke('1.65'), path('M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2'))
+  'wind-mini': glyph('0 0 16 12', stroke('1.65'), path('M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2')),
+  snowglobe: glyph('0 0 24 24', stroke('1.85'),
+    path('M4.2 16.2a8.3 8.3 0 1 1 15.6 0'),
+    path('M5.5 16.2 9.8 10.5l2.7 3.2 2.4-2.5 3.6 5'),
+    path('M4.8 16.2h14.4M7 19.5h10')
+  )
 } satisfies Record<string, GlyphRecord>;
 
 const GLYPHS = {

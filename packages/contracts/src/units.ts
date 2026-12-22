@@ -1,7 +1,7 @@
 import { KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import { CLOUD_SUPPORT_MASK } from './layers.js';
 
-export { KNOTS_PER_MPS };
+export { KNOTS_PER_MPS, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM };
 export const METRES_PER_FOOT = 0.3048;
 const METRES_PER_MILE = 1609.344;
 export const KPH_PER_MPS = 3.6;

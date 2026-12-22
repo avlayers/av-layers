@@ -25,6 +25,7 @@ interface PanelProps {
   onChange(settings: Settings): void;
   onRelease(): void;
   onFit(): void;
+  on3D?(): void;
   onShare?(): void;
   onClose(): void;
   onRetry(): void;
@@ -126,7 +127,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
+  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, on3D, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
   const alt = (m: number | null) => formatAltitude(m, units);
@@ -146,6 +147,7 @@ export function GlidePanel(props: PanelProps) {
       {tool('Launch forecast', 'launch', 24, () => onForecast(at))}
       <strong>{at.name || (start !== null ? alt(start) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
       {tool('Fit glide', 'fit', 18, onFit)}
+      {on3D && tool('3D view', 'snowglobe', 18, on3D)}
       {onShare && tool('Share', 'share', 18, onShare)}
       {tool(returning ? 'Back to route' : 'Close glide', returning ? 'undo' : 'close', returning ? 19 : 12, onClose)}
     </div>

@@ -13,6 +13,7 @@ import { cloudsPrecluded, convergenceLayer, fieldOf } from '../features/controls
 import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { spotCameraTarget } from '../features/map/spot-camera';
+import { syncSnowglobeBrowserUrl, syncSnowglobeFromSearch, withSnowglobeUrl } from './snowglobe-state';
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the Layers and Settings choices. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'shareUrl' | 'shareView' | 'applyHistory' | 'openPendingSite' | 'openPendingGlide'> {
@@ -160,8 +161,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
 
     shareUrl(options) {
       const urlState = buildUrlState(true, options?.routeFit);
-      if (!urlState) return typeof window !== 'undefined' ? window.location.href : null;
-      const path = previewUrl(typeof window !== 'undefined' ? window.location.pathname : '/', urlState);
+      if (!urlState) return typeof window !== 'undefined' ? withSnowglobeUrl(window.location.href) : null;
+      const path = withSnowglobeUrl(previewUrl(typeof window !== 'undefined' ? window.location.pathname : '/', urlState));
       return typeof window !== 'undefined' ? new URL(path, window.location.origin).href : path;
     },
 
@@ -196,12 +197,14 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const effectiveMode = outlook ? 'replace' : mode;
       const view = currentView();
       const wrote = history.write(urlState, effectiveMode, true, view);
+      syncSnowglobeBrowserUrl();
       if (wrote) ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
       return wrote && effectiveMode === 'push';
     },
 
     async applyHistory() {
       if (ctx.aborted()) return;
+      syncSnowglobeFromSearch(window.location.search);
       live.timeline?.cancelGesture();
       const avView = history.readView();
       const urlState = history.read(window.location.search), change = history.beginRestore();
