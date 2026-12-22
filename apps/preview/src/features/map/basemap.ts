@@ -12,7 +12,8 @@ export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 export const SPRITE_URL = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
 const TERRAIN_BG_ID = 'terrain-background';
-const TERRAIN_RELIEF_ID = 'terrain-relief';
+export const TERRAIN_RELIEF_ID = 'terrain-relief';
+export const TERRAIN_BACKDROP_ID = 'terrain-backdrop';
 const TERRAIN_HILLSHADE_BASE_ID = 'terrain-hillshade-base';
 export const TERRAIN_SOURCE_ID = 'terrain-dem';
 const WATER_FILL_ID = 'water';
@@ -564,6 +565,7 @@ export function applyBasemapTheme(
   theme: MapTheme
 ): void {
   if (!map) return;
+  if (map.getLayer(TERRAIN_BACKDROP_ID)) map.setPaintProperty(TERRAIN_BACKDROP_ID, 'color-relief-color', themeOption(theme).basemap.relief);
   for (const layer of basemapLayers(theme)) {
     if (!map.getLayer(layer.id) || !('paint' in layer) || !layer.paint) continue;
     const paint = layer.paint as Record<string, unknown>;

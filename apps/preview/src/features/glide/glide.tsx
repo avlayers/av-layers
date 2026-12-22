@@ -212,18 +212,19 @@ export function installGlide(options: GlideHost, initial: Launch) {
   });
 
   let fitLaunch: Launch | null = null, checkPins = false;
-  function padding() {
+  function framing() {
     const panel = host.querySelector('.glide-panel')?.getBoundingClientRect();
     if (!panel) return null;
     const sheet = panel.width > root.clientWidth * 0.7;
     const bottom = sheet ? panel.top : (root.querySelector('#map-controls')?.getBoundingClientRect().top ?? root.clientHeight);
     // A short, tilted view needs its arrival label below the model even after levelling.
     const short = bottom < 400, tiny = bottom < 200 && root.clientWidth < 300 && map.getTerrain();
-    return { top: short && !tiny ? 73 : 94, bottom: root.clientHeight - bottom + (tiny ? 12 : short ? 37 : 58),
+    const pad = { top: short && !tiny ? 73 : 94, bottom: root.clientHeight - bottom + (tiny ? 12 : short ? 37 : 58),
       left: sheet ? 39 : panel.right + 40, right: tiny ? 58 : 80 };
+    return { pad, pivot: sheet && short && bottom > pad.top ? (bottom - root.clientHeight) / 2 : undefined };
   }
   function fit() {
-    const pad = padding();
+    const pad = framing()?.pad;
     if (!pad || pad.top + pad.bottom >= root.clientHeight || pad.left + pad.right >= root.clientWidth) return;
     const at = launch.peek(), area = scene.peek()?.area;
     const pin = pinned.peek() ? target.peek() ?? at : at, lon = lonNear(pin.lon, at.lon);
@@ -240,17 +241,16 @@ export function installGlide(options: GlideHost, initial: Launch) {
         bearing: map.getBearing(), ...map.getTerrain() && { center: centre, offset } }, view);
     } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset, duration: 0 }, view);
   }
-  function reveal() {
-    requestAnimationFrame(() => {
-      const pad = padding();
-      if (!active.peek() || !pad || dragging.peek() || aiming.peek() || map.isMoving()) return;
-      for (const point of [launch.peek(), pinned.peek() && target.peek()]) {
-        if (!point) continue;
-        const p = map.project([point.lon, point.lat]);
-        if (p.x < pad.left - 15 || p.x > root.clientWidth - pad.right + 10 ||
-            p.y < pad.top - 16 || p.y > root.clientHeight - pad.bottom + 10) { fit(); break; }
-      }
-    });
+  function reveal() { requestAnimationFrame(revealPins); }
+  function revealPins() {
+    const pad = framing()?.pad;
+    if (!active.peek() || !pad || dragging.peek() || aiming.peek() || map.isMoving()) return;
+    for (const point of [launch.peek(), pinned.peek() && target.peek()]) {
+      if (!point) continue;
+      const p = map.project([point.lon, point.lat]);
+      if (p.x < pad.left - 15 || p.x > root.clientWidth - pad.right + 10 ||
+          p.y < pad.top - 16 || p.y > root.clientHeight - pad.bottom + 10) { fit(); break; }
+    }
   }
 
   function dismiss() {
@@ -350,8 +350,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
     // MapLibre emits contextmenu for a stationary press and discards it on rotation.
     moveLaunch({ lat: event.lngLat.lat, lon: lonNear(event.lngLat.lng, 0) }, true);
   }
-  // Only the 3D switch or compass can reframe a pin. A manual tilt keeps the pilot's chosen view.
-  const switched = (event: { terrainCamera?: unknown }) => { if (event.terrainCamera === true) reveal(); };
+  // Reframe a hidden pin after the switch ends but before the first flat frame. A newer move wins.
+  let move = 0;
+  const switched = (event: { terrainCamera?: unknown }) => {
+    const id = ++move;
+    if (event.terrainCamera === true) queueMicrotask(() => { if (id === move) revealPins(); });
+  };
   const events = [['mousemove', hover], ['move', overlay.separateLabels], ['terrain', overlay.terrain], ['moveend', switched], ['resize', reveal], ['contextmenu', relocate]] as const;
   for (const [e, fn] of events) map.on(e, fn as () => void);
 
@@ -414,6 +418,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
     host.remove();
   }, { once: true });
   return {
+    // Pivot both switches over the exposed map so the sheet stays clear of the pins.
+    terrainOffset(): [number, number] | undefined {
+      if (!visible.peek() || overlay.editing() || dragging.peek() || aiming.peek()) return;
+      const y = framing()?.pivot;
+      if (y !== undefined) return [0, y];
+    },
     previewHour(index: number) {
       const source = hours.peek(), id = source?.frames[index]?.id;
       if (!needsWind.peek() || !id || !source?.winds.has(id)) { scrub.value = null; return; }

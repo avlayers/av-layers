@@ -146,6 +146,7 @@ it('calls beforeReveal before the displayed frame changes and marks pending unti
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
   expect(f.state().displayed).toBeNull();
+  expect(order.at(-1)).toBe(`reveal:${frames[0]}:none`);
   await f.draw();
   expect(order).toEqual([`pending:true:${frames[0]}`, `reveal:${frames[0]}:none`, `pending:false:${frames[0]}`]);
   expect(f.state().displayed?.frame).toBe(frames[0]);
@@ -412,8 +413,51 @@ function cpuStub(ok = true) {
   return { shown, host, load: vi.fn(async () => host) };
 }
 
+it('advances the clock only for the terrain image that reaches the map', async () => {
+  const drape = cpuStub(), beforeReveal = vi.fn();
+  terrain.create.mockReturnValue(drape.host);
+  const f = fixture({ beforeReveal });
+  await f.start();
+  f.setTerrain(true); await vi.dynamicImportSettled();
+  beforeReveal.mockClear();
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle();
+  const skipped = drape.shown.at(-1)!;
+  f.overlay.select(build, 'thermal-velocity', frames[2]!);
+  f.of(frames[2]).resolve(field(frames[2]!)); await f.settle();
+  f.overlay.setTheme('slate');
+  skipped.onDrawn!(skipped.mosaicSerial); await f.settle();
+  expect(beforeReveal).not.toHaveBeenCalled();
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+  const latest = drape.shown.at(-1)!;
+  latest.onDrawn!(latest.mosaicSerial); await f.settle();
+  expect(beforeReveal).toHaveBeenCalledExactlyOnceWith({ build, layer: 'thermal-velocity', frame: frames[2] });
+  expect(f.state().displayed?.frame).toBe(frames[2]);
+  f.overlay.destroy();
+});
+
+it('skips the intervening hour on a scrub back and announces an empty terrain view immediately', async () => {
+  const drape = cpuStub(), beforeReveal = vi.fn(), f = fixture({ beforeReveal });
+  terrain.create.mockReturnValue(drape.host);
+  await f.start();
+  f.setTerrain(true); await vi.dynamicImportSettled();
+  beforeReveal.mockClear();
+  const layer = 'usable-lift-msl';
+  f.overlay.select(build, layer, frames[1]!);
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle();
+  f.overlay.select(build, layer, frames[0]!);
+  const back = drape.shown.at(-1)!;
+  back.onDrawn!(back.mosaicSerial); await f.settle();
+  expect(beforeReveal).toHaveBeenCalledExactlyOnceWith({ build, layer, frame: frames[0] });
+  f.overlay.select(build, layer, frames[2]!);
+  f.of(frames[2]).resolve(mosaic(frames[2]!, 1, 0)); await f.settle();
+  expect(beforeReveal).toHaveBeenLastCalledWith({ build, layer, frame: frames[2] });
+  expect(f.state().displayed?.frame).toBe(frames[2]);
+  f.overlay.destroy();
+});
+
 it('keeps deck visible until every first image and restores the latest hour on cancellation', async () => {
-  const f = fixture(), first = await f.start(), a = cpuStub(), b = cpuStub();
+  const beforeReveal = vi.fn(), f = fixture({ beforeReveal }), first = await f.start(), a = cpuStub(), b = cpuStub();
   terrain.create.mockReturnValueOnce(a.host).mockReturnValueOnce(b.host);
   const entry = f.overlay.prepareTerrain(new AbortController().signal);
   await vi.dynamicImportSettled();
@@ -433,10 +477,14 @@ it('keeps deck visible until every first image and restores the latest hour on c
   const second = mosaic(frames[1]!);
   f.of(frames[1]).resolve(second); await f.settle();
   expect(b.shown.at(-1)!.mosaic).toBe(second);
+  expect(beforeReveal).toHaveBeenCalledOnce();
   request.abort();
+  expect(beforeReveal).toHaveBeenLastCalledWith({ build, layer: 'usable-lift-msl', frame: frames[1] });
   b.shown[0]!.onFailed!();
   await retry;
   expect(f.last()!.mosaic).toBe(second);
+  await f.draw();
+  expect(beforeReveal).toHaveBeenCalledTimes(2);
   expect(b.host.destroy).toHaveBeenCalledOnce();
   expect(terrain.exit).not.toHaveBeenCalled();
   expect(f.source.load).toHaveBeenCalledTimes(2);
@@ -554,9 +602,9 @@ it('restores the flat scene after drape initialization fails and disposes both h
   expect(first.released).toBe(1);
 });
 
-it('draws on the CPU host once the GPU shader fails, keeping mosaics, previews and readings', async () => {
-  const cpu = cpuStub();
-  const f = fixture({ cpuHost: cpu.load });
+it.each([false, true])('keeps the clock and readings on the CPU host after a shader failure (terrain %s)', async raised => {
+  const cpu = cpuStub(), beforeReveal = vi.fn();
+  const f = fixture({ cpuHost: cpu.load, beforeReveal });
   const item = await f.start();
   // deck.gl reports the shader link failure from a draw.
   f.last()!.onFailed!();
@@ -566,11 +614,16 @@ it('draws on the CPU host once the GPU shader fails, keeping mosaics, previews a
   // A late failure report from the retired GPU layer changes nothing.
   f.last()!.onFailed!(); await f.settle();
   expect(cpu.load).toHaveBeenCalledOnce();
+  if (raised) f.setTerrain(true);
+  beforeReveal.mockClear();
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle();
   const props = cpu.shown.at(-1)!;
   expect(props.mosaic).not.toBe(item);
+  expect(beforeReveal).toHaveBeenCalledTimes(raised ? 0 : 1);
+  expect(f.state().displayed?.frame).toBe(frames[0]);
   props.onDrawn!(props.mosaicSerial); await f.settle();
+  expect(beforeReveal).toHaveBeenCalledExactlyOnceWith({ build, layer: 'usable-lift-msl', frame: frames[1] });
   expect(f.state()).toMatchObject({ replacementFailed: false, displayed: { frame: frames[1] } });
   expect(f.overlay.deviceUnavailable).toBe(false);
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);

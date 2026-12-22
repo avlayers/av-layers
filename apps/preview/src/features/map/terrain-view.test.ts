@@ -1,31 +1,38 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibre, TerrainSpecification } from 'maplibre-gl';
-import { TERRAIN_SOURCE_ID } from './basemap';
+import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
 import { drawnHeight, exitTerrain, installTerrainView, TERRAIN_EXAGGERATION } from './terrain-view';
 
-function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>) {
+function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, offset?: () => [number, number] | undefined) {
   const controller = new AbortController(), hint = vi.fn(), events = new Map<string, () => void>();
   const button = document.createElement('button'), pad = document.createElement('button');
   const getDrawnElevationForLngLat = vi.fn<() => number | undefined>(() => 0);
   const source = { type: 'raster-dem', encoding: 'terrarium' };
-  let terrain: TerrainSpecification | null = null, mesh = false;
+  let terrain: TerrainSpecification | null = null, mesh = false, backdrop = false;
+  const samplerPerTile = new Map<string, (() => number) | null>([['parent', () => 0]]);
   const gl = { bindFramebuffer: vi.fn(), FRAMEBUFFER: 0x8d40 };
+  const canvas = document.createElement('div');
   const map = {
+    getCanvasContainer: () => canvas,
     getCanvas: () => ({ getContext: () => gl }),
     on: (event: string, fn: () => void) => events.set(event, fn),
     off: (event: string) => events.delete(event),
     getSource: (id: string) => id === TERRAIN_SOURCE_ID ? { serialize: () => source } : mesh,
     addSource: vi.fn(() => { mesh = true; }),
     removeSource: vi.fn(() => { mesh = false; }),
+    getLayer: () => backdrop,
+    addLayer: vi.fn(() => { backdrop = true; }),
+    removeLayer: vi.fn(() => { backdrop = false; }),
+    getPaintProperty: () => 'ramp',
     getTerrain: () => terrain, setTerrain: vi.fn((value: TerrainSpecification | null) => { terrain = value; }),
-    getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat },
+    getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat, getCoverageIndex: () => ({ samplerPerTile }) },
     getPitch: () => pitch, getMaxPitch: () => 60, getBearing: () => 31,
     stop: vi.fn(), isMoving: () => false, easeTo: vi.fn(), jumpTo: vi.fn()
   };
   const view = map as unknown as MapLibre;
-  const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn(), prepare);
-  return { controller, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
+  const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn(), prepare, offset);
+  return { controller, samplerPerTile, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -34,12 +41,19 @@ it('loads a separate mesh only on demand and respects genuine zero and drawn par
   const { map, gl, button, source, events, view, getDrawnElevationForLngLat } = mount(0);
   expect(map.addSource).not.toHaveBeenCalled();
   button.click();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  events.get('render')!();
+  expect(events.has('render')).toBe(false);
   const mesh = map.getTerrain()!;
+  expect(map.addLayer).toHaveBeenCalledWith({ id: TERRAIN_BACKDROP_ID, type: 'color-relief', source: mesh.source,
+    paint: { 'color-relief-color': 'ramp', resampling: 'nearest' } }, TERRAIN_RELIEF_ID);
   expect(mesh.source).not.toBe(TERRAIN_SOURCE_ID);
   expect(map.addSource).toHaveBeenCalledWith(mesh.source, source);
   expect(mesh.exaggeration).toBe(TERRAIN_EXAGGERATION);
   expect(button.textContent).toBe(`2D${TERRAIN_EXAGGERATION}×`);
-  expect(map.easeTo).toHaveBeenCalledWith({ pitch: 48, duration: 240 }, { terrainCamera: true });
+  expect(map.easeTo).toHaveBeenCalledWith({ pitch: 48, duration: 240, offset: [0, 0] }, { terrainCamera: true });
   events.get('idle')!();
   expect(drawnHeight(view, 7, 46)).toBe(0);
   getDrawnElevationForLngLat.mockReturnValue(125);
@@ -49,6 +63,7 @@ it('loads a separate mesh only on demand and respects genuine zero and drawn par
   expect(button.textContent).toBe('3D');
   expect(map.jumpTo).toHaveBeenCalledWith({ pitch: 0 }, { terrainCamera: true });
   expect(map.getTerrain()).toBeNull();
+  expect(map.removeLayer.mock.invocationCallOrder[0]).toBeLessThan(map.removeSource.mock.invocationCallOrder[0]!);
   expect(map.removeSource).toHaveBeenCalledWith(mesh.source);
   expect(gl.bindFramebuffer).toHaveBeenCalledWith(gl.FRAMEBUFFER, null);
   expect(gl.bindFramebuffer.mock.invocationCallOrder[0]).toBeGreaterThan(map.setTerrain.mock.invocationCallOrder.at(-1)!);
@@ -58,16 +73,17 @@ it('loads a separate mesh only on demand and respects genuine zero and drawn par
 it.each(['idle', 'timeout', 'style.load', 'webglcontextlost', 'renderer', 'activation'])('recovers once on %s failure without leaving a tilted map', reason => {
   vi.useFakeTimers();
   const { map, view, button, events, hint, getDrawnElevationForLngLat } = mount();
-  getDrawnElevationForLngLat.mockReturnValue(undefined);
   if (reason === 'activation') map.setTerrain.mockImplementationOnce(() => { throw new Error('setup'); });
   button.click();
+  events.get('render')?.();
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
   events.get('moveend')?.();
   events.get(reason)?.();
   if (reason === 'webglcontextlost') {
     button.click();
     exitTerrain(view);
     vi.advanceTimersByTime(10000);
-    expect(map.setTerrain).toHaveBeenCalledOnce();
+    expect(map.setTerrain).toHaveBeenCalledTimes(2);
     expect(map.removeSource).not.toHaveBeenCalled();
     events.get('style.load')!();
   }
@@ -75,7 +91,7 @@ it.each(['idle', 'timeout', 'style.load', 'webglcontextlost', 'renderer', 'activ
   vi.advanceTimersByTime(10000);
   expect(hint).toHaveBeenCalledExactlyOnceWith('3D unavailable');
   expect(map.getTerrain()).toBeNull();
-  expect(map.jumpTo).toHaveBeenCalledOnce();
+  expect(map.jumpTo).toHaveBeenCalledTimes(reason === 'activation' ? 0 : 1);
   expect(map.removeSource).toHaveBeenCalledOnce();
   expect(events.size).toBe(0);
 });
@@ -83,8 +99,9 @@ it.each(['idle', 'timeout', 'style.load', 'webglcontextlost', 'renderer', 'activ
 it('caps tilt, reserves ordinary arrows for time and distinguishes compass reset from disposal', () => {
   const { map, view, button, pad, events, flat, controller, hint } = mount();
   button.click();
+  events.get('render')!();
   pad.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
-  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
   pad.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true }));
   expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ bearing: 16 }), { terrainCamera: 'orbit' });
   pad.click();
@@ -103,7 +120,7 @@ it('caps tilt, reserves ordinary arrows for time and distinguishes compass reset
 });
 
 it('keeps an existing tilt and accepts Shift arrows immediately without stealing OS shortcuts', () => {
-  const { map, button, pad } = mount(32);
+  const { map, button, pad, events } = mount(32);
   const down = (target: HTMLElement, extra = {}) => {
     const event = new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, cancelable: true, ...extra });
     target.dispatchEvent(event);
@@ -111,13 +128,15 @@ it('keeps an existing tilt and accepts Shift arrows immediately without stealing
   };
   expect(down(button)).toBe(false);
   button.click();
-  expect(map.easeTo.mock.calls[0]![0].pitch).toBe(32);
+  expect(down(button)).toBe(false);
+  events.get('render')!();
+  expect(map.easeTo).not.toHaveBeenCalled();
   expect(down(button)).toBe(true);
-  expect(map.easeTo.mock.calls[1]![0].pitch).toBe(22);
+  expect(map.easeTo.mock.calls[0]![0].pitch).toBe(22);
   for (const target of [button, pad]) {
     for (const extra of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) expect(down(target, extra)).toBe(false);
   }
-  expect(map.easeTo).toHaveBeenCalledTimes(2);
+  expect(map.easeTo).toHaveBeenCalledOnce();
 });
 
 it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('keeps the flat forecast while 3D loads and cancels on %s', async reason => {
@@ -169,5 +188,68 @@ it('discards prepared Fields after a renderer failure or failed activation and a
   button.click();
   await Promise.resolve();
   expect(map.getTerrain()).toBeTruthy();
+  controller.abort();
+});
+
+it.each(['render', 'idle', 'timeout'])('releases a partial view on %s without waiting indefinitely for an edge', reason => {
+  vi.useFakeTimers();
+  const { button, map, events, samplerPerTile, controller } = mount(0);
+  samplerPerTile.set('edge', null);
+  button.click();
+  events.get('render')!();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  if (reason === 'render') samplerPerTile.set('edge', () => 0);
+  if (reason === 'timeout') vi.advanceTimersByTime(10000);
+  else events.get(reason)!();
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(events.has('render')).toBe(false);
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  controller.abort();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['move', 'toggle', 'abort', 'missing', 'renderer'])('cancels mesh loading on %s without a late camera move', reason => {
+  vi.useFakeTimers();
+  const { map, button, events, getDrawnElevationForLngLat, controller, hint, view } = mount(0);
+  button.click();
+  if (reason === 'move') events.get('movestart')!();
+  if (reason === 'toggle') button.click();
+  if (reason === 'abort') controller.abort();
+  if (reason === 'renderer') exitTerrain(view);
+  if (reason === 'missing') getDrawnElevationForLngLat.mockReturnValue(undefined);
+  vi.advanceTimersByTime(10000);
+  expect(events.size).toBe(0);
+  expect(hint).toHaveBeenCalledTimes(reason === 'missing' || reason === 'renderer' ? 1 : 0);
+  expect(map.getTerrain()).toBeNull();
+  expect(map.removeLayer).toHaveBeenCalledOnce();
+  expect(map.removeSource).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(map.jumpTo).not.toHaveBeenCalled();
+});
+
+it('pivots around the exposed Glide map in both directions', () => {
+  const { button, map, events } = mount(0, undefined, () => [0, -190]);
+  button.click();
+  events.get('render')!();
+  button.click();
+  expect(map.easeTo.mock.calls.map(([view]) => view)).toEqual([
+    { pitch: 48, duration: 240, offset: [0, -190] },
+    { pitch: 0, duration: 0, offset: [0, -190] }
+  ]);
+});
+
+it('lets a pin take the first press while loading and keeps it in 3D once raised', () => {
+  const { map, button, events, controller } = mount(0);
+  const pin = map.getCanvasContainer().appendChild(document.createElement('div'));
+  pin.onpointerdown = event => event.stopPropagation();
+  button.click();
+  pin.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  expect(map.getTerrain()).toBeNull();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(events.size).toBe(0);
+  button.click();
+  events.get('render')!();
+  pin.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
   controller.abort();
 });

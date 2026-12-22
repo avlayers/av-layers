@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { formatAltitude, type DisplayUnits, type GeoPoint } from '@av/client';
 import { Glyph } from '../../ui/glyphs';
 import { lonNear } from '../map/mercator';
-import { exitTerrain } from '../map/terrain-view';
+import { exitTerrain, terrainRaised } from '../map/terrain-view';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { contourLines } from '../sky/contours';
 import type { GlideTerrain } from './glide-terrain';
@@ -94,14 +94,18 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       const next = project(firstStep[0]!, firstStep[1]!);
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
     }
-    const near = Math.abs(a.x - b.x) < 88 && Math.abs(a.y - b.y) < 64;
-    tip.toggleAttribute('data-below', near ? a.y <= b.y : !!(flight && map.getTerrain()));
+    const stacked = Math.abs(a.x - b.x) < 88;
+    const near = stacked && Math.abs(a.y - b.y) < 64;
+    const raised = !!flight && terrainRaised(map);
+    // Keep a stacked arrival on the far side of its pin as pitch compresses the gap.
+    tip.toggleAttribute('data-below', near || (stacked && raised) ? a.y <= b.y : raised);
     launch.toggleAttribute('data-below', near && a.y > b.y);
   }
   function groundTrack() {
-    if (map.getLayer(line)) map.setPaintProperty(line, 'line-dasharray', map.getTerrain() ? [3, 2] : undefined);
+    if (map.getLayer(line)) map.setPaintProperty(line, 'line-dasharray', terrainRaised(map) ? [3, 2] : undefined);
   }
   function terrain() {
+    if (map.getTerrain()?.exaggeration === 0) return;
     const ticket = ++generation;
     removeFlight?.();
     removeFlight = undefined;
@@ -164,7 +168,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
           map.addLayer({ id, type: 'line', source: line, layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': id === line ? '#102947' : '#ffffff', 'line-width': id === line ? 3 : 6 } });
         }
-        if (map.getTerrain()) groundTrack();
+        if (terrainRaised(map)) groundTrack();
       }
       map.getSource<ImageSource>(fill)!.updateImage({ image: area.image, coordinates: corners });
       // Only trace the perimeter when the pin and time slider have settled.

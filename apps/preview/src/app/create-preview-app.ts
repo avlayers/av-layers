@@ -674,7 +674,7 @@ export function createPreviewApp(options: {
     };
     const terrain = root.querySelector<HTMLButtonElement>('#terrain-toggle'), orbit = root.querySelector<HTMLButtonElement>('#terrain-orbit');
     const flat = terrain && orbit && !offlineFixture ? installTerrainView(map, terrain, orbit, signal, commands.hint, holdCentre,
-      request => overlay.prepareTerrain(request)) : undefined;
+      request => overlay.prepareTerrain(request), () => live.glide?.terrainOffset()) : undefined;
     if (flat) signal.addEventListener('abort', effect(() => {
       if (packsOpen.value || routeOpen.value) flat();
     }), { once: true });

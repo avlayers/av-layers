@@ -55,17 +55,38 @@ it('restores launch after interrupted drags and consumes map clicks without edit
       build: signal(null), frame: signal(null), resolving: signal(false), groundTile: async () => null,
       source: vi.fn(), forecast: vi.fn(), close
     }, at);
-    const drag = vi.mocked(glideMap).mock.calls[0]![1];
+    const [, drag, aim] = vi.mocked(glideMap).mock.calls[0]!;
     glide.open(at);
+    Object.defineProperties(root, { clientWidth: { value: 320 }, clientHeight: { value: 640 } });
+    const panel = root.querySelector('.glide-panel')!;
+    let top = 258, width = 304;
+    panel.getBoundingClientRect = () => ({ width, top } as DOMRect);
+    const overlay = vi.mocked(glideMap).mock.results[0]!.value;
+    expect(glide.terrainOffset()).toBeUndefined(); // A held pin owns the pointer before it moves.
+    vi.spyOn(overlay, 'editing').mockReturnValue(false);
+    expect(glide.terrainOffset()).toEqual([0, -191]);
+    top = 400;
+    expect(glide.terrainOffset()).toBeUndefined();
+    top = 258;
+    width = 184;
+    expect(glide.terrainOffset()).toBeUndefined();
+    width = 304;
+    peeking.value = true;
+    expect(glide.terrainOffset()).toBeUndefined();
+    peeking.value = false;
+    aim(moved, false);
+    expect(glide.terrainOffset()).toBeUndefined();
+    win.dispatchEvent(new win.Event('touchcancel'));
+    expect(glide.terrainOffset()).toEqual([0, -191]);
     for (const event of ['touchcancel', 'blur', 'suspend']) {
       drag(moved, false);
+      expect(glide.terrainOffset()).toBeUndefined();
       expect(glide.launch.peek()).toEqual(at);
       expect(root.textContent).toContain('46.0100°');
       if (event === 'suspend') { enabled.value = false; enabled.value = true; }
       else win.dispatchEvent(new win.Event(event));
       expect(root.textContent).toContain(at.name);
     }
-    const overlay = vi.mocked(glideMap).mock.results[0]!.value;
     expect(overlay.status).toHaveBeenLastCalledWith(false, false);
     glide.pick(moved);
     expect(overlay.status).toHaveBeenLastCalledWith(false, true);
@@ -139,11 +160,20 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     end({ terrainCamera: 'orbit' });
     map.isMoving.mockReturnValueOnce(true);
     end({ terrainCamera: true });
+    await Promise.resolve();
+    expect(map.easeTo).not.toHaveBeenCalled();
+    // A completed manual move in the same task also owns the camera.
+    end({ terrainCamera: true });
+    end({ originalEvent: { type: 'pointermove' } });
+    await Promise.resolve();
     expect(map.easeTo).not.toHaveBeenCalled();
     end({ terrainCamera: true });
+    expect(map.easeTo).not.toHaveBeenCalled();
+    await Promise.resolve();
     expect(map.easeTo).toHaveBeenCalledOnce();
     map.project = () => ({ x: 550, y: 250 });
     end({ terrainCamera: true });
+    await Promise.resolve();
     expect(map.easeTo).toHaveBeenCalledOnce();
 
     expect(sources).toHaveLength(1);

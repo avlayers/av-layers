@@ -1,5 +1,5 @@
 import { LngLat, type Map, type RasterDEMTileSource } from 'maplibre-gl';
-import { TERRAIN_SOURCE_ID } from './basemap';
+import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
 
 /** Display only. Forecast levels and Glide heights stay in physical metres. */
 export const TERRAIN_EXAGGERATION = 1.25;
@@ -7,6 +7,12 @@ const MESH = 'terrain-mesh';
 const CAMERA = { terrainCamera: true };
 const PITCH = 48;
 const failures = new WeakMap<Map, () => void>();
+
+/** A level mesh is still waiting for coverage. Keep gestures, wind and Glide in 2D. */
+export function terrainRaised(map: Map): boolean {
+  const mesh = map.getTerrain?.();
+  return !!mesh && mesh.exaggeration !== 0;
+}
 
 /** Includes exaggeration and any drawn parent. queryTerrainElevation also returns zero for missing data. */
 export function drawnHeight(map: Map, lng: number, lat: number): number | undefined {
@@ -22,7 +28,7 @@ export function exitTerrain(map: Map): void {
 function installOrbit(map: Map, button: HTMLElement, pad: HTMLElement, signal: AbortSignal, holdCentre: () => void): void {
   const listen = { signal };
   const move = (bearing: number, pitch: number, direct = false) => {
-    if (!map.getTerrain()) return;
+    if (!terrainRaised(map)) return;
     holdCentre();
     // Follow the finger on the next frame. Keep one gesture open across samples, even with reduced motion.
     const motion = direct ? { duration: 100, easing: () => 1, essential: true } : { duration: 180 };
@@ -50,7 +56,7 @@ function installOrbit(map: Map, button: HTMLElement, pad: HTMLElement, signal: A
   }, listen);
   const key = (event: KeyboardEvent) => {
     if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
-        !event.key.startsWith('Arrow') || !map.getTerrain()) return;
+        !event.key.startsWith('Arrow') || !terrainRaised(map)) return;
     event.preventDefault();
     const turn = event.key === 'ArrowRight' ? 15 : event.key === 'ArrowLeft' ? -15 : 0;
     move(map.getBearing() + turn, map.getPitch() + (turn ? 0 : event.key === 'ArrowUp' ? 10 : -10));
@@ -61,7 +67,7 @@ function installOrbit(map: Map, button: HTMLElement, pad: HTMLElement, signal: A
 
 /** The map owns the camera and the mesh. Renderers follow its synchronous terrain event. */
 export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTMLButtonElement, signal: AbortSignal, hint: (text: string) => void,
-  holdCentre: () => void, prepare?: (signal: AbortSignal) => Promise<void>) {
+  holdCentre: () => void, prepare?: (signal: AbortSignal) => Promise<void>, glideOffset?: () => [number, number] | undefined) {
   let active = false, recovering = false, timeout: ReturnType<typeof setTimeout> | undefined;
   const paint = (on: boolean) => {
     active = on;
@@ -79,29 +85,25 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   const finish = () => {
     pending = undefined;
     clearTimeout(timeout);
+    map.getCanvasContainer().removeEventListener('pointerdown', cancel, true);
     map.off('movestart', cancel);
-    map.off('webglcontextlost', cancel);
+    map.off('render', covered);
     button.removeAttribute('aria-busy');
-    paint(false);
   };
-  const cancel = () => {
-    const request = pending;
-    if (!request) return;
-    finish();
-    request.abort();
-  };
+  const cancel = () => { if (pending) flat(); };
   const flat = (north = false) => {
-    cancel();
-    if (!active || (recovering && !signal.aborted)) return;
+    if ((!active && !pending) || (recovering && !signal.aborted)) return;
+    const request = pending, level = (active || north) && !signal.aborted;
+    finish();
     paint(false);
-    clearTimeout(timeout);
     map.off('idle', check);
     map.off('moveend', arm);
     map.off('style.load', restored);
     map.off('webglcontextlost', lost);
+    map.off('webglcontextlost', cancel);
     if (recovering) return;
-    map.stop();
-    if (!signal.aborted) holdCentre();
+    if (level) { map.stop(); holdCentre(); }
+    if (map.getLayer(TERRAIN_BACKDROP_ID)) map.removeLayer(TERRAIN_BACKDROP_ID);
     if (map.getTerrain()) {
       map.setTerrain(null);
       // MapLibre deletes its bound terrain framebuffer. Reset deck's cached binding too before wind resumes.
@@ -109,12 +111,17 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
       gl?.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     if (map.getSource(MESH)) map.removeSource(MESH);
-    if (!signal.aborted) map.jumpTo({ pitch: 0, ...(north && { bearing: 0 }) }, CAMERA);
+    request?.abort();
+    if (!level) return;
+    const offset = !north && glideOffset?.();
+    if (offset) map.easeTo({ pitch: 0, duration: 0, offset }, CAMERA);
+    else map.jumpTo({ pitch: 0, ...(north && { bearing: 0 }) }, CAMERA);
   };
   // MapLibre destroys the style before reporting a lost context. Only the rebuilt style can drop the mesh.
   function lost() {
     recovering = true;
     clearTimeout(timeout);
+    map.off('render', covered);
   }
   function restored() {
     recovering = false;
@@ -125,52 +132,73 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     flat();
     hint('3D unavailable');
   }
-  function check() {
-    if (!active || map.isMoving()) return;
-    if (map.terrain?.getDrawnElevationForLngLat(map.getCenter()) === undefined) failed();
-    else clearTimeout(timeout);
-  }
   function arm() {
     clearTimeout(timeout);
     timeout = setTimeout(check, 10000);
   }
-  const raise = () => {
-    const source = map.getSource<RasterDEMTileSource>(TERRAIN_SOURCE_ID)?.serialize();
-    if (!source) { hint('3D unavailable'); return; }
+  // Wait only for tiles in the view. A decoded parent counts. Idle or the deadline
+  // can release a valid centre even if a peripheral tile never arrived.
+  function covered() {
+    const index = map.terrain?.getCoverageIndex();
+    if (!index) return;
+    for (const sampler of index.samplerPerTile.values()) if (!sampler) return;
+    check();
+  }
+  function check() {
+    if (recovering || map.isMoving()) return;
+    if (map.terrain?.getDrawnElevationForLngLat(map.getCenter()) === undefined) { failed(); return; }
+    clearTimeout(timeout);
+    if (!pending) return;
+    finish();
+    holdCentre();
     paint(true);
     try {
-      map.stop();
-      holdCentre();
-      map.addSource(MESH, source);
       map.setTerrain({ source: MESH, exaggeration: TERRAIN_EXAGGERATION });
       if (!active) return;
-      if (!map.getTerrain()) { failed(); return; }
-      map.on('idle', check);
       map.on('moveend', arm);
-      map.on('style.load', restored);
-      map.on('webglcontextlost', lost);
-      map.easeTo({ pitch: map.getPitch() || PITCH, duration: 240 }, CAMERA);
+      arm();
+      if (!map.getPitch()) map.easeTo({ pitch: PITCH, duration: 240, offset: glideOffset?.() ?? [0, 0] }, CAMERA);
     } catch { failed(); }
-  };
+  }
   const toggle = () => {
     if (active || pending) { flat(); return; }
-    if (!prepare) { raise(); return; }
-    // The drape module can be cached while the first image still needs several tasks.
+    const source = map.getSource<RasterDEMTileSource>(TERRAIN_SOURCE_ID)?.serialize();
+    if (!source) { hint('3D unavailable'); return; }
     const request = pending = new AbortController();
     button.setAttribute('aria-busy', 'true');
     button.setAttribute('aria-label', 'Cancel 3D');
     button.title = 'Cancel 3D';
     button.textContent = '…';
+    // A Glide pin captures the press without starting a map move.
+    map.getCanvasContainer().addEventListener('pointerdown', cancel, true);
     map.on('movestart', cancel);
     map.on('webglcontextlost', cancel);
     const fail = () => { if (pending === request) failed(); };
+    const warm = () => {
+      if (pending !== request || recovering) return;
+      try {
+        map.stop();
+        map.off('webglcontextlost', cancel);
+        map.on('webglcontextlost', lost);
+        map.on('style.load', restored);
+        map.addSource(MESH, source);
+        // Keep the ground level while the first DEM tiles arrive independently.
+        map.setTerrain({ source: MESH, exaggeration: 0 });
+        if (!pending) return;
+        if (!map.getTerrain()) { failed(); return; }
+        // Newly exposed ground can precede the detailed relief. Use the mesh's
+        // already decoded parents underneath, with the same nearest DEM sampling.
+        map.addLayer({ id: TERRAIN_BACKDROP_ID, type: 'color-relief', source: MESH,
+          paint: { 'color-relief-color': map.getPaintProperty(TERRAIN_RELIEF_ID, 'color-relief-color'), resampling: 'nearest' }
+        }, TERRAIN_RELIEF_ID);
+        map.on('idle', check);
+        map.on('render', covered);
+        arm();
+      } catch { failed(); }
+    };
     timeout = setTimeout(fail, 5000);
-    void prepare(request.signal).then(() => {
-      if (pending !== request) return;
-      finish();
-      raise();
-      if (!active) request.abort();
-    }, fail);
+    if (prepare) void prepare(request.signal).then(warm, fail);
+    else warm();
   };
   installOrbit(map, button, pad, signal, holdCentre);
   button.addEventListener('click', toggle, { signal });

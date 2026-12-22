@@ -10,7 +10,10 @@ import * as connection from '../../platform/connection';
 import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
-vi.mock('maplibre-gl', () => ({ addProtocol: (_scheme: string, handler: typeof protocol.handler) => { protocol.handler = handler; } }));
+vi.mock('maplibre-gl', async original => ({
+  LngLat: (await original<typeof import('maplibre-gl')>()).LngLat,
+  addProtocol: (_scheme: string, handler: typeof protocol.handler) => { protocol.handler = handler; }
+}));
 vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AIRSPACE_MIN_ZOOM: 7 }));
 
 /** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
@@ -355,13 +358,20 @@ describe('AirspaceChannel', () => {
     expect(strongFloorM(3130, 6500)).toBe(6500);
 
     const map = fakeMap(BASEMAP);
-    let terrainM: number | null = 3000;
-    let bounds = { getWest: () => -107, getSouth: () => 39, getEast: () => -106, getNorth: () => 40 };
     const sampledLons: number[] = [];
+    let terrainM: number | undefined = 3000;
+    const terrain = {
+      exaggeration: 1.25,
+      getDrawnElevationForLngLat: ({ lng }: { lng: number }) => {
+        sampledLons.push(lng);
+        return terrainM === undefined ? undefined : terrainM * terrain.exaggeration;
+      }
+    };
+    let bounds = { getWest: () => -107, getSouth: () => 39, getEast: () => -106, getNorth: () => 40 };
     Object.assign(map, {
       getBounds: () => bounds,
       getZoom: () => 10,
-      queryTerrainElevation: vi.fn(({ lng }: { lng: number; lat: number }) => { sampledLons.push(lng); return terrainM; })
+      terrain
     });
     const channel = new AirspaceChannel(map as unknown as Map);
     channel.update(view());
@@ -394,18 +404,38 @@ describe('AirspaceChannel', () => {
     map.emit('moveend');
     expect(map.setFilter).not.toHaveBeenCalled();
 
+    // Unready or absent terrain must not move the edges down to sea level offline.
+    const offline = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(true);
+    try {
+      terrain.exaggeration = 0;
+      map.emit('moveend');
+      await settle();
+      expect(map.setFilter).not.toHaveBeenCalled();
+      terrain.exaggeration = 1.25;
+      terrainM = undefined;
+      map.emit('moveend');
+      await settle();
+      expect(map.setFilter).not.toHaveBeenCalled();
+    } finally { offline.mockRestore(); }
+
     // Antimeridian viewport samples longitudes across ±180° (never around 0°).
     sampledLons.length = 0;
     bounds = { getWest: () => 179, getSouth: () => -18, getEast: () => -179, getNorth: () => -16 };
-    terrainM = 50;
+    terrainM = 0;
     map.emit('moveend');
     expect(sampledLons).toHaveLength(25);
-    expect(sampledLons.every(lon => Math.abs(lon) >= 179)).toBe(true);
+    expect(sampledLons.every(lon => lon >= 179 && lon <= 181)).toBe(true);
     expect(map.setFilter).toHaveBeenCalled();
     expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(false);
     expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(0.35);
     expect(evalExpr(haloPaint['line-opacity'], 10, highCtl)).toBe(0.35);
     expect(evalExpr(haloPaint['line-opacity'], 7, highCtl)).toBe(0);
+
+    // A ridge in the visible copy east of 180° still counts.
+    terrain.getDrawnElevationForLngLat = ({ lng }) => lng > 180 ? 3750 : 0;
+    map.emit('moveend');
+    expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(1);
+    expect(evalExpr(edgePaint['line-opacity'], 10, veryHighCtl)).toBe(0.35);
     channel.destroy();
   });
 
