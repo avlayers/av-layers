@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -20,7 +20,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -901,10 +901,43 @@ describe('API deployment', () => {
   });
 });
 
-describe('MCP origin', () => {
+describe('MCP and Tiles origins and secrets staging', () => {
   it('is each environment\'s custom domain', () => {
     expect(mcpOrigin('production')).toBe('https://mcp.windmark.app');
     expect(mcpOrigin('staging')).toBe('https://mcp-staging.windmark.app');
+    expect(tilesOrigin('production')).toBe('https://tiles.windmark.app');
+    expect(tilesOrigin('staging')).toBe('https://tiles-staging.windmark.app');
+  });
+
+  it('stages non-empty satellite secrets in a 0600 JSON file, strips them from child env, and deletes the file in finally', async () => {
+    await withTilesSecrets({ PATH: '/usr/bin', MAPTILER_API_KEY: '  ' }, async (args, childEnv) => {
+      expect(args).toEqual([]);
+      expect(childEnv.MAPTILER_API_KEY).toBeUndefined();
+      expect(childEnv.PATH).toBe('/usr/bin');
+    });
+
+    let stagedPath = '';
+    await expect(withTilesSecrets({
+      PATH: '/usr/bin',
+      MAPBOX_ACCESS_TOKEN: 'mb-secret',
+      MAPTILER_API_KEY: 'mt-secret',
+      LINZ_API_KEY: 'linz-secret',
+      CDSE_WMTS_INSTANCE_ID: ''
+    }, async (args, childEnv) => {
+      expect(args[0]).toBe('--secrets-file');
+      stagedPath = args[1]!;
+      expect(statSync(stagedPath).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(stagedPath, 'utf8'))).toEqual({
+        MAPBOX_ACCESS_TOKEN: 'mb-secret',
+        MAPTILER_API_KEY: 'mt-secret',
+        LINZ_API_KEY: 'linz-secret'
+      });
+      expect(childEnv.MAPBOX_ACCESS_TOKEN).toBeUndefined();
+      expect(childEnv.MAPTILER_API_KEY).toBeUndefined();
+      expect(childEnv.LINZ_API_KEY).toBeUndefined();
+      throw new Error('boom');
+    })).rejects.toThrow('boom');
+    expect(existsSync(stagedPath)).toBe(false);
   });
 });
 

@@ -1,5 +1,7 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -118,6 +120,34 @@ const TILES_URLS: Record<Environment, string> = { production: 'https://tiles.win
 export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
 /** Where the satellite tile Worker answers. */
 export function tilesOrigin(targetEnv: Environment): string { return TILES_URLS[targetEnv]; }
+
+const TILES_SECRET_KEYS = [
+  'MAPBOX_ACCESS_TOKEN', 'MAPTILER_API_KEY', 'LINZ_API_KEY', 'CDSE_WMTS_INSTANCE_ID',
+  'SATELLITE_CONFIG', 'SATELLITE_API_KEY', 'SATELLITE_SEASONAL_KEY'
+] as const;
+
+/** @internal Stages non-empty `@av/tiles` GitHub secrets into a private JSON `--secrets-file` and strips them from child env. */
+export async function withTilesSecrets<T>(
+  env: NodeJS.ProcessEnv,
+  runWith: (extraArgs: string[], childEnv: NodeJS.ProcessEnv) => Promise<T>
+): Promise<T> {
+  const secrets: Record<string, string> = {};
+  const childEnv: NodeJS.ProcessEnv = { ...env };
+  for (const key of TILES_SECRET_KEYS) {
+    const value = env[key]?.trim();
+    if (value) secrets[key] = value;
+    delete childEnv[key];
+  }
+  if (Object.keys(secrets).length === 0) return runWith([], childEnv);
+  const dir = mkdtempSync(join(tmpdir(), 'av-tiles-'));
+  const file = join(dir, 'secrets.json');
+  try {
+    writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
+    return await runWith(['--secrets-file', file], childEnv);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
@@ -597,7 +627,8 @@ export async function runOperation(command: string): Promise<void> {
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
   if (await superseded()) return;
   if (process.env.VITE_SATELLITE_TILES) {
-    const tiles = (args: string[], capture = false) => pnpm(['--filter', '@av/tiles', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
+    const tiles = (args: string[], capture = false, childEnv: NodeJS.ProcessEnv = process.env) =>
+      pnpm(['--filter', '@av/tiles', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], childEnv, capture);
     const tilesUrl = tilesOrigin(cloud.targetEnv);
     await deployApi(cloud.targetEnv, {
       live: () => tiles(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => {
@@ -606,8 +637,11 @@ export async function runOperation(command: string): Promise<void> {
         return 'unknown' as const;
       }),
       available: async () => new Map(),
-      deploy: async () => { await tiles(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`]); },
-      verify: () => verifyWorkerReadiness({ url: `${tilesUrl}/healthz`, expectedDeploymentId: deploymentId, retries: 6, signal: AbortSignal.timeout(4 * 60_000) }),
+      deploy: async () => {
+        await withTilesSecrets(process.env, (secretArgs, childEnv) =>
+          tiles(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, ...secretArgs], false, childEnv));
+      },
+      verify: () => verifyWorkerReadiness({ url: `${tilesUrl}/healthz`, expectedDeploymentId: deploymentId, retries: 18, signal: AbortSignal.timeout(4 * 60_000) }),
       rollback: async version => {
         await tiles(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']);
         await verifyWorkerReadiness({ url: `${tilesUrl}/healthz` });

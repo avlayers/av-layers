@@ -205,7 +205,8 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    checks the shell against the previous API in Chromium and requires one
    active Worker version answering `/v1/catalog`. When `vars.VITE_SATELLITE_TILES`
    is set on the GitHub environment, deploys [`@av/tiles`](../apps/tiles/README.md)
-   ahead of Pages promotion, checks `tiles*.windmark.app/healthz` for the new
+   with any configured satellite secrets (`wrangler deploy --secrets-file`) ahead
+   of Pages promotion, checks `tiles*.windmark.app/healthz` for the new
    `AV_DEPLOYMENT_ID`, and rolls `@av/tiles` back to its prior live version on
    failure (`pnpm --filter @av/tiles exec wrangler rollback --env production`).
 2. Deploys the Worker and waits for `/healthz` and the catalog to agree on

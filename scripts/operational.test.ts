@@ -79,7 +79,14 @@ describe('declarative workflows', () => {
 
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
     const jobs = record(workflow('deploy.yml').jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
-    expect(steps(deploy).find(step => step.run === 'pnpm operations deploy')?.id).toBe('release');
+    const release = steps(deploy).find(step => step.run === 'pnpm operations deploy')!;
+    expect(release.id).toBe('release');
+    expect(record(release.env)).toMatchObject({
+      CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+      MAPBOX_ACCESS_TOKEN: '${{ secrets.MAPBOX_ACCESS_TOKEN }}',
+      MAPTILER_API_KEY: '${{ secrets.MAPTILER_API_KEY }}',
+      LINZ_API_KEY: '${{ secrets.LINZ_API_KEY }}'
+    });
     expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
     expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
   });

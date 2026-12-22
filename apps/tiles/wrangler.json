@@ -39,7 +39,8 @@
         }
       ],
       "vars": {
-        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview-staging.pages.dev"
+        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview-staging.pages.dev,https://windy-av-preview.pages.dev",
+        "AV_SEASONAL_PRESET": "open"
       },
       "observability": {
         "enabled": true,
@@ -68,7 +69,8 @@
         }
       ],
       "vars": {
-        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview.pages.dev"
+        "AV_ALLOWED_ORIGINS": "https://www.windmark.app,https://windy-av-preview.pages.dev",
+        "AV_SEASONAL_PRESET": "open"
       },
       "observability": {
         "enabled": true,
