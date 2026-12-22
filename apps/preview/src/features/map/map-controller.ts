@@ -7,6 +7,7 @@ import { compositeBasemapStyle, DEM_BASE_ZOOM, TERRAIN_SOURCE_ID } from './basem
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { spotCameraTarget } from './spot-camera';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import { RASTER_PAN_TILES } from '../../app/memory-budget';
 import { register } from '../../app/dismiss-stack';
 
@@ -85,7 +86,7 @@ export function createMap(options: MapOptions): maplibregl.Map {
   return map;
 }
 
-/** Mapterhorn's finest archives reach z18. Step up only over decoded parents so a miss leaves relief on screen. */
+/** Refine settled terrain above `DEM_BASE_ZOOM` up to `MAP_MAX_ZOOM` over decoded parents so a miss leaves relief on screen. */
 function refineTerrain(map: maplibregl.Map): void {
   let stopped = false;
   const reset = () => {
@@ -97,7 +98,7 @@ function refineTerrain(map: maplibregl.Map): void {
   map.on('movestart', reset);
   map.on('idle', () => {
     if (stopped) return;
-    const target = Math.min(18, Math.round(map.getZoom()));
+    const target = Math.min(MAP_MAX_ZOOM, Math.round(map.getZoom()));
     if (target <= DEM_BASE_ZOOM) return;
     const tiles = map.style?.tileManagers[TERRAIN_SOURCE_ID];
     if (!tiles) return;
@@ -130,6 +131,7 @@ function createMapInstance(options: MapOptions): maplibregl.Map {
     pixelRatio: globalThis.devicePixelRatio > MAX_PIXEL_RATIO ? MAX_PIXEL_RATIO : undefined,
     container: options.container,
     center: options.camera?.center ?? [0, 20], zoom: options.camera?.zoom ?? 2,
+    maxZoom: MAP_MAX_ZOOM,
     maxTileCacheSize: RASTER_PAN_TILES,
     maxTileCacheZoomLevels: 2,
     style: options.offlineFixture

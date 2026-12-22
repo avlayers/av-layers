@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_MAX_ZOOM } from './query-model';
 import { bareOpen, readStoredView, storeView } from './stored-view';
 
 function memoryStorage(entries: Record<string, string> = {}) {
@@ -23,7 +24,8 @@ describe('stored view', () => {
     expect(view(null)).toBeNull();
     expect(readStoredView(memoryStorage({ 'av.view.v1': '{' }))).toBeNull();
     expect(readStoredView(null)).toBeNull();
-    expect(view({ lat: '1', lon: '2', z: '40', auto: 'nope' })).toEqual({ camera: { center: [2, 1], zoom: 22 }, auto: null });
+    expect(view({ lat: '1', lon: '2', z: '40', auto: 'nope' })).toEqual({ camera: { center: [2, 1], zoom: MAP_MAX_ZOOM }, auto: null });
+    expect(view({ lat: '1', lon: '2', z: '-3' })).toEqual({ camera: { center: [2, 1], zoom: 0 }, auto: null });
   });
 
   it('a bare open names no valid camera, model, site or route', () => {

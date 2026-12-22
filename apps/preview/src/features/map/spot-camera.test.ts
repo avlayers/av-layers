@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import {
   endSpotCamera,
   moveToSpot,
@@ -124,6 +125,17 @@ describe('moveToSpot', () => {
       { center: [168.66, -45.03], zoom: 2 },
       { spotCamera: true }
     );
+  });
+
+  it('clamps destination zoom to map.getMaxZoom() (defaulting to MAP_MAX_ZOOM) so arrival settles cleanly', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+    const settled = vi.fn();
+    moveToSpot(h.map, { lat: 45.9, lon: 6.3, zoom: 22 });
+    onSpotCameraSettle(h.map, settled);
+    expect(h.map.flyTo.mock.calls[0]![0]).toMatchObject({ zoom: MAP_MAX_ZOOM });
+    expect(spotCameraTarget(h.map)).toEqual({ center: { lat: 45.9, lng: 6.3 }, zoom: MAP_MAX_ZOOM });
+    h.settle({ spotCamera: true }, { lat: 45.9, lng: 6.3, zoom: MAP_MAX_ZOOM });
+    expect(settled).toHaveBeenCalledOnce();
   });
 
   it('cuts in 0 ms via jumpTo under prefers-reduced-motion: reduce', () => {

@@ -7,7 +7,6 @@ export { safeStorage, type StorageLike };
 
 /** The view the pilot last looked at, as the URL wrote it, and the model Auto had on screen there. */
 const VIEW_KEY = 'av.view.v1';
-const MAX_ZOOM = 22;
 
 interface StoredView {
   readonly camera: { center: [number, number]; zoom: number };
@@ -29,7 +28,7 @@ export function readStoredView(storage: StorageLike | null): StoredView | null {
     const camera = typeof lat === 'string' && typeof lon === 'string' && typeof z === 'string' ? queryCamera(new URLSearchParams({ lat, lon, z })) : null;
     if (!camera || Math.abs(camera.center[1]) > 85) return null;
     return {
-      camera: { center: camera.center, zoom: Math.min(MAX_ZOOM, Math.max(0, camera.zoom)) },
+      camera,
       auto: typeof auto === 'string' && MODEL_OPTIONS.some(option => option.modelId === auto) ? auto as ModelId : null
     };
   } catch { return null; }

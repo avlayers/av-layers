@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
+import { MAP_MAX_ZOOM } from '../navigation/query-model';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from './map-controller';
 
 vi.mock('maplibre-gl', () => ({
@@ -125,7 +126,7 @@ describe('terrain at rest', () => {
       map.fire('style.load');
       return { source, child };
     };
-    const idle = (zoom = 22) => {
+    const idle = (zoom = MAP_MAX_ZOOM) => {
       Object.assign(map, { getZoom: () => zoom });
       map.fire('idle');
       return map.getSource('terrain-dem')!.maxzoom;
@@ -134,13 +135,13 @@ describe('terrain at rest', () => {
     return { map, load, idle, connection };
   }
 
-  it('refines by one decoded level, capped at z18, and stays at z15 in motion or on weak links', () => {
+  it('refines by one decoded level, capped at MAP_MAX_ZOOM, and stays at z15 in motion or on weak links', () => {
     const { map, load, idle, connection } = terrain();
     try {
       const { source } = load();
       expect([idle(15.49), idle(15.5), idle(15.5)]).toEqual([15, 16, 16]);
       map.fire('movestart');
-      expect([idle(), idle(), idle(), idle()]).toEqual([16, 17, 18, 18]);
+      expect([idle(20), idle(20)]).toEqual([16, 16]);
       map.fire('movestart');
       expect(source.maxzoom).toBe(15);
       connection.saveData = true;
@@ -151,28 +152,28 @@ describe('terrain at rest', () => {
       connection.effectiveType = '4g';
       vi.stubGlobal('navigator', { onLine: false });
       expect(idle()).toBe(15);
-      expect(map._update).toHaveBeenCalledTimes(4);
+      expect(map._update).toHaveBeenCalledTimes(2);
     } finally {
       map.fire('remove');
       vi.unstubAllGlobals();
     }
   });
 
-  it.each([16, 18])('restores the parent on an empty z%i without retrying until movement or a new style', zoom => {
+  it('restores the parent on an empty z16 without retrying until movement or a new style', () => {
     const { map, load, idle } = terrain();
     try {
       const { source, child } = load();
       child.dem = false;
       expect(idle()).toBe(15);
       child.dem = true;
-      for (let level = 16; level <= zoom; level++) expect(idle()).toBe(level);
+      expect(idle()).toBe(16);
       child.dem = false;
-      expect(idle()).toBe(zoom - 1);
+      expect(idle()).toBe(15);
       child.dem = true;
-      expect(idle()).toBe(zoom - 1);
+      expect(idle()).toBe(15);
       const replacement = load();
       expect(idle()).toBe(16);
-      expect(source.maxzoom).toBe(zoom - 1);
+      expect(source.maxzoom).toBe(15);
       replacement.child.dem = false;
       expect(idle()).toBe(15);
       map.fire('movestart');
@@ -185,9 +186,9 @@ describe('terrain at rest', () => {
   });
 });
 
-it('uses the bounded per-source tile cache on every memory class', () => {
+it('uses MAP_MAX_ZOOM and the bounded per-source tile cache on every memory class', () => {
   createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });
-  expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ maxTileCacheSize: 24, maxTileCacheZoomLevels: 2 }));
+  expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ maxZoom: MAP_MAX_ZOOM, maxTileCacheSize: 24, maxTileCacheZoomLevels: 2 }));
 });
 
 it('caps the drawing buffer at 2x and leaves lower densities on devicePixelRatio', () => {
