@@ -120,10 +120,16 @@ describe('createStartup camera', () => {
     expect(startup.query.camera).toBeNull();
     expect(startup.initial.forecast.mapCenter).toEqual({ lat: 45.86, lng: 6.21 });
   });
-  it('a link opens on its own camera, and a model, site or route link has none', () => {
+  it('a link opens on its own camera, and a model, site, route or glide link has none', () => {
     expect(createStartup('?lat=1&lon=2&z=3', view, false).camera).toEqual({ center: [2, 1], zoom: 3 });
-    for (const search of ['?model=gfs', '?site=45.8,6.2', '?route=abcd']) expect(createStartup(search, view, false).camera).toBeNull();
+    for (const search of ['?model=gfs', '?site=45.8,6.2', '?route=abcd', '?glide=45.8,6.2']) expect(createStartup(search, view, false).camera).toBeNull();
     expect(createStartup('', memoryStorage({}), false).camera).toBeNull();
+  });
+  it('applies linked span=1d without overwriting recipient saved pointViewMode preference', () => {
+    const saved = memoryStorage({ 'preview-point-view': '3d' });
+    const linked = createStartup('?site=45.8,6.2&view=windgram&span=1d', saved, false);
+    expect(linked.initial.intent.pointViewMode).toBe('1d');
+    expect(linked.preferences.pointViewMode()).toBe('3d');
   });
 });
 

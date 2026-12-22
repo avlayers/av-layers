@@ -8,6 +8,7 @@ import { online } from '../../platform/network';
 import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
+import { shareLink } from '../navigation/share-link';
 import { cumulativeM, distanceText, flightMs, type SpeedMode, type Turnpoint } from './route-model';
 import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, groundArrivalRangeMs, roughArrival, type Condition, type Verdict } from './route-reading';
@@ -52,6 +53,10 @@ export interface RouteActions {
   shiftDeparture(ms: number, frame: string): void;
   close(): void;
   hint(text: string): void;
+  /** Canonical share URL for the open route (`routeFit=1`). */
+  shareUrl?(): string;
+  /** Shares the open route (system share sheet or clipboard fallback). */
+  share?(summary?: { readonly startName?: string; readonly distance?: string }): void;
   /** Keeps or drops the route's offline pack. */
   setOffline?(on: boolean): void;
   /** Retries offline downloads that stopped short. */
@@ -303,7 +308,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          <Download start={start && `${start} ${tzAbbr}`} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
+          <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
@@ -386,18 +391,11 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 }
 const CONDITION_WORD: Readonly<Record<Condition, string>> = { none: 'no forecast', hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
-// Keep the first camera for model startup. The receiving map fits the task once its own strip is visible.
-function routeLink() {
-  const link = new URL(location.href);
-  link.searchParams.set('routeFit', '1');
-  return link.href;
-}
-
 type TaskProps = Pick<StripProps, 'points' | 'taskHeights' | 'actions' | 'taskBlocked'>;
 
 /** The route's Offline switch, file formats, link and XCTrack handoff. */
-function Download({ start, offlineSupported, offline, packable, offlinePack, ...task }: TaskProps & {
-  start: string; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+function Download({ start, distance, offlineSupported, offline, packable, offlinePack, ...task }: TaskProps & {
+  start: string; distance: string; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
 }) {
   const { actions, taskBlocked } = task;
   const [open, setOpen] = useState(false);
@@ -419,7 +417,13 @@ function Download({ start, offlineSupported, offline, packable, offlinePack, ...
       if (id === saving.current) setWaiting(false);
     }
   };
-  const link = open ? routeLink() : '';
+  const currentLink = () => {
+    if (actions.shareUrl) return actions.shareUrl();
+    const fallback = new URL(location.href);
+    fallback.searchParams.set('routeFit', '1');
+    return fallback.href;
+  };
+  const link = open ? currentLink() : '';
   useLayoutEffect(() => {
     setQr(null);
     if (!link) return;
@@ -472,8 +476,10 @@ function Download({ start, offlineSupported, offline, packable, offlinePack, ...
         <hr />
         {qr ? <img class="route-qr" alt="Route link QR code" width="176" height="176" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} /> : null}
         <button type="button" data-dismiss onClick={() => {
-          void navigator.clipboard?.writeText(routeLink()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
-        }}><Glyph id="copy" width={16} height={16} />Copy link{start && <span class="route-times">Start {start}</span>}</button>
+          const summary = { startName: task.points[0]?.name || undefined, distance: distance || undefined };
+          if (actions.share) { actions.share(summary); return; }
+          shareLink({ url: currentLink(), text: [summary.startName || 'Route', summary.distance, start].filter(Boolean).join(' · '), hint: actions.hint });
+        }}><Glyph id="share" width={16} height={16} />Share{start && <span class="route-times">Start {start}</span>}</button>
         <hr />
         {open ? <XcTrack {...task} /> : null}
       </div>

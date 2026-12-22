@@ -3,6 +3,7 @@ import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeriesLoader } from '@av/client';
 import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
+import { GLIDE_DEFAULT_SETTINGS } from '../navigation/url-state';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
@@ -30,6 +31,7 @@ interface GlideHost {
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
   changed?(): void;
+  share?(): void;
   plan?(flight: GlideFlight, speedKmh: number, current: () => boolean, height?: (point: GeoPoint) => number, minArrival?: number): void;
 }
 
@@ -43,7 +45,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<Mode>('Forecast');
-  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 });
+  const settings = signal<Settings>({ ...GLIDE_DEFAULT_SETTINGS });
   const minArrival = computed(() => settings.value.minArrival ?? 0);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
@@ -384,8 +386,8 @@ export function installGlide(options: GlideHost, initial: Launch) {
       area, hit, pinned: pinned.value
     };
     overlay.ground(dragging.value ? props.ground : null, props.units);
-    untracked(() => render(<GlidePanel {...props} onMode={value => { mode.value = value; }}
-      onChange={next => { settings.value = next; }} onFit={fit} onClose={close}
+    untracked(() => render(<GlidePanel {...props} onMode={v => { mode.value = v; options.changed?.(); }}
+      onChange={v => { settings.value = v; options.changed?.(); }} onFit={fit} onShare={options.share} onClose={close}
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe}
       onForecast={options.forecast}
@@ -426,19 +428,23 @@ export function installGlide(options: GlideHost, initial: Launch) {
     },
     active,
     isOpen: computed(() => open.value),
-    viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint } | null {
+    viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint; readonly mode: Mode; readonly settings: Required<Settings> } | null {
       if (!open.peek()) return null;
       const from = launch.peek(), to = pinned.peek() ? target.peek() : null;
       return {
         kind: 'glide',
         from: { lat: from.lat, lon: from.lon, ...(from.name && { name: from.name }) },
-        ...(to && { to: { lat: to.lat, lon: to.lon } })
+        ...(to && { to: { lat: to.lat, lon: to.lon } }),
+        mode: mode.peek(),
+        settings: settings.peek() as Required<Settings>
       };
     },
     dismiss,
     dismissLeg() { if (returnRoute) dismiss(); },
-    open(at: Launch, destination?: GeoPoint, back?: () => void) {
+    open(at: Launch, destination?: GeoPoint, back?: () => void, config?: { readonly mode?: Mode; readonly settings?: Settings }) {
       returnRoute = back ?? returnRoute;
+      if (config?.mode) mode.value = config.mode;
+      if (config?.settings) settings.value = config.settings;
       const reuse = !destination && !back && samePoint(launch.peek(), at) && pinned.peek();
       choose(at, destination ?? (reuse ? target.peek() : null));
       host.querySelector<HTMLElement>('.glide-panel')?.focus({ preventScroll: true });

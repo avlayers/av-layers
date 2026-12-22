@@ -434,7 +434,7 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
     menu.open = true;
     menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
     await waitFor(() => expect(menu.querySelector('.route-qr')).not.toBeNull());
-    [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Copy link'))!.click();
+    [...menu.querySelectorAll('button')].find(b => b.textContent?.includes('Share'))!.click();
     const copied = new URL(writeText.mock.calls[0]![0]);
     expect(decodeURIComponent(menu.querySelector('img')!.src)).toContain(routeExport.qrSvg(copied.href));
     expect(createStartup(copied.search, null, false).query).toEqual({ ...startup.query, fitRoute: true });

@@ -41,6 +41,8 @@ export interface PreviewCommands {
   revealPoint(): void;
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
+  /** Shares the current view (system share sheet on phones, clipboard copy + toast elsewhere). */
+  shareView?(): void;
   /** Links that open the open point's view on Windy, Meteoblue and Google Maps, or null without a point. */
   pointElsewhere(): { readonly Windy: ElsewhereLink; readonly Meteoblue: ElsewhereLink; readonly 'Google Maps': ElsewhereLink } | null;
   /** Back to the Field shown before this one. */

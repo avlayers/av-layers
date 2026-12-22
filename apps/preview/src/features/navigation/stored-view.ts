@@ -15,9 +15,9 @@ interface StoredView {
   readonly auto: ModelId | null;
 }
 
-/** A URL that names no camera, model, site or route: it opens on the stored view. */
+/** A URL that names no camera, model, site, route or glide: it opens on the stored view. */
 export function bareOpen(params: URLSearchParams, offline: boolean): boolean {
-  return queryCamera(params) === null && queryModel(params, offline) === null && !params.has('site') && !params.has('route');
+  return queryCamera(params) === null && queryModel(params, offline) === null && !params.has('site') && !params.has('route') && !params.has('glide');
 }
 
 /** The stored view, held to the map's range; null when absent or unreadable. */

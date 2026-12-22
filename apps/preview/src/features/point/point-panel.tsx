@@ -34,6 +34,9 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       <SaveStar id="point-card-save" className="point-card-save" saved={point.saved ?? false}
         pack={point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null}
         onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
+      <button type="button" id="point-card-share" class="point-card-share point-close" aria-label="Share" title="Share" onClick={commands.shareView}>
+        <Glyph id="share" width={14} height={14} />
+      </button>
       <button type="button" id="point-card-full" class="point-card-full point-close" aria-pressed={point.full ? 'true' : 'false'}
         aria-label="Full screen" title="Full screen" onClick={commands.togglePointFull}>
         <Glyph id={point.full ? 'full-screen-exit' : 'full-screen'} width={14} height={14} />

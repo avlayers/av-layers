@@ -348,6 +348,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <div class="point-more-body pop-body">
               {place && <strong class="point-place-full">{place}</strong>}
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
+              <button type="button" id="point-share" class="point-action" data-dismiss onClick={commands.shareView}><Glyph id="share" width={13} height={13} />Share</button>
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={commands.copyPointCoords}><Glyph id="copy" width={13} height={13} />Copy</button>
               {links ? Object.entries(links).map(([name, link]) => (
                 <a key={name} class="point-action" href={link.url} title={link.target} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>

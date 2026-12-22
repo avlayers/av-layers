@@ -49,6 +49,10 @@ export interface RouteHost {
   retryOffline?(): void;
   /** The map jumped to frame a route starting at `at`. */
   jumped?(at: { lat: number; lon: number }): void;
+  /** Canonical share URL for the open route (`routeFit=1`, stamped `t=` and pinned `run=`). */
+  shareUrl?(): string;
+  /** Invokes the system share sheet (or clipboard fallback) for the open route. */
+  share?(summary?: { readonly startName?: string; readonly distance?: string }): void;
 }
 
 export interface RouteBriefing {
@@ -114,6 +118,8 @@ export interface RouteSessionDeps {
   /** Retries offline downloads that stopped short. */
   readonly retryPacks?: () => void;
   readonly jumped?: RouteHost['jumped'];
+  readonly shareUrl?: RouteHost['shareUrl'];
+  readonly share?: RouteHost['share'];
 }
 
 /** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */

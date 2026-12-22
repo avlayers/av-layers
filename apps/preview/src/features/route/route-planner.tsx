@@ -303,6 +303,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
+    shareUrl: host.shareUrl,
+    share: host.share,
     setOffline(on: boolean) { host.setOffline?.(on); },
     retryOffline() { host.retryOffline?.(); },
     // The new start's own frame: the cursor stays off until the pilot scrubs.
@@ -749,6 +751,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
+      shareUrl: deps.shareUrl, share: deps.share,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
         if (!route || encoded === encodedNow) return [];

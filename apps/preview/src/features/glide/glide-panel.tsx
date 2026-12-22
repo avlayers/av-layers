@@ -25,6 +25,7 @@ interface PanelProps {
   onChange(settings: Settings): void;
   onRelease(): void;
   onFit(): void;
+  onShare?(): void;
   onClose(): void;
   onRetry(): void;
   onRoute?: () => void;
@@ -157,6 +158,7 @@ export function GlidePanel(props: PanelProps) {
       {tool('Launch forecast', 'launch', 24, () => props.onForecast(at))}
       <strong>{at.name || (start !== null ? formatAltitude(start, units) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
       {tool('Fit glide', 'fit', 18, props.onFit)}
+      {props.onShare && tool('Share', 'share', 18, props.onShare)}
       {tool(props.returning ? 'Back to route' : 'Close glide', props.returning ? 'undo' : 'close', props.returning ? 19 : 12, props.onClose)}
     </div>
     <div class="glide-modes" role="group" aria-label="Glide mode">

@@ -37,6 +37,7 @@ interface PointFeatureOptions {
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
+  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
   readonly onRequestFullHorizon?: () => Promise<void> | void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the windgram. */
@@ -113,6 +114,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
         onViewModeChange: options.onViewModeChange,
+        onPanelViewChange: options.onPanelViewChange,
         onRequestFullHorizon: options.onRequestFullHorizon,
         onVisibleDaysChange: options.onVisibleDaysChange,
         compare: options.compare,

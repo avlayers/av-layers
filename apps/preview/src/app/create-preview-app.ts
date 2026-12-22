@@ -54,6 +54,7 @@ import { RIDGE_BUILD, RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release
 import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA } from '../platform/layout';
+import type { GlideUrlMode, GlideUrlSettings } from '../features/navigation/url-state';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -555,7 +556,7 @@ export function createPreviewApp(options: {
     }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     let glideRequest = 0;
-    const openGlide = async (at: GeoPoint, destination?: GeoPoint) => {
+    const openGlide = async (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, glideOptions?: { readonly push?: boolean; readonly mode?: GlideUrlMode; readonly settings?: GlideUrlSettings }) => {
       const id = ++glideRequest;
       if (!live.glide) {
         const session = point.openSession(), shown = point.shownAs(), route = live.route?.encoded();
@@ -563,10 +564,11 @@ export function createPreviewApp(options: {
         if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
           || route !== live.route?.encoded() || packsOpen.peek()) return;
         if (!module) { commands.hint('Glide unavailable'); return; }
-        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode));
+        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode), () => ops.shareView?.());
       }
+      state.pendingGlide = null;
       commands.setPeeking(false);
-      live.glide.open(at, destination);
+      live.glide.open(at, destination, glideOptions);
     };
     live.openGlide = openGlide;
     commands.glideFromHere = () => {
@@ -579,13 +581,15 @@ export function createPreviewApp(options: {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
-          state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+          state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
           point.open(at).catch(() => undefined);
         },
         closePoint: () => { if (store.view.point.value.open) point.close(); },
         routeOffline: awake => live.packs?.route(awake),
         retryPacks: () => live.packs?.retry(),
-        jumped: commands.autoAfterJump
+        jumped: commands.autoAfterJump,
+        shareUrl: () => ops.shareUrl?.({ routeFit: true }) ?? window.location.href,
+        share: summary => ops.shareView?.({ routeFit: true, routeSummary: summary })
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       if (startup.query.route) route.restore(startup.query.route, startup.query.fitRoute, startup.query);
@@ -734,7 +738,16 @@ export function createPreviewApp(options: {
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
     state.pendingSite = startup.query.site;
-    if (state.pendingSite) sites?.want(state.pendingSite);
+    if (state.pendingSite) {
+      state.pendingPointView = {
+        mode: startup.query.view ? 'expanded' : 'card',
+        ...(startup.query.view ? { chart: startup.query.view } : {}),
+        ...(startup.query.full ? { full: true } : {}),
+        ...(startup.query.span ? { span: startup.query.span } : {}),
+        ...(startup.query.ribbon ? { windOpen: true } : {})
+      };
+      sites?.want(state.pendingSite);
+    }
     void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 

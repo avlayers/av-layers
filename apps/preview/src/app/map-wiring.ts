@@ -70,7 +70,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
     history.cancelRestore();
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
-    state.pendingSite = null; state.arriving = false;
+    state.pendingSite = null; state.pendingGlide = null; state.arriving = false;
     if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
     const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
@@ -163,5 +163,6 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     writer.forecast({ mapReady: true });
     syncZoomBounds();
     ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
+    void ops.openPendingGlide?.();
   });
 }

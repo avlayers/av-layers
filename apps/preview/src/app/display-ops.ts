@@ -25,6 +25,7 @@ export interface PreviewOps {
   syncLayers(): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
+  showHint?(text: string, tone?: 'info' | 'warn', durationMs?: number): void;
   updatePreparation(): void;
   updateScale(): void;
   paintMapHorizon(now?: number): void;
@@ -45,9 +46,13 @@ export interface PreviewOps {
   inView(model: ModelId): boolean;
   setUnits(units: DisplayUnits): void;
   writeUrl(mode: 'push' | 'replace'): boolean;
+  shareUrl?(options?: { readonly routeFit?: boolean }): string | null;
+  shareView?(options?: { readonly routeFit?: boolean; readonly routeSummary?: { readonly startName?: string; readonly distance?: string } }): void;
   applyHistory(): Promise<void>;
   /** Opens the pending site's forecast, if one waits and a build is shown. */
   openPendingSite(): Promise<void>;
+  /** Opens a pending glide from a shared link, if one waits and the map is ready. */
+  openPendingGlide?(): Promise<void>;
 }
 
 /** Auto with no hour asked follows the clock; this makes the hour on screen the request, so the next build opens on it. */
@@ -58,8 +63,10 @@ export function pinShownHour(ctx: Pick<PreviewContext, 'store' | 'intent' | 'bui
 }
 
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
-export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
+export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'shareUrl' | 'shareView' | 'applyHistory' | 'openPendingSite' | 'openPendingGlide'> {
   const { writer, view } = ctx.store, { live, state } = ctx;
+  let hintTimer: ReturnType<typeof setTimeout> | null = null;
+  ctx.lifecycle?.signal.addEventListener('abort', () => { if (hintTimer !== null) { clearTimeout(hintTimer); hintTimer = null; } }, { once: true });
   /** The dashed cell-centre edge of `build`'s surface for the Field shown, once the style has loaded. */
   const seam = (build: PinnedBuild | null) => {
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
@@ -102,6 +109,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ctx.services.pointSeries.retainBuild(null);
       for (const channel of [...live.channels].reverse()) channel.clear();
       seam(null); ops.updateTimeUi();
+    },
+
+    showHint(text, tone = 'info', durationMs = 3000) {
+      writer.notices({ hint: text, hintTone: tone });
+      if (hintTimer !== null) clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '', hintTone: 'info' }); }, durationMs);
     },
 
     syncLayers() {

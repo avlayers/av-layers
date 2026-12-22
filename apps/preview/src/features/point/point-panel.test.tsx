@@ -28,9 +28,9 @@ describe('PointPanel', () => {
         at: { lat: 45.8142, lon: 6.247 },
         site: { lat: 45.8142, lon: 6.247, altitude: 1250 }
       });
-      const collapsePoint = vi.fn(), closePoint = vi.fn();
+      const collapsePoint = vi.fn(), closePoint = vi.fn(), shareView = vi.fn();
       const commands = {
-        collapsePoint, closePoint, togglePointFull: vi.fn(), toggleSaved: vi.fn(),
+        collapsePoint, closePoint, shareView, togglePointFull: vi.fn(), toggleSaved: vi.fn(),
         retryPacks: vi.fn(), selectReference: vi.fn(), refreshPointDiagnostics: vi.fn()
       } as unknown as PreviewCommands;
 
@@ -39,6 +39,11 @@ describe('PointPanel', () => {
       const settings = host.querySelector<HTMLDetailsElement>('#point-card > #point-settings')!;
       settings.querySelector<HTMLDetailsElement>('#point-build-details')!.open = true;
       expect(settings.open).toBe(false);
+
+      const shareBtn = host.querySelector<HTMLButtonElement>('#point-card-share');
+      expect(shareBtn).not.toBeNull();
+      shareBtn?.click();
+      expect(shareView).toHaveBeenCalledOnce();
 
       const backBtn = host.querySelector<HTMLButtonElement>('#point-card-back');
       expect(backBtn).not.toBeNull();

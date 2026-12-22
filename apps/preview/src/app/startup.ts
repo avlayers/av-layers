@@ -181,7 +181,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const camera = query.camera ?? stored ?? (area && firstVisitCamera(area));
   const storedWind = preferences.wind(query.reference), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
-  const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
+  const initialPointViewMode: PointViewMode = (query.site && !query.route && query.view && query.span) || (preferences.pointViewMode() ?? '3d');
   const initialFixedHeight = query.reference === 'agl' && typeof display.windHeight === 'number'
     ? display.windHeight
     : storedWind?.fixedHeight ?? WIND_HEIGHTS[0];
