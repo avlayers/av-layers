@@ -78,15 +78,16 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   fineView.release(); coarse.release(); cells.release();
 });
 
-it('gives unavailable for a layer the build does not publish as a field, and says so once', async () => {
+it('gives unavailable for a layer the build does not publish as a field, and says so once on the first frame', async () => {
   const onFieldMissing = vi.fn(), fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onFieldMissing });
   for (let i = 0; i < 2; i++) expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
-  // One frame without it may be a gap in that hour; a second frame says the build lacks it.
-  expect(onFieldMissing).not.toHaveBeenCalled();
-  for (let i = 0; i < 2; i++) expect(await source.load({ ...view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000), frame: fixture.pinned.manifest.frames[1]!.id })).toBe('unavailable');
   expect(onFieldMissing).toHaveBeenCalledOnce();
   expect(onFieldMissing).toHaveBeenCalledWith(fixture.pinned.manifest.buildId, 'thermal-velocity');
+  expect(await source.load({ ...view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000), frame: fixture.pinned.manifest.frames[1]!.id })).toBe('unavailable');
+  expect(onFieldMissing).toHaveBeenCalledOnce();
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
+  // `cover` mosaics pack mean % in the low byte and peak % in the high byte; `fieldValue` decodes mean %.
+  expect(fieldValue({ layer: 'cloud-cover-total', values: Uint16Array.from([65 | (100 << 8)]), flags: Uint8Array.from([STATUS_VALID | (63 << 2)]), scale: 1, offset: 0 }, 0)).toBe(65);
 });
 
 it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {

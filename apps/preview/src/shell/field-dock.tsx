@@ -3,7 +3,7 @@ import { AUTO_MODEL_ID } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
-import { convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
+import { CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatusFor } from '../features/ridge/ridge-status';
@@ -137,16 +137,17 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
 
   const overlay = (key: 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], title = channel.title ?? channel.shortLabel;
-    const active = on && !snap.peeking && !disabled, state = active ? (key === 'clouds' ? snap.skyClouds : snap.skyRain) : undefined;
-    const away = state === 'unavailable' ? `${title} unavailable here` : null;
+    const precluded = key === 'clouds' && cloudsPrecluded(snap);
+    const active = !precluded && on && !snap.peeking && !disabled, state = active ? (key === 'clouds' ? snap.skyClouds : snap.skyRain) : undefined;
+    const away = precluded ? CLOUD_COVER_OVERLAY : state === 'unavailable' ? `${title} unavailable here` : null;
     const tip = away ?? title;
     return (
       <button key={key} id={channel.id} type="button" class="sh-dock-btn" data-key={active ? '' : undefined} data-elsewhere={away ? '' : undefined}
         aria-pressed={active} aria-busy={state === 'loading' || loading === key || undefined}
         aria-label={title} aria-description={away ?? undefined}
         title={`${tip} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
-        onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
-        {...pressHandlers(key, tip, on ? undefined : () => commands.prepareWeatherChannel(key))}
+        onPointerEnter={event => { if (event.pointerType !== 'touch' && !on && !precluded) commands.prepareWeatherChannel(key); }}
+        {...pressHandlers(key, tip, on || precluded ? undefined : () => commands.prepareWeatherChannel(key))}
         onClick={event => {
           const held = press.current; press.current = null;
           if (held?.shown && held.key === key) return;

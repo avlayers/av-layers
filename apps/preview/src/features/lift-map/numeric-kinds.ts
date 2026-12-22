@@ -1,6 +1,7 @@
 import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftLayer, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
-import { LAYERS, type LayerId } from '@av/contracts/layers';
+import { LAYERS, STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
+import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { canHideSink, isLiftLayer, scalarLayer, scalarScale } from '../../layers/registry';
 import { sampleStops } from '../../themes/palette';
 import type { MapTheme } from '../../themes/registry';
@@ -25,6 +26,30 @@ export interface NumericMapKind {
 
 const surfaceGrid = (build: PinnedBuild, kind: 'fine' | 'native'): Grid | null => build.manifest.surfaces.find(surface => surface.kind === kind)?.grid ?? null;
 const CLEAR = [0, 0, 0, 0] as const;
+export const COVER_PLANE_BYTES = 3;
+const coverPlanes = new WeakMap<FieldMosaic, { readonly values: Uint16Array; readonly flags: Uint8Array }>();
+
+/**
+ * Unpacks low-byte mean cloud cover (0–100%) and enforces majority valid coverage (`share >= 32/63`) for `LiftMapLayer`
+ * and `readAt`, while leaving `mosaic.values` and `mosaic.flags` intact for `loadCloudCover`.
+ */
+function coverPlanesOf(mosaic: FieldMosaic): { readonly values: Uint16Array; readonly flags: Uint8Array } {
+  let planes = coverPlanes.get(mosaic);
+  if (!planes) {
+    const n = mosaic.values.length, values = new Uint16Array(n), flags = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const flag = mosaic.flags[i]!;
+      if ((flag & STATUS_MASK) === STATUS_VALID && (flag >> 2) < 32) {
+        flags[i] = STATUS_OUTSIDE;
+      } else {
+        flags[i] = flag;
+        values[i] = mosaic.values[i]! & 0xff;
+      }
+    }
+    coverPlanes.set(mosaic, planes = { values, flags });
+  }
+  return planes;
+}
 
 /** Lift layers from lift mosaics on the fine grid; one mosaic carries both MSL and AGL. */
 export function liftKind(source: LiftMapSource): NumericMapKind {
@@ -44,8 +69,9 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
       const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, field = record.field ?? (value => value), spec = LAYERS[layer];
       const units = mosaic.scale * scalarScale(layer, grid), low = field(record.range[0]), high = field(record.range[1]);
       const cloud = record.cloudTiers ? cloudPlanesOf(mosaic) : undefined;
+      const cover = FIELD_ENCODINGS[layer]?.aggregate === 'cover' ? coverPlanesOf(mosaic) : undefined;
       return {
-        values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
+        values: cover ? cover.values : mosaic.values, flags: cover ? cover.flags : mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
         zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
         hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil?.[theme] ?? CLEAR, hazardShare: !!record.hazardShare,

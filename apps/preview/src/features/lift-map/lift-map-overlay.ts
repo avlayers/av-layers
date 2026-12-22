@@ -575,7 +575,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (peak !== null) return { ...base, status: 'valid', value: peak / picture.scale, peak: true };
     const floor = aggregate === 'min' ? pooledMin(picture, x, y) : null;
     if (floor !== null) return { ...base, status: 'valid', value: floor / picture.scale, floor: true };
-    return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
+    return { ...base, coarse: base.coarse || aggregate === 'cover' || aggregate === 'mean', status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
   }
 
   private geometryOf(grid: Grid): GridGeometry {

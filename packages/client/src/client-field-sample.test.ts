@@ -49,3 +49,14 @@ it('wraps across the antimeridian as the box does', () => {
   expect(sampleFieldAt(fiji, build(), -17.5, 179.5)).toBe(samples(-17.5, 179.5));
   expect(sampleFieldAt(fiji, build(), -17.5, -179.5)).toBe(samples(-17.5, -179.5));
 });
+
+it('unpacks low-byte mean percent when sampling cover-encoded cloud mosaics', () => {
+  const cloudBuild = ({ manifest: { surfaces: [{ kind: 'native', grid: world }], descriptors: { bounds: [-180, -90, 180, 90], layers: { 'cloud-cover-total': LAYERS['cloud-cover-total'] } } } }) as unknown as PinnedBuild;
+  const coverBox: FieldMosaic = {
+    ...mosaic(180, 130, 4, 4),
+    layer: 'cloud-cover-total', scale: 1, offset: 0,
+    values: new Uint16Array(16).fill(65 | (100 << 8)),
+    flags: new Uint8Array(16).fill(STATUS_VALID | (63 << 2))
+  };
+  expect(sampleFieldAt(coverBox, cloudBuild, 41.5, 1.5)).toBeCloseTo(65, 6);
+});

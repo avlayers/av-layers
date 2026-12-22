@@ -3,7 +3,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
 
 const DOCK_LAYERS = ['bl-convergence', 'star-rating'] as const;
-const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl', 'visibility'] as const;
+const EXTRA_LAYERS = ['cape-jkg', 'surface-lcl-msl', 'cloud-cover-total', 'visibility'] as const;
 /** Ridge keeps the underlying Field's preferences. Dock order is independent of the saved Field. */
 const START_FIELDS = ['lift', 'thermal-velocity', ...DOCK_LAYERS] as const;
 type StartField = (typeof START_FIELDS)[number];
@@ -38,6 +38,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   'star-rating': { wind: true, clouds: false, rain: false },
   'cape-jkg': { wind: true, clouds: false, rain: true },
   'surface-lcl-msl': { wind: true, clouds: false, rain: true },
+  'cloud-cover-total': { wind: true, clouds: false, rain: true },
   visibility: { wind: true, clouds: false, rain: true }
 };
 
@@ -53,6 +54,10 @@ export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
 /** Why Convergence lines draw nothing over Cloud base, which draws its own. */
 export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
+/** Why the Clouds overlay stays off while Cloud cover draws as the Field. */
+export const CLOUD_COVER_OVERLAY = 'Hidden over Cloud cover';
+export const cloudsPrecluded = (intent: Pick<PreviewIntent, 'liftVisible' | 'ridge' | 'customLayer'>): boolean =>
+  intent.liftVisible && !intent.ridge && intent.customLayer === 'cloud-cover-total';
 const REFERENCE_OFF = 'Lift or wind only';
 /** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift) and wind state, or null where it does. */
 export const referenceOff = (layer: LayerId | null, windActive = false, numericWind = true): string | null =>
@@ -105,7 +110,10 @@ export function parseStoredFields(text: string | null): StoredFields {
     const parsed: Partial<Record<Field, OverlaySet>> = {};
     for (const field of FIELDS) {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
-      if (value && typeof value === 'object') parsed[field] = flags(value, DEFAULT_OVERLAYS[field]);
+      if (value && typeof value === 'object') {
+        const parsedSet = flags(value, DEFAULT_OVERLAYS[field]);
+        parsed[field] = field === 'cloud-cover-total' ? { ...parsedSet, clouds: false } : parsedSet;
+      }
     }
     const shownLast = asStartField(last);
     return { sets: parsed, more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE), last: shownLast };

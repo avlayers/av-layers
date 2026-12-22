@@ -20,9 +20,11 @@ export interface FieldViewRequest extends MosaicViewRequest {
   layer: string;
 }
 
-/** Decoded value of texel `index`, or null unless its status is valid. */
-export function fieldValue(mosaic: Pick<FieldMosaic, 'values' | 'flags' | 'scale' | 'offset'>, index: number): number | null {
-  return (mosaic.flags[index]! & STATUS_MASK) === STATUS_VALID ? (mosaic.values[index]! - mosaic.offset) / mosaic.scale : null;
+/** Decoded value of texel `index`, or null unless its status is valid. `cover` mosaics pack mean % in the low byte. */
+export function fieldValue(mosaic: Pick<FieldMosaic, 'values' | 'flags' | 'scale' | 'offset'> & { readonly layer?: string }, index: number): number | null {
+  if ((mosaic.flags[index]! & STATUS_MASK) !== STATUS_VALID) return null;
+  const stored = mosaic.layer?.startsWith('cloud-cover-') ? mosaic.values[index]! & 0xff : mosaic.values[index]!;
+  return (stored - mosaic.offset) / mosaic.scale;
 }
 
 /**
@@ -96,8 +98,8 @@ function validateFieldChunk(bytes: Uint8Array): DataView {
  */
 export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldMosaic> {
   protected readonly leaseName = 'field-mosaic';
-  /** Frames seen without each build's layer, until two say the build lacks it. */
-  private readonly missing = new Map<string, Set<string>>();
+  /** Build/layer pairs already reported missing once a frame descriptor carries `fields` without that layer. */
+  private readonly missing = new Set<string>();
 
   /**
    * `onFieldMissing` runs once per build and layer whose frames carry fields but not that layer (published before it);
@@ -116,10 +118,10 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
   protected levelsFor(descriptor: FrameLayout, request: FieldViewRequest, grid: Grid): MosaicLevel[] {
     const field = descriptor.fields?.find(item => item.layer === request.layer);
     if (!field) {
-      const key = `${request.build.manifest.buildId}|${request.layer}`, frames = this.missing.get(key) ?? new Set<string>();
-      if (descriptor.fields && frames.size < 2 && !frames.has(request.frame)) {
-        this.missing.set(key, frames.add(request.frame));
-        if (frames.size === 2) this.fieldOptions.onFieldMissing?.(request.build.manifest.buildId, request.layer);
+      const key = `${request.build.manifest.buildId}|${request.layer}`;
+      if (descriptor.fields && !this.missing.has(key)) {
+        this.missing.add(key);
+        this.fieldOptions.onFieldMissing?.(request.build.manifest.buildId, request.layer);
       }
       return [];
     }

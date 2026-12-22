@@ -50,6 +50,9 @@ describe('resolveDisplay', () => {
     // A Convergence link carries terrain and wave in its layer, whatever the reader's switch.
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-w').at(-1)).toBe(true);
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-convergence', memoryStorage({})).at(-1)).toBe(false);
+    // Cloud cover suppresses Clouds while drawn, and preserves Clouds when hidden (`field=0`) or covered by Ridge.
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=cloud-cover-total&clouds=1')[1]).toBe(false);
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=cloud-cover-total&field=0&clouds=1')[1]).toBe(true);
   });
 
   it('turns airspace on from a link, and otherwise keeps the stored switch', () => {

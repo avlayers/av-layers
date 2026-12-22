@@ -12,9 +12,9 @@ import type { TermKey } from '../../content/term-glossary';
 import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { bandSwatches, rgba, swatchLand } from '../../layers/bands';
-import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
+import { canHideSink, CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_HILLS_LINE } from '../lift-map/lift-colour';
-import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
+import { sampleStops, stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { RasterSelection } from '../../channels/overlay-state';
 
@@ -91,6 +91,7 @@ export function displayUnit(unit: string, units: DisplayUnits): { unit: string; 
   if (unit === 'm/s') return resolvedClimbUnit(units) === 'ft/min' ? { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 } : { unit: 'm/s', factor: 1, digits: 1 };
   if (imperial && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
   if (unit === 'm MSL') return imperial ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
+  if (unit === '%') return { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };
 }
 
@@ -100,7 +101,17 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, t
   if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, units, theme);
   if (bands) return bandLegend(build, layer, bands, units, theme, ascentOnly, linesVisible);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
-  const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
+  const land = swatchLand(theme), pixel = new Uint8Array(4);
+  const colors = layer === 'cloud-cover-total'
+    ? values.map(value => {
+        sampleStops(stops[theme], value, pixel, 0);
+        const a = pixel[3]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
+        return rgba([mix(pixel[0]!, 0), mix(pixel[1]!, 1), mix(pixel[2]!, 2), 255]);
+      })
+    : stopLegendColors(stops[theme], values);
+  const shown = displayUnit(descriptor.units, units);
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null;
+  const km = grid ? Math.round(gridSpacingM(grid) / 100) / 10 : null;
   // Metric keeps one decimal; converted units round to tens.
   const text = (value: number) => {
     const converted = value * shown.factor, step = 10 ** -shown.digits;
@@ -108,11 +119,12 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, t
   };
   return {
     title: `${shortLayerName(layer, descriptor)} (${shown.unit})`,
-    stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${text(value)}+` : text(value) })),
+    stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 && shown.unit !== '%' ? `${text(value)}+` : text(value) })),
     reference: help,
-    // Climb stays clear up to the net climb its ramp first draws.
-    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : layer === 'thermal-velocity' ? `Clear: < ${text(CLIMB_DRAWN_MPS)} ${shown.unit}` : `Clear: ≤ ${text(low)} ${shown.unit}`,
-    cutoff: timeNote(descriptor)
+    ...(layer === 'cloud-cover-total' ? { note: 'High cirrus and low overcast both read high' } : {}),
+    // Climb and Cloud cover stay clear up to the threshold their ramps first draw.
+    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : layer === 'thermal-velocity' ? `Clear: < ${text(CLIMB_DRAWN_MPS)} ${shown.unit}` : layer === 'cloud-cover-total' ? `Clear: < ${CLOUD_COVER_CLEAR_PCT}%` : `Clear: ≤ ${text(low)} ${shown.unit}`,
+    cutoff: timeNote(descriptor) || (layer === 'cloud-cover-total' && km ? `${km} km grid` : '')
   };
 }
 

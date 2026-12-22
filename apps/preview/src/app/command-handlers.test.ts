@@ -638,3 +638,34 @@ it('toggleRoute never falls through to route.toggle() while Glide is open (#1090
   test.commands.toggleRoute();
   expect(routeToggle).toHaveBeenCalledOnce();
 });
+
+it('keeps Clouds allowed over Ridge or hidden Cloud cover and clamps clouds=0 when Cloud cover draws again', () => {
+  const test = setupFieldSwitch();
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'cloud-cover-total'] });
+  test.store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const params = () => new URLSearchParams(test.location.search);
+
+  test.commands.selectLayer('cloud-cover-total');
+  expect(params().get('clouds')).toBe('0');
+
+  // Ridge over Cloud cover permits Clouds in both the URL and startup restore.
+  test.commands.selectRidge();
+  test.commands.toggleWeatherLayer('clouds');
+  expect(params().get('ridge')).toBe('1');
+  expect(params().get('clouds')).toBe('1');
+  expect(createStartup(test.location.search, memoryStorage(), false).initial.intent).toMatchObject({ ridge: true, cloudsVisible: true });
+
+  // Returning from Ridge directly to Cloud cover clamps Clouds off in intent and URL.
+  test.commands.selectLayer('cloud-cover-total');
+  expect(test.store.view.intent.value).toMatchObject({ ridge: false, customLayer: 'cloud-cover-total', cloudsVisible: false });
+  expect(params().get('clouds')).toBe('0');
+
+  // Hiding the Field allows Clouds, and un-hiding Cloud cover suppresses clouds=1 in the URL.
+  test.commands.toggleWeatherLayer('lift');
+  test.commands.toggleWeatherLayer('clouds');
+  expect(params().get('field')).toBe('0');
+  expect(params().get('clouds')).toBe('1');
+  test.commands.toggleWeatherLayer('lift');
+  expect(params().get('clouds')).toBe('0');
+  expect(test.skyUpdates.at(-1)).toMatchObject({ cloudsVisible: false });
+});

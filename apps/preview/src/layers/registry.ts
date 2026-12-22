@@ -133,6 +133,31 @@ const VISIBILITY_BANDS_DARK: readonly Band[] = [
 ];
 const VISIBILITY_RANGE = [0, 10500] as const;
 const VISIBILITY = bandStops(VISIBILITY_BANDS, VISIBILITY_RANGE), VISIBILITY_DARK = bandStops(VISIBILITY_BANDS_DARK, VISIBILITY_RANGE);
+/**
+ * Total cloud cover (%) over 0 … 100%: clear under 10%, then cool slate-cobalt overcast shade on daylight themes
+ * (separating by cool hue from neutral-warm hillshade while keeping dark isobars and white wind trails crisp;
+ * Classic scales alpha by 0.9 for its 1.0 default field opacity) and luminous ice-silver on dark Slate.
+ */
+export const CLOUD_COVER_CLEAR_PCT = 10;
+const CLOUD_COVER: readonly RgbaStop[] = [
+  { at: 0, r: 96, g: 124, b: 158, a: 0 },
+  { at: CLOUD_COVER_CLEAR_PCT, r: 96, g: 124, b: 158, a: 0 },
+  { at: 25, r: 92, g: 120, b: 156, a: 76 },
+  { at: 50, r: 66, g: 94, b: 132, a: 134 },
+  { at: 65, r: 48, g: 76, b: 115, a: 168 },
+  { at: 85, r: 36, g: 59, b: 96, a: 194 },
+  { at: 100, r: 28, g: 48, b: 82, a: 210 }
+];
+const CLOUD_COVER_CLASSIC: readonly RgbaStop[] = CLOUD_COVER.map(stop => ({ ...stop, a: Math.round(stop.a * 0.9) }));
+const CLOUD_COVER_DARK: readonly RgbaStop[] = [
+  { at: 0, r: 138, g: 166, b: 196, a: 0 },
+  { at: CLOUD_COVER_CLEAR_PCT, r: 138, g: 166, b: 196, a: 0 },
+  { at: 25, r: 144, g: 172, b: 202, a: 66 },
+  { at: 50, r: 168, g: 193, b: 220, a: 114 },
+  { at: 65, r: 186, g: 208, b: 232, a: 144 },
+  { at: 85, r: 206, g: 224, b: 243, a: 168 },
+  { at: 100, r: 224, g: 237, b: 250, a: 188 }
+];
 const CAPE_PARCEL: Readonly<Record<string, string>> = { 'surface-based': 'surface parcel', 'mixed-layer': 'mixed-layer', 'most-unstable': 'most-unstable' };
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
@@ -159,7 +184,10 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     range: CAPE_RANGE, stops: { stone: CAPE, chart: CAPE, classic: CAPE, slate: CAPE }, bands: CAPE_BANDS,
     bandLabels: ['250', '500', '1k', '1.5k', '2k', '3k', '4k'], help: 'Convective energy'
   }, sky: { cloud: 0.5, rainFill: 0 } },
-  'cloud-cover-total': { shortName: 'Cloud' },
+  'cloud-cover-total': { shortName: 'Cloud cover', scalar: {
+    range: [0, 100], stops: { stone: CLOUD_COVER, chart: CLOUD_COVER, classic: CLOUD_COVER_CLASSIC, slate: CLOUD_COVER_DARK },
+    help: 'Total sky cover, low to high'
+  }, sky: { cloud: 0, rainFill: 0 } },
   'cloud-cover-low': { shortName: 'Cloud' },
   'sfc-temp-c': {},
   'sfc-dewpoint-c': {},
