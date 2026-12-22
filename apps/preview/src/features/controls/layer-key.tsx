@@ -11,7 +11,7 @@ import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
-import { fieldOf } from './field-overlays';
+import { cloudsPrecluded, fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
@@ -19,7 +19,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { ridgeStatus } from '../ridge/ridge-status';
 
-const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w', 'visibility']);
+const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-total', 'cape-jkg', 'bl-convergence', 'bl-w', 'visibility']);
 
 function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
   const term = props.layer && LAYER_TERM_IDS.has(props.layer) ? props.layer as LayerTermId : props.model.term;
@@ -146,7 +146,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
           {showConv ? <button id="show-convergence-field" type="button" class="key-action" disabled={disabled} onClick={() => commands.selectLayer('bl-convergence')}>Show Convergence</button> : null}
         </div>
       ) : null}
-      {(overlay ? overlay === 'clouds' : intent.cloudsVisible) ? (
+      {(overlay ? overlay === 'clouds' : intent.cloudsVisible && !cloudsPrecluded(intent)) ? (
         <div class="mini-scale-block">
           {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
               low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}

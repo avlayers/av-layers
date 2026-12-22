@@ -48,6 +48,8 @@ const GLYPHS = {
   'wind-hybrid': row(path('M3 7c3.2-2.4 5.8 2.4 9.2 0s4.8-1.8 7.3.4M3 13c2.8-2 5 1.8 8 0'), path('M13.5 18.2 19.5 9.5m0 0 2.5 2.2')),
   // A cloud over a dashed base line: Cloud base.
   'cloud-base': row(path('M7.2 14h9.6a3.2 3.2 0 0 0 .4-6.37A4.5 4.5 0 0 0 8.1 6.5a3 3 0 0 0-.9 7.5Z'), path('M3 19.5h3.2M10.4 19.5h3.2M17.8 19.5h3.2')),
+  // Overlapping cloud decks with ≥3u gap at 15–18 px: Cloud cover Field, distinct from Cloud base and Clouds.
+  'cloud-cover': row(path('M4.5 19.5h10.2a3.2 3.2 0 0 0 .4-6.37A4.5 4.5 0 0 0 5.6 12a3 3 0 0 0-1.1 7.5Z'), path('M11.8 5.8a4 4 0 0 1 7.1 2.2 2.7 2.7 0 0 1 1.1 5.2')),
   clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
   rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
   // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/point-card.tsx`).

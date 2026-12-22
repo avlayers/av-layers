@@ -23,8 +23,8 @@ function climb(values: Array<number | null>, layer: 'thermal-velocity' | 'bl-con
 
 it('splits the layers between lift mosaics and scalar fields by record', () => {
   expect(LAYER_IDS.filter(layer => lift.draws(layer))).toEqual(['usable-lift-msl', 'usable-lift-agl']);
-  // Rain has a field but no scalar record: the sky channel draws it.
-  expect(LAYER_IDS.filter(layer => fields.draws(layer))).toEqual(['thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w', 'star-rating', 'visibility']);
+  // Rain and low cloud have fields in map-data, drawn by the sky channel rather than as their own Fields.
+  expect(LAYER_IDS.filter(layer => fields.draws(layer))).toEqual(['thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'bl-convergence', 'bl-w', 'star-rating', 'visibility']);
   expect(lift.group('usable-lift-msl')).toBe(lift.group('usable-lift-agl'));
   expect(fields.group('thermal-velocity')).not.toBe(lift.group('usable-lift-msl'));
   const build = fixtureBuild(), grid = (kind: string) => build.manifest.surfaces.find(surface => surface.kind === kind)!.grid;
@@ -110,5 +110,30 @@ it('draws stars stronger with each star in every theme, and the hazard veil hatc
     expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true, nearestStatus: true });
     // Coarse levels keep the weighted hazard rule.
     expect(fields.picture(climb([3], 'star-rating', 2), 'star-rating', null, theme).nearestStatus).toBe(false);
+  }
+});
+
+it('unpacks low-byte mean cloud cover from packed cover mosaics and ramps monotonically over land in every theme', () => {
+  const packed: FieldMosaic = {
+    buildId: 'b', frame: 'f', layer: 'cloud-cover-total', stride: 2, originX: 0, originY: 0, width: 4, height: 1,
+    scale: 1, offset: 0, bytes: 12, release() {},
+    // Low byte = mean %, high byte = peak % (must not leak into GPU scalar values); cell 3 has <50% valid share (10/63) -> masked outside.
+    values: Uint16Array.from([5 | (45 << 8), 50 | (95 << 8), 100 | (100 << 8), 90 | (90 << 8)]),
+    flags: Uint8Array.from([STATUS_VALID | (63 << 2), STATUS_VALID | (63 << 2), STATUS_VALID | (63 << 2), STATUS_VALID | (10 << 2)])
+  };
+  for (const theme of MAP_THEMES) {
+    const picture = fields.picture(packed, 'cloud-cover-total', null, theme);
+    expect([...picture.values]).toEqual([5, 50, 100, 0]);
+    expect(packed.values[0]).toBe(5 | (45 << 8));
+    const ramp = fields.ramp('cloud-cover-total', theme), out = new Uint8Array(4);
+    colourTexel(picture, 0.5, 0.5, ramp, out);
+    expect(out[3]).toBe(0);
+    colourTexel(picture, 1.5, 0.5, ramp, out);
+    expect(out[3]).toBeGreaterThan(105);
+    expect(out[3]).toBeLessThan(150);
+    colourTexel(picture, 2.5, 0.5, ramp, out);
+    expect(out[3]).toBeGreaterThan(180);
+    colourTexel(picture, 3.5, 0.5, ramp, out);
+    expect(out[3]).toBe(0);
   }
 });

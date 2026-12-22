@@ -113,6 +113,7 @@ function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
 function formatValue(value: number, unit: string, units: DisplayUnits, digits: number): string {
   if (unit === 'stars') return `${halfStars(value)}★`;
   if (unit === 'J/kg') return `${formatNumber(Math.round(value / 25) * 25)} J/kg`;
+  if (unit === '%') return `${Math.round(value)}%`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 

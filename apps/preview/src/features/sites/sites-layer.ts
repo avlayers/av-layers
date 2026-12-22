@@ -14,7 +14,7 @@ import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards'
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 
 const SOURCE = 'av-sites', DOT = SITE_DOT_LAYER_ID, DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
-const HAZARD = 'av-sites-hazard', HAZARD_DOT = 'av-sites-hazard-dot', UNKNOWN = 'av-sites-unknown', WEATHER_DOT = 'av-sites-weather-dot';
+const HAZARD = 'av-sites-hazard', HAZARD_DOT = 'av-sites-hazard-dot', UNKNOWN = 'av-sites-unknown', WEATHER_HALO = 'av-sites-weather-halo', WEATHER_DOT = 'av-sites-weather-dot';
 const WEATHER = ['coalesce', ['feature-state', 'hazard'], 'clear'] as ExpressionSpecification;
 const clear = (opacity: ExpressionSpecification) => ['case', ['==', WEATHER, 'clear'], opacity, 0] as ExpressionSpecification;
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
@@ -29,7 +29,7 @@ const ICON_OVERLAP = { 'icon-allow-overlap': true, 'icon-ignore-placement': true
 const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots and low-zoom saved launch stars fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
-const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
+const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_HALO, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const TRAILING_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
@@ -202,6 +202,7 @@ export class SitesChannel implements MapChannel {
       for (const [layer, prop, value] of [
         [DOT, 'circle-color', dotColour(marker)], [DOT, 'circle-stroke-color', halo],
         [DISC, 'circle-color', discColour(halo)], [DISC, 'circle-stroke-color', ringColour(halo)],
+        [WEATHER_HALO, 'circle-stroke-color', halo],
         [LABEL, 'text-color', text], [LABEL, 'text-halo-color', halo]
       ] as const) this.map.setPaintProperty(layer, prop, value);
       this.map.updateImage(WING, wingIcon(marker, halo));
@@ -379,6 +380,15 @@ export class SitesChannel implements MapChannel {
       id: STAR_ON, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
       layout: { visibility, 'icon-image': STAR_IMG_ON, 'icon-size': starSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': starKeep(starOn) }
+    }, before);
+    this.map.addLayer({
+      id: WEATHER_HALO, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
+      paint: {
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 3, ICON_MIN_ZOOM, 5),
+        'circle-opacity': 0,
+        'circle-stroke-width': 3.2, 'circle-stroke-color': halo,
+        'circle-stroke-opacity': ['case', ['==', WEATHER, 'unknown'], 0.85, 0]
+      }
     }, before);
     this.map.addLayer({
       id: WEATHER_DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },

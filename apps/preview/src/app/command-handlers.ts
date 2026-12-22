@@ -1,6 +1,6 @@
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
-import { asStartField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
+import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
@@ -88,8 +88,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   const saveOverlays = (): void => {
     const field = fieldOf(chosen());
     if (!field) return;
-    const stored = preferences.fields();
-    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: asStartField(field) ?? stored.last });
+    const stored = preferences.fields(), currentSet = overlaysOf(ctx.intent());
+    const set = field === 'cloud-cover-total' ? { ...currentSet, clouds: false } : currentSet;
+    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: set }, last: asStartField(field) ?? stored.last });
   };
   /** Stores one Layers switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
@@ -210,7 +211,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
           customLayer: validatedCustomLayer(ctx.build(), layer),
           requestedLayer: layer,
           ridge: false,
-          ...(overlays ? overlayIntent(overlays) : {}),
+          ...(overlays ? overlayIntent(overlays) : to === 'cloud-cover-total' ? { cloudsVisible: false } : {}),
           ...(windChanged ? { windVisible: overlays!.wind } : {})
         },
         'replace',
@@ -278,6 +279,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     toggleWeatherLayer(channel) {
       const cur = ctx.intent();
+      if (channel === 'clouds' && cloudsPrecluded(cur)) {
+        commands.hint(CLOUD_COVER_OVERLAY);
+        return;
+      }
       if (channel === 'wind') {
         live.wind?.set({ style: cur.windStyle, visible: cur.peeking ? true : !cur.windVisible, paused: cur.windPaused, height: cur.windHeight });
         saveOverlays();

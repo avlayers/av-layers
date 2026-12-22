@@ -47,7 +47,7 @@ function fakeMap(ids: string[]) {
 const view = (overrides: Partial<ChannelView> = {}) => ({ theme: 'stone', peeking: false, airspaceVisible: true, ...overrides }) as ChannelView;
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 const BASEMAP = ['background', 'roads', 'aero-strip', 'peak-minor', 'place-city'];
-const AIRSPACE = ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash', 'av-airspace-line-label'];
+const AIRSPACE = ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-halo', 'av-airspace-edge', 'av-airspace-dash', 'av-airspace-line-label'];
 
 async function shown(ids = BASEMAP) {
   const map = fakeMap(ids), channel = new AirspaceChannel(map as unknown as Map);
@@ -371,13 +371,20 @@ describe('AirspaceChannel', () => {
 
     const highCtl = { k: 'ctl', lo: 4200, f: '14000 ft MSL', n: 'DENVER CTA' };
     const veryHighCtl = { k: 'ctl', lo: 7000, f: 'FL250', n: 'UPPER CTA' };
+    const noticeArea = { k: 'notice', lo: 1200, f: '4000 ft MSL', n: 'GLIDING' };
     const edgePaint = map.specs['av-airspace-edge']!.paint as Record<string, unknown>;
+    const haloPaint = map.specs['av-airspace-halo']!.paint as Record<string, unknown>;
 
-    // At 3000 m terrain (strong floor = 6500 m): 4200 m floor stays strong, 7000 m stays subdued.
+    // At 3000 m terrain (strong floor = 6500 m): 4200 m floor stays strong (including its contrast halo), 7000 m stays subdued.
     expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(true);
     expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, veryHighCtl)).toBe(false);
     expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(1);
+    expect(evalExpr(haloPaint['line-opacity'], 10, highCtl)).toBe(1);
+    expect(evalExpr(haloPaint['line-width'], 10, highCtl)).toBeGreaterThan(evalExpr(edgePaint['line-width'], 10, highCtl) as number);
+    expect(evalExpr(haloPaint['line-width'], 10, noticeArea)).toBe(1.8);
+    expect(evalExpr(edgePaint['line-width'], 10, noticeArea)).toBe(0.8);
     expect(evalExpr(edgePaint['line-opacity'], 10, veryHighCtl)).toBe(0.35);
+    expect(evalExpr(haloPaint['line-opacity'], 10, veryHighCtl)).toBe(0.35);
     expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6500');
     expect(JSON.stringify(map.specs['av-airspace-point-label']!.filter)).toContain('6500');
 
@@ -397,6 +404,8 @@ describe('AirspaceChannel', () => {
     expect(map.setFilter).toHaveBeenCalled();
     expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(false);
     expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(0.35);
+    expect(evalExpr(haloPaint['line-opacity'], 10, highCtl)).toBe(0.35);
+    expect(evalExpr(haloPaint['line-opacity'], 7, highCtl)).toBe(0);
     channel.destroy();
   });
 

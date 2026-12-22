@@ -414,6 +414,14 @@ Devil's Dyke) paint nothing, with or without the clearance.
   2 m air 1.7 °C too dry). Cloud observed in 33% blue, 50% maybe, 57% cumulus,
   73% spreads out (dry West POD 0.24).
 
+## Cloud cover
+
+`cloud-cover-total` (unit `%`, surface, instantaneous `valid-time`) publishes total sky cover (`0–100%`) across all 8 models:
+
+- **Sources**: GFS (`noaa-gfs-tcdc-total-v1`, instant `TCDC:entire atmosphere`), RRFS (`noaa-rrfs-tcdc-total-v1`, explicit-hydrometeor CAM canopy, often bimodal near `0%` or `100%` under anvil cirrus), ICON-EU (`dwd-icon-eu-clct-v1`) and ICON (`dwd-icon-clct-v1`, subgrid `CLCT`), HRDPS (`eccc-hrdps-tcdc-total-v1`, `TCDC_Sfc`), and all three WRF domains (`av-wrf-cloud-total-pct-v1`, max-random overlap `cloud_total_pct`). `cloud-cover-low` (`0–100%`) is also published in `map-data` on the 7 models that carry it (all except HRDPS) to supply soaring-weighted optical depth (`lo + highOnly × 0.42`) for the dock `Clouds` veil, while remaining omitted as a standalone Field because upstream vertical bounds differ across models (`≥ 642 hPa` on GFS/RRFS vs `p ≥ 0.8 × PSFC` on ICON/WRF).
+- **Optical-depth caveat**: total cloud fraction weights thin high cirrus and thick low stratus equally (`0–100%`); pilots check **Cloud base** or the **Sounding** to distinguish high wave/cirrus canopies from boundary-layer overcast.
+- **Encoding & display**: clamped to `[0, 100]%` (`±1e-4` GRIB quantization tolerance) and aggregated from native cells per pyramid stride (`aggregate: 'cover'`), packing area-mean `%` in the low byte, peak `%` in the high byte, and 6-bit valid share (`0..63`) in `flags` bits `2..7`. The **Cloud cover** Field unpacks mean `%`, masks coarse edge blocks below `50%` valid share (`< 32/63`), leaves `< 10%` transparent, precludes the dock `Clouds` overlay, and renders cool slate-cobalt overcast shade on daylight themes (`0.9×` alpha on `Classic` for its `1.0` default Field opacity) and luminous ice-silver on `Slate`.
+
 ## Meteogram cloud
 
 The Meteogram draws profile moisture decks capped by total and low cover.

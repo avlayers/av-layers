@@ -103,3 +103,9 @@ it('formats Visibility with floored km/m or mi steps, dropping ≥ at the clear-
   expect(formatReadout(vis(10_000), 'imperial')).toBe('6.2+ mi');
   expect(formatReadout(vis(12_000, { floor: true }), 'imperial')).toBe('6.2+ mi');
 });
+
+it('formats Cloud cover as whole percent, prefixing ≈ when coarse', () => {
+  expect(formatReadout(read('cloud-cover-total', 64.6), 'metric')).toBe('65%');
+  expect(formatReadout(read('cloud-cover-total', 64.6, 'valid', true), 'imperial')).toBe('≈65%');
+  expect(formatReadout(read('cloud-cover-total', 0), 'metric')).toBe('0%');
+});

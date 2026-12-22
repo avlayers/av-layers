@@ -13,9 +13,10 @@ import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-
 import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
 import { CLOUD_PLANE_BYTES } from '../features/lift-map/cloud-base-prep';
+import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { scalarLayer } from '../layers/registry';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
-import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
+import { COVER_PLANE_BYTES, fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
@@ -208,7 +209,8 @@ export function createPreviewApp(options: {
       });
     };
     // A field published after the build (CAPE on an older run) stops being offered there the same way.
-    const fieldSource = { ...services.mapSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : 0, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
+    const fieldSource = { ...services.mapSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
+    const mapFieldSource = { ...fieldSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : scalarLayer(layer as LayerId) && FIELD_ENCODINGS[layer as LayerId]?.aggregate === 'cover' ? COVER_PLANE_BYTES : 0 };
     const liftSource = { ...services.mapSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
@@ -269,7 +271,7 @@ export function createPreviewApp(options: {
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
       onFallback: reportFallback,
       onDeviceUnavailable: () => dropFields(null, () => { markNumericUnavailable(); return true; })
-    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, {
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(mapFieldSource))], onState, {
       budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged,
       relieveExternal: bytes => live.sky?.relievePressure(bytes) ?? false,
       // The other row Fields as the row would draw them on this build, so a switch draws from cache.
