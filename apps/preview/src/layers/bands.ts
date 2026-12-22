@@ -32,7 +32,7 @@ export const STAR_FIELD = {
 
 export const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
 /** Land each star swatch is blended over, so a faint band looks as it does on the map. */
-const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeChrome(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
+export const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeChrome(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
 
 /** A labelled band layer's swatches (stars) in `theme`, each blended over land as on the map, and its hatch over land. */
 export function bandSwatches(theme: MapTheme, { stops, bandLabels, veil }: ScalarLayerRecord = STAR_FIELD): { colors: string[]; hatch: string | null } {

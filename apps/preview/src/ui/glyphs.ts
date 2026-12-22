@@ -133,6 +133,7 @@ const GLYPHS = {
   more: glyph('0 0 18 4', { fill: 'currentColor' }, circle('2', '2', '2'), circle('9', '2', '2'), circle('16', '2', '2')),
   'pause-bars': glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', width: '3', height: '12', rx: '1' } }, { tag: 'rect', attrs: { x: '6', width: '3', height: '12', rx: '1' } }),
   step: row(path('M2 20h10V5h10')),
+  visibility: row(path('M3 8h18M5 12h14M2 16h12m4 0h4')),
   terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
   // Toast tones.
   info: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 7.2v3.6M8 5h.01')),

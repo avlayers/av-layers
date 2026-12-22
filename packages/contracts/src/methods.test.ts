@@ -141,12 +141,15 @@ describe('implemented method snapshots', () => {
 
 describe('native method metadata', () => {
   it.each([
-    { model: 'gfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg'], bands: true },
-    { model: 'icon-eu', pressure: 'pressurePa', otherPressure: 'pressureLevelsHpa', gust: 'interval-maximum', storm: ['precipitationMmPerHour', 'capeJkg'], bands: true },
-    { model: 'rrfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat'], bands: false }
-  ] as const)('binds the full production $model registry to its physical inputs', ({ model, pressure, otherPressure, gust, storm, bands }) => {
+    { model: 'gfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg'], bands: true, visibility: true },
+    { model: 'icon-eu', pressure: 'pressurePa', otherPressure: 'pressureLevelsHpa', gust: 'interval-maximum', storm: ['precipitationMmPerHour', 'capeJkg'], bands: true, visibility: false },
+    { model: 'rrfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat'], bands: false, visibility: true }
+  ] as const)('binds the full production $model registry to its physical inputs', ({ model, pressure, otherPressure, gust, storm, bands, visibility }) => {
     const product = getProduct(model)!, descriptors = createWholeDomainDescriptors(product);
-    expect(product.layers).toHaveLength(bands ? 29 : 27);
+    expect(product.layers).toHaveLength((bands ? 29 : 27) + (visibility ? 1 : 0));
+    const vis = descriptors.layers.visibility, visMethod = vis && descriptors.methods[vis.methodId]!;
+    expect(visMethod && [visMethod.id, visMethod.requiredInputs, visMethod.outputs, visMethod.spatialSupport])
+      .toEqual(visibility ? ['native-visibility-v1', ['visibilityM'], ['visibility'], 'column'] : undefined);
     const cloud = descriptors.layers['cloud-cover-high'], method = cloud && descriptors.methods[cloud.methodId]!;
     expect(method && [method.id, method.requiredInputs, method.outputs, method.spatialSupport])
       .toEqual(bands ? ['native-cloud-bands-v1', ['cloudMidPct', 'cloudHighPct'], ['cloud-cover-mid', 'cloud-cover-high'], 'column'] : undefined);

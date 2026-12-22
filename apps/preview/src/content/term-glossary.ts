@@ -117,6 +117,11 @@ export const TERMS = {
     plain: 'Energy available for tall storm clouds (in J/kg); higher values mean bigger thunderstorm risk.',
     group: 'Overlays & weather'
   },
+  visibility: {
+    label: 'Visibility',
+    plain: 'Horizontal surface visibility (fog, mist, and precipitation). Clear air at 10 km (6.2 mi) or more stays transparent.',
+    group: 'Overlays & weather'
+  },
   isobars: {
     label: 'Isobars',
     plain: 'Lines of equal air pressure; closely packed lines mean stronger regional wind.',
@@ -178,7 +183,8 @@ const GROUPED_TERMS: readonly (readonly [TermGroup, readonly TermEntry[]])[] =
 /** Maps a map LayerId to its glossary term key. */
 export const LAYER_TERM = {
   'usable-lift-agl': 'dry-top', 'usable-lift-msl': 'dry-top', 'thermal-velocity': 'peak-net',
-  'surface-lcl-msl': 'cloud-base', 'cape-jkg': 'cape', 'bl-convergence': 'convergence', 'bl-w': 'terrain-and-wave'
+  'surface-lcl-msl': 'cloud-base', 'cape-jkg': 'cape', 'bl-convergence': 'convergence', 'bl-w': 'terrain-and-wave',
+  visibility: 'visibility'
 } as const satisfies Partial<Record<LayerId, TermKey>>;
 
 export type LayerTermId = keyof typeof LAYER_TERM;

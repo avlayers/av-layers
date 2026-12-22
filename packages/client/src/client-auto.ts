@@ -60,12 +60,12 @@ interface ProbedCandidate {
   readonly model: string;
 }
 
-function isBetterProbed(a: ProbedCandidate, b: ProbedCandidate, globe: boolean, hasLocation: boolean): boolean {
+function isBetterProbed(a: ProbedCandidate, b: ProbedCandidate, globe: boolean, hasLocation: boolean, factor: number): boolean {
   if (((globe && a.tier < 2 && b.tier < 2) || !hasLocation) && (a.model === DEFAULT_MODEL) !== (b.model === DEFAULT_MODEL)) {
     return a.model === DEFAULT_MODEL;
   }
   const cmp = a.tier - b.tier || Number(a.late) - Number(b.late)
-    || (a.hasField !== b.hasField ? (a.hasField ? (a.spacing <= 2 * b.spacing ? -1 : 1) : (b.spacing > 2 * a.spacing ? -1 : 1)) : 0)
+    || (a.hasField !== b.hasField ? (a.hasField ? (a.spacing <= factor * b.spacing ? -1 : 1) : (b.spacing > factor * a.spacing ? -1 : 1)) : 0)
     || a.spacing - b.spacing || b.cycle - a.cycle
     || (a.model < b.model ? -1 : Number(a.model > b.model))
     || (a.buildId === b.buildId ? 0 : b.buildId > a.buildId ? 1 : -1);
@@ -206,6 +206,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
   const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, mapDataLift = true, currentBuild = null, signal } = options;
+  /** Visibility is published only on GFS, RRFS, and WRF, so Auto falls back past regional models that lack it. */
+  const fieldFactor = field === 'visibility' ? Infinity : 2;
   const point = finitePoint(lat, lon);
   const liftLayer = (build: PinnedBuild): LayerId | undefined =>
     layers.find(id => mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id));
@@ -226,17 +228,17 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     const confirmed: ProbedCandidate[] = [];
     const hasLocation = point !== null || hasViewport;
     const prefer = (best: ProbedCandidate | null, candidate: ProbedCandidate) =>
-      !best || isBetterProbed(candidate, best, globe, hasLocation) ? candidate : best;
+      !best || isBetterProbed(candidate, best, globe, hasLocation, fieldFactor) ? candidate : best;
     let best: ProbedCandidate | null = null;
     function refreshBest(now: number): void {
       if (best && best.selection.build.expiresAtMs <= now) {
         best = confirmed.filter(item => item.selection.build.expiresAtMs > now).reduce<ProbedCandidate | null>(prefer, null);
       }
     }
-    // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `best`. Any probed-valid build
-    // still stands ahead of every fallback, one that keeps the Field included.
+    // Offline, a grid that lacks the Field ranks as if `fieldFactor` times coarser (or behind any build that has it
+    // when `fieldFactor` is Infinity). Any probed-valid build still stands ahead of every fallback.
     const recordFallback = (build: PinnedBuild, frame: FrameLike, tier: number, late: boolean, spacing: number): void => {
-      if (field && !build.manifest.layers.includes(field)) spacing *= 2;
+      if (field && !build.manifest.layers.includes(field)) spacing += fieldFactor > 2 ? 1e9 : spacing;
       fallbacks.push({ selection: { build, frame }, tier, late, spacing });
     };
     for (let index = 0; index < candidates.length; index += 1) {
@@ -252,13 +254,15 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       if (best) {
         if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
         if (!best.late) {
-          if (tier > best.tier || late || spacing > 2 * best.spacing) break;
-        } else if (late && (tier > best.tier || spacing > (best.hasField ? best.spacing : 2 * best.spacing))) {
+          if (tier > best.tier || late || spacing > (best.hasField ? 2 : fieldFactor) * best.spacing) break;
+        } else if (late && (tier > best.tier || spacing > (best.hasField ? best.spacing : fieldFactor * best.spacing))) {
           break;
         }
       }
       if (tried.has(key)) continue;
       tried.add(key);
+      // Skip fetching `/latest` for an intermediate candidate whose catalog surfaces already show it lacks `field` behind a fresh `best`.
+      if (fieldFactor > 2 && best && !best.late && !heldBuild && entry.surfaces && !entry.surfaces.some(s => s.layers.includes(field!))) continue;
       try {
         let build = heldBuild ?? fetchedBuilds.get(model);
         if (!build || build.expiresAtMs <= clock()) {
@@ -285,6 +289,9 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           ? selectHostFrame(frames, now)
           : (selectAutoFrame(frames, validTimeMs) ?? (clampTime ? selectHostFrame(frames, validTimeMs) : null));
         if (!layer || !frame) continue;
+        // Skip probing intermediate candidates that also lack the Field behind a fresh `best`.
+        refreshBest(clock());
+        if (fieldFactor > 2 && best && !best.late && field && !build.manifest.layers.includes(field)) continue;
         let probed = layer;
         if (point !== null && !(globe && model === DEFAULT_MODEL && (centerMatch || viewportMatch || !hasViewport))) {
           const surface = build.manifest.surfaces.find(item => item.layers.includes(layer));

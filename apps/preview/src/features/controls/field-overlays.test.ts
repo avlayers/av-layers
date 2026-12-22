@@ -5,7 +5,7 @@ vi.mock('../ridge/ridge-release', () => ({ RIDGE_BUILD: '' }));
 
 it('keeps Dry top first in both pickers when no Ridge build is pinned', () => {
   expect(ROW_FIELDS).toEqual(['lift', 'thermal-velocity', 'bl-convergence', 'star-rating']);
-  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl']);
+  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl', 'visibility']);
 });
 
 it('reads stored row toggles and Layers switches flag by flag over the defaults, and drops anything malformed', () => {

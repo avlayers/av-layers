@@ -987,6 +987,26 @@ it('reads a zoomed-out convergence level as the peak of the block under the poin
   expect(at(3.6, 0)).toMatchObject({ status: 'no-lift' });
 });
 
+it('reads a zoomed-out visibility level as the unblended floor of the block under the point', async () => {
+  build = fixtureBuild({ layers: [...build.manifest.layers, 'visibility'] }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const f = fixture();
+  f.overlay.select(build, 'visibility', frames[0]!);
+  // Stride 2: block 0 min is 2400 m, block 1 min is 12000 m, block 2 unavailable.
+  const level = { ...field(frames[0]!), layer: 'visibility', stride: 2, scale: 1, offset: 0, values: new Uint16Array(16).fill(2400), flags: new Uint8Array(16) };
+  level.values[1] = 12_000; level.values[2] = 0; level.flags[2] = 2;
+  f.pending[0]!.resolve(level); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon)!; };
+  // Native cell 1 sits in block 0 near block 1: unblended floor is 2400 m (floored to ≥2 km, never blended upward).
+  expect(at(1, 0)).toMatchObject({ status: 'valid', value: 2400, floor: true });
+  expect(formatReadout(at(1, 0), 'metric')).toBe('≥2 km');
+  // Block 1 at 12000 m drops the ≥ prefix at the clear-air cap.
+  expect(at(1.5, 0)).toMatchObject({ status: 'valid', value: 12_000, floor: true });
+  expect(formatReadout(at(1.5, 0), 'metric')).toBe('10+ km');
+  // Unavailable block 2 stays unavailable.
+  expect(at(4, 0)).toMatchObject({ status: 'unavailable', value: null });
+});
+
 
 it.each([false, true])('suppresses point ceilings on settled and temporary lift overviews (temporary %s)', async temporary => {
   const f = fixture({}, temporary), frame = frames[0]!;

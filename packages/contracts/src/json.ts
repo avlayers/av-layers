@@ -5,7 +5,7 @@ export const MAX_PROVENANCE_BYTES = 4 * 1024 * 1024;
 export const MAX_METADATA_JSON_TOKENS = 8192;
 export const MAX_MANIFEST_JSON_TOKENS = 32_768;
 export const MAX_PROVENANCE_JSON_TOKENS = 262_144;
-export const MAX_JSON_CONTAINER_ENTRIES = 256;
+export const MAX_JSON_CONTAINER_ENTRIES = 512;
 export class ResourceLimitError extends Error {}
 
 /** Bound nesting and structural tokens before TextDecoder or JSON.parse allocates strings or an object graph. */

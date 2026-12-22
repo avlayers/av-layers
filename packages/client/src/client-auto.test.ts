@@ -355,7 +355,7 @@ const gfsLift = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36]);
 /** A model that covers part of a view east of Washington, but not its center. */
 const east = autoBuild('av-wrf', [-122, 40, -110, 55], [1, 18, 36], 3, [...withLines]);
 const SPACING: Record<string, number> = { hrdps: 2502, rrfs: 2999, gfs: 27_800, 'av-wrf': 1000 };
-interface FieldRun { field?: 'bl-convergence' | null; rrfs?: 'outside-domain' | 'unavailable'; spacing?: Record<string, number>; bounds?: AutoOptions['bounds']; offline?: boolean }
+interface FieldRun { field?: 'bl-convergence' | 'visibility' | null; rrfs?: 'outside-domain' | 'unavailable'; spacing?: Record<string, number>; bounds?: AutoOptions['bounds']; offline?: boolean }
 async function runField(builds: Build[], { field = 'bl-convergence', rrfs: rrfsStatus, spacing = {}, bounds, offline = false }: FieldRun = {}) {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
   const byModel = new Map(builds.map(build => [build.manifest.model, build]));
@@ -409,6 +409,33 @@ it('ranks offline fallbacks by the Field within the spacing rule', async () => {
   expect((await runField([hrdps, rrfs, gfsLines], { offline: true })).model).toBe('rrfs');
   expect((await runField([hrdps, gfsLines], { offline: true })).model).toBe('hrdps');
   expect((await runField([hrdps, rrfs, gfsLines], { offline: true, field: null })).model).toBe('hrdps');
+});
+
+it('falls back past coarser regional grids for Visibility without changing other Fields', async () => {
+  const gfsVis = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36], 3, ['usable-lift-msl', 'usable-lift-agl', 'visibility']);
+  const iconEu = autoBuild('icon-eu', [-23.5, 29.5, 62.5, 70.5], [1, 18, 36]);
+  const icon = autoBuild('icon', [-180, -55, 180, 65], [1, 18, 36]);
+  // Over Washington, HRDPS (2.5 km) lacks visibility so Auto falls back to GFS (28 km).
+  expect(await runField([hrdps, gfsVis], { field: 'visibility' })).toMatchObject({ model: 'gfs', probed: ['hrdps:usable-lift-agl', 'gfs:visibility'] });
+  // Offline, GFS with visibility still beats HRDPS without it.
+  expect((await runField([hrdps, gfsVis], { field: 'visibility', offline: true })).model).toBe('gfs');
+  // Over Europe, ICON-EU -> skips probing intermediate ICON -> falls back to GFS with visibility.
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
+  const europe = { lat: 46.5, lon: 7.9 };
+  const byModel = new Map([iconEu, icon, gfsVis].map(b => [b.manifest.model, b]));
+  const probed: string[] = [];
+  const rows = [
+    { ...autoCatalogRow(iconEu.manifest, 7000), surfaces: iconEu.manifest.surfaces },
+    { ...autoCatalogRow(icon.manifest, 13000), surfaces: icon.manifest.surfaces },
+    { ...autoCatalogRow(gfsVis.manifest, 28000), surfaces: gfsVis.manifest.surfaces },
+  ];
+  const { api, paths } = autoFetch(rows, model => byModel.get(model)!, (payload, model) => {
+    probed.push(`${model}:${Object.keys(payload.frames[0]!.layers).join()}`);
+  });
+  const selected = await resolveAt(api, { ...europe, field: 'visibility' });
+  expect(selected?.build.manifest.model).toBe('gfs');
+  expect(probed).toEqual(['icon-eu:usable-lift-agl', 'gfs:visibility']);
+  expect(paths().filter(p => p.endsWith('/latest'))).not.toContain('/v1/models/icon/latest');
 });
 
 it('prefers a covering run over future-only WRF on Auto open without an explicit validTimeMs', async () => {

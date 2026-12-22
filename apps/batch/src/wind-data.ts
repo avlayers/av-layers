@@ -422,6 +422,14 @@ function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, co
     return cell;
   }
   if (encoding.aggregate === 'mean' || (cell.flags & STATUS_MASK) !== STATUS_VALID) return cell;
+  if (encoding.aggregate === 'min') {
+    let min = Infinity;
+    for (let i = 0; i < count; i++) {
+      const input = inputs[i]!;
+      if ((input.flags & STATUS_MASK) === STATUS_VALID && input.value < min) { min = input.value; cell.value = input.value; }
+    }
+    return cell;
+  }
   let max = -1;
   for (let i = 0; i < count; i++) {
     const input = inputs[i]!;

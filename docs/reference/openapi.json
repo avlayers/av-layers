@@ -393,7 +393,8 @@
                     "star-rating-reason",
                     "storm-level",
                     "cloud-cover-mid",
-                    "cloud-cover-high"
+                    "cloud-cover-high",
+                    "visibility"
                   ],
                   "type": "string"
                 },
@@ -419,7 +420,7 @@
               ],
               "type": "object"
             },
-            "maxItems": 256,
+            "maxItems": 512,
             "type": "array"
           },
           "buildId": {
@@ -552,7 +553,8 @@
                         "star-rating-reason",
                         "storm-level",
                         "cloud-cover-mid",
-                        "cloud-cover-high"
+                        "cloud-cover-high",
+                        "visibility"
                       ],
                       "type": "string"
                     },
@@ -887,7 +889,7 @@
               ],
               "type": "object"
             },
-            "maxItems": 256,
+            "maxItems": 512,
             "minItems": 1,
             "type": "array"
           },
@@ -922,11 +924,12 @@
                 "star-rating-reason",
                 "storm-level",
                 "cloud-cover-mid",
-                "cloud-cover-high"
+                "cloud-cover-high",
+                "visibility"
               ],
               "type": "string"
             },
-            "maxItems": 29,
+            "maxItems": 30,
             "minItems": 1,
             "type": "array"
           },
@@ -1350,11 +1353,12 @@
                       "star-rating-reason",
                       "storm-level",
                       "cloud-cover-mid",
-                      "cloud-cover-high"
+                      "cloud-cover-high",
+                      "visibility"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 29,
+                  "maxItems": 30,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -1435,7 +1439,7 @@
                               ],
                               "type": "object"
                             },
-                            "maxItems": 256,
+                            "maxItems": 512,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -1447,7 +1451,7 @@
                         ],
                         "type": "object"
                       },
-                      "maxItems": 256,
+                      "maxItems": 512,
                       "minItems": 1,
                       "type": "array"
                     },
@@ -1575,7 +1579,7 @@
                         ],
                         "type": "object"
                       },
-                      "maxItems": 256,
+                      "maxItems": 512,
                       "minItems": 1,
                       "type": "array"
                     },
@@ -2445,11 +2449,12 @@
                                       "star-rating-reason",
                                       "storm-level",
                                       "cloud-cover-mid",
-                                      "cloud-cover-high"
+                                      "cloud-cover-high",
+                                      "visibility"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 29,
+                                  "maxItems": 30,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -4171,7 +4176,7 @@
                             ],
                             "type": "object"
                           },
-                          "maxItems": 256,
+                          "maxItems": 512,
                           "minItems": 1,
                           "type": "array"
                         },
@@ -4844,11 +4849,12 @@
                                 "star-rating-reason",
                                 "storm-level",
                                 "cloud-cover-mid",
-                                "cloud-cover-high"
+                                "cloud-cover-high",
+                                "visibility"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 29,
+                            "maxItems": 30,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5240,11 +5246,12 @@
                                           "star-rating-reason",
                                           "storm-level",
                                           "cloud-cover-mid",
-                                          "cloud-cover-high"
+                                          "cloud-cover-high",
+                                          "visibility"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 29,
+                                      "maxItems": 30,
                                       "minItems": 1,
                                       "type": "array"
                                     }

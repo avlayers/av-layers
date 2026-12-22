@@ -1223,7 +1223,7 @@ it('emits all native channels and profiles with serial/parallel parity and close
   ]);
   expect(serial.artifacts).toEqual([]);
   expect(parallel.artifacts).toEqual([]);
-  expect(surface(serial, 'native').layers).toHaveLength(27);
+  expect(surface(serial, 'native').layers).toHaveLength(28);
   expect(surface(serial, 'fine').profiles).toBeUndefined();
   const profiles = surface(serial, 'native').profiles!;
   expect(profiles).toMatchObject({ format: 'native-column-profile-v1', levelCount: 3, recordBytes: profileRecordBytes(3) });
@@ -1302,7 +1302,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs', mapFrameCount: 3 }, Date.parse(serial.cycle))).not.toThrow();
   } finally { publicationPolicy.minHorizonHours = 6; }
   expect(serial.artifacts).toEqual([]);
-  expect(surface(serial, 'native').samples.channelCount).toBe(135);
+  expect(surface(serial, 'native').samples.channelCount).toBe(140);
   expect(surface(serial, 'fine').samples.channelCount).toBe(2);
   expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 0 });
   for (const [index, hour] of configured.frameHours.entries()) {
@@ -1312,7 +1312,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   expect(await surfaceBytes(serialRoot, serial, 'fine')).toEqual(await surfaceBytes(referenceRoot, reference, 'fine'));
   const nativeBytes = (await surfaceBytes(serialRoot, serial, 'native'))[0]!, referenceNativeBytes = (await surfaceBytes(referenceRoot, reference, 'native'))[0]!;
   for (let cell = 0; cell < surface(serial, 'native').samples.storedCells; cell++) {
-    expect(nativeBytes.subarray(cell * 135 * 5, cell * 135 * 5 + 27 * 5)).toEqual(referenceNativeBytes.subarray(cell * 27 * 5, (cell + 1) * 27 * 5));
+    expect(nativeBytes.subarray(cell * 140 * 5, cell * 140 * 5 + 28 * 5)).toEqual(referenceNativeBytes.subarray(cell * 28 * 5, (cell + 1) * 28 * 5));
   }
   expect(reference.artifacts).toEqual([]);
   const profiles = surface(serial, 'native').profiles!, profileBytes = await readFile(join(serialRoot, profiles.groups[0]!.shards[0]!.key));

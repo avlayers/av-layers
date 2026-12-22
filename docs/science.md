@@ -424,6 +424,14 @@ of surface pressure (terrain-following). RRFS, HRDPS, and
 WRF omit mid/high bands, so their mid/high cover stays unknown. Cumulus retains
 its own cover; weather symbols read total cover.
 
+## Visibility
+
+`visibility` (`native-visibility-v1`, unit `m`, surface) publishes each model's native horizontal surface visibility diagnostic where available:
+
+- **Sources**: GFS (`VIS:surface`, GRIB2 `[19, 0, "m"]`, UPP Stoelinga-Warner / hydrometeor + RH extinction) and RRFS (`VIS:surface`, UPP hydrometeor + RH visibility). Both parameterize hydrometeors (cloud, fog, precip) and RH haze only — not wildfire smoke or dust. ICON-EU, ICON, and HRDPS do not publish a full surface visibility field on open feeds; in `Auto` mode, selecting `Visibility` over those domains falls back to GFS (`28 km`), which cannot resolve narrow valley fog or local terrain inversions.
+- **Encoding & pooling**: clamped to `[0, 60 000]` m in `uint16` (`scale: 1`, `offset: 0`) and **min-pooled** across pyramid levels (`aggregate: 'min'`) so zoomed-out tiles never hide localized fog or low-visibility pockets behind clear neighbours.
+- **Display**: hard-stepped flight-category bands (`< 1.5 km` magenta, `1.5–5 km` vermilion, `5–10 km` steel blue), transparent at `≥ 10 km` (`≥ 6.2 mi`), with rain fill suppressed (`rainFill: 0`) so blue precip fill never collides with the 5–10 km band.
+
 ## Algorithm sources
 
 Solar, thermodynamic, and dry-lift equations adapt Windgrams

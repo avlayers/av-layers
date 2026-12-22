@@ -63,7 +63,7 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * support bits hold valid share, 0 for empty, 63 for complete.
  * `cloud-base` reads the native cells under each coarser cell, as `stars` does, for the cloud tier, hilltop and land bits (`CLOUD_TIER_SHIFT`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'min' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
 export const STAR_HAZARD_SHIFT = 2;
 /**
@@ -111,7 +111,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
   'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' },
   // 1 m, −1,000 … 64,535 m MSL: the surface LCL, with the cloud tier and hilltop bits (`CLOUD_TIER_SHIFT`). The Cloud base Field draws it.
-  'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' }
+  'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' },
+  // 1 m, 0 … 60,000 m; `min` preserves valley fog when zoomed out.
+  visibility: { scale: 1, offset: 0, aggregate: 'min' }
 };
 /**
  * Map-data scalar field carrying the terrain datum (m MSL) that overview `WIND_HEIGHTS` layers are

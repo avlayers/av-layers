@@ -16,7 +16,7 @@ import { mapDeck } from '../map/map-deck';
 import { onSettle } from '../map/settle';
 import { matches, sameOverlayState, type OverlayState, type RasterSelection } from '../../channels/overlay-state';
 import { sampleCloud, type CloudSample } from './cloud-base-prep';
-import { pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
+import { pooledMin, pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
 import { MAX_LAT, metresPerPixel as groundMetresPerPixel } from '../map/mercator';
@@ -77,6 +77,8 @@ export interface NumericReadout {
   readonly coarse: boolean;
   /** Read from a max-pooled level: the peak of the block under the point, unblended. */
   readonly peak?: true;
+  /** Read from a min-pooled level: the minimum of the block under the point, unblended. */
+  readonly floor?: true;
   /** A coarse star cell holds a hazard among rated cells. */
   readonly hazardNearby?: true;
   /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
@@ -561,9 +563,12 @@ export class LiftMapOverlay implements LiftSurface {
       const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
       return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
     }
-    // A max-pooled level holds each block's peak: read the block under the point, unblended, and mark it.
-    const peak = stride > 1 && FIELD_ENCODINGS[layer]?.aggregate === 'max' ? pooledPeak(picture, x, y) : null;
+    // A max- or min-pooled level holds each block's extremum: read the block under the point, unblended, and mark it.
+    const aggregate = stride > 1 ? FIELD_ENCODINGS[layer]?.aggregate : undefined;
+    const peak = aggregate === 'max' ? pooledPeak(picture, x, y) : null;
     if (peak !== null) return { ...base, status: 'valid', value: peak / picture.scale, peak: true };
+    const floor = aggregate === 'min' ? pooledMin(picture, x, y) : null;
+    if (floor !== null) return { ...base, status: 'valid', value: floor / picture.scale, floor: true };
     return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
   }
 

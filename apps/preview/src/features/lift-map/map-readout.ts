@@ -33,6 +33,11 @@ export function formatReadout(readout: NumericReadout, units: DisplayUnits): str
     const net = peakNetClimbMps(readout.value);
     return net === null ? '–' : `${readout.coarse ? '≈' : ''}${formatClimbRate(net, units)}`;
   }
+  if (readout.layer === 'visibility') {
+    const { text, capped } = formatVisibility(readout.value, units);
+    const prefix = capped || text.startsWith('<') ? '' : readout.floor ? '≥' : readout.coarse ? '≈' : '';
+    return `${prefix}${text}`;
+  }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
   return `${readout.peak ? '≤' : readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
@@ -101,6 +106,22 @@ function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
   const chips = [CLOUD_WORDS[readout.cloudTier!], readout.hills ? 'base near hilltops' : ''].filter(Boolean);
   return `<span>${text}</span>${chips.map(chip => `<span class="readout-chip">${chip}</span>`).join('')}`;
+}
+
+/** Surface horizontal visibility in km/m (metric) or mi (imperial), floored to each tier's step and capped at clear air (10 km). */
+function formatVisibility(metres: number, units: DisplayUnits): { readonly text: string; readonly capped: boolean } {
+  if (baseUnitSystem(units) === 'imperial') {
+    if (metres >= 10_000) return { text: '6.2+ mi', capped: true };
+    const mi = metres / 1609.344;
+    if (mi < 0.1) return { text: '< 0.1 mi', capped: false };
+    if (mi < 1) return { text: `${Number((Math.floor(mi * 10) / 10).toFixed(1))} mi`, capped: false };
+    return { text: `${Number((Math.floor(mi * 2) / 2).toFixed(1))} mi`, capped: false };
+  }
+  if (metres >= 10_000) return { text: '10+ km', capped: true };
+  if (metres < 100) return { text: '< 100 m', capped: false };
+  if (metres < 1000) return { text: `${Math.floor(metres / 100) * 100} m`, capped: false };
+  if (metres < 5000) return { text: `${Number((Math.floor(metres / 500) * 0.5).toFixed(1))} km`, capped: false };
+  return { text: `${Math.floor(metres / 1000)} km`, capped: false };
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */

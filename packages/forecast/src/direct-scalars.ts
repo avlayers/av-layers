@@ -11,7 +11,8 @@ const DIRECT_SURFACE = {
   'mslp-hpa': 'mslpPa',
   'wind-10m-u': 'u10mMps',
   'wind-10m-v': 'v10mMps',
-  'wind-gust-10m': 'gust10mMps'
+  'wind-gust-10m': 'gust10mMps',
+  visibility: 'visibilityM'
 } as const satisfies Partial<Record<LayerId, AuxSurfaceId>>;
 
 const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v'] as const;
@@ -21,7 +22,7 @@ const PROFILE_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps', 'omegaP
 const STAR_SURFACE = ['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat', 'cloudTotalPct', 'cloudLowPct'] as const satisfies readonly AuxSurfaceId[];
 const STAR_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps'] as const satisfies readonly AuxLevelId[];
 const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
-  capeJkg: 'cape-jkg', cloudTotalPct: 'cloud-cover-total', cloudLowPct: 'cloud-cover-low', cloudMidPct: 'cloud-cover-mid', cloudHighPct: 'cloud-cover-high'
+  capeJkg: 'cape-jkg', cloudTotalPct: 'cloud-cover-total', cloudLowPct: 'cloud-cover-low', cloudMidPct: 'cloud-cover-mid', cloudHighPct: 'cloud-cover-high', visibilityM: 'visibility'
 };
 
 export function directSurfaceBinding(layer: LayerId): { source: AuxSurfaceId; scale: number } | undefined {

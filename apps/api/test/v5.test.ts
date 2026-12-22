@@ -445,7 +445,7 @@ describe('API v5 corruption and lifecycle', () => {
 describe('installed client compatibility', () => {
   it('keeps previously published discovery fields on /healthz', async () => {
     const response = await createV5Fixture().request('/healthz');
-    expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2', 'manifest-format-3'] });
+    expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2', 'manifest-format-3', 'manifest-format-4'] });
   });
 
   it('logs well-formed fallback reports and rejects anything else', async () => {

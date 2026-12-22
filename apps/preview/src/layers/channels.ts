@@ -48,7 +48,8 @@ const FIELD_GLYPHS: Partial<Record<LayerId, GlyphId>> = {
   'bl-w': 'convergence',
   'star-rating': 'star-outline',
   'cape-jkg': 'parcel',
-  'surface-lcl-msl': 'cloud-base'
+  'surface-lcl-msl': 'cloud-base',
+  visibility: 'visibility'
 };
 
 /** Field shortcuts stay with their Fields across dock changes. */

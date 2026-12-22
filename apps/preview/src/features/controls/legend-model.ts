@@ -11,7 +11,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import type { TermKey } from '../../content/term-glossary';
 import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
-import { bandSwatches, rgba } from '../../layers/bands';
+import { bandSwatches, rgba, swatchLand } from '../../layers/bands';
 import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_HILLS_LINE } from '../lift-map/lift-colour';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -157,6 +157,23 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     return shown.digits > 0 ? converted.toFixed(2) : String(Math.round(converted / step) * step);
   };
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
+  if (layer === 'visibility') {
+    const imperial = baseUnitSystem(units) === 'imperial', land = swatchLand(theme);
+    const labels = imperial ? ['< 0.9', '0.9–3.1', '3.1–6.2'] : ['< 1.5', '1.5–5', '5–10'];
+    const themeStops = record!.stops[theme];
+    const visibleStops = labels.map((label, i) => {
+      const { r, g, b, a } = themeStops[2 * i]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
+      return { color: rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]), label };
+    });
+    return {
+      title: `${name} (${imperial ? 'mi' : 'km'})`,
+      stops: visibleStops,
+      banded: true,
+      reference: scalarHelp(layer, build),
+      noLift: imperial ? 'Clear: ≥ 6.2 mi' : 'Clear: ≥ 10 km',
+      cutoff: km ? `${km} km grid` : ''
+    };
+  }
   const lines = linesVisible && record?.lines && spacingM !== null && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M
     ? `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}` : '';
   return {

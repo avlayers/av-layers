@@ -144,20 +144,25 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
 }
 
 /**
- * On a max-pooled level, the value (stored − offset) of the texel containing (`x`, `y`): the peak of its block. Where that
- * texel is not valid, the largest valid texel `sampleTexel` gives weight; null when none is.
+ * On a max- or min-pooled level, the value (stored − offset) of the texel containing (`x`, `y`): the extremum of its block.
+ * Where that texel is not valid, the largest (`max`) or smallest (`!max`) valid texel `sampleTexel` gives weight; null when none is.
  */
-export function pooledPeak(picture: NumericPicture, x: number, y: number): number | null {
+function pooledExtremum(picture: NumericPicture, x: number, y: number, max: boolean): number | null {
   const { values: raw, flags, width, height } = picture, own = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width);
   if ((flags[own]! & STATUS_MASK) === STATUS_VALID) return raw[own]! - picture.offset;
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-  let peak: number | null = null;
+  let result: number | null = null;
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
-    if ((dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) > 0 && (flags[i]! & STATUS_MASK) === STATUS_VALID) peak = Math.max(peak ?? -Infinity, raw[i]! - picture.offset);
+    if ((dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) > 0 && (flags[i]! & STATUS_MASK) === STATUS_VALID) {
+      const value = raw[i]! - picture.offset;
+      result = result === null ? value : max ? Math.max(result, value) : Math.min(result, value);
+    }
   }
-  return peak;
+  return result;
 }
+export const pooledPeak = (picture: NumericPicture, x: number, y: number): number | null => pooledExtremum(picture, x, y, true);
+export const pooledMin = (picture: NumericPicture, x: number, y: number): number | null => pooledExtremum(picture, x, y, false);
 
 /** Cloud base alphas: cumulus, maybe. */
 export const CLOUD_ALPHA = [165, 70] as const;

@@ -884,7 +884,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
 
 
 it('refuses unservable provenance bytes or structure before committing a manifest or pointer', async () => {
-  for (const receipt of [{ padding: 'x'.repeat(MAX_PROVENANCE_BYTES) }, { fields: Array(257).fill(0) }]) {
+  for (const receipt of [{ padding: 'x'.repeat(MAX_PROVENANCE_BYTES) }, { fields: Array(513).fill(0) }]) {
     const { root, manifest } = await fixture(), store = new MemoryStorage();
     const bytes = Buffer.from(JSON.stringify({ version: 2, model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, frames: [receipt] }));
     await writeFile(localPath(root, manifest.source.provenanceKey), bytes);
