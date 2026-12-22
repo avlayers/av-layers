@@ -84,7 +84,7 @@ function charted(frame: FrameSample, from: PinnedBuild): { windgram: number | nu
     hours: forecast.hours, axis: [validTime], days: [{ key: validTime.slice(0, 10), daylight: null }], timeZone: 'UTC',
     width: 600, height: 320, system: 'metric', theme: 'paper', southernHemisphere: false, frame: () => frame, build: from, idPrefix: 'h'
   });
-  return { windgram: forecast.hours[0]!.stormLevel ?? null, meteogram: /data-sky="storm"/.test(svg) };
+  return { windgram: forecast.hours[0]!.stormLevel ?? null, meteogram: /data-sky="(?:storm|thunder-showers|dry-storm)"/.test(svg) };
 }
 
 describe('one hour, every view', () => {

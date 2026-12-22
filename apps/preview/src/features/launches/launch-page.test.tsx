@@ -1023,6 +1023,7 @@ describe('LaunchPage model switching', () => {
 
     expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('section.launch-summary .point-stars')).toBeNull();
+    expect(host.querySelector('.launch-summary-hour svg[data-sky]')).toBeNull();
     expect(host.querySelector('aside.launch-time-dock')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('aside.launch-time-dock .point-stars')).toBeNull();
     expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(true);
@@ -1034,6 +1035,11 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+    const summaryHour = host.querySelector('.launch-summary-hour')!;
+    const summaryIcon = summaryHour.querySelector('svg[data-sky]')!;
+    expect(summaryIcon).not.toBeNull();
+    expect(summaryHour.firstElementChild?.tagName).toBe('SPAN');
+    expect(summaryHour.children[1]).toBe(summaryIcon);
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('ICON-EU unavailable');
     const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
@@ -1052,6 +1058,40 @@ describe('LaunchPage model switching', () => {
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('renders nuanced selected-hour weather symbols (High clouds, Dry lightning) in .launch-summary-hour', async () => {
+    const buildA = makeBuild();
+    mocks.latest.mockResolvedValue(buildA);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (!build) return;
+      const base = makeSeries(build, { stars: 4, liftAglM: 1800 });
+      const frames = base.frames.map((f, i) => ({
+        ...f,
+        layers: {
+          ...f.layers,
+          'precip-rate': { value: 0, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+          'cloud-cover-total': { value: i === 0 ? 80 : 30, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+          'cloud-cover-low': { value: 5, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+          'cloud-cover-mid': { value: 10, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+          'cloud-cover-high': { value: i === 0 ? 80 : 10, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+          'storm-level': { value: i === 1 ? 1 : 0, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+        },
+      }));
+      callbacks.onProgress({ ...base, frames }, frames.length, false);
+    });
+
+    mountPage({ route: makeRoute({ validTime: buildA.manifest.frames[0]!.validTime }) });
+    await flushEffects();
+    const firstIcon = host.querySelector('.launch-summary-hour svg[data-sky]')!;
+    expect(firstIcon.getAttribute('data-sky')).toBe('high');
+    expect(firstIcon.getAttribute('aria-label')).toBe('High clouds');
+
+    mountPage({ route: makeRoute({ validTime: buildA.manifest.frames[1]!.validTime }) });
+    await flushEffects();
+    const stormIcon = host.querySelector('.launch-summary-hour svg[data-sky]')!;
+    expect(stormIcon.getAttribute('data-sky')).toBe('dry-storm');
+    expect(stormIcon.getAttribute('aria-label')).toBe('Dry lightning');
   });
 
   it('3d full-horizon failure does not enter an infinite loadFullHorizon retry loop and recovers on Retry', async () => {

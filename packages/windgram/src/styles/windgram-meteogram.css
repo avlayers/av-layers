@@ -12,12 +12,17 @@
     --mg-cloud: #cbd5e1;
     --mg-cumulus: #f8fafc;
     --mg-cirrus: #94a3b8;
-    --mg-sym-cloud: #e2e8f0;
-    --mg-sym-dark: #94a3b8;
-    --mg-moon: #cbd5e1;
-    --mg-flake: #e0f2fe;
     color: var(--mg-ink);
     touch-action: pan-y;
+  }
+  .windgram.wg-meteogram[data-wg-theme="navy"] [data-sky] {
+    --sky-bg: #16324f;
+    --av-text-warn: #fbbf24;
+    --av-focus: #93c5fd;
+    --av-text-muted: #94a3b8;
+    --av-text-soft: #cbd5e1;
+    --av-link: #38bdf8;
+    --sky-snow: #bae6fd;
   }
   .windgram.wg-meteogram[data-wg-theme="paper"] {
     --mg-ink: #0f2a4a;
@@ -32,14 +37,19 @@
     --mg-cloud: #9ba7b6;
     --mg-cumulus: #a3afbe;
     --mg-cirrus: #bcc5d1;
-    --mg-sym-cloud: #ffffff;
-    --mg-sym-dark: #94a3b8;
-    --mg-moon: #94a3b8;
-    --mg-flake: #0369a1;
     --wg-wind-mod: #64748b;
   }
-  /* Window draws a dark plot on the light card: the labels outside it take the card's ink. */
-  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-night-opacity: 0.35; --mg-moon: #94a3b8; --mg-flake: #0369a1; }
+  .windgram.wg-meteogram[data-wg-theme="paper"] [data-sky] {
+    --sky-bg: #eef3f8;
+    --av-text-warn: #b45309;
+    --av-focus: #4f46e5;
+    --av-text-muted: #475569;
+    --av-text-soft: #334155;
+    --av-link: #0369a1;
+    --sky-snow: #0369a1;
+  }
+  /* Window draws a dark plot on the card: labels and symbols outside the plot take the host card's ink and palette. */
+  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-night-opacity: 0.35; }
   .av-windgram-meteogram { position: relative; min-width: 0; }
   .av-windgram-meteogram[hidden] { display: none; }
   .av-windgram-meteogram:focus-visible { outline: 2px solid var(--av-accent, #2563eb); outline-offset: -2px; border-radius: 6px; }
@@ -65,13 +75,6 @@
   .windgram .wg-mg-sep { stroke: currentColor; stroke-width: 1; opacity: 0.35; }
   .windgram .wg-mg-wind { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   .windgram .wg-mg-gust-line { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-dasharray: 4 3; opacity: 0.7; }
-  .windgram .wg-mg-sun { fill: #facc15; stroke: #f59e0b; stroke-width: 1.4; stroke-linecap: round; }
-  .windgram .wg-mg-moon { fill: var(--mg-moon); stroke: #94a3b8; stroke-width: 0.8; }
-  .windgram .wg-mg-sym-cloud { fill: var(--mg-sym-cloud); stroke: #94a3b8; stroke-width: 0.9; }
-  .windgram .wg-mg-sym-cloud.is-dark { fill: var(--mg-sym-dark); stroke: #475569; }
-  .windgram .wg-mg-drop { fill: none; stroke: var(--mg-rain); stroke-width: 1.9; stroke-linecap: round; }
-  .windgram .wg-mg-flake { fill: none; stroke: var(--mg-flake); stroke-width: 1.2; stroke-linecap: round; }
-  .windgram .wg-mg-bolt { fill: #facc15; stroke: #a16207; stroke-width: 0.6; stroke-linejoin: round; }
   .windgram.wg-meteogram .wg-mg-label { font-size: 9.5px; fill: var(--mg-axis); stroke: none; }
   /* After the label rule, which they refine. */
   .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-head, var(--mg-ink)); }

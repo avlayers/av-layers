@@ -183,7 +183,8 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const stars = hour?.stars ?? null;
   const build = forecast?.build?.manifest.buildId;
   const actionsOff = forecast?.expired ? 'This run has expired' : forecast?.pendingModel != null ? 'Loading the model' : null;
-  const pointFrame = point && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
+  const sameSeries = !actionsOff && (!build || !point?.seriesBuild || point.seriesBuild.manifest.buildId === build);
+  const pointFrame = point && sameSeries && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
   const vis = !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? pointFrame?.layers.visibility : undefined;
   const visibility = intent && vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
     ? `Surface visibility ${formatVisibility(vis.value, intent.units).text}` : null;
@@ -350,7 +351,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <circle cx="10" cy="13" r="5" stroke="currentColor" stroke-width="2" fill="var(--av-marker)" />
           </svg>
         </button>}
-        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} frame={pointFrame} size={34} /></span>}
+        {ambientDayKey && at && <span class="point-sky"><PointSky point={point} frame={pointFrame} build={point?.seriesBuild ?? forecast?.build ?? null} size={34} /></span>}
         <div class="point-summary-title">
           {place ? (
             <span class="point-summary-name">

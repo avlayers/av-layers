@@ -307,8 +307,8 @@ describe('PointCard + PointWindRibbon', () => {
     </>, host);
     show();
     expect([...host.querySelectorAll('.pw-weather svg')].map(el => el.getAttribute('aria-label')))
-      .toEqual(['Clear sky', 'Clear sky', 'Partly cloudy', 'Rain', 'Thunderstorm', 'Clear sky']);
-    for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain'], [4, 'Thunderstorm']] as const) {
+      .toEqual(['Clear sky', 'Clear sky', 'Partly cloudy', 'Rain showers', 'Dry lightning', 'Clear sky']);
+    for (const [i, sky] of [[2, 'Partly cloudy'], [3, 'Rain showers'], [4, 'Dry lightning']] as const) {
       w.store.writer.point({ validMs: Date.parse(w.frames[i]!.validTime) });
       show();
       expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe(sky);

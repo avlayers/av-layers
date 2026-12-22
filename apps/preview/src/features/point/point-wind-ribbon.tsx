@@ -269,7 +269,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
             <div class="pw-cols pw-weather">
               {model.cells.map(cell => (
                 <Col key={cell.id} cell={cell}>
-                  <WeatherIcon weather={cell.weather} night={cell.night} size={19} />
+                  <WeatherIcon sky={cell.sky} night={cell.night} size={19} />
                 </Col>
               ))}
             </div>

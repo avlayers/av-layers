@@ -2,7 +2,7 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { compassPoint, windSpeedUnitLabel } from '@av/contracts/units';
 import { cautionItems, hazardItems } from '../features/point/hazard-items';
-import { PointSky } from '../features/point/point-weather';
+import { pointHourFrame, PointSky } from '../features/point/point-weather';
 import { surfaceReadout } from '../features/point/point-wind-model';
 import { cardWeekday, cardHour } from '../features/point/point-widgets';
 import { starFigure } from '../layers/bands';
@@ -56,8 +56,11 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
 
 function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStore; readonly source: 'clock' | 'ribbon'; readonly closing: boolean }) {
   const point = store.view.point.value;
-  const timeZone = useComputed(() => store.view.forecast.value.timeZone).value;
+  const forecast = store.view.forecast.value;
+  const timeZone = forecast.timeZone;
   const units = useComputed(() => store.view.intent.value.units).value;
+  const sameSeries = !forecast.expired && forecast.pendingModel == null &&
+    (!forecast.build || !point.seriesBuild || point.seriesBuild.manifest.buildId === forecast.build.manifest.buildId);
 
   if (!point.open || point.failed || point.outside || !point.card || point.validMs == null) return null;
   const cell = surfaceReadout(point.card, point.site ?? {}, units);
@@ -81,7 +84,7 @@ function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStor
 
   return (
     <output class="hour-loupe" data-at={source} data-closing={closing ? '' : undefined} aria-live="off">
-      <span class="hour-loupe-sky"><PointSky point={point} size={26} /></span>
+      <span class="hour-loupe-sky"><PointSky point={point} frame={sameSeries ? pointHourFrame(point) : undefined} build={point.seriesBuild ?? forecast.build} size={26} /></span>
       <span class="hour-loupe-meta">
         <span class="hour-loupe-time">{`${cardWeekday(point.validMs, timeZone)} ${cardHour(point.validMs, timeZone)}`}</span>
         <span class="hour-loupe-sub" data-hazard={subHazard ? '' : undefined} data-caution={subCaution ? '' : undefined}>{subLabel}</span>
