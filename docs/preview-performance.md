@@ -120,6 +120,8 @@ covers worker registration and updates.
   turnpoints. Ridge tiles and Wave transects need the network.
   [Ridge sizing](research/ridge-pack.md) measures terrain bytes and edge coverage.
 
+[Route terrain](research/route-terrain.md) compares crest heights and bytes at three zooms.
+
 ### Map data measurements
 
 `pnpm pack:size` samples five frames per model and scales to the full run.
