@@ -3,7 +3,7 @@ export const MAX_BODY_BYTES = 65_536;
 /** Keyless and read-only, so any page may call it. */
 export const CORS = {
   'access-control-allow-origin': '*',
-  // Browser clients also send GET (stream) and DELETE (session end); the SDK answers them 405.
+  // Browser clients may send GET (stream) and DELETE (session end); the SDK answers both 405, which they must be able to read.
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
   'access-control-allow-headers': '*',
   'access-control-expose-headers': 'mcp-protocol-version'

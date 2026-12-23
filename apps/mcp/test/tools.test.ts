@@ -118,8 +118,10 @@ describe('point', () => {
     if (day?.kind !== 'map') throw new Error('no map day');
     expect(day.stars).toBe('hazard');
     expect(day.summary.hazard_hours).toEqual({ 'wind-aloft': ['07:00'] });
-    expect(day.summary.stars_by_hour).not.toHaveProperty('07:00');
-    expect(Object.values(day.summary.stars_by_hour)).toContain(3);
+    const hourly = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
+    const hours = hourly.days[0]?.kind === 'map' ? hourly.days[0].hours! : [];
+    expect(hours.some(hour => hour.local_time === '07:00')).toBe(true);
+    expect(day.summary.stars_by_hour).toEqual(Object.fromEntries(hours.filter(hour => hour.local_time !== '07:00').map(hour => [hour.local_time, 3])));
   });
 
   it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {
