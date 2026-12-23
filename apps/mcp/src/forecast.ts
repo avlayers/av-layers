@@ -113,7 +113,7 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
 type Hour = ReturnType<typeof hourOf>;
 
 /** A day in one line per fact, to compare places before reading hours. Hours already past are left out. */
-function summary(listed: readonly Hour[]) {
+function summary(listed: readonly Hour[], outlookDay: boolean) {
   const hours = listed.filter(hour => !hour.past);
   const max = (pick: (hour: Hour) => number | null | undefined) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v != null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
@@ -124,8 +124,8 @@ function summary(listed: readonly Hour[]) {
     return ids.length ? { [key]: Object.fromEntries(ids.map(id => [id, times(hour => pick(hour).includes(id))])) } : {};
   };
   return {
-    // Hours rated hazard have no stars, so a "hazard" day still shows its window here; outlook hours rounded like their day.
-    stars_by_hour: Object.fromEntries(hours.flatMap(hour => hour.stars === null || hour.local_time === null ? [] : [[hour.local_time, hour.outlook ? wholeStars(hour.stars) : hour.stars]])),
+    // Hours rated hazard have no stars, so a "hazard" day still shows its window here; rounded like the day's stars.
+    stars_by_hour: Object.fromEntries(hours.flatMap(hour => hour.stars === null || hour.local_time === null ? [] : [[hour.local_time, outlookDay ? wholeStars(hour.stars) : hour.stars]])),
     clear_hours: times(hour => hour.checked === 'clear'),
     unchecked_hours: times(hour => hour.checked === 'unknown'),
     warning_hours: times(hour => hour.checked === 'warning'),
@@ -267,7 +267,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
       stars: whole(figure),
       ...(remaining === undefined ? {} : { stars_rest_of_day: remaining === 'none' ? remaining : whole(remaining) }),
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
-      summary: summary(hours),
+      summary: summary(hours, classified.kind === 'outlook'),
       ...(request.detail === 'day' ? {} : { hours }),
       ...appLink(options.appOrigin, build, place, linkHour.validTime)
     };
