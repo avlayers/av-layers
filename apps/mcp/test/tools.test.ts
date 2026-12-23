@@ -106,6 +106,22 @@ describe('point', () => {
     expect(softenedDay.summary).toMatchObject({ caution_hours: { 'wind-aloft': ['07:00'] } });
   });
 
+  it('shows the window of a hazard day in stars_by_hour', async () => {
+    const edit = ({ layers, validTime }: PointFrame) => {
+      if (!layers['star-rating']) return;
+      const hazard = new Date(validTime).getUTCHours() === 6;
+      Object.assign(layers['star-rating'], hazard ? { status: 'hazard', value: null } : { status: 'valid', value: 3 });
+      if (hazard) layers['star-rating-reason']!.value = reasonCode('wind-aloft', 0, 4);
+    };
+    const answer = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, options);
+    const day = answer.days[0];
+    if (day?.kind !== 'map') throw new Error('no map day');
+    expect(day.stars).toBe('hazard');
+    expect(day.summary.hazard_hours).toEqual({ 'wind-aloft': ['07:00'] });
+    expect(day.summary.stars_by_hour).not.toHaveProperty('07:00');
+    expect(Object.values(day.summary.stars_by_hour)).toContain(3);
+  });
+
   it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {
     const edit = ({ layers, validTime }: PointFrame) => {
       const hour = new Date(validTime).getUTCHours() + 1;
