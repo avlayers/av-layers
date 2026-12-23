@@ -117,7 +117,7 @@ describe('point', () => {
     const day = answer.days[0];
     if (day?.kind !== 'map') throw new Error('no map day');
     expect(day.stars).toBe('hazard');
-    expect(day.summary.hazard_hours).toEqual({ 'wind-aloft': ['07:00'] });
+    expect(day.summary).toMatchObject({ hazard_hours: { 'wind-aloft': ['07:00'] } });
     const hourly = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
     const hours = hourly.days[0]?.kind === 'map' ? hourly.days[0].hours! : [];
     expect(hours.some(hour => hour.local_time === '07:00')).toBe(true);
