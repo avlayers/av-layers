@@ -441,6 +441,21 @@ importers:
         specifier: workspace:*
         version: link:../thermodynamics
 
+  packages/map:
+    dependencies:
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      maplibre-gl:
+        specifier: 6.16.0
+        version: 6.16.0
+
   packages/pilot:
     dependencies:
       '@av/sky':
