@@ -40,6 +40,7 @@
     "dev": "node --import tsx scripts/dev-fixture.ts",
     "masks:build": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py",
     "docs:generate": "node --import tsx scripts/generate-reference.ts",
+    "tokens": "node --import tsx scripts/tokens.ts",
     "docs:check": "node --import tsx scripts/generate-reference.ts --check",
     "operations": "node --import tsx scripts/operations.ts",
     "bench:scrub": "node --import tsx scripts/preview-scrub.ts",

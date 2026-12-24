@@ -1,0 +1,13 @@
+{
+  "name": "@av/tokens",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": ["*.css"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./icons": "./src/icons.ts",
+    "./tokens.css": "./tokens.css"
+  }
+}
