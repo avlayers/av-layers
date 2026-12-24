@@ -395,6 +395,37 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
 
+  packages/feed:
+    dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../client
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
+      '@mapbox/vector-tile':
+        specifier: 3.0.0
+        version: 3.0.0
+      pbf:
+        specifier: 5.1.2
+        version: 5.1.2
+    devDependencies:
+      '@maplibre/geojson-vt':
+        specifier: 6.3.0
+        version: 6.3.0
+      '@maplibre/vt-pbf':
+        specifier: 4.3.3
+        version: 4.3.3
+
   packages/forecast:
     dependencies:
       '@av/contracts':

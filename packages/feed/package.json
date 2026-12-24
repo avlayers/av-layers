@@ -1,0 +1,25 @@
+{
+  "name": "@av/feed",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./live": "./src/live/index.ts"
+  },
+  "dependencies": {
+    "@av/client": "workspace:*",
+    "@av/contracts": "workspace:*",
+    "@av/pilot": "workspace:*",
+    "@av/sky": "workspace:*",
+    "@av/soaring": "workspace:*",
+    "@mapbox/vector-tile": "3.0.0",
+    "pbf": "5.1.2"
+  },
+  "devDependencies": {
+    "@maplibre/geojson-vt": "6.3.0",
+    "@maplibre/vt-pbf": "4.3.3"
+  }
+}
