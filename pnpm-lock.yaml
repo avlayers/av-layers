@@ -471,6 +471,18 @@ importers:
 
   packages/tokens: {}
 
+  packages/ui:
+    dependencies:
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
+
   packages/windgram:
     dependencies:
       '@av/client':
