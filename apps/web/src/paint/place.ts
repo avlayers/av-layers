@@ -3,7 +3,7 @@ import { valueOf, type Choice } from '@av/feed';
 import { groundCut, latLon, metresPerUnit, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
 import { chosen, feed, landingAt, weekOf, zonesAt } from '../core/world.ts';
-import { HOURS } from '../core/time.ts';
+import { hourOf, HOURS } from '../core/time.ts';
 import { S } from '../core/state.ts';
 
 /** An hour nobody has: every value missing, so a drawing shows a gap and not calm air. */
@@ -31,12 +31,14 @@ export function placeOf(spot: Spot): Place {
   return value;
 }
 
+/** The sun stands where it stands, whether or not anybody knows the weather. */
+const momentAt = (spot: Spot, t: number): number => feed().clock(spot).ms(t);
 const lowest = (place: Place): number => Math.round(Math.min(...place.front.map(([, z]) => z)));
 export function hourAt(spot: Spot, t: number, choice: Choice = chosen()): Hour | null { return valueOf(weekOf(spot, choice))?.at(t) ?? null; }
 const airs = new WeakMap<Hour, Air>();
 /** What the air does in one hour; an hour without a forecast reads as all gaps. */
 export function airOf(spot: Spot, t: number, choice: Choice = chosen()): Air {
-  const hour = hourAt(spot, t, choice) ?? noHour(0, t, lowest(placeOf(spot)));
+  const hour = hourAt(spot, t, choice) ?? noHour(momentAt(spot, t), hourOf(t), lowest(placeOf(spot)));
   let air = airs.get(hour);
   if (!air) airs.set(hour, air = read(hour));
   return air;
@@ -48,7 +50,7 @@ export function dayOf(spot: Spot, day: number, choice: Choice = chosen()): Day {
   if (now !== week) { days = new Map(); week = now; }
   const key = `${spot.id}|${day}|${choice.model}|${choice.before ?? 0}`;
   let made = days.get(key);
-  if (!made) days.set(key, made = readDay(HOURS.map(hour => now?.at(day * 24 + hour) ?? noHour(0, hour, lowest(placeOf(spot))))));
+  if (!made) days.set(key, made = readDay(HOURS.map(hour => now?.at(day * 24 + hour) ?? noHour(momentAt(spot, day * 24 + hour), hour, lowest(placeOf(spot))))));
   return made;
 }
 export const skyLimits = (): Limits => ({ wind: S.limits.wind, gust: S.limits.gust, land: S.limits.land });

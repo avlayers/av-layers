@@ -59,8 +59,8 @@ export function checksChart(spot: Spot, w: number): string {
         }
       });
       out += `<path d="M${GUTTER} ${f(ground)}H${w - EDGE}" stroke="var(--wm-ground)" stroke-width="3"/><circle cx="${GUTTER}" cy="${f(ground)}" r="4.200" fill="var(--wm-on-strong)" stroke="var(--wm-on-care)" stroke-width="2"/>`;
-      const base = here.facts?.deck?.lo ?? here.facts?.base ?? null;
-      say(y + high / 2 - 2, base === null ? '' : heightText(base, spot), 'cloud', base === null ? { icon: 'check' } : {});
+      const base = here.facts?.deck?.lo ?? here.facts?.base ?? null, clear = base === null && verdict(here, 'cloud') === 'ok';
+      say(y + high / 2 - 2, base !== null ? heightText(base, spot) : clear ? '' : '?', 'cloud', clear ? { icon: 'check' } : {});
       end(high);
     }
     { /* rain and storms */
@@ -84,7 +84,7 @@ export function checksChart(spot: Spot, w: number): string {
         out += isHot(is) ? `<rect x="${f(x)}" y="${y + 1}" width="${f(hour - 2)}" height="${high - 2}" rx="4" fill="${verdictFill(is)}"/>`
           : is === 'unknown' ? `<rect x="${f(x + 1.5)}" y="${y + 3}" width="${f(hour - 5)}" height="${high - 6}" rx="4" fill="none" stroke="var(--wm-ink-soft)" stroke-width="1.500" stroke-dasharray="3 3"/>` : dot(HOURS[i]!);
       });
-      say(y + high / 2, isHot(own) ? format.wind(here.facts?.aloft?.speed ?? 0) : own === 'unknown' ? '?' : '', 'lee', own === 'ok' ? { icon: 'check' } : {});
+      say(y + high / 2, isHot(own) ? format.wind(here.facts?.aloft?.speed ?? 0) : own === 'ok' ? '' : '?', 'lee', own === 'ok' ? { icon: 'check' } : {});
       end(high);
       if (field) bars(38, 'flag', 'land', `Wind at the landing, ${escapeText(field.name)}. Dotted: your limit`, limits.land, (_, i) => { const wind = landingWind(spot, day * 24 + HOURS[i]!); return wind ? [wind.speed, wind.speed] : null; });
       else if (landBlank) {

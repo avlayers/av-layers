@@ -8,7 +8,7 @@ import { launchBars, ownHours, skyOf } from '../core/bars.ts';
 import { feed, feedVersion, landingAt, look, weekOf } from '../core/world.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
-import { NO_BAR, type Bar, type Bars } from '../paint/hills.ts';
+import { NO_BAR, SOON_BAR, type Bar, type Bars } from '../paint/hills.ts';
 
 /** Ground that has to be known around the start, m, and how fine. */
 const AROUND = 26_000, GRID = 75, FIELD_M = 60, SEARCH_M = 12_500;
@@ -27,7 +27,7 @@ export function glideStart(): Start | null {
   const top = valueOf(weekOf(latLon(at)))?.at(S.t)?.lift.top ?? ground;
   return { at, ground, alt: Math.max(ground + 400, Math.min(top - 200, ground + 1200)), spot: null };
 }
-const knowsWind = (at: Pos, t: number): boolean => !!valueOf(weekOf(latLon(at)))?.at(t);
+const knowsWind = (at: Pos, t: number): boolean => !!valueOf(weekOf(latLon(at)))?.at(t), awaitsWind = (at: Pos, t: number): boolean => !S.glide.still && valueOf(weekOf(latLon(at)))?.at(t) === undefined;
 /** The column of air over the start, for the whole glide. Without a forecast the air stands still, and the call says that nobody knows. */
 function windOf(at: Pos, t: number): WindAt {
   const hour = S.glide.still ? null : valueOf(weekOf(latLon(at)))?.at(t) ?? null, held = new Map<number, readonly [number, number]>();
@@ -124,6 +124,7 @@ ownHours('glide', (day): Reading<Bars> => {
   return { state: 'ready', value: HOURS.map((hour): Bar => {
     const t = day * 24 + hour, own = spot && look(spot, t), flown = line && glideAgain(map, line, windOf(start.at, t));
     const said = glideCall(line && flown && { ...line, ok: line.ok && flown.ok, arrive: flown.arrive }, S.glide.spare, shut(zone), own?.call ?? null), { verdict } = said;
+    if (own?.call.waiting || awaitsWind(start.at, t)) return SOON_BAR;
     if (verdict === 'unknown' || (!S.glide.still && !knowsWind(start.at, t))) return NO_BAR;
     return { verdict, soft: own?.call.soft ?? false, height: verdict === 'no' || !flown ? 0 : 0.3 + 0.7 * Math.sqrt(clamp(flown.arrive / 900)), sky: skyOf(own?.facts ?? null), sign: named(said)?.icon ?? (verdict === 'ok' ? null : 'sink'), name: named(said)?.name ?? '' };
   }) };

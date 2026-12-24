@@ -26,6 +26,8 @@ export interface Call {
   readonly soft: boolean;
   readonly reason: Reason | null;
   readonly checks: readonly Check[];
+  /** The forecast is still on its way: nothing to say yet, which is not the same as not known. */
+  readonly waiting?: true;
 }
 
 /** Airspace that starts at the ground over a launch: closed, or only with a permission. */
@@ -141,6 +143,7 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
 
 /** An hour without any forecast. */
 export const NO_CALL: Call = { verdict: 'unknown', soft: true, reason: 'missing', checks: [] };
+export const WAITING: Call = { verdict: 'unknown', soft: true, reason: null, checks: [], waiting: true };
 
 /** A sign from the icon set and one to three words for each reason. */
 export const REASONS = {
@@ -172,6 +175,8 @@ export const REASONS = {
   missing: { icon: 'off', name: 'No data' }
 } as const satisfies Record<Reason, { icon: string; name: string }>;
 export const VERDICTS: Readonly<Record<Verdict, string>> = { ok: 'In limits', care: 'Care', no: 'No', unknown: 'Unknown' };
+/** "Care, Gusty": a call in words, for screen readers and pictures that leave the phone. */
+export const sayCall = ({ verdict, reason, waiting }: Pick<Call, 'verdict' | 'reason' | 'waiting'>): string => waiting ? 'Loading' : `${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
 
 /** The longest run of hours with one verdict, first and last hour. */
 export function longest(hours: readonly (readonly [hour: number, call: Pick<Call, 'verdict'>])[], verdict: Verdict): readonly [number, number] | null {

@@ -3,10 +3,10 @@ import { valueOf, type Choice, type Reading } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { call, facts, longest, REASONS, type Call, type Facts, type LatLon, type Reason, type Spot, type Verdict } from '@av/pilot';
 import type { Bar, Bars } from '../paint/hills.ts';
-import { NO_BAR, NO_BARS } from '../paint/hills.ts';
-import { chosen, dayLooks, feed, middle, viewBox, weekOf, type Look } from './world.ts';
+import { NO_BAR, NO_BARS, SOON_BAR, SOON_BARS } from '../paint/hills.ts';
+import { chosen, clockNow, dayLooks, feed, middle, viewBox, weekOf, type Look } from './world.ts';
 import { isWide } from '../shell/size.ts';
-import { DAYS, dayOf, HOURS } from './time.ts';
+import { DAYS, HOURS } from './time.ts';
 import { S, type Pane } from './state.ts';
 
 /** From this day on only the global model reaches. */
@@ -16,8 +16,8 @@ export const heightOf = (verdict: Verdict, known: Pick<Facts, 'climb' | 'top'> |
   verdict === 'no' || verdict === 'unknown' ? 0 : known && known.climb !== null && known.top !== null && known.climb >= 0.35 ? 0.3 + 0.7 * clamp((known.top - alt) / 1900) ** 0.68 : 0.3;
 export const skyOf = (known: Facts | null): Bar['sky'] => !known ? 0 : (known.storm ?? 0) >= 2 ? 3 : (known.rain ?? 0) > 0.3 ? 2 : known.deck && known.deck.cover > 0.5 ? 1 : 0;
 
-const barOf = ({ call: { verdict, soft, reason }, facts: known }: Look, alt: number): Bar =>
-  verdict === 'unknown' ? NO_BAR : { verdict, soft, height: heightOf(verdict, known, alt), sky: skyOf(known), sign: reason && verdict !== 'ok' ? REASONS[reason].icon : null, name: reason ? REASONS[reason].name : '' };
+const barOf = ({ call: { verdict, soft, reason, waiting }, facts: known }: Look, alt: number): Bar =>
+  waiting ? SOON_BAR : verdict === 'unknown' ? NO_BAR : { verdict, soft, height: heightOf(verdict, known, alt), sky: skyOf(known), sign: reason && verdict !== 'ok' ? REASONS[reason].icon : null, name: reason ? REASONS[reason].name : '' };
 export const launchBars = (spot: Spot, day: number, choice: Choice = chosen()): Bars => dayLooks(spot, day, choice).map(look => barOf(look, spot.alt));
 
 /* ---- all launches in view as one bar: how many are on, how good they are, and what stops the rest ---- */
@@ -47,7 +47,7 @@ export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars
   let bars = shared.days.get(day);
   if (!bars) {
     bars = HOURS.map(hour => together(answer.value.map(({ spot, week }) => {
-      const air = week.at(day * 24 + hour), known = air && facts(air, spot), said: Call | null = known && call(known, spot, S.limits);
+      const air = week.at(day * 24 + hour) ?? null, known = air && facts(air, spot), said: Call | null = known && call(known, spot, S.limits);
       return { bar: said ? barOf({ call: said, facts: known }, spot.alt) : NO_BAR, reason: said?.reason ?? null };
     })));
     shared.days.set(day, bars);
@@ -105,7 +105,7 @@ function work(): void {
 export function turned(what: Hours, day: number): number {
   const spot = S.site;
   if (!spot || (what === 'main' && S.pane !== 'launch') || day < 0 || day >= DAYS) return 0;
-  const { wind, gust, land, climb, gap } = S.limits, key = [spot.id, day, S.model, wind, gust, land, climb, gap, dayOf(S.now / 86_400_000)].join();
+  const { wind, gust, land, climb, gap } = S.limits, key = [spot.id, day, S.model, wind, gust, land, climb, gap, clockNow().date(0)].join();
   const known = turns.get(key);
   if (known !== undefined) return known;
   if (!jobs.some(job => job.key === key)) { jobs.push({ key, spot, day }); if (jobs.length === 1) setTimeout(work, S.still ? 0 : 420); }
@@ -122,4 +122,5 @@ export const bestOf = (bars: Bars): readonly [number, number, Bar] | null => {
   const hours = bars.map((bar, i) => [HOURS[i]!, bar] as const), span = longest(hours, 'ok') ?? longest(hours, 'care');
   return span && [span[0], span[1], bars[span[0] - HOURS[0]!]!];
 };
-export const valueOr = <T>(reading: Reading<T>, instead: T): T => valueOf(reading) ?? instead;
+/** Hours that are on their way are empty places; hours nobody has are dots. */
+export const barsOf = (reading: Reading<Bars>): Bars => reading.state === 'ready' ? reading.value : reading.state === 'loading' ? SOON_BARS : NO_BARS;

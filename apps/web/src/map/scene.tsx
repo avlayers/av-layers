@@ -1,12 +1,13 @@
 /** Everything on the map in one frame, from the ground up. What a pane adds comes from its tool (tools.ts). */
 import { render as renderInto } from 'preact';
 import { valueOf } from '@av/feed';
-import { REASONS, VERDICTS, type Pos, type Spot, type Verdict } from '@av/pilot';
+import { sayCall, type Pos, type Spot, type Verdict } from '@av/pilot';
 import { edges, placeLabel, placeMarks, Room, textWidth, writeNames, type PlacedMark, type Rect, type Stage } from '@av/map';
 import { iconSvg, markSvg, Svg } from '@av/ui';
 import { heightOf, speaker } from '../core/bars.ts';
-import { judge, landingAt, launchHour, look, setView, feed, U, type Look } from '../core/world.ts';
+import { judge, kindOf, landingAt, launchHour, lookNow, setView, feed, U, type Look } from '../core/world.ts';
 import { S } from '../core/state.ts';
+import { lookAhead } from './ahead.ts';
 import { drawColours, fieldAt, valueReader } from './fields.ts';
 import { LAYERS, shownLayer } from './layers.ts';
 import { drawAirspace, drawMeeting, drawPressure } from './lines.ts';
@@ -29,17 +30,22 @@ export const setBlocked = (rects: readonly Rect[]): void => { blocked = rects; }
 
 interface Shown { readonly spot: Spot; readonly look: Look; readonly x: number; readonly y: number }
 let inView: readonly Shown[] = [];
+/** The order of the last hour that was all there. While the next one loads the marks keep their size and their names. */
+let queue: ReadonlyMap<string, number> = new Map();
 /** Launches on the screen, the most useful first. */
 export const launchesInView = (): readonly { readonly spot: Spot; readonly look: Look }[] => inView;
 /** The call of a launch for its mark: from the hour the maps hold, or from the whole forecast once it is open. */
-const lookAt = (spot: Spot): Look => S.site?.id === spot.id ? look(spot, S.t) : judge(spot, launchHour(spot, S.t));
+const lookAt = (spot: Spot): Look => S.site?.id === spot.id ? lookNow(spot) : judge(spot, launchHour(spot, S.t));
 
 function launches(stage: Stage): readonly Shown[] {
   const { view } = stage, [right, floor] = edges(stage.size), all = view.k < LAUNCHES_FROM ? [] : valueOf(feed().launches(stage.bounds(20))) ?? [], own = S.site, seen = own && own.kind === 'launch' && !all.some(spot => spot.id === own.id) ? [...all, own] : all;
   const saved = new Set(S.saved.map(spot => spot.id)), on = seen.flatMap(spot => { const [x, y] = stage.at(...spot.at); return x > -10 && y > 4 && x < right + 10 && y < floor + 10 ? [{ spot, x, y, look: lookAt(spot) }] : []; });
   const lift = ({ spot, look: { call, facts } }: Shown) => heightOf(call.verdict, facts, spot.alt);
-  return on.sort((a, b) => Number(b.spot.id === own?.id) - Number(a.spot.id === own?.id) || Number(saved.has(b.spot.id)) - Number(saved.has(a.spot.id))
-    || RANK[a.look.call.verdict] - RANK[b.look.call.verdict] || Number(a.look.call.soft) - Number(b.look.call.soft) || lift(b) - lift(a)).slice(0, MANY);
+  const waits = on.some(({ look: { call } }) => call.waiting), turn = ({ spot }: Shown) => queue.get(spot.id) ?? MANY;
+  const list = on.sort((a, b) => Number(b.spot.id === own?.id) - Number(a.spot.id === own?.id) || Number(saved.has(b.spot.id)) - Number(saved.has(a.spot.id))
+    || (waits ? turn(a) - turn(b) : RANK[a.look.call.verdict] - RANK[b.look.call.verdict] || Number(a.look.call.soft) - Number(b.look.call.soft) || lift(b) - lift(a))).slice(0, MANY);
+  if (!waits) queue = new Map(list.map(({ spot }, i) => [spot.id, i]));
+  return list;
 }
 
 /** Marks every map has: you, the landing of the open launch, a place of your own. */
@@ -47,7 +53,7 @@ function standing(): readonly Extra[] {
   const out: Extra[] = [], open = S.pane === 'launch' ? S.site : null, landing = open && valueOf(landingAt(open));
   if (S.me) out.push({ id: 'me', at: S.me, kind: 'me', name: 'You are here' });
   if (landing) out.push({ id: 'landing', at: landing.at, kind: 'landing', art: iconSvg('flag', 17, 2.4), name: `Landing ${landing.name}` });
-  if (open?.kind === 'pin') { const { call } = look(open, S.t); out.push({ id: 'pin', at: open.at, kind: 'place', art: markSvg(call.verdict, 29, call.soft), name: open.name, act: 'close' }); }
+  if (open?.kind === 'pin') { const { call } = lookNow(open); out.push({ id: 'pin', at: open.at, kind: 'place', art: markSvg(kindOf(call), 29, call.soft), name: open.name, act: 'close' }); }
   return out;
 }
 
@@ -79,6 +85,7 @@ export function paint(stage: Stage): void {
   });
   const added = put(tool?.marks?.() ?? []);
   inView = launches(stage);
+  if (S.map.launches) lookAhead(inView.some(({ look: { call } }) => call.waiting));
   const voice = speaker(), openId = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const named = (spot: Spot) => S.words || spot.id === voice?.id || view.k > 2.1 || (view.k > 0.7 && S.saved.some(one => one.id === spot.id));
   const info = layer && LAYERS[layer], value = layer && !info?.at ? valueReader(layer) : null;
@@ -105,10 +112,10 @@ function Marks({ open, placed, shown, values, extras }: { readonly open: string 
   return (
     <>
       {placed.map(({ id, x, y, form, side, most }) => {
-        const { spot, look: { call } } = by.get(id)!, value = values.get(id), said = `${spot.name}, ${VERDICTS[call.verdict]}${call.reason ? `, ${REASONS[call.reason].name}` : ''}${value ? `, ${value}` : ''}`;
+        const { spot, look: { call } } = by.get(id)!, value = values.get(id), said = `${spot.name}, ${sayCall(call)}${value ? `, ${value}` : ''}`;
         return (
           <button key={id} class="mark-pin" data-mark={`pin:${id}`} data-form={form} data-side={side} aria-current={id === open ? 'true' : undefined} aria-label={said} style={{ '--x': px(x), '--y': px(y) }}>
-            <i><Svg of={markSvg(call.verdict, form === 'full' ? 29 : 17, call.soft)} />{form === 'value' && <b>{value}</b>}</i>
+            <i><Svg of={markSvg(kindOf(call), form === 'full' ? 29 : 17, call.soft)} />{form === 'value' && <b>{value}</b>}</i>
             {side && <span style={most === undefined ? undefined : { '--most': px(most) }}>{spot.name}</span>}
           </button>
         );

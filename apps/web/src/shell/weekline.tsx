@@ -2,13 +2,13 @@
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
-import { hoursOf, turned, valueOr } from '../core/bars.ts';
+import { barsOf, hoursOf, turned } from '../core/bars.ts';
 import { shownT, stopPlay, toward } from '../core/clockwork.ts';
 import { render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { DAYS, dayOf, FIRST_HOUR, heldToDay, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
 import { dayLabel, nowT, U } from '../core/world.ts';
-import { flats, hillAt, hills, NO_BARS, signs, weather, wing, type Bars } from '../paint/hills.ts';
+import { flats, hillAt, hills, signs, weather, wing, type Bars } from '../paint/hills.ts';
 import { INK, SOFT, text, TIME } from '../paint/text.ts';
 import { useBeat, useWidth } from './hooks.ts';
 import { slider } from './sliders.ts';
@@ -40,7 +40,7 @@ function marker(bars: Bars): string {
 }
 export function WeekLine() {
   useBeat();
-  const [ref, w] = useWidth<HTMLDivElement>(1180), from = first(), open = dayOf(S.t), now = nowT(), answers = Array.from({ length: DAYS }, (_, i) => hoursOf('main', from + i)), days = answers.map(answer => valueOr(answer, NO_BARS)), blanks = answers.map(({ state }) => state === 'blank'), turns = days.map((_, i) => turned('main', from + i));
+  const [ref, w] = useWidth<HTMLDivElement>(1180), from = first(), open = dayOf(S.t), now = nowT(), answers = Array.from({ length: DAYS }, (_, i) => hoursOf('main', from + i)), days = answers.map(barsOf), blanks = answers.map(({ state }) => state === 'blank'), turns = days.map((_, i) => turned('main', from + i));
   /* only the marker moves with the hour; the days are drawn again when one of them changed */
   const drawn = useRef<{ readonly of: readonly unknown[]; readonly still: string } | null>(null), of = [w, from, open, Math.floor(now * 12), turns.join(), blanks.join(), S.units, ...days];
   if (!drawn.current || of.some((one, i) => one !== drawn.current!.of[i])) drawn.current = { of, still: art(days, blanks, w, from, open, now, turns) };

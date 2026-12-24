@@ -82,8 +82,6 @@ export interface State {
   /** A finger moves the time. */
   scrub: boolean;
   play: boolean;
-  /** Epoch ms of now, set once a minute. */
-  now: number;
 
   site: Spot | null;
   want: Wanted | null;
@@ -145,7 +143,7 @@ export interface State {
 }
 
 const initial = (): State => ({
-  t: 12, scrub: false, play: false, now: 0,
+  t: 12, scrub: false, play: false,
   site: null, want: null, pane: null, page: null, tall: false, week: false, full: null, trail: [], sent: null, guide: { page: 'sky', topic: null, probe: null }, wrong: 0, cut: 250, relief: false, stand: false, naming: false, board: 'mine', pair: false, big: false,
   models: false, zone: null, query: '', toast: null, hello: false, peek: false, above: false, probe: null, frame: null, station: null, topic: null,
   glide: { from: { kind: 'site' }, goal: null, extra: 10, spare: 50, still: false, back: null },

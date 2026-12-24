@@ -43,6 +43,8 @@ describe('questions to the outside', () => {
     asks.ask<number>('a', 'k', async (_signal, soFar) => { soFar(1); throw new Error('cut'); });
     await settle();
     expect(asks.ask('a', 'k', async () => 0)).toEqual(ready(1));
+    asks.retry();
+    expect(asks.ask('a', 'k', async () => 2)).toBe(LOADING);
   });
   it('let the oldest answer go and free what it held', async () => {
     const drop = vi.fn();

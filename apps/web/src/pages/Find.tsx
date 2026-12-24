@@ -1,12 +1,12 @@
 /** Find: launches, towns, summits and positions, spelled badly or not. Nothing typed: the launches next to you. */
-import { valueOf, type Found } from '@av/feed';
-import { distance, latLon, REASONS, xy } from '@av/pilot';
+import { known, valueOf, type Found } from '@av/feed';
+import { distance, latLon, REASONS, WAITING, xy } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Button, Chevrons, Icon, IconButton, Mark } from '@av/ui';
 import { want } from '../core/places.ts';
 import { define, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, judge, U } from '../core/world.ts';
+import { chosen, feed, judge, kindOf, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { placeIn } from './coords.ts';
 
@@ -15,16 +15,16 @@ const here = () => latLon(S.me ?? [S.map.x, S.map.y]);
 const goTo = ({ lat, lon }: Found['place'], name = ''): string => `${lat},${lon},${name}`;
 
 function Results({ found }: { readonly found: readonly Found[] }) {
-  const launches = found.filter(({ kind }) => kind === 'launch'), hours = valueOf(feed().hoursAt(launches.map(item => listed(item) ?? item.place), Math.round(S.t), chosen())), from = S.me ?? [S.map.x, S.map.y];
+  const launches = found.filter(({ kind }) => kind === 'launch'), hours = known(feed().hoursAt(launches.map(item => listed(item) ?? item.place), Math.round(S.t), chosen())), from = S.me ?? [S.map.x, S.map.y];
   return (
     <>
       {found.map(item => {
         const { kind, name, place } = item, at = xy(place.lat, place.lon), far = U().distance(distance(from, at));
         if (kind !== 'launch') return <button key={`${kind}${name}${at.join()}`} class="line" data-act={`go-${kind}:${goTo(place, name)}`}><Icon id={SIGN[kind]} size={24} weight={2} /><b>{name}</b><span>{far}</span></button>;
-        const spot = listed(item), look = spot && judge(spot, hours?.[launches.indexOf(item)] ?? null), { verdict, soft, reason } = look?.call ?? { verdict: 'unknown', soft: false, reason: null } as const;
+        const spot = listed(item), look = spot && judge(spot, hours && hours[launches.indexOf(item)]), call = look?.call ?? WAITING, { verdict, soft, reason } = call;
         return (
           <button key={`launch${at.join()}`} class="line" data-act={`go-launch:${goTo(place, name)}`}>
-            <Mark kind={verdict} size={26} soft={soft} /><b>{name}</b>
+            <Mark kind={kindOf(call)} size={26} soft={soft} /><b>{name}</b>
             <span>{verdict === 'ok' && look?.facts?.climb ? <Chevrons climb={look.facts.climb} size={20} /> : reason && verdict !== 'unknown' && <Icon id={REASONS[reason].icon} size={20} weight={2.2} />}{far}</span>
           </button>
         );

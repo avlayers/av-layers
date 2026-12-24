@@ -2,17 +2,17 @@
 import { valueOf } from '@av/feed';
 import { liftInk } from '@av/sky';
 import type { Spot, Verdict } from '@av/pilot';
-import { longest, REASONS, VERDICTS } from '@av/pilot';
+import { longest, REASONS, sayCall } from '@av/pilot';
 import { Chevrons, Fab, Icon, Mark, Svg } from '@av/ui';
 import { launchBars, sayDay } from '../core/bars.ts';
 import { define } from '../core/run.ts';
 import { isDark, S } from '../core/state.ts';
 import { DAYS, dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { dayLabel, feed, isNow, landingAt, landingWind, look, viewBox, weekOf, type Look } from '../core/world.ts';
+import { dayLabel, feed, isNow, kindOf, landingAt, landingWind, lookNow, viewBox, weekOf, type Look } from '../core/world.ts';
 import { openSpot, spotById } from '../core/places.ts';
 import { LiveChip } from '../live/LivePage.tsx';
 import { launchesInView } from '../map/scene.tsx';
-import { blankStrip, NO_BAR, strip, type Bars } from '../paint/hills.ts';
+import { blankStrip, NO_BAR, SOON_BARS, strip, type Bars } from '../paint/hills.ts';
 import { starsOf } from '../layers/scenes.ts';
 import type { PaneView } from '../shell/panes.ts';
 import { LayersButton } from '../shell/App.tsx';
@@ -22,17 +22,17 @@ interface Row { readonly spot: Spot; readonly look: Look; readonly bars: Bars | 
 
 /** The hours of a launch: its own forecast for the pilot's launches, and what the maps' launch file says for all others. */
 function barsFor(spot: Spot, day: number, mine: boolean): Bars | null {
-  if (mine) return valueOf(weekOf(spot)) ? launchBars(spot, day) : null;
-  const weeks = valueOf(feed().launchWeeks(viewBox(), { model: S.model }));
-  return weeks?.some(one => one.spot.id === spot.id) ? launchBars(spot, day) : null;
+  if (mine) return weekOf(spot).state === 'blank' ? null : launchBars(spot, day);
+  const weeks = feed().launchWeeks(viewBox(), { model: S.model });
+  return weeks.state === 'loading' ? SOON_BARS : valueOf(weeks)?.some(one => one.spot.id === spot.id) ? launchBars(spot, day) : null;
 }
 function rows(mine: boolean, day: number): readonly Row[] {
-  const all = mine ? S.saved.map(spot => ({ spot, look: look(spot, S.t) })) : launchesInView().map(({ spot, look: said }) => ({ spot, look: said }));
+  const all = mine ? S.saved.map(spot => ({ spot, look: lookNow(spot) })) : launchesInView().map(({ spot, look: said }) => ({ spot, look: said }));
   const long = (bars: Bars | null): number => { const span = bars && longest(bars.map((bar, i) => [i, bar] as const), 'ok'); return span ? span[1] - span[0] : -1; };
   return all.map(one => ({ ...one, bars: barsFor(one.spot, day, mine), stars: starsOf(one.look, one.spot) }))
     .sort((a, b) => RANK[a.look.call.verdict] - RANK[b.look.call.verdict] || Number(a.look.call.soft) - Number(b.look.call.soft) || b.stars - a.stars || long(b.bars) - long(a.bars)).slice(0, MOST);
 }
-const say = ({ name }: Spot, { call: { verdict, reason } }: Look): string => `${name}, ${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
+const say = ({ name }: Spot, { call }: Look): string => `${name}, ${sayCall(call)}`;
 const Lift = ({ look: { call, facts }, size }: { readonly look: Look; readonly size: number }) => {
   const climb = facts?.climb ?? 0;
   return climb >= 0.35 && (call.verdict === 'ok' || call.verdict === 'care') ? <Chevrons climb={climb} size={size} color={liftInk(climb, isDark())} /> : null;
@@ -47,7 +47,7 @@ function DayRow({ spot, look: said, bars, w, day }: Row & { readonly w: number; 
   const wide = w - MARK, landing = S.pair && !spot.flat ? landingAt(spot) : null, id = spot.id.replace(/\W/g, '');
   return (
     <button class="board-row" data-act={`open:${spot.id}`} aria-label={say(spot, said)} data-pair={landing ? '' : undefined}>
-      <Mark kind={said.call.verdict} size={26} soft={said.call.soft} />
+      <Mark kind={kindOf(said.call)} size={26} soft={said.call.soft} />
       <span class="board-hours" style={{ '--at': `${(((hourOf(S.t) - FIRST_HOUR + 0.5) / HOURS.length) * 100).toFixed(2)}%` }}>
         <b>{spot.name}{S.words && said.call.reason && <small> {REASONS[said.call.reason].name}</small>}</b>
         <em>{isNow() && <LiveChip spot={spot} />}<Lift look={said} size={18} /></em>
@@ -61,7 +61,7 @@ function DayRow({ spot, look: said, bars, w, day }: Row & { readonly w: number; 
 export function WeekRow({ spot, look: said, w, day, mine }: Row & { readonly w: number; readonly day: number; readonly mine: boolean }) {
   return (
     <div class="board-week">
-      <button data-act={`open:${spot.id}`} aria-label={say(spot, said)}><Mark kind={said.call.verdict} size={19} soft={said.call.soft} /><b>{spot.name}</b><Lift look={said} size={17} /></button>
+      <button data-act={`open:${spot.id}`} aria-label={say(spot, said)}><Mark kind={kindOf(said.call)} size={19} soft={said.call.soft} /><b>{spot.name}</b><Lift look={said} size={17} /></button>
       <SevenDays w={w} day={day} name={spot.name} act={i => `cell:${spot.id},${i}`} bars={i => barsFor(spot, i, mine)} id={spot.id} />
     </div>
   );

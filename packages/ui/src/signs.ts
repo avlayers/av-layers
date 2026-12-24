@@ -3,7 +3,8 @@ import { f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { icons, type IconName } from '@av/tokens/icons';
 
-export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'none';
+/** `wait` keeps the place of a call that is on its way. */
+export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'none' | 'wait';
 const ROUND = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
 
 export const iconSvg = (id: IconName, size = 24, weight = 2.1, fill = 'none'): string =>
@@ -30,7 +31,7 @@ export function markSvg(kind: MarkKind, size = 28, soft = false, inverse = false
         : `<rect x="1" y="1" width="32" height="32" rx="6" fill="${inverse ? white : no}"/><path d="M10 10l14 14M24 10L10 24" stroke="${inverse ? no : white}" stroke-width="4.6" ${ROUND}/>`
         : kind === 'unknown'
           ? `<circle cx="17" cy="17" r="14.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="4 4"/><path d="M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4" stroke="currentColor" stroke-width="3" ${ROUND}/>`
-          : `<path d="M9.5 17h15" stroke="currentColor" stroke-width="4" ${ROUND}/>`;
+          : kind === 'none' ? `<path d="M9.5 17h15" stroke="currentColor" stroke-width="4" ${ROUND}/>` : '';
   return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 34 34" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${body}</svg>`;
 }
 

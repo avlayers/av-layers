@@ -4,7 +4,8 @@
  */
 import { blank, LOADING, ready, type Reading } from '../reading.ts';
 
-interface Entry { reading: Reading<unknown>; readonly stop: AbortController; seen: number; readonly drop: ((value: unknown) => void) | undefined }
+/** `cut` marks an answer whose rest did not come. */
+interface Entry { reading: Reading<unknown>; readonly stop: AbortController; seen: number; readonly drop: ((value: unknown) => void) | undefined; cut?: true; done: Promise<void> }
 interface AskOptions<T> {
   /** Answers of this kind that are kept. */
   readonly most?: number;
@@ -29,7 +30,14 @@ export function createAsks(clock: () => number = Date.now) {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     tell,
     /** Drops what failed, so the next look asks again. */
-    retry(): void { for (const kind of kinds.values()) for (const [key, { reading }] of [...kind]) if (reading.state === 'blank' && (reading.why === 'failed' || reading.why === 'offline')) letGo(kind, key); online = true; tell(); },
+    retry(): void { for (const kind of kinds.values()) for (const [key, { reading, cut }] of [...kind]) if (cut || (reading.state === 'blank' && (reading.why === 'failed' || reading.why === 'offline'))) letGo(kind, key); online = true; tell(); },
+    /** Keys of a kind with an answer, looked at in the last `lately` ms. */
+    held<T>(name: string, lately = Infinity): readonly (readonly [key: string, value: T])[] { return [...kinds.get(name) ?? []].flatMap(([key, { reading, seen }]) => reading.state === 'ready' && clock() - seen <= lately ? [[key, reading.value as T] as const] : []); },
+    /** Puts a newer answer in the place of one that is here. */
+    put(name: string, key: string, value: unknown): void { const entry = kinds.get(name)?.get(key); if (entry?.reading.state === 'ready') { entry.reading = ready(value); tell(); } },
+    drop(name: string, key: string): void { const kind = kinds.get(name); if (kind?.has(key)) letGo(kind, key); },
+    /** Settles when a question has its answer, or will not get one. */
+    async done(name: string, key: string): Promise<void> { await kinds.get(name)?.get(key)?.done; },
     /** The youngest answer whose question starts like this: something to show while the exact one loads. */
     like<T>(name: string, start: string): Reading<T> | null {
       const kind = kinds.get(name);
@@ -42,7 +50,7 @@ export function createAsks(clock: () => number = Date.now) {
       const now = clock(), held = kind.get(key);
       if (held) { held.seen = now; kind.delete(key); kind.set(key, held); return held.reading as Reading<T>; }
       for (const [old, entry] of [...kind]) if (kind.size >= most || (entry.reading.state === 'loading' && now - entry.seen > FORGOTTEN_MS)) letGo(kind, old);
-      const entry: Entry = { reading: LOADING, stop: new AbortController(), seen: now, drop: drop as Entry['drop'] };
+      const entry: Entry = { reading: LOADING, stop: new AbortController(), seen: now, drop: drop as Entry['drop'], done: Promise.resolve() };
       kind.set(key, entry);
       const say = (reading: Reading<T>): void => { if (entry.stop.signal.aborted) { if (reading.state === 'ready') drop?.(reading.value); return; } entry.reading = reading; tell(); };
       const start = async (): Promise<T | Reading<never>> => {
@@ -54,13 +62,13 @@ export function createAsks(clock: () => number = Date.now) {
         }
         return load(entry.stop.signal, value => say(ready(value)));
       };
-      start().then(
+      entry.done = start().then(
         value => { online = true; say(isBlank(value) ? value : ready(value)); },
         (error: unknown) => {
           if (entry.stop.signal.aborted) return;
           const cut = error instanceof TypeError && typeof navigator !== 'undefined' && navigator.onLine === false;
           if (cut) online = false;
-          if (entry.reading.state !== 'ready') say(blank(cut ? 'offline' : 'failed'));
+          if (entry.reading.state === 'ready') entry.cut = true; else say(blank(cut ? 'offline' : 'failed'));
         }
       );
       return entry.reading as Reading<T>;

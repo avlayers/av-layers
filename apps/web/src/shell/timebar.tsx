@@ -3,10 +3,9 @@
  * "what hour" are one look. Drag the hours, drag the days, or press play.
  */
 import { useMemo } from 'preact/hooks';
-import { valueOf, type Reading } from '@av/feed';
 import { clamp, f, mix } from '@av/sky/math';
 import { blankAt, hatch, Icon, markSvg, Svg } from '@av/ui';
-import { bestOf, hoursOf, sayDay, turned, type Hours } from '../core/bars.ts';
+import { barsOf, bestOf, hoursOf, sayDay, turned, type Hours } from '../core/bars.ts';
 import { beat } from '../core/beat.ts';
 import { setDay, shownHour, stopPlay, toward } from '../core/clockwork.ts';
 import { animate, calm, halt } from '../core/motion.ts';
@@ -39,7 +38,7 @@ const tabArt = (bars: Bars, w: number, blank: string | null): string => {
   if (blank) return `<svg width="${f(w)}" height="${TAB}" viewBox="0 0 ${f(w)} ${TAB}" aria-hidden="true">${hatch(`${blank}-tab`, 3.5, 17, w - 7, TAB - 20)}</svg>`;
   return `<svg width="${f(w)}" height="${TAB}" viewBox="0 0 ${f(w)} ${TAB}" aria-hidden="true">${weather(bars, 3.5, hour, 14, TAB - 2, true)}${flats(bars, 3.5, hour, TAB - 1.5, 2.2, 0)}${hills(bars, 3.5, hour, TAB - 0.5, small, { line: 1.3 })}</svg>`;
 };
-const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => { const c = b[i]!; return bar.verdict === c.verdict && bar.soft === c.soft && bar.sky === c.sky && bar.sign === c.sign && Math.abs(bar.height - c.height) < 0.005; });
+const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => { const c = b[i]!; return bar.verdict === c.verdict && bar.soon === c.soon && bar.soft === c.soft && bar.sky === c.sky && bar.sign === c.sign && Math.abs(bar.height - c.height) < 0.005; });
 
 interface Page { bars: Bars; blank: boolean; w: number; now: number; day: number; art: string; tab: string }
 class Bar {
@@ -162,7 +161,6 @@ class Bar {
     beat();
   }
 }
-const barsOf = (reading: Reading<Bars>): Bars => valueOf(reading) ?? NO_BARS;
 const made = new Map<Hours, Bar>();
 const barNamed = (name: string): Bar => { const own = name as Hours; let bar = made.get(own); if (!bar) made.set(own, bar = new Bar(own)); return bar; };
 

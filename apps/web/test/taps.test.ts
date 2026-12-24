@@ -28,7 +28,7 @@ it.each(Array.from({ length: ROUNDS }, (_, i) => i + 1))('survives taps anywhere
   const [w, h, options] = PLACES[(round - 1) % PLACES.length]!, roll = dice((round + Number(process.env['SEED'] ?? 0)) * 7919), path: string[] = [];
   connect(createSampleFeed({ assets: sampleAssets(), ...options }));
   Object.assign(frame, { w, h });
-  reset({ t: 13, now: S.now, routes: KEPT });
+  reset({ t: 13, routes: KEPT });
   await phone.settle();
   for (let i = 1; i <= TAPS; i++) {
     const buttons = [...phone.root.querySelectorAll<HTMLElement>('[data-act]')], page = phone.root.querySelector('.page'), open = page ? buttons.filter(el => page.contains(el)) : buttons;

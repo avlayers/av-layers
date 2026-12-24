@@ -2,14 +2,13 @@
  * One place, told in three depths. Low: this hour as a picture. Middle: one page of the day. Full screen: every page in one long scroll, with
  * the page names as places to jump to. The pane decides how deep (shell/pane.ts), this file says what is on it.
  */
-import { valueOf } from '@av/feed';
 import { edges } from '@av/map';
 import type { Spot } from '@av/pilot';
-import { REASONS, VERDICTS } from '@av/pilot';
+import { REASONS, sayCall } from '@av/pilot';
 import { Fab, IconButton, Svg } from '@av/ui';
 import { define } from '../core/run.ts';
 import { S, type LaunchPage } from '../core/state.ts';
-import { feed, keepsAreas, look, weekOf } from '../core/world.ts';
+import { awaited, feed, keepsAreas, kindOf, lookNow } from '../core/world.ts';
 import { LivePage } from '../live/LivePage.tsx';
 import { nearest } from '../live/live.ts';
 import { inSight } from '../map/camera.ts';
@@ -47,15 +46,15 @@ export function LaunchPageBody({ id, spot, w }: { readonly id: LaunchPage; reado
 }
 
 function LaunchHead({ spot }: { readonly spot: Spot }) {
-  const { call: { verdict, soft, reason }, facts } = look(spot, S.t), saved = S.saved.some(one => one.id === spot.id), own = saved && spot.kind === 'pin', { name } = spot;
+  const { call, facts } = lookNow(spot), { verdict, soft, reason } = call, tone = kindOf(call), saved = S.saved.some(one => one.id === spot.id), own = saved && spot.kind === 'pin', { name } = spot;
   if (S.naming) return (
-    <Head tone={verdict} soft={soft} title={<input data-type="name" value={spot.name} aria-label="Name of this place" autoComplete="off" enterKeyHint="done" />}>
+    <Head tone={tone} soft={soft} title={<input data-type="name" value={spot.name} aria-label="Name of this place" autoComplete="off" enterKeyHint="done" />}>
       <IconButton act="named" icon="check" label="Done" weight={2.8} />
     </Head>
   );
   return (
-    <Head tone={verdict} soft={soft} title={name} words={name} sub={S.words && reason ? REASONS[reason].name : undefined} sign={verdict === 'ok' || verdict === 'unknown' ? null : reason && REASONS[reason].icon} climb={verdict === 'ok' ? facts?.climb ?? null : null}
-      act={own ? 'rename' : S.page ? 'page:' : 'page:sky'} name={`${name}, ${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`}>
+    <Head tone={tone} soft={soft} title={name} words={name} sub={S.words && reason ? REASONS[reason].name : undefined} sign={verdict === 'ok' || verdict === 'unknown' ? null : reason && REASONS[reason].icon} climb={verdict === 'ok' ? facts?.climb ?? null : null}
+      act={own ? 'rename' : S.page ? 'page:' : 'page:sky'} name={`${name}, ${sayCall(call)}`}>
       <IconButton act="save" icon="star" label={!saved ? 'Save' : keepsAreas() ? 'Saved, works without signal' : 'Saved'} pressed={saved} fill={saved ? 'currentColor' : 'none'} />
       <IconButton act="glide" icon="slope" label="Glide from here" />
       <IconButton act="show:share" icon="share" label="Share" />
@@ -67,8 +66,8 @@ function LaunchHead({ spot }: { readonly spot: Spot }) {
 function Launch({ w }: { readonly w: number }) {
   const spot = S.site;
   if (!spot) return <><Head tone="plain" title={S.want?.name ?? ' '} words={S.want?.name ?? ''} /><Nothing of={S.want && feed().spot(S.want, S.want.name)} /></>;
-  const week = weekOf(spot);
-  if (!valueOf(week)) return <><LaunchHead spot={spot} /><Nothing of={week} /></>;
+  const wait = awaited(spot, !!S.page || isWide());
+  if (wait) return <><LaunchHead spot={spot} /><Nothing of={wait} /></>;
   if (S.naming && !isWide()) return <LaunchHead spot={spot} />;
   const pages = pagesOf(spot), open = pages.some(([id]) => id === S.page) ? S.page as LaunchPage : S.page ? 'sky' : null, deep = isDeep();
   return (

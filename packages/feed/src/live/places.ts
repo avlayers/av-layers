@@ -2,7 +2,7 @@
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { decodeIndex, eachRow, matchSites, validSection, type Site, type SiteIndex } from '@av/client/sites';
-import { bareSpot, spotOn, spotReach, WORLD, xy, type Fit, type LatLon, type Listed, type Pos, type Relief, type Spot } from '@av/pilot';
+import { bareSpot, isBare, spotOn, spotReach, WORLD, xy, type Fit, type LatLon, type Listed, type Pos, type Relief, type Spot } from '@av/pilot';
 import type { Box, Found } from '../feed.ts';
 import { blank, LOADING, ready, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
@@ -40,7 +40,7 @@ export function createPlaces({ asks, base, fetchImpl, relief }: { readonly asks:
   }, { most: 24 });
 
   /* A launch shows by its name until there is ground to stand it on, and keeps its spot until there is finer ground. */
-  const spots = new Map<string, { readonly cell: number; readonly spot: Spot }>(), lists = new Map<string, readonly Spot[]>();
+  const spots = new Map<string, { readonly cell: number; readonly spot: Spot }>(), lists = new Map<string, readonly Spot[]>(), groundless = new WeakSet<readonly Spot[]>();
   const index = () => asks.ask('index', '', async signal => { const file = await load<SiteIndex>('index', signal); return file ? decodeIndex(file) : blank('failed'); });
 
   return {
@@ -66,8 +66,11 @@ export function createPlaces({ asks, base, fetchImpl, relief }: { readonly asks:
       /* the same list for the same launches, so a screen can tell that nothing changed */
       const key = list.map(spot => `${spot.id}:${spot.alt}`).join(), same = lists.get(key);
       if (!same) { if (lists.size > 40) lists.clear(); lists.set(key, list); }
+      if (land.state === 'blank') groundless.add(same ?? list); else groundless.delete(same ?? list);
       return ready(same ?? list);
     },
+    /** The launches of a list whose ground did not load: nothing can be said about them. */
+    lost: (list: readonly Spot[]): readonly Spot[] => groundless.has(list) ? list.filter(isBare) : [],
     spot(place: LatLon, name?: string): Reading<Spot> {
       const at = xy(place.lat, place.lon), reach = spotReach(at), land = relief([at[0] - reach, at[1] - reach, at[0] + reach, at[1] + reach], FINE);
       if (land.state !== 'ready') return land;

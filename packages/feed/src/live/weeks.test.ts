@@ -98,5 +98,81 @@ describe('a week', () => {
     expect(along.near([195_850, 130_000])?.at(14)?.gust).toBe(6);
     expect(weeks.along([line[0]], { model: null })).toEqual(blank('outside'));
   });
+  it('is new at midnight and in another time zone, and the same as long as nothing changed', async () => {
+    let clock = clockAt('Europe/Vienna', NOW);
+    const asks = createAsks(), weeks = createWeeks(api, asks, createRuns(api, asks, () => NOW), () => clock), now = () => valueOf(weeks.week(PLACE, { model: 'gfs' }));
+    await vi.waitFor(() => { expect(now()?.at(14)).toBeTruthy(); });
+    const before = now()!;
+    expect(now()).toBe(before);
+    clock = clockAt('Europe/Vienna', NOW + 24 * HOUR);
+    expect(now()!.at(14)!.at - before.at(14)!.at).toBe(24 * HOUR);
+    clock = clockAt('America/New_York', NOW);
+    expect([now()!.at(14)!.at - before.at(14)!.at, now()!.at(14)!.hour, before.at(14)!.hour]).toEqual([6 * HOUR, 14, 14]);
+  });
   it('knows a run\'s name, grid and reach', () => { expect(runFrom(wide, NOW)).toMatchObject({ name: 'GFS', cycle: CYCLE - 6 * HOUR, mapEnd: CYCLE + 66 * HOUR, end: CYCLE + 144 * HOUR }); });
+});
+
+describe('a week that is still coming', () => {
+  const run = buildOf('gfs', 'b1', CYCLE, Array.from({ length: 40 }, (_, i) => i + 1)), clock = clockAt('Europe/Vienna', NOW), choice = { model: null }, NOON = 13, id = frameAt(run, clock.ms(NOON))!.id;
+  /** A server that answers when it is told to. */
+  const slow = () => {
+    const loads: { readonly build: PinnedBuild; readonly first: string | null | undefined; some(frames: readonly PointFrame[]): void; all(): void; fail(): void }[] = [];
+    let builds = [run];
+    const api = {
+      catalog: async () => [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90], nominalDxMeters: 25_000, latestBuildId: builds.at(-1)!.manifest.buildId }], latest: async () => builds.at(-1)!, isWithdrawn: () => false,
+      pointSeries: (build: PinnedBuild) => ({ dispose() {}, load: (_: unknown, _signal: AbortSignal, { frameId, onProgress }: { readonly frameId?: string | null; onProgress(series: { readonly frames: readonly PointFrame[] }, all: number, open: boolean): void }) =>
+        new Promise((done, fail) => { loads.push({ build, first: frameId, some: frames => { onProgress({ frames }, 40, true); }, all: () => { done({ frames: build.manifest.frames.map(frame => frameOf(frame.id)) }); }, fail: () => { fail(new Error('cut')); } }); }) })
+    } as unknown as ApiClient;
+    const asks = createAsks(), runs = createRuns(api, asks, () => NOW), weeks = createWeeks(api, asks, runs, () => clock), ask = () => weeks.week(PLACE, choice, NOON);
+    return { asks, runs, weeks, ask, load: async (n: number) => { ask(); return vi.waitFor(() => { ask(); expect(loads.length).toBeGreaterThan(n); return loads[n]!; }); }, publish: (build: PinnedBuild) => { builds = [...builds, build]; }, loads: () => loads };
+  };
+  it('loads the open hour first, and says of every other hour that it is on its way', async () => {
+    const { ask, load } = slow(), first = await load(0);
+    expect(first.first).toBe(id);
+    first.some([frameOf(id)]);
+    const week = valueOf(ask())!;
+    expect([week.at(NOON)?.hour, week.at(NOON + 1), week.at(200)]).toEqual([13, undefined, null]);
+    first.all();
+    await vi.waitFor(() => { expect(valueOf(ask())!.at(NOON + 1)?.hour).toBe(14); });
+  });
+  it('never judges half an hour: the ground without the air above it', async () => {
+    const { ask, load } = slow(), first = await load(0);
+    first.some([frameOf(id, { profile: undefined })]);
+    expect(ask().state).toBe('loading');
+  });
+  it('keeps what came when the signal breaks, and asks for the rest after a retry', async () => {
+    const { ask, load, asks, loads } = slow(), first = await load(0);
+    first.some([frameOf(id)]);
+    first.fail();
+    await vi.waitFor(() => { expect(valueOf(ask())!.at(NOON + 1)).toBeNull(); });
+    expect(valueOf(ask())!.at(NOON)?.hour).toBe(13);
+    asks.retry();
+    (await load(1)).all();
+    await vi.waitFor(() => { expect(valueOf(ask())!.at(NOON + 1)?.hour).toBe(14); });
+    expect(loads().length).toBe(2);
+  });
+  it('holds a line of a route back until every hour is there', async () => {
+    const { weeks, load } = slow(), line = [[195_800, 130_000], [195_802, 130_000]] as const, along = () => weeks.along(line, choice);
+    along();
+    const first = await load(0);
+    along(); first.some([frameOf(id)]);
+    expect(along().state).toBe('loading');
+  });
+  it('moves to a newer run once that is loaded, and stays with the old one where it is not', async () => {
+    const { ask, load, publish, runs, weeks } = slow(), next = buildOf('gfs', 'b2', CYCLE + 6 * HOUR, Array.from({ length: 40 }, (_, i) => i + 1)), cycle = () => valueOf(ask())?.run(0)?.cycle;
+    (await load(0)).all();
+    await vi.waitFor(() => { expect(cycle()).toBe(CYCLE); });
+    await runs.renew(weeks.follow);
+    expect(cycle()).toBe(CYCLE);
+    publish(next);
+    const cut = runs.renew(weeks.follow);
+    (await load(1)).fail();
+    await expect(cut).rejects.toThrow('did not load');
+    expect(cycle()).toBe(CYCLE);
+    const moved = runs.renew(weeks.follow), last = await load(2);
+    expect(cycle()).toBe(CYCLE);
+    last.all();
+    await moved;
+    expect([cycle(), ask().state, last.build.manifest.buildId]).toEqual([CYCLE + 6 * HOUR, 'ready', 'b2']);
+  });
 });

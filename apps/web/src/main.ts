@@ -7,7 +7,7 @@ import { readLink, writeLink } from './core/link.ts';
 import { act, isCommand, render, watch } from './core/run.ts';
 import { S } from './core/state.ts';
 import { isNew, keep, phone, restore, visit } from './core/store.ts';
-import { clockNow } from './core/world.ts';
+import { clockNow, tick } from './core/world.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
 import { welcome } from './shell/welcome.ts';
 import './styles/index.css';
@@ -37,12 +37,13 @@ watch(soon);
 root.addEventListener('pointerup', soon);
 root.addEventListener('wheel', soon, { passive: true });
 addEventListener('pagehide', () => { if (waiting !== undefined) note(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.now = Date.now(); render(); } });
 let whole = false;
 void live.then(() => { whole = true; });
 /* some browsers never ask twice for a file that failed: without the feed only a new start helps */
 addEventListener('online', () => { if (whole) act('retry'); else location.reload(); });
-/* a minute passes: "now" moves on, and a late forecast may have come */
-setInterval(() => { S.now = Date.now(); if (document.visibilityState === 'visible') render(); }, 60_000);
+/* a minute passed, or the phone woke up: now moves on, and a newer forecast may be out */
+const minute = (): void => { if (document.visibilityState !== 'visible') return; tick(); void live.then(({ renew }) => { renew(); }); render(); };
+document.addEventListener('visibilitychange', minute);
+setInterval(minute, 60_000);
 
 if (env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

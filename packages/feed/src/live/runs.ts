@@ -24,6 +24,23 @@ export function createRuns(api: ApiClient, asks: Asks, now: () => number) {
     return older ? runFrom(await api.run(model, older.buildId, { signal }), now()) : unserved('archive');
   }, { most: 24 });
   const catalog = () => asks.ask('catalog', '', signal => api.catalog({ signal }));
+  /** Newer runs take the place of the ones in use, each once `follow` has loaded what the screen shows of it. Without a signal everything stays. */
+  async function renew(follow: (next: LiveRun, held: LiveRun) => Promise<void>): Promise<void> {
+    const entries = await api.catalog();
+    asks.put('catalog', '', entries);
+    await Promise.all(asks.held<LiveRun>('run').map(async ([key, held]) => {
+      const newest = entries.find(({ model }) => model === held.id)?.latestBuildId;
+      if (key !== `${held.id}|0` || !newest) return;
+      const next = runFrom(newest === held.build.manifest.buildId ? held.build : await api.latest(held.id), now());
+      if (next.build === held.build && next.late === held.late) return;
+      if (next.build !== held.build) {
+        await follow(next, held);
+        /* "one before" now means another run */
+        for (const [old] of asks.held('run')) if (old !== key && old.startsWith(`${held.id}|`)) asks.drop('run', old);
+      }
+      asks.put('run', key, next);
+    }));
+  }
   const models = (place: LatLon): Reading<readonly ModelId[]> => {
     const all = catalog();
     if (all.state !== 'ready') return all;
@@ -33,6 +50,7 @@ export function createRuns(api: ApiClient, asks: Asks, now: () => number) {
   return {
     run,
     models,
+    renew,
     /** Every model over a place. */
     over(place: LatLon): Reading<readonly LiveRun[]> {
       const ids = models(place);

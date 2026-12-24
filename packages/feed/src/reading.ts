@@ -22,6 +22,8 @@ export const blank = (why: Exclude<Why, 'unserved'>): Reading<never> => ({ state
 export const unserved = (gap: GapId): Reading<never> => ({ state: 'blank', why: 'unserved', gap });
 
 export const valueOf = <T>(reading: Reading<T>): T | null => reading.state === 'ready' ? reading.value : null;
+/** The value; null where there is none, undefined while it is on its way. */
+export const known = <T>(reading: Reading<T>): T | null | undefined => reading.state === 'ready' ? reading.value : reading.state === 'loading' ? undefined : null;
 /** What a screen made of several answers waits for: the first that will not come, else the first on its way. */
 export const missing = (...answers: readonly Reading<unknown>[]): Reading<never> | null => (answers.find(({ state }) => state === 'blank') ?? answers.find(({ state }) => state === 'loading') ?? null) as Reading<never> | null;
 /** The same reading with its value changed; loading and blank pass through. */

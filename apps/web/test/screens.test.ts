@@ -16,7 +16,7 @@ import { reset } from '../src/core/state.ts';
 import { faults, KEPT, NOON, openPhone, S, SCREENS } from './phone.ts';
 
 const phone = await openPhone();
-const walk = async (acts: readonly string[]): Promise<string[]> => { reset({ t: NOON, now: S.now, routes: KEPT }); await phone.settle(); await phone.go(...acts); return faults(phone.root); };
+const walk = async (acts: readonly string[]): Promise<string[]> => { reset({ t: NOON, routes: KEPT }); await phone.settle(); await phone.go(...acts); return faults(phone.root); };
 it('has the right screen open', async () => {
   await walk(SCREENS.wave!); expect([S.pane, S.page, S.route.points.length]).toEqual(['route', 'wave', 4]);
   await walk(SCREENS['on launch in 3D']!); expect([S.relief, S.stand, S.site?.id]).toEqual([true, true, 'elfer']);
@@ -77,7 +77,7 @@ it.each([[390, 844], [1280, 800]])('knows every key it lists, at %i × %i', asyn
   const heard = vi.fn(), off = watch(heard);
   for (const [keys] of KEYS) for (const key of keys) {
     if (key === 'Ctrl Z') continue;
-    reset({ t: NOON, now: S.now });
+    reset({ t: NOON });
     await phone.go('open:elfer');
     const before = JSON.stringify([S.map, S.t, S.theme]);
     heard.mockClear();

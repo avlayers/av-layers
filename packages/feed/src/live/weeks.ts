@@ -1,5 +1,5 @@
 /** One place through every day its runs cover, and a line of such places. */
-import type { ApiClient, PinnedBuild, PointFrame, PointSeriesLoader } from '@av/client';
+import { hasNativeProfiles, pointLiftExpectation, type ApiClient, type PinnedBuild, type PointFrame, type PointSeriesLoader } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Hour } from '@av/sky';
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
@@ -11,6 +11,8 @@ import type { Asks } from './asks.ts';
 import type { LiveRun, Runs } from './runs.ts';
 
 const HOUR_MS = 3_600_000, NOON = 14;
+/** The screen is drawn once a minute: what was not looked at since is not on it. */
+const LATELY_MS = 90_000;
 /** Places along a line that are asked for: one for each cell of the finest grid, but never more than this. */
 const MOST_STOPS = 10;
 interface Schedule { readonly ids: readonly string[]; readonly times: readonly number[]; readonly shown: ReadonlySet<string> }
@@ -29,43 +31,83 @@ export function frameAt(build: PinnedBuild, ms: number): { readonly id: string; 
   const i = low > 0 && ms - times[low - 1]! <= times[low]! - ms ? low - 1 : low, step = Math.min(...[times[i]! - (times[i - 1] ?? -Infinity), (times[i + 1] ?? Infinity) - times[i]!].filter(Number.isFinite), 6 * HOUR_MS), span = Math.max(1, Math.round(step / HOUR_MS));
   return Math.abs(times[i]! - ms) <= Math.max(HOUR_MS / 2, (span * HOUR_MS) / 2) ? { id: ids[i]!, at: times[i]!, span, shown: shown.has(ids[i]!) } : null;
 }
-interface Series { readonly loader: PointSeriesLoader; readonly frames: ReadonlyMap<string, PointFrame> }
-const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
+/** `open` while more frames are on their way. */
+interface Series { readonly loader: PointSeriesLoader; readonly frames: ReadonlyMap<string, PointFrame>; readonly open: boolean }
+interface Part { readonly run: LiveRun; readonly own: Reading<Series> }
+/** A frame comes in two halves: the ground of the fine grid, and the air above it. An hour with one of them would be judged on gaps. */
+function wholeIn(build: PinnedBuild): (frame: PointFrame) => boolean {
+  const { layers, frames } = pointLiftExpectation(build), air = hasNativeProfiles(build);
+  return ({ id, profile, layers: own }) => (!air || !!profile) && (!frames.has(id) || layers.some(layer => own[layer]));
+}
+const round4 = (v: number): number => Math.round(v * 1e4) / 1e4, MOST_WEEKS = 60;
 
 export function createWeeks(api: ApiClient, asks: Asks, runs: Runs, clockOf: (place: LatLon) => Clock) {
-  const series = ({ build }: LiveRun, place: LatLon): Reading<Series> => asks.ask<Series>('series', `${build.manifest.buildId}|${place.lat},${place.lon}`, async (signal, soFar) => {
-    const loader = api.pointSeries(build, place, { terrain: false, visibility: true }), pack = (frames: readonly PointFrame[]): Series => ({ loader, frames: new Map(frames.map(frame => [frame.id, frame])) });
-    try { return pack((await loader.load('forecast', signal, { onProgress: ({ frames }) => { if (frames.length) soFar(pack(frames)); } })).frames); } catch (error) { loader.dispose(); throw error; }
-  }, { most: 60, drop: ({ loader }) => loader.dispose() });
-  const hours = new WeakMap<PointFrame, Hour | null>(), weeks = new WeakMap<object, Week>();
+  const series = ({ build }: LiveRun, place: LatLon, first: number | null): Reading<Series> => asks.ask<Series>('series', `${build.manifest.buildId}|${place.lat},${place.lon}`, async (signal, soFar) => {
+    const loader = api.pointSeries(build, place, { terrain: false, visibility: true }), isWhole = wholeIn(build), pack = (frames: readonly PointFrame[], open: boolean): Series => ({ loader, frames: new Map(frames.map(frame => [frame.id, frame])), open });
+    let here: readonly PointFrame[] = [];
+    try {
+      const { frames } = await loader.load('forecast', signal, {
+        frameId: first === null ? null : frameAt(build, first)?.id ?? null,
+        onProgress(some, _all, open) { here = some.frames.filter(isWhole); if (open && here.length) soFar(pack(here, true)); }
+      });
+      return pack(frames, false);
+    } catch (error) {
+      /* what came stays, and nobody waits for the rest */
+      if (here.length) soFar(pack(here, false)); else loader.dispose();
+      throw error;
+    }
+  }, { most: MOST_WEEKS, drop: ({ loader }) => loader.dispose() });
+  const hours = new Map<string, WeakMap<PointFrame, Hour | null>>(), weeks = new Map<string, { readonly parts: readonly Part[]; readonly week: Reading<Week> }>();
+  const hoursIn = (zone: string): WeakMap<PointFrame, Hour | null> => { let own = hours.get(zone); if (!own) hours.set(zone, own = new WeakMap()); return own; };
 
-  function week(where: LatLon, choice: Choice): Reading<Week> {
+  function weekOf(parts: readonly Part[], clock: Clock): Week {
+    const reaches = ({ run }: Part, day: number): boolean => run.end >= clock.ms(day * 24 + NOON), made = hoursIn(clock.zone), found = new Map<number, Hour | null | undefined>();
+    const find = (t: number): Hour | null | undefined => {
+      const ms = clock.ms(t), day = Math.floor(t / 24);
+      for (const { run: { build }, own } of [...parts].sort((a, b) => Number(reaches(b, day)) - Number(reaches(a, day)))) {
+        const at = own.state === 'blank' ? null : frameAt(build, ms), got = valueOf(own);
+        if (!at) continue;
+        const frame = got?.frames.get(at.id);
+        /* the finest forecast is worth the wait: another one in between would only flicker */
+        if (!frame) { if (!got || got.open) return undefined; continue; }
+        if (!made.has(frame)) made.set(frame, hourFrom(frame, build, { at: at.at, hour: ((clock.t(at.at) % 24) + 24) % 24, span: at.span, outlook: !at.shown }));
+        const hour = made.get(frame);
+        if (hour) return hour;
+      }
+      return null;
+    };
+    return {
+      run: day => parts.find(part => part.own.state !== 'blank' && reaches(part, day))?.run ?? null,
+      at(t) { if (!found.has(t)) found.set(t, find(t)); return found.get(t); }
+    };
+  }
+  function partsOf(where: LatLon, choice: Choice, first?: number): Reading<{ readonly parts: readonly Part[]; readonly week: Reading<Week> }> {
     const place = { lat: round4(where.lat), lon: round4(where.lon) }, chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
-    const parts = chain.value.map(run => ({ run, own: series(run, place) })), known = parts.flatMap(({ run, own }) => { const value = valueOf(own); return value ? [{ run, series: value }] : []; });
-    if (!known.length) { const wrong = parts.find(({ own }) => own.state === 'blank'); return wrong && parts.every(({ own }) => own.state === 'blank') ? wrong.own as Reading<never> : parts.length ? LOADING : blank('outside'); }
-    const held = weeks.get(known.at(-1)!.series), clock = clockOf(place);
-    if (held && known.length === 1) return ready(held);
-    const reaches = ({ run }: (typeof known)[number], day: number) => run.end >= clock.ms(day * 24 + NOON);
-    const own: Week = {
-      run: day => known.find(one => reaches(one, day))?.run ?? null,
-      at(t) {
-        const ms = clock.ms(t), day = Math.floor(t / 24);
-        for (const { run: { build }, series: { frames } } of [...known].sort((a, b) => Number(reaches(b, day)) - Number(reaches(a, day)))) {
-          const at = frameAt(build, ms), frame = at && frames.get(at.id);
-          if (!at || !frame) continue;
-          if (!hours.has(frame)) hours.set(frame, hourFrom(frame, build, { at: at.at, hour: ((clock.t(at.at) % 24) + 24) % 24, span: at.span, outlook: !at.shown }));
-          const hour = hours.get(frame);
-          if (hour) return hour;
-        }
-        return null;
-      }
-    };
-    if (known.length === 1) weeks.set(known[0]!.series, own);
-    return ready(own);
+    const clock = clockOf(place), start = first === undefined ? null : clock.ms(first), parts = chain.value.map((run): Part => ({ run, own: series(run, place, start) }));
+    if (!parts.length) return blank('outside');
+    /* the same week for the same answers, so a drawing can tell that nothing changed */
+    const key = [place.lat, place.lon, choice.model, choice.before, clock.zone, clock.date(0)].join('|'), held = weeks.get(key);
+    if (held && held.parts.length === parts.length && held.parts.every(({ own }, i) => own === parts[i]!.own)) return ready(held);
+    const week: Reading<Week> = parts.every(({ own }) => own.state === 'blank') ? parts[0]!.own as Reading<never> : parts.some(({ own }) => own.state === 'ready') ? ready(weekOf(parts, clock)) : LOADING, made = { parts, week };
+    if (weeks.size >= MOST_WEEKS) weeks.clear();
+    weeks.set(key, made);
+    return ready(made);
   }
+  /** Loads what is on the screen from a new run before it takes over. */
+  async function follow(next: LiveRun, held: LiveRun): Promise<void> {
+    const old = `${held.build.manifest.buildId}|`, own = `${next.build.manifest.buildId}|`;
+    await Promise.all(asks.held('series', LATELY_MS).filter(([key]) => key.startsWith(old)).map(async ([key]) => {
+      const [lat = 0, lon = 0] = key.slice(old.length).split(',').map(Number), again = own + key.slice(old.length);
+      series(next, { lat, lon }, null);
+      await asks.done('series', again);
+      if (series(next, { lat, lon }, null).state === 'blank') { asks.drop('series', again); throw new Error('The new run did not load'); }
+    }));
+  }
+  const week = (place: LatLon, choice: Choice, first?: number): Reading<Week> => { const all = partsOf(place, choice, first); return all.state === 'ready' ? all.value.week : all; };
   return {
     week,
+    follow,
     along(points: readonly Pos[], choice: Choice): Reading<Along> {
       if (points.length < 2) return blank('outside');
       const chain = runs.chain(latLon(points[0]!), choice);
@@ -74,9 +116,10 @@ export function createWeeks(api: ApiClient, asks: Asks, runs: Runs, clockOf: (pl
       let left = every;
       legs.forEach((metres, i) => { const [ax, ay] = points[i]!, [bx, by] = points[i + 1]!; for (let at = left; at < metres; at += every) stops.push([ax + ((bx - ax) * at) / metres, ay + ((by - ay) * at) / metres]); left = (left - metres) % every; if (left <= 0) left += every; });
       stops.push(points.at(-1)!);
-      const read = stops.map(at => ({ at, week: week(latLon(at), choice) })), known = read.flatMap(({ at, week: one }) => { const value = valueOf(one); return value ? [{ at, week: value }] : []; });
-      if (!known.length) return read[0]!.week.state === 'blank' ? read[0]!.week as Reading<never> : LOADING;
-      return read.some(({ week: one }) => one.state === 'loading') ? LOADING : ready({ near: at => known.reduce((a, b) => distance(b.at, at) < distance(a.at, at) ? b : a).week });
+      const read = stops.map(at => partsOf(latLon(at), choice));
+      if (read.some(one => one.state === 'loading' || (one.state === 'ready' && one.value.parts.some(({ own }) => own.state === 'loading' || valueOf(own)?.open)))) return LOADING;
+      const known = read.flatMap((one, i) => { const here = one.state === 'ready' ? valueOf(one.value.week) : null; return here ? [{ at: stops[i]!, week: here }] : []; }), [start] = read;
+      return known.length ? ready({ near: at => known.reduce((a, b) => distance(b.at, at) < distance(a.at, at) ? b : a).week }) : start!.state === 'ready' ? start!.value.week as Reading<never> : start!;
     }
   };
 }

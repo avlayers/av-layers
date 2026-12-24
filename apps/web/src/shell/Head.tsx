@@ -1,14 +1,13 @@
 import type { ComponentChildren } from 'preact';
 import { liftInk } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
-import type { Verdict } from '@av/pilot';
-import { Chevrons, Icon, Mark } from '@av/ui';
+import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { isDark } from '../core/state.ts';
 import { paneWidth } from './size.ts';
 
 interface HeadProps {
   /** Colours the head; `plain` where there is nothing to judge, `plan` for things the pilot draws. */
-  readonly tone: Verdict | 'plain' | 'plan';
+  readonly tone: MarkKind | 'plain' | 'plan';
   readonly soft?: boolean;
   readonly title: ComponentChildren;
   /** How long the title is, so a long name gets smaller letters. */
@@ -28,7 +27,7 @@ const sizeOf = (words: string): string | undefined => words.length <= (paneWidth
 export function Head({ tone, soft = false, title, words = '', sub, act, name, sign, climb, children }: HeadProps) {
   const pale = soft && tone !== 'no', inside = <><h1 data-size={sizeOf(words)}>{title}{sub && <small>{sub}</small>}</h1>{climb != null && climb >= 0.35 ? <Chevrons climb={climb} size={22} color={pale ? liftInk(climb, isDark()) : 'currentColor'} /> : sign && <Icon id={sign} size={25} weight={2.2} />}</>;
   return (
-    <header class="head" data-tone={tone} data-soft={pale ? '' : undefined}>
+    <header class="head" data-tone={tone === 'wait' ? 'unknown' : tone} data-soft={pale ? '' : undefined}>
       {tone !== 'plain' && tone !== 'plan' && <Mark kind={tone} size={33} soft={pale} inverse={!pale} />}
       {act ? <button class="title" data-act={act} aria-label={name}>{inside}</button> : <div class="title">{inside}</div>}
       {children}

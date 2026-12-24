@@ -207,7 +207,7 @@ export function createSampleFeed(options: SampleOptions): SampleFeed {
     launchHours(view, t, choice) {
       const from = mapped(t, choice);
       if (from.state !== 'ready') return from;
-      return ready(kept(`hours|${t}|${choice.model ?? ''}|${choice.before ?? 0}|${state.net}|${inView(view).map(spot => spot.id).join()}`, () => new Map(inView(view).flatMap(spot => { const hour = weekAt(spot, choice).at(t); return hour ? [[spot.id, hour] as const] : []; }))));
+      return ready(kept(`hours|${t}|${choice.model ?? ''}|${choice.before ?? 0}|${state.net}|${inView(view).map(spot => spot.id).join()}`, () => new Map(inView(view).map(spot => [spot.id, weekAt(spot, choice).at(t) ?? null]))));
     },
     hoursAt: (places, t, choice) => { const from = mapped(t, choice); return from.state === 'ready' ? ready(kept(`at|${t}|${choice.model ?? ''}|${state.net}|${places.map(({ lat, lon }) => `${lat},${lon}`).join(';')}`, () => places.map(place => inside(place) ? weekAt(place, choice).at(t) : null))) : from; },
     spot(place, name) {

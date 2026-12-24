@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { valueOf } from '@av/feed';
 import { landPicture } from '@av/map';
 import { ReliefView, type Box, type Kit, type ReliefScene, type World } from '@av/map/relief';
-import { bearing, distance, REASONS, VERDICTS, type Pos, type Spot } from '@av/pilot';
+import { bearing, distance, sayCall, type Pos, type Spot } from '@av/pilot';
 import { liftInk, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { iconSvg, markSvg, Svg } from '@av/ui';
@@ -17,7 +17,7 @@ import { onBeat } from '../core/beat.ts';
 import { act, define, render, sorry } from '../core/run.ts';
 import { isDark, S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
-import { feed, feedVersion, heightText, look, U } from '../core/world.ts';
+import { feed, feedVersion, heightText, kindOf, lookNow, U } from '../core/world.ts';
 import { drawnColours } from '../map/fields.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { launchesInView } from '../map/scene.tsx';
@@ -107,10 +107,9 @@ function Words({ kit, marks: heights, weather: { bolts } }: { readonly kit: Kit;
   else if (!kit.standing) {
     const one = S.pane === 'launch' || S.pane === 'glide' ? S.site : null, list: readonly Spot[] = one ? [one] : launchesInView().map(({ spot }) => spot).filter(spot => world.inside(...spot.at));
     for (const spot of list) {
-      const p = kit.screen(world.at(...spot.at, footOf(kit, spot))), said = one ? look(spot, S.t) : launchesInView().find(item => item.spot.id === spot.id)?.look;
+      const p = kit.screen(world.at(...spot.at, footOf(kit, spot))), said = one ? lookNow(spot) : launchesInView().find(item => item.spot.id === spot.id)?.look;
       if (!p || !said || (!one && !free(p[0] - 12, p[1] - 12, p[0] + 12, p[1] + 12))) continue;
-      const { verdict, soft, reason } = said.call;
-      pin(spot.id, spot.at, footOf(kit, spot), markSvg(verdict, one ? 29 : 24, soft), `${spot.name}, ${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`, `pin:${spot.id}`);
+      pin(spot.id, spot.at, footOf(kit, spot), markSvg(kindOf(said.call), one ? 29 : 24, said.call.soft), `${spot.name}, ${sayCall(said.call)}`, `pin:${spot.id}`);
     }
   }
   const goal = S.pane === 'glide' ? parts.glide?.glideGoal() : S.pane === 'launch' && S.site ? landingOf(S.site) : null;

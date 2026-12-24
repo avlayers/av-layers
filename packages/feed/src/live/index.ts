@@ -5,7 +5,7 @@ import type { Hour } from '@av/sky';
 import { clockAt, type Clock } from '../clock.ts';
 import { insist } from '../insist.ts';
 import type { AirColumn, Choice, Feed, Standing } from '../feed.ts';
-import { LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
+import { known, LOADING, mapReading, ready, unserved, type Reading } from '../reading.ts';
 import { createAsks } from './asks.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
 import type { AirspaceOver } from './airspaces.ts';
@@ -34,10 +34,14 @@ interface LiveOptions {
 export interface LiveFeed extends Feed {
   /** Settles once places know their own time zone. Until then the clock is the phone's own. */
   readonly zoned: Promise<void>;
+  /** Called once a minute and when the phone wakes up: looks for newer runs from time to time. */
+  renew(): void;
   dispose(): void;
 }
 
 const MB = 1024 * 1024, MOST_REQUESTS = 24;
+/** How often a new run is looked for, and how soon after a failure, ms. */
+const NEWER_MS = 5 * 60_000, AGAIN_MS = 60_000;
 /** Models this fine or finer can hold a mountain wave, km. */
 const WAVE_KM = 3.5, COLUMNS = 48;
 const mapterhorn = (z: number, x: number, y: number): string => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
@@ -69,6 +73,8 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
     zonesOver = createAirspace({ asks, base: files, release: airspace, fetchImpl: outside, relief });
     asks.tell();
   });
+
+  let next = now() + NEWER_MS, renewing = false;
 
   /* the same map for the same launches and hour, so a mark keeps its judgement between two frames */
   const once = createOnce(), lists = new Map<string, readonly Standing[]>();
@@ -105,14 +111,14 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
     launchHours(view, t, choice) {
       const all = places.launches(view);
       if (all.state !== 'ready') return all;
-      const known = once(all.value, places, () => all.value.filter(spot => !isBare(spot)));
-      const read = maps?.hours(view, t, choice, known) ?? LOADING;
+      const spots = once(all.value, places, () => all.value.filter(spot => !isBare(spot)));
+      const read = maps?.hours(view, t, choice, spots) ?? LOADING;
       if (read.state === 'loading') return read;
-      const own = read.state === 'ready' ? once(read.value, known, () => new Map(known.flatMap(spot => { const hour = read.value(spot); return hour ? [[spot.id, hour] as const] : []; }))) : new Map<string, Hour>();
+      const own = read.state === 'ready' ? once(read.value, spots, () => new Map(spots.flatMap(spot => { const hour = read.value(spot); return hour ? [[spot.id, hour] as const] : []; }))) : new Map<string, Hour>();
       /* where a fine forecast ends inside the view, the launches beyond its border are judged by the one that covers them */
-      const rest = own.size < known.length ? known.filter(spot => !own.has(spot.id) && (read.state !== 'ready' || read.value(spot) === null)) : [];
-      const beyond = rest.flatMap(spot => { const hour = valueOf(hourAt(spot, rest, t, choice)); return hour ? [[spot.id, hour] as const] : []; });
-      return own.size || beyond.length || read.state === 'ready' ? ready(beyond.length ? new Map([...own, ...beyond]) : own) : read;
+      const rest = own.size < spots.length ? spots.filter(spot => !own.has(spot.id) && (read.state !== 'ready' || read.value(spot) === null)) : [];
+      const beyond = [...rest.map(spot => [spot.id, known(hourAt(spot, rest, t, choice))] as const), ...places.lost(all.value).map(spot => [spot.id, null] as const)].filter((one): one is readonly [string, Hour | null] => one[1] !== undefined);
+      return ready(beyond.length ? new Map<string, Hour | null>([...own, ...beyond]) : own);
     },
     hoursAt(all, t, choice) {
       const key = all.map(({ lat, lon, alt }) => `${lat},${lon},${alt ?? ''}`).join(';');
@@ -121,7 +127,7 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
       const reads = list.map(place => hourAt(place, list, t, choice));
       if (reads.length && reads.every(({ state }) => state === 'blank')) return reads[0] as Reading<never>;
       /* what is there already shows at once; a far place must not hold back the near ones */
-      return reads.length && reads.every(({ state }) => state === 'loading') ? LOADING : ready(reads.map(valueOf));
+      return reads.length && reads.every(({ state }) => state === 'loading') ? LOADING : ready(reads.map(known));
     },
     spot: places.spot,
     landing: () => unserved('landings'),
@@ -141,6 +147,11 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
     observed: () => unserved('live-wind'),
     launchWeeks: () => unserved('launch-weeks'),
     zoned,
+    renew() {
+      if (renewing || now() < next) return;
+      renewing = true;
+      runs.renew(weeks.follow).then(() => NEWER_MS, () => AGAIN_MS).then(wait => { next = now() + wait; renewing = false; }, () => {});
+    },
     dispose() { maps?.dispose(); requests.dispose(); cache.clear(); }
   };
 }

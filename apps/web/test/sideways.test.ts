@@ -9,7 +9,7 @@ import { faults, KEPT, NOON, openPhone, S, SCREENS } from './phone.ts';
 /** A phone held sideways: the pane slides in beside the map. */
 const phone = await openPhone({ w: 844, h: 390 }), complaints = vi.spyOn(console, 'error');
 afterEach(() => { expect(complaints).not.toHaveBeenCalled(); });
-const walk = async (acts: readonly string[]): Promise<void> => { reset({ t: NOON, now: S.now, routes: KEPT }); await phone.settle(); await phone.go(...acts); };
+const walk = async (acts: readonly string[]): Promise<void> => { reset({ t: NOON, routes: KEPT }); await phone.settle(); await phone.go(...acts); };
 
 it('keeps the open launch in sight, in what the pane leaves of the map', async () => {
   await walk([]);

@@ -20,11 +20,15 @@ export interface Bar {
   /** Sign and name of what stops the hour. */
   readonly sign: IconName | null;
   readonly name: string;
+  /** On its way: an empty place, where an hour nobody knows gets dots. */
+  readonly soon?: true;
 }
 export type Bars = readonly Bar[];
 
 export const NO_BAR: Bar = { verdict: 'unknown', soft: false, height: 0, sky: 0, sign: null, name: 'No data' };
 export const NO_BARS: Bars = HOURS.map(() => NO_BAR);
+export const SOON_BAR: Bar = { ...NO_BAR, name: 'Loading', soon: true };
+export const SOON_BARS: Bars = HOURS.map(() => SOON_BAR);
 
 const COLORS = { ok: [light.ok, '#06492a'], care: [light.care, light['care-text']], no: [light.no, '#7e1510'] } as const;
 const colorsOf = (verdict: Verdict): readonly [string, string] => COLORS[verdict === 'care' ? 'care' : 'ok'];
@@ -81,8 +85,8 @@ export function hillAt(bars: Bars, u: number, tall: Height): number {
 /** The ground line of hours without a hill: red where it is a no, dots where nobody knows. */
 export function flats(bars: Bars, x0: number, w: number, y: number, thick: number, inset = 1): string {
   let out = '';
-  for (const [i, j] of runs(bars, bar => bar.height > RISES ? 'hill' : bar.verdict === 'unknown')) {
-    if (bars[i]!.height > RISES) continue;
+  for (const [i, j] of runs(bars, bar => bar.height > RISES ? 'hill' : bar.soon ? 'soon' : bar.verdict === 'unknown')) {
+    if (bars[i]!.height > RISES || bars[i]!.soon) continue;
     const blind = bars[i]!.verdict === 'unknown';
     out += `<path d="M${f(x0 + i * w + inset)} ${f(y)}H${f(x0 + (j + 1) * w - inset)}" stroke="${blind ? 'var(--wm-ink-soft)' : COLORS.no[0]}" stroke-width="${f(blind ? thick * 0.75 : thick)}"${blind ? ' stroke-dasharray="2 5" stroke-linecap="round" stroke-opacity=".7"' : ''}/>`;
   }

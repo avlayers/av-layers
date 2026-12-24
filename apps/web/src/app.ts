@@ -8,7 +8,7 @@ import { firstHour } from './core/first.ts';
 import { adopt, arrive } from './core/places.ts';
 import { defineLater, drawWith, prepare, render } from './core/run.ts';
 import { S } from './core/state.ts';
-import { clockNow, connect, nowT } from './core/world.ts';
+import { connect } from './core/world.ts';
 import './layers/commands.ts';
 import { keepFrame } from './map/camera.ts';
 import { syncMap, useGround } from './map/MapView.tsx';
@@ -74,7 +74,6 @@ export function start({ root, feed, ground, begin }: Host): void {
   connect(feed);
   useGround(ground);
   watchSize(root);
-  S.now = clockNow().ms(nowT());
   S.t = firstHour(false);
   begin?.();
   drawWith(() => {

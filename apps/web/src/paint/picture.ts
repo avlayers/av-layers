@@ -2,7 +2,7 @@
 import { paintField, paintNow, shapes, type Mark, type NowFrame } from '@av/sky';
 import { f } from '@av/sky/math';
 import type { Airspace } from '@av/feed';
-import { REASONS, VERDICTS, type CheckId, type Spot } from '@av/pilot';
+import { sayCall, type CheckId, type Spot } from '@av/pilot';
 import { escapeText, iconAt } from '@av/ui';
 import { heightText, landingWind, shutAt, U, type Look } from '../core/world.ts';
 import { isDark } from '../core/state.ts';
@@ -49,6 +49,6 @@ export function picture(spot: Spot, t: number, look: Look, style: PictureStyle =
   const art = spot.flat
     ? paintField(air, place, { ...frame, rung: a => format.rise(a).split(' ')[0]!, tow: call.verdict !== 'no', wing: wing(1.9) }) + over
     : paintNow(air, place, frame);
-  const words = `${escapeText(spot.name)}: ${VERDICTS[call.verdict]}${call.reason ? `, ${REASONS[call.reason].name}` : ''}`;
+  const words = `${escapeText(spot.name)}: ${sayCall(call)}`;
   return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${words}">${art}${bare ? '' : shutChip(spot, w, h)}</svg>`;
 }
