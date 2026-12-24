@@ -1,0 +1,77 @@
+import { dark, light, type ColorName } from '@av/tokens';
+
+/** A colour of the host's look. The light one is the fallback, so a drawing also stands on its own. */
+const look = (name: ColorName): string => `var(--wm-${name},${light[name]})`;
+
+/** Every colour of the drawings. Weather keeps its colours in both looks; ground, sky and text follow the host. */
+export const INK = {
+  ink: look('ink'),
+  inkSoft: look('ink-soft'),
+  paper: look('paper'),
+  hill: look('ground'),
+  skyTop: look('sky-top'),
+  skyLow: look('sky-low'),
+  noText: look('no-text'),
+  careText: look('care-text'),
+  deep: light.ink,
+  white: '#fff',
+  ok: light.ok,
+  okNight: dark['ok-text'],
+  care: '#c77700',
+  careFill: light.care,
+  careDark: '#9a5b00',
+  carePale: '#fbe3a8',
+  no: light.no,
+  time: light.time,
+  /* clouds, from fair weather to a storm */
+  cloud: 'var(--wm-cloud,#fff)',
+  cloudEdge: 'var(--wm-cloud-edge,#8fa5bc)',
+  cloudShade: 'var(--wm-cloud-shade,#d3dee9)',
+  greyTop: '#c4d0dc',
+  grey: '#8696a9',
+  greyEdge: '#64768b',
+  dark: '#33404f',
+  darkTop: '#66788d',
+  darkEdge: '#1e2833',
+  tower: '#26313f',
+  haze: '#c9c2b4',
+  dust: '#cbc3b2',
+  smoke: '#8c7b6b',
+  fogTop: '#f3f7fa',
+  fogLow: '#dce5ed',
+  far: '#7e9cb8',
+  /* what falls, freezes and strikes */
+  rain: '#2f7ec0',
+  rainNight: '#c6d8ea',
+  ice: '#2b6cb0',
+  iceNight: '#cfe3f5',
+  bolt: '#ffd54a',
+  /* lids, waves, sinking air, fronts, valley wind, airspace */
+  lid: '#7a4423',
+  lidFill: '#ebc9a4',
+  coldPool: '#5e7fa6',
+  wave: '#8e3b9e',
+  sink: '#5f7891',
+  front: light.plan,
+  breeze: '#0b7f93',
+  air: light.airspace,
+  quiet: '#2b7a78',
+  gap: '#7d8fa3',
+  /* lift: the edge of the hill of climbs and its arrows */
+  liftEdge: '#7a2638',
+  liftLine: '#8a3b1e',
+  liftWeak: '#c2622b',
+  /* light through the day */
+  night: '#0b1826',
+  nightLow: '#24405e',
+  nightDeep: '#2b4361',
+  nightSoft: '#4f6392',
+  stormTop: '#3d4a5c',
+  stormLow: '#8996a6',
+  greyDay: '#9db0c4',
+  dusk: '#f3d3b4',
+  dawn: '#f2b27c',
+  gloom: '#64768c',
+  hillEdge: '#2f4a40',
+  textHalo: '#3d5163'
+} as const;

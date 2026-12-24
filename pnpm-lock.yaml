@@ -410,6 +410,15 @@ importers:
         specifier: workspace:*
         version: link:../thermodynamics
 
+  packages/sky:
+    dependencies:
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+
   packages/soaring:
     dependencies:
       '@av/thermodynamics':

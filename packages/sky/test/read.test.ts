@@ -1,0 +1,99 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { read, readDay, windAt, probe, topicOf, WORDS, type Kind } from '../src/index.ts';
+import { readServed } from './served.ts';
+import { EDGES, hour } from './make.ts';
+import { EXAMPLES, raw } from './skies.ts';
+
+const dayOf = (id: string) => {
+    const e = EXAMPLES.find(q => q.id === id);
+    assert.ok(e, id);
+    return readDay(e.hours);
+  },
+  edge = (id: string) => readDay(EDGES[id][1]);
+const has = (d: ReturnType<typeof readDay>, kind: Kind, fact?: (f: Record<string, unknown>) => boolean) =>
+  d.things.some(t => t.kind === kind && (!fact || fact(t.fact)));
+
+test('missing values stay missing: never zero, never a guess', () => {
+  const f = raw('annecy'),
+    day = new Intl.DateTimeFormat('en-CA', { timeZone: f.site.timeZone }).format(new Date(f.hours[8].validAt)),
+    clean = readServed(f, day);
+  assert.ok(clean.length > 10);
+  for (const h of clean) for (const v of [h.sight, h.gust, h.cover.high]) assert.ok(v === null || Number.isFinite(v));
+  const a = read(EDGES['no-wind'][1][5]);
+  assert.equal(windAt(a.hour, 1200), null);
+  assert.ok(a.missing.has('wind') && a.missing.has('gust'));
+  assert.ok(read(EDGES['no-cloud-data'][1][5]).missing.has('cloud'));
+  assert.ok(read(EDGES['no-levels'][1][5]).missing.has('levels'));
+});
+test('each example day is read as what it was made to be', () => {
+  assert.ok(has(dayOf('inversion-cap'), 'lid', f => (f.gain as number) > 3));
+  assert.ok(!has(dayOf('blue-day'), 'heap'));
+  assert.ok(has(dayOf('cumulus-streets'), 'heap', f => f.kind === 'cumulus'));
+  for (const id of ['overdevelopment', 'cu-under-deck', 'humid-popcorn', 'cold-front']) assert.ok(has(dayOf(id), 'storm'), id);
+  for (const id of ['blue-day', 'spring-thermic', 'stable-winter', 'inversion-cap'])
+    assert.ok(!has(dayOf(id), 'storm') && !has(dayOf(id), 'rain'), id);
+  assert.ok(has(dayOf('cold-front'), 'front'));
+  assert.ok(has(dayOf('sea-breeze'), 'breeze'));
+  assert.ok(has(dayOf('mountain-wave'), 'wave'));
+  assert.ok(has(dayOf('stratus-overcast'), 'deck'));
+  assert.ok(has(dayOf('fog-burnoff'), 'fog'));
+  assert.ok(!has(dayOf('stratus-overcast'), 'lift'));
+});
+test('fog burns off before the lift starts', () => {
+  const d = dayOf('fog-burnoff'),
+    fog = d.things.find(t => t.kind === 'fog')!,
+    lift = d.things.find(t => t.kind === 'lift')!;
+  assert.ok(fog.hours.at(-1)! < lift.hours[0]);
+});
+test('the edge cases are recognised', () => {
+  assert.ok(has(edge('freezing-rain'), 'glaze'));
+  assert.ok(has(edge('freezing-rain'), 'deck'), 'rain cloud that reaches the ground is still cloud');
+  assert.ok(!has(edge('freezing-rain'), 'fog'));
+  assert.ok(has(edge('sleet'), 'sleet'));
+  assert.ok(has(edge('snow-showers'), 'snow'));
+  assert.ok(has(edge('dry-lightning'), 'storm', f => f.dry === true));
+  assert.ok(has(edge('haze'), 'haze'));
+  assert.ok(has(edge('high-cloud'), 'veil'));
+  assert.ok(has(edge('outflow'), 'outflow'));
+  assert.ok(!has(edge('outflow'), 'front'));
+  assert.deepEqual(edge('empty'), { airs: [], things: [] });
+});
+test('nobody climbs through a closed layer', () => {
+  const h = hour(13, {
+      cover: { all: 1, low: 1, mid: 0, high: 0 },
+      knots: [
+        [60, 18, 8],
+        [800, 10.5, 7],
+        [900, 9.6, 9.5],
+        [1400, 6, 5.9],
+        [1600, 7, -8],
+        [6000, -25, -45]
+      ],
+      lift: { top: 2100, climb: 1.2, base: 1500, cloudTop: 2000, clouds: 'spread' }
+    }),
+    a = read(h);
+  assert.ok(a.lift);
+  assert.ok(a.lift.top < 1650, `top ${a.lift.top}`);
+});
+test('three-hour steps are joined, a gap of half a day is not', () => {
+  assert.equal(edge('far-ahead').things.filter(t => t.kind === 'lift').length, 1);
+  const d = readDay([hour(9), hour(10), hour(16), hour(17)]);
+  assert.equal(d.things.filter(t => t.kind === 'lift').length, 2);
+});
+test('a finger reads what is drawn there', () => {
+  const a = read(hour(13)),
+    p = probe(a, 1500);
+  assert.ok(p.inside.includes('lift') && p.climb === 1.8 && p.wind && p.temp !== null && p.rh! > 0 && p.rh! <= 1);
+  const above = probe(a, 5000);
+  assert.equal(above.climb, null);
+  assert.ok(!above.inside.includes('lift'));
+  assert.equal(probe(read(EDGES['no-levels'][1][5]), 3000).temp, null);
+});
+test('everything that can be drawn has a name and an explanation', () => {
+  for (const d of [...EXAMPLES.map(e => readDay(e.hours)), ...Object.values(EDGES).map(e => readDay(e[1]))])
+    for (const t of d.things) {
+      const w = WORDS[topicOf(t.kind, t.fact)];
+      assert.ok(w && w.name && w.see && w.means && w.how, t.kind);
+    }
+});

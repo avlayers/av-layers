@@ -1,0 +1,123 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, streamer, liftTone, type Hour } from '../src/index.ts';
+import { EDGES, hill } from './make.ts';
+import { EXAMPLES } from './skies.ts';
+
+const limits = { wind: 7, gust: 11, land: 6 },
+  W = 380,
+  H = 280;
+const sound = (svg: string, what: string) => {
+  const bad = svg.match(/.{0,60}(NaN|undefined|Infinity|null|\[object).{0,30}/);
+  assert.ok(!bad, `${what}: ${bad?.[0]}`);
+  for (const tag of ['g', 'defs', 'svg', 'text', 'clipPath', 'linearGradient', 'pattern'])
+    assert.equal(
+      (svg.match(new RegExp(`<${tag}[ >]`, 'g')) ?? []).length,
+      (svg.match(new RegExp(`</${tag}>`, 'g')) ?? []).length,
+      `${what}: <${tag}> is not closed`
+    );
+};
+const ids = (svg: string, what: string) => {
+  const own = new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
+  for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(own.has(id), `${what}: nothing is called ${id}`);
+};
+const all: [string, readonly Hour[]][] = [
+  ...EXAMPLES.map((e): [string, readonly Hour[]] => [e.id, e.hours]),
+  ...Object.entries(EDGES).map(([id, e]): [string, readonly Hour[]] => [id, e[1]])
+];
+
+test('every day can be painted at every size, without a hole in the numbers', () => {
+  for (const [id, hours] of all) {
+    const ground = hours[0]?.ground ?? 600,
+      day = readDay(hours),
+      place = hill(ground);
+    for (const [detail, w, h] of [
+      [2, W, H],
+      [1, 200, 120],
+      [0, 50, 200]
+    ] as const) {
+      const frame = {
+          id: 'x',
+          x: (t: number) => ((t - 5.5) / 15) * w,
+          y: (z: number) => h - 10 - ((z - ground) / 3400) * (h - 18),
+          from: 5.5,
+          to: 20.5,
+          lo: ground,
+          hi: ground + 3400,
+          floor: h - 10,
+          detail,
+          limits,
+          valley: hours.map((_, i) => (i % 5 === 4 ? null : i))
+        },
+        svg = paintDay(day, place, frame);
+      sound(svg, `${id} ${detail}`);
+      ids(svg, id);
+      if (detail === 2)
+        sound(
+          paintWind(day, place, frame, { hours: [7, 13, 19], heights: [ground + 200, ground + 2500], style: 'barb', unit: v => v * 1.94 }),
+          id
+        );
+    }
+  }
+});
+test('every hour can be painted as a place, a field and a sounding', () => {
+  for (const [id, hours] of all)
+    for (const h of hours) {
+      const air = read(h),
+        place = hill(h.ground),
+        now = {
+          id: 'n',
+          w: W,
+          h: 132,
+          limits,
+          height: (z: number) => String(Math.round(z)),
+          speed: (v: number) => String(Math.round(v * 3.6)),
+          marks: {}
+        },
+        what = `${id} at ${h.hour}`;
+      for (const svg of [
+        paintNow(air, place, now),
+        paintNow(air, place, { ...now, h: 300 }),
+        paintField(air, hill(h.ground, { kind: 'field', landing: null, faces: null }), now)
+      ]) {
+        sound(svg, what);
+        ids(svg, what);
+      }
+      const y = (z: number) => 270 - ((z - h.ground) / 3400) * 262,
+        c = paintColumn(air, h.ground + 720, { id: 'c', x0: 44, x1: 330, y, lo: h.ground, hi: h.ground + 3400, degrees: t => String(t) });
+      sound(c.art, what);
+      ids(c.art, what);
+      if (c.bubble !== null) assert.ok(c.bubble >= 44 && c.bubble <= 330);
+    }
+});
+test('a missing sky is hatched and never looks clear', () => {
+  const day = readDay(EDGES['levels-from-noon'][1]),
+    svg = paintDay(day, hill(600), {
+      id: 'x',
+      x: t => t * 20,
+      y: z => 300 - z / 20,
+      from: 5.5,
+      to: 20.5,
+      lo: 600,
+      hi: 4000,
+      floor: 280,
+      detail: 2,
+      limits
+    });
+  assert.match(svg, /url\(#xh\)/);
+});
+test('the lift scale gets darker all the way, so it works without colour vision', () => {
+  const light = (v: number) => {
+    const [r, g, b] = liftTone(v).match(/\d+/g)!.map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (let v = 0.4; v < 7; v += 0.2) assert.ok(light(v) >= light(v + 0.2) - 0.5, `at ${v}`);
+});
+test('a live mark survives calm, missing gust and missing direction', () => {
+  for (const r of [
+    { speed: 0, gust: 0, from: null },
+    { speed: 4, gust: null, from: 200 },
+    { speed: 22, gust: 31, from: 359 }
+  ])
+    for (const f of ['live', 'aging', 'stale'] as const) sound(streamer(0, 0, r, f), JSON.stringify(r));
+});
