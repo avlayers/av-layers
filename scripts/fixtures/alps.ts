@@ -10,7 +10,7 @@ import { prepareGridGeometry } from '@av/contracts/geometry';
 import type { AuxField, IsobaricFrame } from '@av/forecast';
 import { clockAt } from '@av/feed';
 import { xy } from '@av/pilot';
-import { createWeather, ORIGIN, REGION, reliefFrom, sampleHour } from '@av/sample';
+import { ORIGIN, pressureAt, REGION, reliefFrom, sampleHour, terrainOf, Weather } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
@@ -37,7 +37,7 @@ const STARTED = 9;
 
 const assets = sampleAssets();
 const relief = reliefFrom(assets.heights);
-const weather = createWeather(relief, assets.valleys);
+const weather = new Weather(terrainOf(relief), assets.valleys);
 const inside = (v: number, low: number, high: number): number => Math.max(low + 0.004, Math.min(high - 0.004, v));
 /** The sample ends at the region's border; beyond it the nearest place stands in. */
 const near = (lat: number, lon: number) =>
@@ -96,139 +96,124 @@ function heating({ lift, ground, temp, pressure }: Hour & { readonly pressure: n
   return (speed ** 3 * (temp! + KELVIN) * density * CP) / (GRAVITY * depth);
 }
 
+/** An hour at one place, with its levels at the fixed pressures. */
+interface Sample {
+  readonly air: Hour;
+  readonly column: Column;
+  /** Pressure at sea level, Pa. */
+  readonly sea: number;
+}
+type Values = Readonly<Record<string, (sample: Sample) => number>>;
+const humidity = ({ air, column }: Sample): number => {
+  const e = vapour(air.dew!);
+  return (0.622 * e) / (column.pressure - 0.378 * e);
+};
+const sensible = ({ air, column }: Sample): number => heating({ ...air, pressure: column.pressure });
+/** What a model says at the ground, and what comes with it. */
+const SURFACE = {
+  terrainM: ({ air }) => air.ground,
+  surfacePressurePa: ({ column }) => column.pressure * 100,
+  temp2mK: ({ air }) => air.temp! + KELVIN,
+  specificHumidity2mKgKg: humidity,
+  sensibleHeatFluxWm2: sensible,
+  latentHeatFluxWm2: sample => sensible(sample) * 0.4,
+  precipitationMmPerHour: ({ air }) => air.rain ?? 0
+} satisfies Values;
+const BESIDE = {
+  mslpPa: ({ sea }) => sea,
+  u10mMps: ({ air }) => air.u!,
+  v10mMps: ({ air }) => air.v!,
+  gust10mMps: ({ air }) => air.gust!,
+  pblHeightM: ({ air }) => Math.max(120, (air.lift.top ?? air.ground) - air.ground),
+  capeJkg: ({ air }) => air.cape ?? 0,
+  cloudTotalPct: ({ air: { cover } }) => 100 * Math.max(cover.low ?? 0, cover.high ?? 0),
+  cloudLowPct: ({ air }) => 100 * (air.cover.low ?? 0),
+  cloudMidPct: () => 0,
+  cloudHighPct: ({ air }) => 100 * (air.cover.high ?? 0),
+  visibilityM: ({ air }) => Math.min(60_000, air.sight ?? 30_000)
+} satisfies Values;
+/** Every value at every place, one array for each. */
+const planesOf = <T extends Values>(values: T, samples: readonly Sample[]) =>
+  Object.fromEntries(
+    Object.entries(values).map(([name, read]) => [name, Float32Array.from(samples, read)])
+  ) as Readonly<Record<keyof T, Float32Array>>;
+
 function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): ForecastProvider {
   const geometry = prepareGridGeometry(grid);
   const cycle = new Date(cycleMs).toISOString();
+  const iso = (hour: number) => new Date(cycleMs + hour * HOUR_MS).toISOString();
+  const placeOf = (index: number) => {
+    const { lat, lon } = geometry.gridToGeographic(index % grid.width, Math.floor(index / grid.width))!;
+    const [x, y] = near(lat, lon);
+    return { x: x - ORIGIN[0], y: y - ORIGIN[1] };
+  };
+  const frameAt = (hour: number, activeIndices: Uint32Array): IsobaricFrame => {
+    const at = cycleMs + hour * HOUR_MS;
+    const t = tOf(at);
+    const samples = Array.from(activeIndices, (index): Sample => {
+      const place = placeOf(index);
+      const air = sampleHour(weather, { ...place, t, at, outlook: false });
+      return { air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
+    });
+    const none = () => new Uint8Array(samples.length);
+    const holes = () => LEVELS.map(none);
+    const levels = (read: (column: Column) => readonly number[]) =>
+      LEVELS.map((_, k) => Float32Array.from(samples, ({ column }) => read(column)[k]!));
+    const field = (values: Float32Array): AuxField => ({ values, missing: none() });
+    const window = { start: iso(hour - 1), end: iso(hour) };
+    return {
+      cycle,
+      hour,
+      validAt: iso(hour),
+      capturedAt: cycle,
+      grid,
+      activeIndices,
+      ...planesOf(SURFACE, samples),
+      pressureLevelsHpa: [...LEVELS],
+      hgtM: levels(({ z }) => z),
+      tempK: levels(({ temp }) => temp),
+      auxSurface: Object.fromEntries(
+        Object.entries(planesOf(BESIDE, samples)).map(([name, values]) => [name, field(values)])
+      ),
+      auxLevels: {
+        rhPercent: levels(({ rh }) => rh).map(field),
+        uWindMps: levels(({ u }) => u).map(field),
+        vWindMps: levels(({ v }) => v).map(field),
+        omegaPaS: levels(({ omega }) => omega).map(field)
+      },
+      missing: {
+        terrain: none(),
+        surfacePressure: none(),
+        temp2m: none(),
+        humidity2m: none(),
+        sensibleHeatFlux: none(),
+        latentHeatFlux: none(),
+        precipitation: none(),
+        hgt: holes(),
+        temp: holes()
+      },
+      intervals: {
+        profileTime: iso(hour),
+        fluxWindow: window,
+        precipitationWindow: window,
+        fluxSourceWindow: window,
+        precipitationSourceWindow: window,
+        usedCompanion: false
+      },
+      receipt: { fixture: true, kind: 'sample-week', source: 'No upstream model; infrastructure test only' }
+    };
+  };
   return {
     id: 'alps-sample',
     provider: 'SAMPLE invented week; not weather data',
     maxLevels: LEVELS.length,
-    async open({ activeIndices }) {
-      const places = Array.from(activeIndices, index => {
-        const point = geometry.gridToGeographic(index % grid.width, Math.floor(index / grid.width))!;
-        const at = near(point.lat, point.lon);
-        return [at[0] - ORIGIN[0], at[1] - ORIGIN[1]] as const;
-      });
-      return {
+    open: ({ activeIndices }) =>
+      Promise.resolve({
         cycle,
         stats: { fixture: true, networkRequests: 0 },
-        close: async () => {},
-        async acquire(hour, target) {
-          const n = places.length;
-          const plane = () => new Float32Array(n);
-          const none = () => new Uint8Array(n);
-          const levels = () => LEVELS.map(plane);
-          const holes = () => LEVELS.map(none);
-          const ms = cycleMs + hour * HOUR_MS;
-          const t = tOf(ms);
-          const iso = (offset: number) => new Date(cycleMs + offset * HOUR_MS).toISOString();
-          const surface = {
-            terrainM: plane(),
-            surfacePressurePa: plane(),
-            temp2mK: plane(),
-            specificHumidity2mKgKg: plane(),
-            sensibleHeatFluxWm2: plane(),
-            latentHeatFluxWm2: plane(),
-            precipitationMmPerHour: plane()
-          };
-          const aux = {
-            mslpPa: plane(),
-            u10mMps: plane(),
-            v10mMps: plane(),
-            gust10mMps: plane(),
-            pblHeightM: plane(),
-            capeJkg: plane(),
-            cloudTotalPct: plane(),
-            cloudLowPct: plane(),
-            cloudMidPct: plane(),
-            cloudHighPct: plane(),
-            visibilityM: plane()
-          };
-          const hgt = levels();
-          const temp = levels();
-          const rh = levels();
-          const u = levels();
-          const v = levels();
-          const omega = levels();
-          places.forEach(([x, y], i) => {
-            const air = sampleHour(weather, x, y, t, ms, false);
-            const column = columnOf(air);
-            const sensible = heating({ ...air, pressure: column.pressure });
-            const e = vapour(air.dew!);
-            const low = air.cover.low ?? 0;
-            const high = air.cover.high ?? 0;
-            surface.terrainM[i] = air.ground;
-            surface.surfacePressurePa[i] = column.pressure * 100;
-            surface.temp2mK[i] = air.temp! + KELVIN;
-            surface.specificHumidity2mKgKg[i] = (0.622 * e) / (column.pressure - 0.378 * e);
-            surface.sensibleHeatFluxWm2[i] = sensible;
-            surface.latentHeatFluxWm2[i] = sensible * 0.4;
-            surface.precipitationMmPerHour[i] = air.rain ?? 0;
-            aux.mslpPa[i] = weather.pressure(t) * 100 + y * 0.12;
-            aux.u10mMps[i] = air.u!;
-            aux.v10mMps[i] = air.v!;
-            aux.gust10mMps[i] = air.gust!;
-            aux.pblHeightM[i] = Math.max(120, (air.lift.top ?? air.ground) - air.ground);
-            aux.capeJkg[i] = air.cape ?? 0;
-            aux.cloudLowPct[i] = 100 * low;
-            aux.cloudMidPct[i] = 0;
-            aux.cloudHighPct[i] = 100 * high;
-            aux.cloudTotalPct[i] = 100 * Math.max(low, high);
-            aux.visibilityM[i] = Math.min(60_000, air.sight ?? 30_000);
-            LEVELS.forEach((_, k) => {
-              hgt[k]![i] = column.z[k]!;
-              temp[k]![i] = column.temp[k]!;
-              rh[k]![i] = column.rh[k]!;
-              u[k]![i] = column.u[k]!;
-              v[k]![i] = column.v[k]!;
-              omega[k]![i] = column.omega[k]!;
-            });
-          });
-          const field = (values: Float32Array): AuxField => ({ values, missing: none() });
-          const window = { start: iso(hour - 1), end: iso(hour) };
-          const frame: IsobaricFrame = {
-            cycle,
-            hour,
-            validAt: iso(hour),
-            capturedAt: cycle,
-            grid,
-            activeIndices,
-            ...surface,
-            pressureLevelsHpa: [...LEVELS],
-            hgtM: hgt,
-            tempK: temp,
-            auxSurface: Object.fromEntries(Object.entries(aux).map(([id, values]) => [id, field(values)])),
-            auxLevels: {
-              rhPercent: rh.map(field),
-              uWindMps: u.map(field),
-              vWindMps: v.map(field),
-              omegaPaS: omega.map(field)
-            },
-            missing: {
-              terrain: none(),
-              surfacePressure: none(),
-              temp2m: none(),
-              humidity2m: none(),
-              sensibleHeatFlux: none(),
-              latentHeatFlux: none(),
-              precipitation: none(),
-              hgt: holes(),
-              temp: holes()
-            },
-            intervals: {
-              profileTime: iso(hour),
-              fluxWindow: window,
-              precipitationWindow: window,
-              fluxSourceWindow: window,
-              precipitationSourceWindow: window,
-              usedCompanion: false
-            },
-            receipt: { fixture: true, kind: 'sample-week', source: 'No upstream model; infrastructure test only' }
-          };
-          return fillTarget(frame, target);
-        }
-      };
-    }
+        close: () => Promise.resolve(),
+        acquire: (hour, target) => Promise.resolve(fillTarget(frameAt(hour, activeIndices), target))
+      })
   };
 }
 

@@ -1,117 +1,171 @@
 /** The invented week in the shape a real point forecast has: levels with temperature, dew point and wind, and the surface values. */
 import type { Hour, Level } from '@av/sky';
-import { clamp, polar, soft } from '@av/sky/math';
-import { dayOf, hourOfDay, type Weather } from './weather.ts';
+import { soft } from '@av/sky/math';
+import { dayAt, hourOfDay } from './weather/days.ts';
+import type { Weather } from './weather/index.ts';
 
 const KMH = 3.6;
-/** What each day adds above the thermals, from yesterday on: cooling at night, a lid (height, °C warmer), wave, sinking air, dryness. */
-const EXTRAS = [
-  { night: 3, lid: null, wave: 0, sink: 0, dry: 6 },
-  { night: 4, lid: null, wave: 0, sink: 0, dry: 5 },
-  { night: 1, lid: [2600, 1.2], wave: 1.7, sink: 0, dry: 14 },
-  { night: 5, lid: [3700, 2.4], wave: 0, sink: 0, dry: 16 },
-  { night: 3, lid: null, wave: 0, sink: 0, dry: 3 },
-  { night: 0, lid: null, wave: 0, sink: 0, dry: 9 },
-  { night: 2, lid: [2450, 3.2], wave: 0, sink: 0.5, dry: 15 },
-  { night: 6, lid: [3100, 1.4], wave: 0, sink: 0, dry: 10 }
-] as const;
+/** Heights of the levels above the ground, m. */
 const ABOVE = [
   60, 140, 260, 400, 560, 740, 940, 1160, 1400, 1660, 1940, 2240, 2560, 2900, 3300, 3800, 4400, 5100, 5900, 6800, 7800
 ];
-/** Thermals have to be worth a turn before they mix the air. */
+/** Thermals have to be worth a turn before they mix the air, m/s. */
 const RISING = 0.35;
 /** Energy that lets cumulus grow into storms, J/kg. */
 const GROWS = 800;
+/** Cover from which there is cumulus, and from which a layer shapes the air. */
+const SOME_CUMULUS = 0.1;
+const CLOSED = 0.3;
+/** Cooling of rising air, °C/m, and top of the storm clouds, m. */
+const DRY_LAPSE = 0.0098;
+const STORM_TOP = 9000;
+/** Lee waves live between these heights, m. */
+const WAVES = [2700, 6200] as const;
 
-/** The hour at local units (x, y). `at` is its epoch ms; `outlook` marks the days only the global model reaches. */
-export function sampleHour(weather: Weather, x: number, y: number, t: number, at: number, outlook: boolean): Hour {
-  const hour = hourOfDay(t);
-  const extra = EXTRAS[clamp(dayOf(t) + 1, 0, 7)]!;
-  const ground = Math.round(Math.min(weather.floor(x, y) + 60, weather.ground(x, y)));
+interface Moment {
+  /** Units from the region's north-west corner. */
+  readonly x: number;
+  readonly y: number;
+  readonly t: number;
+  /** Epoch ms of `t`. */
+  readonly at: number;
+  /** A day that only the global model reaches. */
+  readonly outlook: boolean;
+}
+type Place = Pick<Moment, 'x' | 'y' | 't'>;
+
+/** The air over a place: what decides its temperature, moisture and movement. */
+function airOver(weather: Weather, { x, y, t }: Place) {
   const climb = weather.climb(x, y, t);
-  const rising = climb >= RISING;
-  const storm = weather.storm(x, y, t);
-  const layer = weather.deck(x, y, t);
   const cumulus = weather.cumulus(x, y, t);
   const base = weather.base(x, y, t);
-  const top = Math.min(weather.top(x, y, t), cumulus > 0.15 ? base : Infinity);
-  const mixed = rising ? top : ground + 100;
-  const free = (z: number) =>
-    weather.temperature(z, t) +
-    (extra.lid && z > ground + 300 ? extra.lid[1] * soft(extra.lid[0], extra.lid[0] + 260, z) : 0);
-  const cold = extra.night * (1 - soft(7.4, 10.4, hour)) + extra.night * 0.7 * soft(19, 21, hour);
-  const temp = (z: number) =>
-    rising && z < mixed ? free(mixed) + 0.0098 * (mixed - z) : free(z) - cold * Math.exp(-(z - ground) / 190);
-  const temp2 = temp(ground) + (rising ? 0.9 : 0);
-  const dew2 = Math.min(temp2 - 0.4, temp2 - Math.max(0.6, (base - ground) / 125));
-  const dew = (z: number): number => {
-    const here = temp(z);
-    if (layer && layer.cover > 0.3 && z >= layer.base - 5 && z <= layer.top + 5) return here - 0.05;
-    if (storm >= 2 && z > base && z < 9000) return here - 0.1;
-    if (layer && layer.cover > 0.3 && z < layer.base) return here - Math.max(1.7, (layer.base - z) / 120);
-    if (z < Math.max(mixed, base)) return Math.min(here - 0.5, dew2 - 0.0018 * (z - ground));
-    return here - 3 - extra.dry * soft(mixed, mixed + 500, z);
+  return {
+    ground: Math.round(Math.min(weather.floor(x, y) + 60, weather.ground(x, y))),
+    hour: hourOfDay(t),
+    day: dayAt(t),
+    climb,
+    cumulus,
+    base,
+    isRising: climb >= RISING,
+    top: Math.min(weather.top(x, y, t), cumulus > 0.15 ? base : Infinity),
+    isStormy: weather.storm(x, y, t) >= 2,
+    deck: weather.deck(x, y, t)
   };
-  const blow = (z: number) => {
+}
+type Air = ReturnType<typeof airOver>;
+
+/** Mixed by thermals, cooled from the ground at night, warmer above a lid. */
+function temperatures(weather: Weather, t: number, { ground, hour, day, isRising, top }: Air): (z: number) => number {
+  const { lid, night } = day;
+  const calm = (z: number): number =>
+    weather.temperature(z, t) + (lid && z > ground + 300 ? lid[1] * soft(lid[0], lid[0] + 260, z) : 0);
+  const cooling = night * (1 - soft(7.4, 10.4, hour)) + night * 0.7 * soft(19, 21, hour);
+  return z =>
+    isRising && z < top ? calm(top) + DRY_LAPSE * (top - z) : calm(z) - cooling * Math.exp(-(z - ground) / 190);
+}
+/** Wet in every cloud, drier the higher above the thermals. */
+function dewPoints(air: Air, temp: (z: number) => number, dew2: number): (z: number) => number {
+  const { ground, day, deck, base, isRising, isStormy, top } = air;
+  const mixed = isRising ? top : ground + 100;
+  const layer = deck && deck.cover > CLOSED ? deck : null;
+  return z => {
+    const here = temp(z);
+    if (layer && z >= layer.base - 5 && z <= layer.top + 5) return here - 0.05;
+    if (isStormy && z > base && z < STORM_TOP) return here - 0.1;
+    if (layer && z < layer.base) return here - Math.max(1.7, (layer.base - z) / 120);
+    if (z < Math.max(mixed, base)) return Math.min(here - 0.5, dew2 - 0.0018 * (z - ground));
+    return here - 3 - day.dry * soft(mixed, mixed + 500, z);
+  };
+}
+/** Rising and sinking of whole layers, m/s. */
+function motionOf({ ground, hour, day, base, isRising, isStormy, top }: Air): (z: number) => number {
+  const { wave, sink } = day;
+  const [low, high] = WAVES;
+  const mixed = isRising ? top : ground + 100;
+  return z => {
+    if (isStormy && z > base) return 3;
+    if (wave && z > low && z < high)
+      return wave * Math.sin((Math.PI * (z - low)) / (high - low)) * (0.75 + 0.25 * Math.sin(hour * 0.9));
+    return sink && z > mixed + 150 ? -sink : 0;
+  };
+}
+/** Where the levels lie: closer together at the edges of a cloud layer and of a lid. */
+function heightsOf({ ground, day, deck }: Air): readonly number[] {
+  const edges = deck ? [deck.base - 30, deck.base + 5, deck.top - 5, deck.top + 30] : [];
+  const lid = day.lid ? [0, 130, 260].map(up => day.lid![0] + up) : [];
+  return [
+    ...ABOVE.map(up => ground + up),
+    ...edges.filter(z => z > ground + 20),
+    ...lid.filter(z => z > ground + 300)
+  ].sort((a, b) => a - b);
+}
+function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air): Hour['lift'] {
+  const hasCumulus = cumulus > SOME_CUMULUS;
+  const tall = isStormy ? 6000 : 160 + 900 * cumulus;
+  const kind = cumulus > 0.55 ? 'spread' : 'cumulus';
+  return {
+    top: isRising ? top : ground,
+    climb,
+    base: hasCumulus || isStormy ? base : null,
+    cloudTop: hasCumulus ? base + tall : null,
+    clouds: climb >= 0.2 && hasCumulus ? kind : 'none'
+  };
+}
+
+export function sampleHour(weather: Weather, { x, y, t, at, outlook }: Moment): Hour {
+  const air = airOver(weather, { x, y, t });
+  const { ground, day, climb, cumulus, base, deck, isRising } = air;
+  const wind = (z: number) => {
     const [east, south] = weather.wind(x, y, z, t);
     return { u: east / KMH, v: -south / KMH };
   };
-  const rise = (z: number): number =>
-    storm >= 2 && z > base
-      ? 3
-      : extra.wave && z > 2700 && z < 6200
-        ? extra.wave * Math.sin((Math.PI * (z - 2700)) / 3500) * (0.75 + 0.25 * Math.sin(hour * 0.9))
-        : extra.sink && z > mixed + 150
-          ? -extra.sink
-          : 0;
-  const heights = [...ABOVE.map(up => ground + up)];
-  if (layer)
-    heights.push(...[layer.base - 30, layer.base + 5, layer.top - 5, layer.top + 30].filter(z => z > ground + 20));
-  if (extra.lid) heights.push(...[extra.lid[0], extra.lid[0] + 130, extra.lid[0] + 260].filter(z => z > ground + 300));
-  const levels: Level[] = heights
-    .sort((a, b) => a - b)
-    .map(z => ({ z, temp: temp(z), dew: dew(z), ...blow(z), up: rise(z) }));
-  const low = layer ? layer.cover : cumulus;
-  const high = weather.high(t);
-  const surface = blow(ground + 10);
-  const speed = Math.hypot(surface.u, surface.v) * 0.8 * KMH;
-  const aloft = polar(...(({ u, v }) => [u, v] as const)(blow(ground + 1400))).speed * KMH;
+  const temp = temperatures(weather, t, air);
+  const temp2 = temp(ground) + (isRising ? 0.9 : 0);
+  const dew2 = Math.min(temp2 - 0.4, temp2 - Math.max(0.6, (base - ground) / 125));
+  const dew = dewPoints(air, temp, dew2);
+  const motion = motionOf(air);
+  const levels = heightsOf(air).map((z): Level => ({ z, temp: temp(z), dew: dew(z), ...wind(z), up: motion(z) }));
+
+  const near = wind(ground + 10);
+  const [u, v] = [near.u * 0.8, near.v * 0.8];
+  const speed = Math.hypot(u, v) * KMH;
+  const above = wind(ground + 1400);
+  const aloft = Math.hypot(above.u, above.v) * KMH;
   const gust =
     Math.max(speed * 1.25 + 2.2, speed + 2.4 + 3.1 * climb) +
     0.32 * Math.max(0, aloft - 24) +
     weather.gustFront(x, y, t);
+
+  const storm = weather.storm(x, y, t);
+  const cape = weather.cape(x, y, t);
+  const sight = weather.sight(x, y, t);
+  const low = deck ? deck.cover : cumulus;
   return {
     at,
-    hour,
+    hour: air.hour,
     span: 1,
     outlook,
     ground,
     pressure: null,
     temp: temp2,
     dew: dew2,
-    u: surface.u * 0.8,
-    v: surface.v * 0.8,
+    u,
+    v,
     gust: outlook ? null : gust / KMH,
     rain: weather.rain(x, y, t),
     storm: storm >= 2 ? storm : 0,
     risks: {
       storm: storm === 1 ? 1 : 0,
-      grows: weather.cape(x, y, t) >= GROWS && cumulus > 0.1,
+      grows: cape >= GROWS && cumulus > SOME_CUMULUS,
       showers: false,
       wind: 0
     },
-    cape: weather.cape(x, y, t),
+    cape,
     /* at the ground, not inside the cloud on launch */
-    sight: 1000 * (layer && layer.cover > 0.35 ? Math.max(weather.sight(x, y, t), 9) : weather.sight(x, y, t)),
-    cover: { all: Math.max(low, high * 0.8), low, mid: null, high },
+    sight: 1000 * (deck && deck.cover > 0.35 ? Math.max(sight, 9) : sight),
+    cover: { all: Math.max(low, day.high * 0.8), low, mid: null, high: day.high },
     bands: { low: ground + 2400, mid: ground + 6000 },
-    lift: {
-      top: rising ? top : ground,
-      climb,
-      base: cumulus > 0.1 || storm >= 2 ? base : null,
-      cloudTop: cumulus > 0.1 ? base + (storm >= 2 ? 6000 : 160 + 900 * cumulus) : null,
-      clouds: climb < 0.2 ? 'none' : cumulus > 0.55 ? 'spread' : cumulus > 0.1 ? 'cumulus' : 'none'
-    },
+    lift: liftOf(air),
     levels
   };
 }

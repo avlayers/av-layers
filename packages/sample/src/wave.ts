@@ -3,7 +3,7 @@ import type { AirColumn } from '@av/feed';
 import { distance, type Pos, type Relief } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { ORIGIN } from './ground.ts';
-import type { Weather } from './weather.ts';
+import type { Weather } from './weather/index.ts';
 
 const COLUMNS = 61;
 const HEIGHTS = Array.from({ length: 27 }, (_, i) => 400 + i * 240);

@@ -1,5 +1,5 @@
 /** The real ground of the sample region, 47–48° north and 11–12° east: heights every 146 m (AW3D30, © JAXA), lakes, roads and names (© OpenStreetMap). */
-import { gridRelief, xy, type Relief } from '@av/pilot';
+import { gridRelief, xy, type Pos, type Relief } from '@av/pilot';
 
 const COLS = 512;
 const ROWS = 758;
@@ -28,6 +28,17 @@ export interface SampleMap {
   readonly roads: Readonly<Record<string, readonly (readonly number[])[]>>;
   readonly places: readonly (readonly [x: number, y: number, name: string, rank: number])[];
   readonly peaks: readonly (readonly [x: number, y: number, name: string, height: number, rank: number])[];
+}
+/** The points of one of those lines, units from the corner. */
+export function pointsOf(line: readonly number[]): readonly Pos[] {
+  const points: Pos[] = [];
+  let [x, y] = [0, 0];
+  for (let i = 0; i < line.length; i += 2) {
+    x += line[i]! / 10;
+    y += line[i + 1]! / 10;
+    points.push([x, y]);
+  }
+  return points;
 }
 /** Which way each valley runs (half degrees) and how strongly it breathes (0–9), on a coarse grid. */
 export interface SampleValleys {
