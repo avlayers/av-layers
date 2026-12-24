@@ -10,7 +10,8 @@ const m = metresPerUnit(at[1]);
 const ridge: Relief = {
   at: (_x, y) => {
     const north = (at[1] - y) * m;
-    return north < -2000 ? 1000 : north < 2000 ? 1500 + north / 4 : Math.max(1200, 2000 - (north - 2000) / 3);
+    if (north < -2000) return 1000;
+    return north < 2000 ? 1500 + north / 4 : Math.max(1200, 2000 - (north - 2000) / 3);
   }
 };
 const flat: Relief = { at: () => 500 };

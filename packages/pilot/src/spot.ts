@@ -1,7 +1,8 @@
 /** Turns a named point into a spot: how high it lies, which way it faces, which winds it works in. */
+import { turn } from '@av/sky/math';
 import { isClosed } from './bare.ts';
 import type { Fit, Spot } from './facts.ts';
-import { metresPerUnit, xy, type LatLon } from './geo.ts';
+import { metresPerUnit, xy, type LatLon, type Pos } from './geo.ts';
 import { range, slope, type Relief } from './relief.ts';
 
 export interface Listed extends LatLon {
@@ -23,7 +24,6 @@ const RAD = Math.PI / 180;
 /** Ground this gentle, with no more than this rise and fall within 900 m, is a field. */
 const FLAT_GRADE = 0.07;
 const FLAT_RISE = 130;
-const apart = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 
 /** The direction the good sectors point to on average, or null when they cancel out. */
 export function facing(sectors: readonly Fit[]): number | null {
@@ -35,29 +35,32 @@ export function facing(sectors: readonly Fit[]): number | null {
   });
   return Math.hypot(east, north) > 0.5 ? (Math.atan2(east, north) / RAD + 360) % 360 : null;
 }
+/** How well a wind this far off the slope's own direction works, degrees. */
+function fitFor(off: number): Fit {
+  if (off < 25) return 2;
+  return off < 70 ? 1 : 0;
+}
 /** Sectors of a slope that faces `faces`: straight on is good, up to 70° off is possible. */
-const guess = (faces: number): Fit[] =>
-  Array.from({ length: 8 }, (_, i) => {
-    const off = apart(i * 45, faces);
-    return off < 25 ? 2 : off < 70 ? 1 : 0;
-  });
+const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(turn(i * 45, faces)));
+
+/** A field is gentle, and so is what is around it. null while the ground around is not known. */
+function isField(relief: Relief, at: Pos, ground: number, grade: number): boolean | null {
+  const around = range(relief, at, 900);
+  return around && grade < FLAT_GRADE && Math.max(around.high - ground, ground - around.low) < FLAT_RISE;
+}
 
 /** null while the ground there is not known yet. */
 export function spotOn(relief: Relief, place: Listed): Spot | null {
-  const at = xy(place.lat, place.lon);
+  const { id, name, area, lat, lon, kind, page } = place;
+  const at = xy(lat, lon);
   const ground = relief.at(...at);
   const lie = slope(relief, at);
   if (ground === null || !lie) return null;
-  const listed = place.sectors && !place.sectors.every(fit => fit === 0) ? place.sectors : null;
-  /* only a place nobody listed has to show its surroundings: is this a field? */
-  const near = place.flat === undefined && !listed ? range(relief, at, 900) : null;
-  if (place.flat === undefined && !listed && !near) return null;
-  const flat =
-    place.flat ??
-    (near !== null && lie.grade < FLAT_GRADE && Math.max(near.high - ground, ground - near.low) < FLAT_RISE);
-  const open = flat || (listed?.every(fit => fit === 2) ?? false);
-  const { id, name, area, lat, lon, kind } = place;
-  return {
+  const listed = place.sectors?.some(fit => fit > 0) ? place.sectors : null;
+  /* only a place nobody listed has to show its surroundings */
+  const flat = place.flat ?? (listed ? false : isField(relief, at, ground, lie.grade));
+  if (flat === null) return null;
+  const spot = {
     id,
     name,
     area,
@@ -67,12 +70,14 @@ export function spotOn(relief: Relief, place: Listed): Spot | null {
     at,
     flat,
     alt: place.alt ?? Math.round(ground / 5) * 5,
-    sectors: flat ? Array<Fit>(8).fill(2) : (listed ?? guess(lie.faces)),
-    guessed: !flat && (place.guessed ?? !listed),
-    faces: open ? null : ((listed && facing(listed)) ?? lie.faces),
     closed: isClosed(name),
-    ...(place.page ? { page: place.page } : {})
+    ...(page ? { page } : {})
   };
+  if (flat) return { ...spot, sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
+  const guessed = place.guessed ?? !listed;
+  if (!listed) return { ...spot, sectors: guess(lie.faces), guessed, faces: lie.faces };
+  const any = listed.every(fit => fit === 2);
+  return { ...spot, sectors: listed, guessed, faces: any ? null : (facing(listed) ?? lie.faces) };
 }
 /** The radius of ground `spotOn` needs, in world units. */
 export const spotReach = (at: readonly [number, number]): number => 1000 / metresPerUnit(at[1]);

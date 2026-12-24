@@ -36,18 +36,18 @@ interface FlowLook {
 
 /** Wind at a pixel, straight between grid points. */
 function windIn(g: WindGrid, x: number, y: number, out: [number, number]): boolean {
-  const a = x / g.gap,
-    b = y / g.gap,
-    i = Math.floor(a),
-    j = Math.floor(b);
+  const a = x / g.gap;
+  const b = y / g.gap;
+  const i = Math.floor(a);
+  const j = Math.floor(b);
   if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return false;
-  const p = a - i,
-    q = b - j,
-    k = j * g.nx + i,
-    w = [(1 - p) * (1 - q), p * (1 - q), (1 - p) * q, p * q],
-    n = [k, k + 1, k + g.nx, k + g.nx + 1];
-  let u = 0,
-    v = 0;
+  const p = a - i;
+  const q = b - j;
+  const k = j * g.nx + i;
+  const w = [(1 - p) * (1 - q), p * (1 - q), (1 - p) * q, p * q];
+  const n = [k, k + 1, k + g.nx, k + g.nx + 1];
+  let u = 0;
+  let v = 0;
   for (let m = 0; m < 4; m++) {
     u += g.u[n[m]] * w[m];
     v += g.v[n[m]] * w[m];
@@ -88,8 +88,8 @@ export class Flow {
     return this.seed / 2147483647;
   }
   private born(i: number): void {
-    const p = this.parts,
-      k = i * 4;
+    const p = this.parts;
+    const k = i * 4;
     p[k] = this.rand() * this.w;
     p[k + 1] = this.rand() * this.h;
     p[k + 2] = 0;
@@ -105,8 +105,8 @@ export class Flow {
   }
   /** One frame. `speed` is pixels a frame for 1 m/s. */
   step(c: Ctx, speed = 0.14, fade = 0.94): void {
-    const g = this.grid,
-      p = this.parts;
+    const g = this.grid;
+    const p = this.parts;
     c.globalCompositeOperation = 'destination-in';
     c.globalAlpha = 1;
     c.fillStyle = `rgba(0,0,0,${fade})`;
@@ -115,18 +115,18 @@ export class Flow {
     if (!g) return;
     const seg: number[] = [];
     for (let i = 0; i < p.length / 4; i++) {
-      const k = i * 4,
-        x = p[k],
-        y = p[k + 1];
+      const k = i * 4;
+      const x = p[k];
+      const y = p[k + 1];
       if (p[k + 2]++ > p[k + 3] || !windIn(g, x, y, this.hit)) {
         this.born(i);
         continue;
       }
       /* light wind still moves, strong wind does not race off the screen */
-      const ms = Math.hypot(this.hit[0], this.hit[1]),
-        pace = ms < 0.4 ? 0 : (0.5 + ms * speed) / ms,
-        nx = x + this.hit[0] * pace,
-        ny = y + this.hit[1] * pace;
+      const ms = Math.hypot(this.hit[0], this.hit[1]);
+      const pace = ms < 0.4 ? 0 : (0.5 + ms * speed) / ms;
+      const nx = x + this.hit[0] * pace;
+      const ny = y + this.hit[1] * pace;
       if (pace) seg.push(x, y, nx, ny);
       p[k] = nx;
       p[k + 1] = ny;

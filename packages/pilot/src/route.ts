@@ -94,76 +94,116 @@ function blocked(at: Pos, ground: number, top: number, zones: readonly RouteZone
   return hit && free < ROOM ? hit : null;
 }
 
+interface Leg {
+  /** The leg cut into even pieces, and the length of one. */
+  readonly pieces: number;
+  readonly metres: number;
+  /** The way it runs, a unit vector. */
+  readonly east: number;
+  readonly north: number;
+  /** A point a share of the way along. */
+  on(share: number): Pos;
+}
+function legOf(from: Pos, to: Pos): Leg {
+  const metres = distance(from, to);
+  const pieces = Math.max(2, Math.ceil(metres / STRETCH_M));
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const length = Math.hypot(dx, dy) || 1;
+  return {
+    pieces,
+    metres: metres / pieces,
+    east: dx / length,
+    north: -dy / length,
+    on: share => [from[0] + dx * share, from[1] + dy * share]
+  };
+}
+
+type Problem = readonly [verdict: 'care' | 'no', reason: RouteReason];
+/** Too little lift to stay up, or a ceiling too low over high ground. */
+function liftProblem({ climb, top, ground, floor }: RouteAir): Problem | null {
+  if (climb !== null && climb < 0.5) return [climb < 0.25 ? 'no' : 'care', 'no-lift'];
+  return (top ?? ground) - ground < 550 && ground > floor + 500 ? ['care', 'low-top'] : null;
+}
+function windProblem(wind: Stretch['wind'], limits: Limits): Problem | null {
+  const strength = wind ? Math.hypot(...wind) : 0;
+  if (strength <= limits.wind + OVER) return null;
+  return [strength > limits.gust + FAR_OVER ? 'no' : 'care', 'wind'];
+}
+function weatherProblem(air: RouteAir): Problem | null {
+  const { verdict } = stormCheck(air);
+  if (verdict !== 'no' && (air.rain ?? 0) > 1) return ['no', 'rain'];
+  return verdict === 'no' || verdict === 'care' ? [verdict, 'storm'] : null;
+}
+/** Everything wrong with a stretch, in the order it is named. A glide in to land needs no lift. */
+const problemsOf = (
+  air: RouteAir,
+  { wind, push, zone }: Pick<Stretch, 'wind' | 'push' | 'zone'>,
+  limits: Limits,
+  landing: boolean
+): Problem[] =>
+  [
+    zone && (['care', 'airspace'] as const),
+    landing ? null : liftProblem(air),
+    push < -HEADWIND ? (['care', 'headwind'] as const) : null,
+    windProblem(wind, limits),
+    weatherProblem(air),
+    air.dark ? (['no', 'dark'] as const) : null
+  ].filter(problem => problem !== null);
+/** The last thing that forbids it, or else the first that asks for care. */
+function judge(problems: readonly Problem[]): Pick<Stretch, 'verdict' | 'reason'> {
+  const worst = problems.findLast(([verdict]) => verdict === 'no') ?? problems[0];
+  return worst ? { verdict: worst[0], reason: worst[1] } : { verdict: 'ok', reason: null };
+}
+
+/** The verdict of a whole flight comes from one stretch: one that forbids it, one nobody knows, or the most telling warning. */
+function worstOf(stretches: readonly Stretch[]): Stretch | null {
+  const first = (verdict: Verdict, reason?: RouteReason) =>
+    stretches.find(stretch => stretch.verdict === verdict && (!reason || stretch.reason === reason));
+  return first('no') ?? first('unknown') ?? TELLING.map(reason => first('care', reason)).find(Boolean) ?? null;
+}
+
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
   const { speed, overGround, limits, zones } = options;
   const stretches: Stretch[] = [];
   const times = [start];
   let t = start;
   let metres = 0;
-  for (let leg = 1; leg < points.length; leg++) {
-    const a = points[leg - 1]!;
-    const b = points[leg]!;
-    const length = distance(a, b);
-    const count = Math.max(2, Math.ceil(length / STRETCH_M));
-    const flat = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const east = (b[0] - a[0]) / flat;
-    const north = (a[1] - b[1]) / flat;
-    const on = (share: number): Pos => [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share];
-    for (let i = 0; i < count; i++) {
-      const middle = on((i + 0.5) / count);
-      const air = airAt(middle, t);
-      const landing = leg === points.length - 1 && i > count - 3;
-      const top = air?.top ?? air?.ground ?? 0;
-      const wind = air?.wind(Math.max(air.ground + 250, top - 350)) ?? null;
-      const push = wind ? wind[0] * east + wind[1] * north : 0;
-      const zone = air ? blocked(middle, air.ground, top, zones) : null;
-      let verdict: Verdict = 'ok';
-      let reason: RouteReason | null = null;
-      const say = (is: 'care' | 'no', why: RouteReason) => {
-        if (is === 'no' || verdict === 'ok') {
-          verdict = is;
-          reason = why;
-        }
-      };
-      if (!air) verdict = 'unknown';
-      else {
-        if (zone) say('care', 'airspace');
-        if (!landing && air.climb !== null && air.climb < 0.5) say(air.climb < 0.25 ? 'no' : 'care', 'no-lift');
-        else if (!landing && top - air.ground < 550 && air.ground > air.floor + 500) say('care', 'low-top');
-        if (push < -HEADWIND) say('care', 'headwind');
-        if (wind && Math.hypot(...wind) > limits.wind + OVER)
-          say(Math.hypot(...wind) > limits.gust + FAR_OVER ? 'no' : 'care', 'wind');
-        const storm = stormCheck(air).verdict;
-        if (storm === 'no' || storm === 'care') say(storm, 'storm');
-        if (storm !== 'no' && (air.rain ?? 0) > 1) say('no', 'rain');
-        if (air.dark) say('no', 'dark');
-      }
-      const over = overGround ? speed : Math.max(SLOWEST, speed * paceIn(air?.climb ?? 2) + push);
-      stretches.push({
-        from: on(i / count),
-        to: on((i + 1) / count),
-        middle,
-        leg,
-        metres,
-        t,
-        speed: over,
-        air,
-        wind,
-        push,
-        zone,
-        verdict,
-        reason
-      });
-      t += length / count / over / 3600;
-      metres += length / count;
+  const fly = (leg: Leg, index: number, piece: number): Stretch => {
+    const middle = leg.on((piece + 0.5) / leg.pieces);
+    const air = airAt(middle, t);
+    const top = air?.top ?? air?.ground ?? 0;
+    const wind = air?.wind(Math.max(air.ground + 250, top - 350)) ?? null;
+    const push = wind ? wind[0] * leg.east + wind[1] * leg.north : 0;
+    const zone = air ? blocked(middle, air.ground, top, zones) : null;
+    const landing = index === points.length - 1 && piece > leg.pieces - 3;
+    return {
+      from: leg.on(piece / leg.pieces),
+      to: leg.on((piece + 1) / leg.pieces),
+      middle,
+      leg: index,
+      metres,
+      t,
+      speed: overGround ? speed : Math.max(SLOWEST, speed * paceIn(air?.climb ?? 2) + push),
+      air,
+      wind,
+      push,
+      zone,
+      ...(air
+        ? judge(problemsOf(air, { wind, push, zone }, limits, landing))
+        : { verdict: 'unknown' as const, reason: null })
+    };
+  };
+  for (let index = 1; index < points.length; index++) {
+    const leg = legOf(points[index - 1]!, points[index]!);
+    for (let piece = 0; piece < leg.pieces; piece++) {
+      const stretch = fly(leg, index, piece);
+      stretches.push(stretch);
+      t += leg.metres / stretch.speed / 3600;
+      metres += leg.metres;
     }
     times.push(t);
   }
-  const no = stretches.find(item => item.verdict === 'no');
-  const unknown = stretches.find(item => item.verdict === 'unknown');
-  const care =
-    TELLING.map(why => stretches.find(item => item.verdict === 'care' && item.reason === why)).find(Boolean) ?? null;
-  const worst = no ?? unknown ?? care;
+  const worst = worstOf(stretches);
   return {
     stretches,
     times,

@@ -1,6 +1,6 @@
 /** What the air is like at one height: the reading under a finger. */
-import type { Kind } from './day.ts';
-import { airAt, windAt, type Air } from './read.ts';
+import type { Kind } from './day/index.ts';
+import { airAt, windAt, type Air } from './read/index.ts';
 
 interface Probe {
   readonly z: number;
@@ -13,30 +13,41 @@ interface Probe {
   /** What you are pointing at, the most telling thing first. */
   readonly inside: readonly Kind[];
 }
+/** A lid is a line: pointing this close to it is enough, m. */
+const NEAR_LID = 60;
+
+/** What there is at a height, the most telling thing first. */
+function insideAt(air: Air, z: number): Kind[] {
+  const { storm, heap, fog, icing, decks, lids, wave, shear, lift, sink, wet } = air;
+  const has = (list: readonly { readonly lo: number; readonly hi: number }[], reach = 0) =>
+    list.some(({ lo, hi }) => z >= lo - reach && z <= hi + reach);
+  const climbing = lift !== null && z <= lift.top;
+  const found: Partial<Record<Kind, boolean>> = {
+    storm: (storm ?? 0) >= 2 && heap !== null && z >= heap.lo,
+    fog: fog !== null && z <= fog,
+    icing: has(icing),
+    heap: heap !== null && has([heap]),
+    deck: has(decks),
+    lid: has(lids, NEAR_LID),
+    wave: has(wave),
+    shear: climbing && has(shear),
+    lift: climbing,
+    sink: has(sink)
+  };
+  const kinds = (Object.keys(found) as Kind[]).filter(kind => found[kind]);
+  if (!wet || z > wet.from) return kinds;
+  return [...kinds, wet.melts !== null && z > wet.melts ? 'snow' : wet.kind];
+}
 export function probe(air: Air, z: number): Probe {
-  const h = air.hour,
-    w = windAt(h, z),
-    a = airAt(h, z),
-    near = 60,
-    has = (list: readonly { lo: number; hi: number }[], pad = 0) => list.some(b => z >= b.lo - pad && z <= b.hi + pad),
-    inside: Kind[] = [];
-  if ((air.storm ?? 0) >= 2 && air.heap && z >= air.heap.lo) inside.push('storm');
-  if (air.fog !== null && z <= air.fog) inside.push('fog');
-  if (has(air.icing)) inside.push('icing');
-  if (air.heap && z >= air.heap.lo && z <= air.heap.hi) inside.push('heap');
-  if (has(air.decks)) inside.push('deck');
-  if (has(air.lids, near)) inside.push('lid');
-  if (has(air.wave)) inside.push('wave');
-  if (has(air.shear) && air.lift && z <= air.lift.top) inside.push('shear');
-  if (air.lift && z <= air.lift.top) inside.push('lift');
-  if (has(air.sink)) inside.push('sink');
-  if (air.wet && z <= air.wet.from) inside.push(air.wet.melts !== null && z > air.wet.melts ? 'snow' : air.wet.kind);
+  const { hour, lift } = air;
+  const wind = windAt(hour, z);
+  const at = airAt(hour, z);
   return {
     z,
-    wind: w && { speed: w.speed, from: w.from },
-    temp: a?.temp ?? null,
-    rh: a?.rh ?? null,
-    climb: air.lift && z <= air.lift.top && z >= h.ground ? air.lift.climb : null,
-    inside
+    wind: wind && { speed: wind.speed, from: wind.from },
+    temp: at?.temp ?? null,
+    rh: at?.rh ?? null,
+    climb: lift && z <= lift.top && z >= hour.ground ? lift.climb : null,
+    inside: insideAt(air, z)
   };
 }

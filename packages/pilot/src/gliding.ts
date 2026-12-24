@@ -171,8 +171,10 @@ export function glideAgain(
 }
 
 /** Height left at the goal alone: too low, only just, or fine with 100 m on top. */
-export const margin = (glide: Glide | null, spare: number): Exclude<Verdict, 'unknown'> =>
-  !glide || !glide.ok || glide.arrive < spare ? 'no' : glide.arrive < spare + 100 ? 'care' : 'ok';
+export function margin(glide: Glide | null, spare: number): Exclude<Verdict, 'unknown'> {
+  if (!glide?.ok || glide.arrive < spare) return 'no';
+  return glide.arrive < spare + 100 ? 'care' : 'ok';
+}
 
 /** The first airspace the line flies into. */
 export function zoneOnWay<Z extends RouteZone>(glide: Glide, zones: readonly Z[]): Z | null {

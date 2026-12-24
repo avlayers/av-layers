@@ -58,31 +58,31 @@ const hours = (from: number, to: number, make: (h: number) => Hour, step = 1): H
   for (let h = from; h <= to; h += step) o.push(make(h));
   return o;
 };
-const wet = (kind: 'glaze' | 'sleet' | 'snow'): readonly Knot[] =>
-  kind === 'glaze'
-    ? [
-        [60, -2, -2.4],
-        [500, -1.5, -1.6],
-        [800, 3.5, 3.2],
-        [1700, 1.5, 1.2],
-        [2400, -3, -3.2],
-        [5500, -24, -24.4]
-      ]
-    : kind === 'sleet'
-      ? [
-          [60, 1, 0],
-          [400, -0.6, -0.8],
-          [2500, -9, -9.3],
-          [5500, -28, -28.4]
-        ]
-      : [
-          [60, -0.5, -2],
-          [1200, -8, -8.3],
-          [3000, -19, -19.4],
-          [5500, -36, -36.8]
-        ];
-const falling = (kind: 'glaze' | 'sleet' | 'snow', rate: number) => (h: number) =>
-  hour(h, { knots: wet(kind), rain: rate, cover: { all: 1, low: 1, mid: 1, high: 0.4 }, lift: NONE });
+/** Columns of air that something falls through. */
+const WET: Readonly<Record<'glaze' | 'sleet' | 'snow', readonly Knot[]>> = {
+  glaze: [
+    [60, -2, -2.4],
+    [500, -1.5, -1.6],
+    [800, 3.5, 3.2],
+    [1700, 1.5, 1.2],
+    [2400, -3, -3.2],
+    [5500, -24, -24.4]
+  ],
+  sleet: [
+    [60, 1, 0],
+    [400, -0.6, -0.8],
+    [2500, -9, -9.3],
+    [5500, -28, -28.4]
+  ],
+  snow: [
+    [60, -0.5, -2],
+    [1200, -8, -8.3],
+    [3000, -19, -19.4],
+    [5500, -36, -36.8]
+  ]
+};
+const falling = (kind: keyof typeof WET, rate: number) => (h: number) =>
+  hour(h, { knots: WET[kind], rain: rate, cover: { all: 1, low: 1, mid: 1, high: 0.4 }, lift: NONE });
 
 /** name → [what it is for, the hours] */
 export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>> = {
@@ -93,13 +93,13 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     hours(6, 20, h =>
       h % 3
         ? hour(h, {
-            knots: wet('snow'),
+            knots: WET.snow,
             rain: 0.7,
             cover: { all: 0.7, low: 0.7, mid: 0.2, high: 0 },
             lift: { top: 1500, climb: 0.9, base: 1300, cloudTop: 3600, clouds: 'cumulus' }
           })
         : hour(h, {
-            knots: wet('snow'),
+            knots: WET.snow,
             lift: { top: 1500, climb: 0.9, base: 1300, cloudTop: 1700, clouds: 'cumulus' }
           })
     )

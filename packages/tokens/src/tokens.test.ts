@@ -5,7 +5,10 @@ import { icons } from './icons.ts';
 import { colorAt, scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './tokens.ts';
 
-const channel = (value: number) => ((value /= 255) <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+const channel = (byte: number) => {
+  const value = byte / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+};
 const luminance = (hex: string) =>
   [1, 3, 5].reduce(
     (sum, at, i) => sum + channel(parseInt(hex.slice(at, at + 2), 16)) * [0.2126, 0.7152, 0.0722][i]!,

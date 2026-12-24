@@ -62,94 +62,106 @@ export interface Around {
   readonly shut?: Shut | null;
 }
 
-/** Wind and gusts nobody should launch in, whatever their limits say. */
-const HARD = { wind: kmh(32), gust: kmh(42) };
+/** Wind and gusts that end every "care": over their own limit, nobody launches in more. */
+const MOST = { wind: kmh(32), gust: kmh(42) };
 /** Half a km/h over the limit is still the limit: numbers are shown rounded. */
 const SLACK = kmh(0.5);
 const MIN_WIND = kmh(5);
 const CROSS_WIND = kmh(10);
+/** mm/h: from when rain counts as showers, and as rain. */
 const SHOWERS = 0.15;
 const RAIN = 1;
 
-const against = (value: number, limit: number): Verdict =>
-  value <= limit + SLACK ? 'ok' : value <= limit * RULES.farOver ? 'care' : 'no';
-const worse = (a: Verdict, b: Verdict): Verdict =>
-  a === 'no' || b === 'no' ? 'no' : a === 'care' || b === 'care' ? 'care' : a;
+type Known = Exclude<Verdict, 'unknown'>;
+const RANK: Readonly<Record<Known, number>> = { ok: 0, care: 1, no: 2 };
+const worse = (a: Known, b: Known): Known => (RANK[a] > RANK[b] ? a : b);
+type Judgement = Omit<Check, 'id'>;
+const FINE: Judgement = { verdict: 'ok', reason: null };
+const MISSING: Judgement = { verdict: 'unknown', reason: 'missing' };
+const care = (reason: Reason): Judgement => ({ verdict: 'care', reason });
+const no = (reason: Reason): Judgement => ({ verdict: 'no', reason });
+
+/** `most` ends the band of care above the limit early. */
+function against(value: number, limit: number, most = Infinity): Known {
+  if (value <= limit + SLACK) return 'ok';
+  return value <= limit * RULES.farOver && value < most ? 'care' : 'no';
+}
 
 /** Storms, here or around: the same for a launch and for a stretch of a route. */
-export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Pick<Check, 'verdict' | 'reason'> {
-  if (storm) return { verdict: 'no', reason: 'storm' };
-  if (risks?.storm === 2) return { verdict: 'no', reason: 'storm-near' };
-  if (risks?.showers) return { verdict: 'no', reason: 'showers' };
-  if (risks?.storm) return { verdict: 'care', reason: 'storm-near' };
-  return risks?.grows ? { verdict: 'care', reason: 'storm-grow' } : { verdict: 'ok', reason: null };
+export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
+  if (storm) return no('storm');
+  if (risks?.storm === 2) return no('storm-near');
+  if (risks?.showers) return no('showers');
+  if (risks?.storm) return care('storm-near');
+  return risks?.grows ? care('storm-grow') : FINE;
 }
-function rainCheck(facts: Facts): Check {
-  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'rain', verdict, reason });
+function rainCheck(facts: Facts): Judgement {
   const { rain } = facts;
   const storm = stormCheck(facts);
-  if (storm.verdict !== 'no' && rain !== null && rain >= RAIN) return of('no', 'rain');
-  if (storm.reason) return of(storm.verdict, storm.reason);
-  if (rain !== null && rain > SHOWERS) return of('care', 'showers');
-  return rain === null ? of('unknown', 'missing') : of('ok', null);
+  if (storm.verdict !== 'no' && rain !== null && rain >= RAIN) return no('rain');
+  if (storm.reason) return storm;
+  if (rain === null) return MISSING;
+  return rain > SHOWERS ? care('showers') : FINE;
 }
 
-function cloudCheck({ base, deck, air }: Facts, spot: Spot, limits: Limits): Check {
-  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'cloud', verdict, reason });
-  if (air.fog !== null && spot.alt < air.fog) return of('no', 'in-cloud');
-  const low = deck ?? null;
-  const closed = !!low && low.cover > RULES.coverBroken;
-  if (closed && spot.alt > low.lo - 25 && spot.alt < low.hi) return of('no', 'in-cloud');
-  if ((closed && spot.alt >= low.hi) || (air.fog !== null && spot.alt >= air.fog)) return of('care', 'over-cloud');
-  const over = low && low.lo > spot.alt ? low.lo : base;
-  if (over !== null)
-    return over < spot.alt
-      ? of('no', 'in-cloud')
-      : over - spot.alt < limits.gap
-        ? of('care', 'cloud-close')
-        : of('ok', null);
-  return air.missing.has('cloud') && air.missing.has('levels') ? of('unknown', 'missing') : of('ok', null);
+function cloudCheck({ base, deck, air }: Facts, { alt }: Spot, { gap }: Limits): Judgement {
+  const { fog, missing } = air;
+  if (fog !== null && alt < fog) return no('in-cloud');
+  const closed = deck !== null && deck.cover > RULES.coverBroken;
+  if (closed && alt > deck.lo - 25 && alt < deck.hi) return no('in-cloud');
+  if ((closed && alt >= deck.hi) || fog !== null) return care('over-cloud');
+  const above = deck && deck.lo > alt ? deck.lo : base;
+  if (above === null) return missing.has('cloud') && missing.has('levels') ? MISSING : FINE;
+  if (above < alt) return no('in-cloud');
+  return above - alt < gap ? care('cloud-close') : FINE;
 }
 
-/** The wind on launch, then the wind above it. */
-function windCheck(facts: Facts, spot: Spot, limits: Limits): Check {
-  const own = launchWind(facts, spot, limits);
-  const above = facts.risks?.wind ?? 0;
-  return (above === 2 && own.verdict !== 'no') || (above === 1 && own.verdict === 'ok')
-    ? { id: 'wind', verdict: above === 2 ? 'no' : 'care', reason: 'aloft' }
-    : own;
-}
-function launchWind({ wind, gust, fit, climb }: Facts, spot: Spot, limits: Limits): Check {
-  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'wind', verdict, reason });
-  if (!wind) return of('unknown', 'missing');
-  const mean = wind.speed >= HARD.wind ? 'no' : against(wind.speed, limits.wind);
-  const peak = gust === null ? 'ok' : gust >= HARD.gust && limits.gust < HARD.gust ? 'no' : against(gust, limits.gust);
-  const strong = worse(mean, peak);
-  const behind = spot.faces !== null && Math.cos(((wind.from - spot.faces) * Math.PI) / 180) < -0.2;
+/** Whether the wind comes from a side the launch does not work in. */
+function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
+  if (!wind || fit === null) return 'ok';
+  if (wind.speed >= CROSS_WIND) return (['no', 'care', 'ok'] as const)[fit];
   /* thermals draw air up the slope, so a light wind from behind only counts while nothing rises */
-  const drawn = climb !== null && climb >= RULES.climbMin;
-  const wrong =
-    wind.speed >= CROSS_WIND
-      ? fit === 0
-        ? 'no'
-        : fit === 1
-          ? 'care'
-          : 'ok'
-      : behind && fit === 0 && wind.speed >= MIN_WIND && !drawn
-        ? 'care'
-        : 'ok';
+  const rises = climb !== null && climb >= RULES.climbMin;
+  return behind && fit === 0 && wind.speed >= MIN_WIND && !rises ? 'care' : 'ok';
+}
+function launchWind(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
+  const { wind, gust } = facts;
+  if (!wind) return MISSING;
+  const mean = against(wind.speed, limits.wind, MOST.wind);
+  const peak = gust === null ? 'ok' : against(gust, limits.gust, MOST.gust);
+  const strong = worse(mean, peak);
+  const behind = faces !== null && Math.cos(((wind.from - faces) * Math.PI) / 180) < -0.2;
+  const wrong = direction(facts, behind);
+  const side = behind ? 'behind' : 'across';
   /* a direction guessed from the ground may warn, but it does not forbid */
-  if (wrong === 'no' && !spot.guessed && strong !== 'no') return of('no', behind ? 'behind' : 'across');
-  if (strong === 'ok') return wrong === 'ok' ? of('ok', null) : of('care', behind ? 'behind' : 'across');
-  if (peak !== 'ok' && (peak === strong || mean === 'ok')) return of(strong, peak === 'no' ? 'gust-far' : 'gust');
-  return of(strong, mean === 'no' ? 'wind-far' : 'wind');
+  if (wrong === 'no' && !guessed && strong !== 'no') return no(side);
+  if (strong === 'ok') return wrong === 'ok' ? FINE : care(side);
+  const named = peak === strong ? 'gust' : 'wind';
+  return strong === 'no' ? no(`${named}-far`) : care(named);
+}
+/** The wind on launch, then the wind above it. */
+function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
+  const own = launchWind(facts, spot, limits);
+  const aloft = facts.risks?.wind ?? 0;
+  if (aloft === 2 && own.verdict !== 'no') return no('aloft');
+  return aloft === 1 && own.verdict === 'ok' ? care('aloft') : own;
 }
 
-function leeCheck({ lee }: Facts, spot: Spot): Check {
-  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'lee', verdict, reason });
-  if (lee === null) return of('unknown', 'missing');
-  if (spot.guessed) return lee ? of('care', 'lee-maybe') : of('unknown', 'lee-unchecked');
-  return lee ? of('no', 'lee') : of('ok', null);
+function leeCheck({ lee }: Facts, { guessed }: Spot): Judgement {
+  if (lee === null) return MISSING;
+  if (guessed) return lee ? care('lee-maybe') : { verdict: 'unknown', reason: 'lee-unchecked' };
+  return lee ? no('lee') : FINE;
+}
+function landingCheck(wind: number | null, limits: Limits): Judgement {
+  if (wind === null) return MISSING;
+  const verdict = against(wind, limits.land);
+  if (verdict === 'ok') return FINE;
+  return verdict === 'no' ? no('landing-far') : care('landing');
+}
+/** A number that warns when it is over a limit. */
+function warnOver(value: number | null, limit: number, reason: Reason): Judgement {
+  if (value === null) return MISSING;
+  return value > limit ? care(reason) : FINE;
 }
 
 /** Checks in the order they are named when several fail. */
@@ -158,46 +170,38 @@ const SOFTEST: readonly CheckId[] = ['rain', 'air', 'cloud', 'wind', 'shear', 'l
 /** Without these there is no call at all. */
 const NEEDED: ReadonlySet<CheckId> = new Set(['wind', 'rain', 'cloud']);
 
-export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
-  const checks: Check[] = [];
-  const add = (id: CheckId, verdict: Verdict, reason: Reason | null) => checks.push({ id, verdict, reason });
-  if (spot.closed) add('site', 'no', 'closed');
-  if (facts.dark) add('light', 'no', 'dark');
-  checks.push(rainCheck(facts), cloudCheck(facts, spot, limits), windCheck(facts, spot, limits));
-  if (!spot.flat) checks.push(leeCheck(facts, spot));
-  if (around.landing !== undefined && !spot.flat) {
-    const verdict = around.landing === null ? 'unknown' : against(around.landing, limits.land);
-    add(
-      'land',
-      verdict,
-      verdict === 'ok' ? null : verdict === 'unknown' ? 'missing' : verdict === 'no' ? 'landing-far' : 'landing'
-    );
-  }
-  if (spot.flat)
-    add(
-      'shear',
-      facts.jump === null ? 'unknown' : facts.jump > RULES.towJump ? 'care' : 'ok',
-      facts.jump === null ? 'missing' : facts.jump > RULES.towJump ? 'jump' : null
-    );
-  if (around.shut) add('air', around.shut.closed ? 'no' : 'care', 'airspace');
-  add(
-    'lift',
-    facts.climb === null ? 'unknown' : facts.climb > limits.climb * 1.05 ? 'care' : 'ok',
-    facts.climb === null ? 'missing' : facts.climb > limits.climb * 1.05 ? 'strong' : null
-  );
+/** Every check that counts at this place. */
+function checksOf(facts: Facts, spot: Spot, limits: Limits, { landing, shut }: Around): Check[] {
+  const found: Partial<Record<CheckId, Judgement>> = {
+    ...(spot.closed && { site: no('closed') }),
+    ...(facts.dark && { light: no('dark') }),
+    rain: rainCheck(facts),
+    cloud: cloudCheck(facts, spot, limits),
+    wind: windCheck(facts, spot, limits),
+    ...(!spot.flat && { lee: leeCheck(facts, spot) }),
+    ...(!spot.flat && landing !== undefined && { land: landingCheck(landing, limits) }),
+    ...(spot.flat && { shear: warnOver(facts.jump, RULES.towJump, 'jump') }),
+    ...(shut && { air: shut.closed ? no('airspace') : care('airspace') }),
+    lift: warnOver(facts.climb, limits.climb * 1.05, 'strong')
+  };
+  return (Object.keys(found) as CheckId[]).map(id => ({ id, ...found[id]! }));
+}
 
-  const find = (order: readonly CheckId[], verdict: Verdict) =>
-    order.map(id => checks.find(check => check.id === id && check.verdict === verdict)).find(Boolean) ?? null;
-  const no = find(HARDEST, 'no');
-  if (no) return { verdict: 'no', soft: facts.hour.outlook, reason: no.reason, checks };
-  const blind = checks.find(check => check.verdict === 'unknown' && NEEDED.has(check.id));
-  if (blind) return { verdict: 'unknown', soft: true, reason: 'missing', checks };
-  const care = find(SOFTEST, 'care');
-  const unsure = checks.find(check => check.id === 'lee' && check.verdict === 'unknown');
+export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
+  const checks = checksOf(facts, spot, limits, around);
+  const first = (order: readonly CheckId[], verdict: Verdict) =>
+    order.map(id => checks.find(check => check.id === id && check.verdict === verdict)).find(Boolean);
+  const { outlook } = facts.hour;
+  const failed = first(HARDEST, 'no');
+  if (failed) return { verdict: 'no', soft: outlook, reason: failed.reason, checks };
+  if (checks.some(({ id, verdict }) => verdict === 'unknown' && NEEDED.has(id)))
+    return { verdict: 'unknown', soft: true, reason: 'missing', checks };
+  const warned = first(SOFTEST, 'care');
+  const unsure = first(['lee'], 'unknown');
   return {
-    verdict: care ? 'care' : 'ok',
-    soft: facts.hour.outlook || !!unsure || facts.gust === null || facts.risks === null,
-    reason: care ? care.reason : unsure ? unsure.reason : null,
+    verdict: warned ? 'care' : 'ok',
+    soft: outlook || !!unsure || facts.gust === null || facts.risks === null,
+    reason: (warned ?? unsure)?.reason ?? null,
     checks
   };
 }
@@ -245,22 +249,20 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
 export const sayCall = ({ verdict, reason, waiting }: Pick<Call, 'verdict' | 'reason' | 'waiting'>): string =>
   waiting ? 'Loading' : `${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
 
-/** The longest run of hours with one verdict, first and last hour. */
+/** The longest run of hours with one verdict, first and last hour. The earlier of two equal ones. */
 export function longest(
   hours: readonly (readonly [hour: number, call: Pick<Call, 'verdict'>])[],
   verdict: Verdict
-): readonly [number, number] | null {
-  let best: [number, number] | null = null;
+): readonly [first: number, last: number] | null {
+  let best: readonly [number, number] | null = null;
   let start: number | null = null;
-  let before = 0;
   for (const [hour, { verdict: is }] of hours) {
-    if (is === verdict) start ??= hour;
-    else if (start !== null) {
-      if (!best || before - start > best[1] - best[0]) best = [start, before];
+    if (is !== verdict) {
       start = null;
+      continue;
     }
-    before = hour;
+    start ??= hour;
+    if (!best || hour - start > best[1] - best[0]) best = [start, hour];
   }
-  if (start !== null && (!best || before - start > best[1] - best[0])) best = [start, before];
   return best;
 }

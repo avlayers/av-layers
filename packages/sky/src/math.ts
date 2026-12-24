@@ -1,4 +1,4 @@
-export const clamp = (v: number, a = 0, b = 1): number => (v < a ? a : v > b ? b : v);
+export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 /** 0 below a, 1 above b, soft in between. */
 export const soft = (a: number, b: number, v: number): number => {

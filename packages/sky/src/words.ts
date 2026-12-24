@@ -2,7 +2,7 @@
  * One entry for everything the pictures can show. The guide, the reading under a finger and screen readers all use these words,
  * so a thing has one name everywhere. `see`: what is drawn. `means`: what it does to a flight. `how`: how it is worked out.
  */
-import type { Kind } from './day.ts';
+import type { Kind } from './day/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic =
@@ -198,13 +198,8 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
   }
 };
 /** Which word belongs to a thing in a picture. */
-export const topicOf = (kind: Kind, fact: Readonly<Record<string, unknown>> = {}): Topic =>
-  kind === 'heap'
-    ? fact.kind === 'tower'
-      ? 'tower'
-      : fact.kind === 'spread'
-        ? 'spread'
-        : 'heap'
-    : kind === 'storm' && fact.dry
-      ? 'dry'
-      : kind;
+export function topicOf(kind: Kind, fact: Readonly<Record<string, unknown>> = {}): Topic {
+  if (kind === 'storm' && fact.dry) return 'dry';
+  if (kind === 'heap' && (fact.kind === 'tower' || fact.kind === 'spread')) return fact.kind;
+  return kind;
+}

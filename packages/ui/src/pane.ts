@@ -6,23 +6,27 @@ export const stretch = (over: number, room: number): number =>
 
 /** Height for a finger, between the lowest and the highest stop, with stretch outside. */
 export function follow(height: number, stops: readonly number[], room = 90): number {
-  const lo = stops[0];
-  const hi = stops.at(-1)!;
-  return height > hi ? hi + stretch(height - hi, room) : height < lo ? lo - stretch(lo - height, room) : height;
+  const lowest = stops[0];
+  const highest = stops.at(-1)!;
+  if (height > highest) return highest + stretch(height - highest, room);
+  return height < lowest ? lowest - stretch(lowest - height, room) : height;
 }
 
+/** Speeds of a release, px/s: from a flick, and from a hard throw. */
+const FLICK = 380;
+const THROW = 2600;
 /** The stop a released sheet goes to. Slow release: the nearest. Flick: the next one in that direction, two if thrown hard. */
 export function rest(height: number, speed: number, stops: readonly number[]): number {
   const aim = height + speed * 0.16;
-  const near = stops.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a));
-  if (Math.abs(speed) < 380) return near;
-  const ahead = speed > 0 ? stops.filter(s => s > height + 1) : stops.filter(s => s < height - 1).reverse();
-  if (!ahead.length) return speed > 0 ? stops.at(-1)! : stops[0];
-  return Math.abs(speed) > 2600 && ahead[1] !== undefined
-    ? ahead[1]
-    : speed > 0
-      ? Math.max(ahead[0], near)
-      : Math.min(ahead[0], near);
+  const nearest = stops.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a));
+  if (Math.abs(speed) < FLICK) return nearest;
+  const up = speed > 0;
+  const [next, second] = up
+    ? stops.filter(stop => stop > height + 1)
+    : stops.filter(stop => stop < height - 1).reverse();
+  if (next === undefined) return up ? stops.at(-1)! : stops[0];
+  if (second !== undefined && Math.abs(speed) > THROW) return second;
+  return up ? Math.max(next, nearest) : Math.min(next, nearest);
 }
 
 /** A slightly bouncy spring. Takes over from wherever the sheet is, at whatever speed it has. */
@@ -59,14 +63,15 @@ export class Spring {
 
 /** Speed of a finger from its last moments, px/s, so a pause before letting go is not a flick. */
 export class Speed {
-  private list: { t: number; y: number }[] = [];
+  private readonly list: { t: number; y: number }[] = [];
   add(t: number, y: number): void {
     this.list.push({ t, y });
     while (this.list.length > 1 && t - this.list[0].t > 90) this.list.shift();
   }
   now(t: number): number {
-    const a = this.list[0];
-    const b = this.list.at(-1);
-    return !a || !b || b.t - a.t < 8 || t - b.t > 70 ? 0 : ((b.y - a.y) / (b.t - a.t)) * 1000;
+    const first = this.list[0];
+    const last = this.list.at(-1);
+    if (!first || !last || last.t - first.t < 8 || t - last.t > 70) return 0;
+    return ((last.y - first.y) / (last.t - first.t)) * 1000;
   }
 }

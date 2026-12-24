@@ -1,6 +1,6 @@
 /** Moist-air formulas. Pure numbers in, pure numbers out. */
 import type { Level } from './hour.ts';
-import { isNum } from './math.ts';
+import { clamp, isNum } from './math.ts';
 
 const ZERO = 273.15;
 /** Vapour pressure of saturated air over water, hPa (Bolton 1980). */
@@ -12,9 +12,10 @@ export const overIce = (t: number): number => {
 };
 /** Cloud humidity 0–1: against water above 0 °C, against ice below −23 °C, and a ramp between. */
 export function cloudRh(t: number, dew: number): number {
-  const share = t >= 0 ? 1 : t <= -23 ? 0 : ((t + 23) / 23) ** 2;
-  return Math.min(1, overWater(dew) / (share * overWater(t) + (1 - share) * (t < 0 ? overIce(t) : overWater(t))));
+  const water = clamp((t + 23) / 23) ** 2;
+  return Math.min(1, overWater(dew) / (water * overWater(t) + (1 - water) * (t < 0 ? overIce(t) : overWater(t))));
 }
+/** The same against water alone: whether drops stay wet. */
 export const liquidRh = (t: number, dew: number): number => Math.min(1, overWater(dew) / overWater(t));
 /** Wet-bulb temperature, °C, by halving. */
 export function wetBulb(t: number, dew: number, pressure: number): number {
@@ -23,8 +24,8 @@ export function wetBulb(t: number, dew: number, pressure: number): number {
     return (1555 * e) / (pressure - e);
   };
   const target = t + mixing(dew);
-  let lo = Math.min(dew, t),
-    hi = t;
+  let lo = Math.min(dew, t);
+  let hi = t;
   for (let i = 0; i < 12; i++) {
     const m = (lo + hi) / 2;
     if (m + mixing(m) <= target) lo = m;

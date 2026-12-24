@@ -79,34 +79,60 @@ function heightOf(p: number, levels: ServedHour['levels']): number | null {
   );
 }
 
+function levelsOf({ levels }: ServedHour, ground: number): Level[] {
+  const found = levels.flatMap((level): Level[] => {
+    if (!isNum(level.heightM) || level.heightM < ground - 5) return [];
+    return [
+      {
+        z: level.heightM,
+        temp: num(level.temperatureC),
+        dew: num(level.dewPointC),
+        u: num(level.uWindMps),
+        v: num(level.vWindMps),
+        up: rise(level.omegaPaS, level.temperatureC, level.pressureHpa)
+      }
+    ];
+  });
+  return found.sort((a, b) => a.z - b.z);
+}
+/** Thermals reach the condensation level, or the site says so. */
+const isCloudy = (h: ServedHour, base: number): boolean =>
+  !!h.overdeveloped ||
+  !!h.cloudCapped ||
+  Math.max(num(h.thermalTopM) ?? -Infinity, usableTop(h) ?? -Infinity) >= base - 25;
+const usableTop = (h: ServedHour): number | null => num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM);
+/** Thermals and their clouds, under the cloud base the site uses. */
+function liftOf(h: ServedHour, ground: number): Hour['lift'] {
+  const star = num(h.thermalVelocityMps);
+  const top = usableTop(h);
+  if (star === null) return { top, climb: null, base: null, cloudTop: null, clouds: null };
+  const climb = Math.max(0, star * BEST - SINK);
+  const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
+  const base = lcl !== null && lcl > ground ? lcl : null;
+  if (star <= 0 || lcl === null || !isCloudy(h, lcl)) return { top, climb, base, cloudTop: null, clouds: 'none' };
+  const depth = isNum(h.cuPotentialM) ? Math.max(0, h.cuPotentialM) : 0;
+  return {
+    top: top === null || base === null ? top : Math.min(top, base),
+    climb,
+    base,
+    cloudTop: Math.max(num(h.thermalTopM) ?? lcl, lcl + depth),
+    clouds: h.overdeveloped ? 'spread' : 'cumulus'
+  };
+}
+/** The site sends no storm level when there is no storm; without storm energy it could not have checked. */
+function stormOf({ stormLevel, surface }: ServedHour): Storm | null {
+  if (isNum(stormLevel)) return clamp(Math.round(stormLevel), 0, 3) as Storm;
+  return isNum(surface.capeJkg) ? 0 : null;
+}
+function bandsOf({ cloudBandTops, surfacePressureHpa, levels }: ServedHour, ground: number): Hour['bands'] {
+  const scale = cloudBandTops?.ofSurface ? num(surfacePressureHpa) : 1;
+  const top = (pressure: number | undefined) => (pressure && scale ? heightOf(pressure * scale, levels) : null);
+  return { low: top(cloudBandTops?.lowTop) ?? ground + 2000, mid: top(cloudBandTops?.midTop) ?? ground + 6000 };
+}
 export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1): Hour | null {
   if (h.unsampled || !isNum(h.modelTerrainM)) return null;
   const ground = h.modelTerrainM;
   const s = h.surface;
-  const star = num(h.thermalVelocityMps);
-  const levels: Level[] = [];
-  for (const l of h.levels)
-    if (isNum(l.heightM) && l.heightM >= ground - 5)
-      levels.push({
-        z: l.heightM,
-        temp: num(l.temperatureC),
-        dew: num(l.dewPointC),
-        u: num(l.uWindMps),
-        v: num(l.vWindMps),
-        up: rise(l.omegaPaS, l.temperatureC, l.pressureHpa)
-      });
-  levels.sort((a, b) => a.z - b.z);
-  const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
-  const dry = num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM);
-  const high = num(h.thermalTopM);
-  const mixing = star !== null && star > 0;
-  const cloudy =
-    mixing &&
-    lcl !== null &&
-    (h.overdeveloped === true || h.cloudCapped === true || Math.max(high ?? -1e9, dry ?? -1e9) >= lcl - 25);
-  const top = dry === null ? null : cloudy && lcl !== null && lcl > ground ? Math.min(dry, lcl) : dry;
-  const k = h.cloudBandTops;
-  const scale = k?.ofSurface ? num(h.surfacePressureHpa) : 1;
   return {
     at: Date.parse(h.validAt),
     hour: hourOfDay,
@@ -119,10 +145,8 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
     u: num(s.windU),
     v: num(s.windV),
     gust: num(s.windGustMps),
-    rain: num(
-      s.precipitationMmHr
-    ) /* the site sends no storm level when there is no storm; without storm energy it could not have checked */,
-    storm: isNum(h.stormLevel) ? (clamp(Math.round(h.stormLevel), 0, 3) as Storm) : isNum(s.capeJkg) ? 0 : null,
+    rain: num(s.precipitationMmHr),
+    storm: stormOf(h),
     risks: null,
     cape: isNum(s.capeJkg) ? s.capeJkg * capeFactor : null,
     sight: num(s.visibilityM),
@@ -132,21 +156,9 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
       mid: share(s.cloudCoverMidPercent),
       high: share(s.cloudCoverHighPercent)
     },
-    bands: {
-      low: (k && scale ? heightOf(k.lowTop * scale, h.levels) : null) ?? ground + 2000,
-      mid: (k && scale ? heightOf(k.midTop * scale, h.levels) : null) ?? ground + 6000
-    },
-    lift: {
-      top,
-      climb: star === null ? null : Math.max(0, star * BEST - SINK),
-      base: lcl !== null && lcl > ground ? lcl : null,
-      cloudTop:
-        cloudy && lcl !== null
-          ? Math.max(high ?? lcl, isNum(h.cuPotentialM) && h.cuPotentialM > 0 ? lcl + h.cuPotentialM : lcl)
-          : null,
-      clouds: star === null ? null : !cloudy ? 'none' : h.overdeveloped ? 'spread' : 'cumulus'
-    },
-    levels
+    bands: bandsOf(h, ground),
+    lift: liftOf(h, ground),
+    levels: levelsOf(h, ground)
   };
 }
 

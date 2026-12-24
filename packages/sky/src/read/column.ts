@@ -1,0 +1,96 @@
+/** The column of air over a place: its levels, what they are like at any height, and the bands in it. */
+import { at, liquidRh } from '../air.ts';
+import type { Hour, Level } from '../hour.ts';
+import { isNum, polar } from '../math.ts';
+import type { Band } from './model.ts';
+
+/** The ground itself is the lowest level: 2 m temperature and 10 m wind belong to the column. */
+export const column = (hour: Hour): Level[] => [
+  { z: hour.ground + 2, temp: hour.temp, dew: hour.dew, u: hour.u, v: hour.v, up: null },
+  ...hour.levels.filter(({ z }) => z > hour.ground + 12)
+];
+/** Change of temperature between two levels, °C per km. */
+export const lapse = (a: Level, b: Level): number | null =>
+  isNum(a.temp) && isNum(b.temp) && b.z > a.z ? ((b.temp - a.temp) / (b.z - a.z)) * 1000 : null;
+/** Dew point never above the temperature, whatever rounding made of it. */
+export const damp = ({ temp, dew }: Level): { readonly temp: number; readonly dew: number } | null =>
+  isNum(temp) && isNum(dew) ? { temp, dew: Math.min(temp, dew) } : null;
+
+/** Bands of levels where `keep` gives a strength. Bands no further apart than `join` are one. */
+export function bands(
+  levels: readonly Level[],
+  keep: (below: Level, above: Level) => number | null,
+  join: number
+): Band[] {
+  const out: Band[] = [];
+  for (let i = 1; i < levels.length; i++) {
+    const k = keep(levels[i - 1], levels[i]);
+    if (k === null) continue;
+    const { z: lo } = levels[i - 1];
+    const { z: hi } = levels[i];
+    const last = out.at(-1);
+    if (last && lo - last.hi <= join) out[out.length - 1] = { lo: last.lo, hi, k: Math.max(last.k, k) };
+    else out.push({ lo, hi, k });
+  }
+  return out;
+}
+/** Bands where a value is at least `edge`, with their exact ends found by halving. */
+export function bandsOver(levels: readonly Level[], value: (z: number) => number | null, edge: number): Band[] {
+  const border = (outside: number, inside: number): number => {
+    let [out, within] = [outside, inside];
+    for (let i = 0; i < 10; i++) {
+      const middle = (out + within) / 2;
+      if ((value(middle) ?? 0) >= edge) within = middle;
+      else out = middle;
+    }
+    return within;
+  };
+  const found: Band[] = [];
+  let lo: number | null = null;
+  let k = 0;
+  let last: number | null = null;
+  for (const { z } of levels) {
+    const v = value(z);
+    if (v === null) continue;
+    if (v < edge) {
+      if (lo !== null && last !== null) found.push({ lo, hi: border(z, last), k });
+      lo = null;
+      k = 0;
+    } else {
+      lo ??= last === null ? z : border(last, z);
+      k = Math.max(k, v);
+    }
+    last = z;
+  }
+  if (lo !== null && last !== null) found.push({ lo, hi: last, k });
+  return found;
+}
+
+/** Wind at a height: below the lowest level it fades to the 10 m wind. */
+export function windAt(
+  hour: Hour,
+  z: number
+): { readonly u: number; readonly v: number; readonly speed: number; readonly from: number } | null {
+  const levels = column(hour);
+  const height = Math.max(z, hour.ground + 2);
+  const u = at(levels, 'u', height);
+  const v = at(levels, 'v', height);
+  return u === null || v === null ? null : { u, v, ...polar(u, v) };
+}
+/** How much the wind changes over a field between two heights, m/s: what a tow line has to cross. */
+export function jump(hour: Hour, ground: number, low = 50, high = 300): number | null {
+  const a = windAt(hour, ground + low);
+  const b = windAt(hour, ground + high);
+  return a && b ? Math.hypot(b.u - a.u, b.v - a.v) : null;
+}
+/** Temperature, dew point and humidity at a height. */
+export function airAt(
+  hour: Hour,
+  z: number
+): { readonly temp: number; readonly dew: number | null; readonly rh: number | null } | null {
+  const levels = column(hour);
+  const temp = at(levels, 'temp', z);
+  const dew = at(levels, 'dew', z);
+  if (temp === null) return null;
+  return { temp, dew, rh: dew === null ? null : liquidRh(temp, Math.min(temp, dew)) };
+}

@@ -107,6 +107,19 @@ describe('the call', () => {
     says('no', 'wind-far', { ...hour({ speed: 40, gust: kmh(41) }), risks: { ...quiet, wind: 2 } });
     expect(judge(hour({ risks: null }))).toMatchObject({ verdict: 'ok', soft: true });
   });
+  it('ends care at a wind nobody launches in, unless the pilot set the limit higher', () => {
+    const windy = (speed: number, gust: number, wind: number, gusts: number) => {
+      const own = { ...PILOTS.xc, wind: kmh(wind), gust: kmh(gusts) };
+      const { verdict, reason } = call(facts(hour({ speed, gust: kmh(gust) }), spot()), spot(), own);
+      return [verdict, reason];
+    };
+    expect(windy(31, 31, 28, 38)).toEqual(['care', 'wind']);
+    expect(windy(33, 33, 28, 38)).toEqual(['no', 'wind-far']);
+    expect(windy(25, 43, 28, 38)).toEqual(['no', 'gust-far']);
+    expect(windy(33, 40, 36, 44)).toEqual(['ok', null]);
+    expect(windy(38, 40, 36, 44)).toEqual(['no', 'wind-far']);
+    expect(windy(33, 46, 36, 44)).toEqual(['no', 'gust-far']);
+  });
   it('puts the worst first: a failed check beats everything good', () => {
     says('no', 'storm', hour({ storm: 3, rain: 0.4, gust: kmh(35) }));
   });
@@ -150,9 +163,10 @@ describe('the call', () => {
 });
 
 it('finds the longest run of hours', () => {
-  const day = 'nnoocoooon'
-    .split('')
-    .map((letter, i) => [6 + i, { verdict: letter === 'o' ? 'ok' : letter === 'c' ? 'care' : 'no' }] as const);
+  const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;
+  const day = [...'nnoocoooon'].map(
+    (letter, i) => [6 + i, { verdict: verdicts[letter as keyof typeof verdicts] }] as const
+  );
   expect(longest(day, 'ok')).toEqual([11, 14]);
   expect(longest(day, 'unknown')).toBeNull();
 });

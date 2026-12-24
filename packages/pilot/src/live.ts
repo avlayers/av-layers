@@ -29,18 +29,24 @@ const WINDOW: Record<StationKind, readonly [aging: number, stale: number]> = {
 export function freshness(kind: StationKind, minutes: number | null): Fresh {
   if (minutes === null) return 'stale';
   const [aging, stale] = WINDOW[kind];
-  return minutes <= aging ? 'live' : minutes <= stale ? 'aging' : 'stale';
+  if (minutes <= aging) return 'live';
+  return minutes <= stale ? 'aging' : 'stale';
 }
 
 /** How the day runs against the forecast: the middle of the differences, m/s. Under three pairs it says nothing. */
 export function runsAt(
   pairs: readonly { readonly seen: number | null; readonly said: number | null }[]
 ): number | null {
-  const d = pairs.flatMap(p => (p.seen === null || p.said === null ? [] : [p.seen - p.said])).sort((a, b) => a - b);
-  return d.length < 3 ? null : d[d.length >> 1];
+  const off = pairs
+    .flatMap(({ seen, said }) => (seen === null || said === null ? [] : [seen - said]))
+    .sort((a, b) => a - b);
+  return off.length < 3 ? null : off[off.length >> 1];
 }
+/** A station that does not say how high it stands is never at the launch, but may be near, m. */
+const UNKNOWN_HEIGHT = 400;
 /** Is a station a fair witness for a launch? Close by and at a similar height; otherwise it is only the nearest one. */
 export function witness(km: number, up: number | null): 'here' | 'near' | 'far' {
-  const h = up === null ? 400 : Math.abs(up);
-  return km <= 1.2 && h <= 150 ? 'here' : km <= 6 && h <= 500 ? 'near' : 'far';
+  const height = up === null ? UNKNOWN_HEIGHT : Math.abs(up);
+  if (km <= 1.2 && height <= 150) return 'here';
+  return km <= 6 && height <= 500 ? 'near' : 'far';
 }

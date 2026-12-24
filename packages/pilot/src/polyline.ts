@@ -32,28 +32,34 @@ export function encodeLine(places: readonly LatLon[]): string {
   return out;
 }
 
-/** The points of a link, or null when it is broken, has fewer than 2 or more than 30, or runs past 500 km. */
-export function decodeLine(text: string): readonly Pos[] | null {
+/** Whole numbers out of letters, or null when the text is no such thing. */
+function decodeNumbers(text: string): number[] | null {
   const numbers: number[] = [];
   let value = 0;
   let shift = 0;
   for (let i = 0; i < text.length; i++) {
     const bits = text.charCodeAt(i) - 63;
-    if (bits < 0 || bits > 63) return null;
+    if (bits < 0 || bits > 63 || shift > 30) return null;
     value |= (bits & 0x1f) << shift;
-    if (bits < 0x20) {
-      numbers.push(value & 1 ? ~(value >> 1) : value >> 1);
-      value = shift = 0;
-    } else if ((shift += 5) > 30) return null;
+    shift += 5;
+    if (bits >= 0x20) continue;
+    numbers.push(value & 1 ? ~(value >> 1) : value >> 1);
+    value = 0;
+    shift = 0;
   }
-  if (shift || numbers.length % 2 || numbers.length < 4 || numbers.length > MOST_POINTS * 2) return null;
+  return shift ? null : numbers;
+}
+/** The points of a link, or null when it is broken, has fewer than 2 or more than 30, or runs past 500 km. */
+export function decodeLine(text: string): readonly Pos[] | null {
+  const steps = decodeNumbers(text);
+  if (!steps || steps.length % 2 || steps.length < 4 || steps.length > MOST_POINTS * 2) return null;
   const points: Pos[] = [];
   let lat = 0;
   let lon = 0;
   let metres = 0;
-  for (let i = 0; i < numbers.length; i += 2) {
-    lat += numbers[i]!;
-    lon += numbers[i + 1]!;
+  for (let i = 0; i < steps.length; i += 2) {
+    lat += steps[i]!;
+    lon += steps[i + 1]!;
     if (Math.abs(lat) > 90 * SCALE || Math.abs(lon) > 180 * SCALE) return null;
     const at = xy(lat / SCALE, lon / SCALE);
     const before = points.at(-1);

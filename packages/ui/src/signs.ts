@@ -14,44 +14,58 @@ export const iconSvg = (id: IconName, size = 24, weight = 2.1, fill = 'none'): s
 export const iconAt = (id: IconName, x: number, y: number, size = 22, color = 'var(--wm-ink)', weight = 2): string =>
   `<svg x="${f(x)}" y="${f(y)}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" color="${color}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${icons[id]}</svg>`;
 
-/**
- * The call as a shape: circle, triangle, square, each with its own sign, so it reads without colour. A dashed edge means something was not
- * checked. `inverse` is for a ground that already wears the colour of the call.
- */
-export function markSvg(kind: MarkKind, size = 28, soft = false, inverse = false, label = ''): string {
-  const ok = 'var(--wm-ok)';
-  const care = 'var(--wm-care)';
-  const edge = light['care-edge'];
-  const no = 'var(--wm-no)';
-  const white = 'var(--wm-on-strong)';
-  const deep = light.ink;
-  const dash = 'stroke-dasharray="5.3 3.75"';
-  const body =
-    kind === 'ok'
-      ? soft
-        ? `<circle cx="17" cy="17" r="14.4" fill="${white}" stroke="${ok}" stroke-width="2.8" ${dash}/><path d="M10.5 17.5l4.6 4.8L24 12.8" stroke="${ok}" stroke-width="3.7" ${ROUND}/>`
-        : `<circle cx="17" cy="17" r="16" fill="${inverse ? white : ok}"/><path d="M9.5 17.5l5.2 5.4L25 11.8" stroke="${inverse ? ok : white}" stroke-width="4.4" ${ROUND}/>`
-      : kind === 'care'
-        ? soft
-          ? `<path d="M17 4L31 30H3z" fill="${white}" stroke="${edge}" stroke-width="2.8" ${dash} stroke-linejoin="round"/><path d="M17 13v7.4M17 25v.5" stroke="${edge}" stroke-width="3.7" ${ROUND}/>`
-          : `<path d="M17 2.8L32 30.7H2z" fill="${inverse ? deep : care}" stroke="${inverse ? deep : care}" stroke-width="3" stroke-linejoin="round"/><path d="M17 12v8.7M17 25.8v.5" stroke="${inverse ? care : deep}" stroke-width="4.2" ${ROUND}/>`
-        : kind === 'no'
-          ? soft
-            ? `<rect x="2.6" y="2.6" width="28.8" height="28.8" rx="5" fill="${white}" stroke="${no}" stroke-width="2.8" ${dash}/><path d="M11 11l12 12M23 11L11 23" stroke="${no}" stroke-width="3.8" ${ROUND}/>`
-            : `<rect x="1" y="1" width="32" height="32" rx="6" fill="${inverse ? white : no}"/><path d="M10 10l14 14M24 10L10 24" stroke="${inverse ? no : white}" stroke-width="4.6" ${ROUND}/>`
-          : kind === 'unknown'
-            ? `<circle cx="17" cy="17" r="14.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="4 4"/><path d="M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4" stroke="currentColor" stroke-width="3" ${ROUND}/>`
-            : kind === 'none'
-              ? `<path d="M9.5 17h15" stroke="currentColor" stroke-width="4" ${ROUND}/>`
-              : '';
-  return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 34 34" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${body}</svg>`;
+const WHITE = 'var(--wm-on-strong)';
+const DASH = 'stroke-dasharray="5.3 3.75"';
+interface Shape {
+  /** Colours of the shape and of the sign on it. On a ground that already wears the first, they swap. */
+  readonly inks: readonly [ground: string, sign: string];
+  readonly full: (ground: string, sign: string) => string;
+  /** With a dashed edge: something was not checked. */
+  readonly soft: string;
 }
+/** Circle, triangle, square, each with its own sign, so a call reads without colour. */
+const SHAPES: Readonly<Record<'ok' | 'care' | 'no', Shape>> = {
+  ok: {
+    inks: ['var(--wm-ok)', WHITE],
+    full: (ground, sign) =>
+      `<circle cx="17" cy="17" r="16" fill="${ground}"/><path d="M9.5 17.5l5.2 5.4L25 11.8" stroke="${sign}" stroke-width="4.4" ${ROUND}/>`,
+    soft: `<circle cx="17" cy="17" r="14.4" fill="${WHITE}" stroke="var(--wm-ok)" stroke-width="2.8" ${DASH}/><path d="M10.5 17.5l4.6 4.8L24 12.8" stroke="var(--wm-ok)" stroke-width="3.7" ${ROUND}/>`
+  },
+  care: {
+    inks: ['var(--wm-care)', light.ink],
+    full: (ground, sign) =>
+      `<path d="M17 2.8L32 30.7H2z" fill="${ground}" stroke="${ground}" stroke-width="3" stroke-linejoin="round"/><path d="M17 12v8.7M17 25.8v.5" stroke="${sign}" stroke-width="4.2" ${ROUND}/>`,
+    soft: `<path d="M17 4L31 30H3z" fill="${WHITE}" stroke="${light['care-edge']}" stroke-width="2.8" ${DASH} stroke-linejoin="round"/><path d="M17 13v7.4M17 25v.5" stroke="${light['care-edge']}" stroke-width="3.7" ${ROUND}/>`
+  },
+  no: {
+    inks: ['var(--wm-no)', WHITE],
+    full: (ground, sign) =>
+      `<rect x="1" y="1" width="32" height="32" rx="6" fill="${ground}"/><path d="M10 10l14 14M24 10L10 24" stroke="${sign}" stroke-width="4.6" ${ROUND}/>`,
+    soft: `<rect x="2.6" y="2.6" width="28.8" height="28.8" rx="5" fill="${WHITE}" stroke="var(--wm-no)" stroke-width="2.8" ${DASH}/><path d="M11 11l12 12M23 11L11 23" stroke="var(--wm-no)" stroke-width="3.8" ${ROUND}/>`
+  }
+};
+const PLAIN: Readonly<Record<'unknown' | 'none' | 'wait', string>> = {
+  unknown: `<circle cx="17" cy="17" r="14.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="4 4"/><path d="M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4" stroke="currentColor" stroke-width="3" ${ROUND}/>`,
+  none: `<path d="M9.5 17h15" stroke="currentColor" stroke-width="4" ${ROUND}/>`,
+  wait: ''
+};
+function markArt(kind: MarkKind, soft: boolean, inverse: boolean): string {
+  if (kind === 'unknown' || kind === 'none' || kind === 'wait') return PLAIN[kind];
+  const { inks, full, soft: dashed } = SHAPES[kind];
+  const [ground, sign] = inks;
+  if (soft) return dashed;
+  return inverse ? full(sign, ground) : full(ground, sign);
+}
+/** The call as a shape. `soft`: something was not checked. `inverse`: on a ground that already wears the colour of the call. */
+export const markSvg = (kind: MarkKind, size = 28, soft = false, inverse = false, label = ''): string =>
+  `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 34 34" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${markArt(kind, soft, inverse)}</svg>`;
 
+/** Climbs from which there is one arrow, two and three, m/s. */
+const ARROWS = [0.35, 1, 2];
 /** Climb in arrows, one weak to three strong. `color` is the ink of its strength on paper. */
 export function chevronsSvg(climb: number, size = 20, color = 'currentColor'): string {
-  const count = climb < 0.35 ? 0 : climb < 1 ? 1 : climb < 2 ? 2 : 3;
-  const arrows = Array.from({ length: count }, (_, i) => `<path d="M6 ${19 - i * 6}l6-5 6 5"/>`).join('');
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrows || '<path d="M6 13h12"/>'}</svg>`;
+  const arrows = ARROWS.filter(from => climb >= from).map((_, i) => `<path d="M6 ${19 - i * 6}l6-5 6 5"/>`);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrows.join('') || '<path d="M6 13h12"/>'}</svg>`;
 }
 
 /** Text that is safe inside a drawing. */

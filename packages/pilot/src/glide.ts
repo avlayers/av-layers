@@ -102,7 +102,10 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
   const winds: (readonly [number, number])[] = [];
   const east = (k: number) => ((k % n) - mid) * cell;
   const north = (k: number) => (mid - ((k / n) | 0)) * cell;
-  const windOf = (k: number) => (winds[k] ??= wind(east(k), north(k), Math.max(z[k] + 80, height[k] - 120)));
+  const windOf = (k: number) => {
+    winds[k] ??= wind(east(k), north(k), Math.max(z[k] + 80, height[k] - 120));
+    return winds[k];
+  };
   /* leaving a slope you are close to it; later you keep your distance */
   const keep = (k: number, h: number) =>
     Math.hypot((k % n) - mid, ((k / n) | 0) - mid) < 4 ? -45 : Math.min(Math.max(CLEAR, clear), 0.5 * (alt - h));
@@ -129,6 +132,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
   height[start] = alt;
   from[start] = start;
   queue.push(alt, start);
+  const clears = (k: number, h: number) => h >= z[k] + keep(k, h);
   const next = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
   while (queue.size) {
     const [h, c] = queue.pop();
@@ -137,23 +141,18 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
     const cj = (c / n) | 0;
     if (!ci || !cj || ci === n - 1 || cj === n - 1) continue;
     /* a cell is best reached straight from where its neighbour came from, as long as the wind there still counts and nothing is in the way */
-    const p0 = from[c];
-    const far = Math.hypot(ci - (p0 % n), cj - ((p0 / n) | 0)) > 12;
-    const p = far ? c : p0;
+    const origin = from[c];
+    const far = Math.hypot(ci - (origin % n), cj - ((origin / n) | 0)) > 12;
+    const p = far ? c : origin;
     for (const step of next) {
       const q = c + step;
-      let a = arrive(p, q);
-      let via = p;
-      if (a < z[q] + keep(q, a) || (p !== c && !free(p, q, a))) {
-        a = arrive(c, q);
-        via = c;
-        if (a < z[q] + keep(q, a)) continue;
-      }
-      if (a > height[q] + 0.5) {
-        height[q] = a;
-        from[q] = via;
-        queue.push(a, q);
-      }
+      const straight = arrive(p, q);
+      const direct = clears(q, straight) && (p === c || free(p, q, straight));
+      const reached = direct ? straight : arrive(c, q);
+      if (reached <= height[q] + 0.5 || (!direct && !clears(q, reached))) continue;
+      height[q] = reached;
+      from[q] = direct ? p : c;
+      queue.push(reached, q);
     }
   }
   let cells = 0;

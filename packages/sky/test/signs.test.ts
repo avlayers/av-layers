@@ -83,7 +83,7 @@ test('no number leaves the launch picture, in metres or feet', () => {
       )) {
         const x = +m[1];
         const wide = m[4].length * +m[2] * 0.56;
-        const left = m[3] === 'middle' ? x - wide / 2 : m[3] === 'end' ? x - wide : x;
+        const left = x - { start: 0, middle: wide / 2, end: wide }[m[3] as 'start' | 'middle' | 'end'];
         assert.ok(
           left >= -1 && left + wide <= W + 1,
           `"${m[4]}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`
