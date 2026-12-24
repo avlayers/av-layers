@@ -1,5 +1,5 @@
 /** The hours of whatever is open, as bars: one launch, a glide, a route, an airspace, or every launch on the map. */
-import { valueOf, type Choice, type Reading } from '@av/feed';
+import { LOADING, valueOf, type Choice, type Reading } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { call, facts, longest, REASONS, type Call, type Facts, type LatLon, type Reason, type Spot, type Verdict } from '@av/pilot';
 import type { Bar, Bars } from '../paint/hills.ts';
@@ -64,15 +64,18 @@ function centre(): Spot | null {
 }
 /** The hours over the bare map. Where no server knows them for all launches, one speaks for the rest. */
 export function mapBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  const all = regionBars(day, choice), one = all.state === 'blank' ? centre() : null, week = one && weekOf(one, choice);
-  return !one || !week ? all : week.state === 'ready' ? { state: 'ready', value: launchBars(one, day, choice) } : week;
+  const all = regionBars(day, choice);
+  if (all.state !== 'blank') return all;
+  const one = centre(), week = one && weekOf(one, choice);
+  if (!week) return feed().launches(viewBox()).state === 'loading' ? LOADING : all;
+  return week.state === 'ready' ? { state: 'ready', value: launchBars(one, day, choice) } : week;
 }
 
 type Days = (day: number) => Reading<Bars>;
 const owners = new Map<Pane, { readonly days: Days; readonly has: () => boolean }>();
 /** Panes with hours of their own say so here, and when they have them; until then, and in any other pane, the bar shows the launches in view. */
 export const ownHours = (pane: Pane, days: Days, has: () => boolean = () => true): void => { owners.set(pane, { days, has }); };
-const siteDays: Days = day => ({ state: 'ready', value: S.site ? launchBars(S.site, day) : NO_BARS });
+const siteDays: Days = day => S.site ? { state: 'ready', value: launchBars(S.site, day) } : LOADING;
 ownHours('launch', siteDays);
 const own = (): Days | null => { const pane = S.pane && owners.get(S.pane); return pane && pane.has() ? pane.days : null; };
 export type Hours = 'main' | 'launch';

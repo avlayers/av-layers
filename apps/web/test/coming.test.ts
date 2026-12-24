@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
-import { clockAt, LOADING, ready, type Clock, type Feed } from '@av/feed';
+import { clockAt, LOADING, ready, unserved, type Clock, type Feed } from '@av/feed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hoursOf } from '../src/core/bars.ts';
+import { hoursOf, mapBars } from '../src/core/bars.ts';
 import { reset } from '../src/core/state.ts';
 import { connect, dayLabel, nowT, tick } from '../src/core/world.ts';
 import { nextHour } from '../src/map/ahead.ts';
@@ -44,6 +44,14 @@ describe('while a forecast is on its way', () => {
     expect(known.map(({ verdict }) => verdict)).toEqual(['ok']);
     await phone.go('page:sky');
     expect(phone.root.querySelector('.picture-wait')).not.toBeNull();
+  });
+  it('the bar waits for the launches too, before it calls anything a blank spot', async () => {
+    with_({ launchWeeks: () => unserved('launch-weeks'), launches: () => LOADING });
+    await walk([]);
+    expect(mapBars(0)).toBe(LOADING);
+    with_({ launchWeeks: () => unserved('launch-weeks'), launches: () => ready([]) });
+    await walk([]);
+    expect(mapBars(0).state).toBe('blank');
   });
   it.each(Object.entries(SCREENS))('%s stands without it', async (_name, acts) => {
     with_({ week: () => LOADING, launchHours: () => LOADING, hoursAt: () => LOADING, along: () => LOADING, launchWeeks: () => LOADING, runs: () => LOADING });
