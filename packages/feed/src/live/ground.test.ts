@@ -2,7 +2,7 @@ import { WORLD, xy } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
 import { valueOf } from '../reading.ts';
 import type { Box } from '../feed.ts';
-import { createAsks } from './asks.ts';
+import { Asks } from './asks.ts';
 import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
 
 const at = xy(47, 11);
@@ -30,7 +30,7 @@ describe('ground from height tiles', () => {
   });
   it('reads heights between pixels and across the seams of tiles', async () => {
     const fetchTile = vi.fn(async (url: string | URL | Request) => new Response(String(url)));
-    const asks = createAsks();
+    const asks = new Asks();
     const ground = createGround(
       asks,
       (z, x, y) => `${z}/${x}/${y}`,
@@ -54,7 +54,7 @@ describe('ground from height tiles', () => {
     expect(fetchTile.mock.calls.length).toBe(asked);
   });
   it('takes the open sea for sea level and a broken tile for unknown', async () => {
-    const asks = createAsks();
+    const asks = new Asks();
     const answer = (status: number) =>
       createGround(
         asks,
@@ -66,7 +66,7 @@ describe('ground from height tiles', () => {
     sea(around(20), 100);
     await vi.waitFor(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
     const broken = createGround(
-      createAsks(),
+      new Asks(),
       () => 'x',
       async () => null,
       async () => new Response('x')

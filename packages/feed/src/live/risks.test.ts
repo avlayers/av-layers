@@ -1,7 +1,7 @@
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
 import { expect, it, vi } from 'vitest';
-import { createAsks } from './asks.ts';
+import { Asks } from './asks.ts';
 import { createRisks } from './risks.ts';
 
 const build = (id: string, layers = ['star-rating', 'star-rating-reason', 'storm-level']) =>
@@ -47,7 +47,7 @@ const served = () =>
     })
   );
 const start = (samples: ReturnType<typeof served>) =>
-  createRisks({ samples } as unknown as ApiClient, createAsks(), (_, { lat }) =>
+  createRisks({ samples } as unknown as ApiClient, new Asks(), (_, { lat }) =>
     lat > 80 ? null : String(Math.floor(lat))
   );
 

@@ -45,46 +45,86 @@ interface When {
   readonly span: number;
   readonly outlook: boolean;
 }
-/** null where the server has no ground for the place: outside its grid. `winds` stand in for a profile that was not asked for. */
-export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, winds: readonly Level[] = []): Hour | null {
-  const read = (layer: LayerId): number | null => {
-    const cell = frame.layers[layer];
+type ReadLayer = (layer: LayerId) => number | null;
+const readerOf =
+  ({ layers }: PointFrame): ReadLayer =>
+  layer => {
+    const cell = layers[layer];
     return cell?.status === 'valid' ? cell.value : null;
   };
-  const { profile, derived } = frame;
-  const lift = pointMapLift(frame, build);
-  const ground = profile?.modelTerrainM ?? lift.terrainM;
-  if (ground === null) return null;
-  const served = profile?.status === 'valid' ? profile.levels : [];
+
+/** The top a glider can use: the map's own number, or the same sum worked out here where the map has no say. */
+function usableTop(frame: PointFrame, build: PinnedBuild, terrainM: number, read: ReadLayer): number | null {
+  const { mslM, msl } = pointMapLift(frame, build);
+  if (mslM !== null) return mslM;
+  if (msl?.status && msl.status !== 'unavailable') return null;
+  const air = {
+    terrainM,
+    thermalTopM: read('thermal-top-msl'),
+    thermalVelocityMps: read('thermal-velocity'),
+    effectiveCloudLimitM: frame.derived?.effectiveCloudLimitM ?? null
+  };
+  return usableLiftTopM(air, SINK_RATE_MPS, true);
+}
+/** Where thermals condense: the lowest of what the server works out. */
+function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
+  const spread = derived?.overdeveloped ? derived.mixedLayerLclM : null;
+  return least(derived?.effectiveCloudLimitM ?? null, read('surface-lcl-msl'), spread);
+}
+const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
+/** Thermals and the clouds on them. */
+function liftFrom(frame: PointFrame, ground: number, top: number | null, read: ReadLayer): Hour['lift'] {
+  const { overdeveloped, cloudCapped, cuPotentialM } = frame.derived ?? NO_CLOUDS;
   const velocity = read('thermal-velocity');
-  const thermalTop = read('thermal-top-msl');
-  const ceiling = derived?.effectiveCloudLimitM ?? null;
-  const over = derived?.overdeveloped === true;
-  const cape = read('cape-jkg');
+  const lcl = condensation(frame, read);
+  const base = lcl !== null && lcl > ground ? lcl : null;
+  if (velocity === null) return { top, climb: null, base, cloudTop: null, clouds: null };
+  const climb = climbOf(velocity);
+  const mixed = read('thermal-top-msl');
+  const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
+  const isCloudy = overdeveloped || cloudCapped || reach >= (lcl ?? 0) - ALMOST_M;
+  if (lcl === null || velocity <= 0 || !isCloudy) return { top, climb, base, cloudTop: null, clouds: 'none' };
+  return {
+    top: top === null || base === null ? top : Math.min(top, base),
+    climb,
+    base,
+    cloudTop: Math.max(mixed ?? lcl, lcl + Math.max(0, cuPotentialM ?? 0)),
+    clouds: overdeveloped ? 'spread' : 'cumulus'
+  };
+}
+/** Tops of the low and the middle clouds, where the model draws its own lines between them. */
+function bandsFrom(build: PinnedBuild, ground: number, pressure: number | null, levels: readonly Served[]) {
+  const tops = cloudBandTops(build.manifest.model);
+  const scale = tops?.ofSurface ? pressure : 1;
+  const height = (top: number | undefined) => (top && scale ? heightOf(top * scale, levels) : null);
+  return { low: height(tops?.lowTop) ?? ground + 2000, mid: height(tops?.midTop) ?? ground + 6000 };
+}
+const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
+  served
+    .flatMap((level): Level[] => {
+      const { heightM: z, temperatureC: temp, dewPointC: dew, uWindMps: u, vWindMps: v } = level;
+      return z !== null && z >= ground - 5 ? [{ z, temp, dew, u, v, up: rise(level) }] : [];
+    })
+    .sort((a, b) => a.z - b.z);
+/** Energy of a mixed-layer parcel counts as the stars weigh it. */
+export function capeFactor({ manifest }: PinnedBuild): number {
+  const parcel = manifest.descriptors.layers['cape-jkg']?.definition;
+  return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
+}
+
+/** null where the server has no ground for the place: outside its grid. `winds` stand in for a profile that was not asked for. */
+export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, winds: readonly Level[] = []): Hour | null {
+  const { profile } = frame;
+  const ground = profile?.modelTerrainM ?? pointMapLift(frame, build).terrainM;
+  if (ground === null) return null;
+  const read = readerOf(frame);
+  const levels = profile?.status === 'valid' ? profile.levels : [];
   const pressure = profile?.surfacePressureHpa ?? null;
-  const native =
-    lift.mslM !== null || (lift.msl?.status && lift.msl.status !== 'unavailable')
-      ? null
-      : usableLiftTopM(
-          { terrainM: ground, thermalTopM: thermalTop, thermalVelocityMps: velocity, effectiveCloudLimitM: ceiling },
-          SINK_RATE_MPS,
-          true
-        );
-  const lcl = least(ceiling, read('surface-lcl-msl'), over ? (derived?.mixedLayerLclM ?? null) : null);
-  const dry = lift.mslM ?? native;
-  const rising = velocity !== null && velocity > 0;
-  const cloudy =
-    rising &&
-    lcl !== null &&
-    (over || derived?.cloudCapped === true || Math.max(thermalTop ?? -Infinity, dry ?? -Infinity) >= lcl - ALMOST_M);
-  const grows = derived?.cuPotentialM ?? 0;
-  const parcel = build.manifest.descriptors.layers['cape-jkg']?.definition;
-  const factor =
-    parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
-  const bands = cloudBandTops(build.manifest.model);
-  const scale = bands?.ofSurface ? pressure : 1;
+  const cape = read('cape-jkg');
   const checks = assessHour(frame, build);
-  const storm = boltLevel(checks);
+  const bolt = boltLevel(checks);
+  /* the server sends no level when there is no storm; without storm energy it could not have looked */
+  const quiet = cape === null ? null : 0;
   return {
     ...when,
     ground,
@@ -95,10 +135,9 @@ export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, wind
     v: read('wind-10m-v'),
     gust: read('wind-gust-10m'),
     rain: read('precip-rate'),
-    /* the server sends no level when there is no storm; without storm energy it could not have looked */
-    storm: storm !== null ? (clamp(Math.round(storm), 0, 3) as Storm) : cape !== null ? 0 : null,
+    storm: bolt === null ? quiet : (clamp(Math.round(bolt), 0, 3) as Storm),
     risks: risksOf(checks),
-    cape: cape === null ? null : cape * factor,
+    cape: cape === null ? null : cape * capeFactor(build),
     sight: read('visibility'),
     cover: {
       all: share(read('cloud-cover-total')),
@@ -106,29 +145,8 @@ export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, wind
       mid: share(read('cloud-cover-mid')),
       high: share(read('cloud-cover-high'))
     },
-    bands: {
-      low: (bands && scale ? heightOf(bands.lowTop * scale, served) : null) ?? ground + 2000,
-      mid: (bands && scale ? heightOf(bands.midTop * scale, served) : null) ?? ground + 6000
-    },
-    lift: {
-      top: dry === null ? null : cloudy && lcl !== null && lcl > ground ? Math.min(dry, lcl) : dry,
-      climb: velocity === null ? null : climbOf(velocity),
-      base: lcl !== null && lcl > ground ? lcl : null,
-      cloudTop: cloudy && lcl !== null ? Math.max(thermalTop ?? lcl, grows > 0 ? lcl + grows : lcl) : null,
-      clouds: velocity === null ? null : !cloudy ? 'none' : over ? 'spread' : 'cumulus'
-    },
-    levels: served.length
-      ? served
-          .filter(({ heightM }) => heightM !== null && heightM >= ground - 5)
-          .map(level => ({
-            z: level.heightM!,
-            temp: level.temperatureC,
-            dew: level.dewPointC,
-            u: level.uWindMps,
-            v: level.vWindMps,
-            up: rise(level)
-          }))
-          .sort((a, b) => a.z - b.z)
-      : winds
+    bands: bandsFrom(build, ground, pressure, levels),
+    lift: liftFrom(frame, ground, usableTop(frame, build, ground, read), read),
+    levels: levels.length ? levelsFrom(levels, ground) : winds
   };
 }

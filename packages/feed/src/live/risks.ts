@@ -21,11 +21,13 @@ export function risksOf({
   if (!hazards.length && (factor === null || hazardInputs === 'missing' || missing.includes('wind-profile')))
     return null;
   const has = (...ids: readonly HazardId[]): boolean => hazards.some(({ id }) => ids.includes(id));
+  const ring = has('storm-ring') ? 1 : 0;
+  const strong = cautions.some(id => id !== 'gusts') ? 1 : 0;
   return {
-    storm: has('storm', 'storm-nearby') ? 2 : has('storm-ring') ? 1 : 0,
+    storm: has('storm', 'storm-nearby') ? 2 : ring,
     grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? 5) <= LIMITED),
     showers: has('showers'),
-    wind: has('wind-low', 'wind-aloft') ? 2 : cautions.some(id => id !== 'gusts') ? 1 : 0
+    wind: has('wind-low', 'wind-aloft') ? 2 : strong
   };
 }
 
@@ -34,70 +36,79 @@ const LAYERS: readonly LayerId[] = ['star-rating', 'star-rating-reason', 'wind-g
 const MOST = 30;
 const WAIT = 90;
 /** undefined while the answer is on its way, null where nobody checked. */
-interface RisksAt {
+export interface RisksAt {
   readonly of: (place: LatLon) => Risks | null | undefined;
   readonly since: object;
 }
-type Sheet = Map<string, Risks | null>;
+/** The risks at places of one frame. */
+export type Risky = (build: PinnedBuild, frame: string, places: readonly LatLon[]) => RisksAt;
+type Cells = Map<string, Risks | null>;
 
 /** Risks for the marks of a map. Launches in one cell of the model share an answer, and one request asks for all cells not known yet. */
 export function createRisks(
   api: Pick<ApiClient, 'samples'>,
   asks: Asks,
   cellOf: (build: PinnedBuild, place: LatLon) => string | null
-) {
-  const sheets = new Map<string, { readonly cells: Sheet; since: object }>();
-  return (build: PinnedBuild, frame: string, places: readonly LatLon[]): RisksAt => {
-    const layers = LAYERS.filter(layer => build.manifest.layers.includes(layer));
-    const about = `${build.manifest.buildId}|${frame}`;
-    if (!layers.includes('star-rating-reason')) return { of: () => null, since: build };
-    let sheet = sheets.get(about);
-    if (!sheet) {
-      if (sheets.size >= MOST) sheets.delete(sheets.keys().next().value!);
-      sheets.set(about, (sheet = { cells: new Map(), since: {} }));
-    }
-    const { cells } = sheet;
-    const open = new Map<string, LatLon>();
-    const of = (place: LatLon) => {
-      const cell = cellOf(build, place);
-      return cell === null ? null : cells.get(cell);
+): Risky {
+  /* `since` is a new object whenever there is more to know */
+  const sheets = new Map<string, { readonly cells: Cells; since: object }>();
+  const sheetOf = (about: string) => {
+    const held = sheets.get(about);
+    if (held) return held;
+    if (sheets.size >= MOST) sheets.delete(sheets.keys().next().value!);
+    const sheet = { cells: new Map(), since: {} };
+    sheets.set(about, sheet);
+    return sheet;
+  };
+  const load = async (
+    build: PinnedBuild,
+    frame: string,
+    layers: readonly LayerId[],
+    open: readonly (readonly [cell: string, place: LatLon])[],
+    signal: AbortSignal
+  ): Promise<Cells> => {
+    const { maxSampleValues } = build.manifest.descriptors;
+    const many = Math.min(MAX_SAMPLE_POINTS, Math.max(1, Math.floor(maxSampleValues / layers.length)));
+    const found: Cells = new Map();
+    const part = async (_: unknown, i: number): Promise<void> => {
+      const asked = open.slice(i * many, (i + 1) * many);
+      const points = asked.map(([, { lat, lon }]) => ({ lat, lon }));
+      const answer = await api.samples(build, { points, frames: [frame], layers, signal });
+      for (const { index, sample } of answer.points) {
+        const hour = sample.frames.find(({ id }) => id === frame);
+        found.set(asked[index]![0], hour ? risksOf(assessHour(hour, build)) : null);
+      }
     };
+    await Promise.all(Array.from({ length: Math.ceil(open.length / many) }, part));
+    return found;
+  };
+  return (build, frame, places) => {
+    const layers = LAYERS.filter(layer => build.manifest.layers.includes(layer));
+    if (!layers.includes('star-rating-reason')) return { of: () => null, since: build };
+    const about = `${build.manifest.buildId}|${frame}`;
+    const sheet = sheetOf(about);
+    const of: RisksAt['of'] = place => {
+      const cell = cellOf(build, place);
+      return cell === null ? null : sheet.cells.get(cell);
+    };
+    const open = new Map<string, LatLon>();
     for (const place of places) {
       const cell = cellOf(build, place);
-      if (cell !== null && !cells.has(cell)) open.set(cell, place);
+      if (cell !== null && !sheet.cells.has(cell)) open.set(cell, place);
     }
     if (!open.size) return { of, since: sheet.since };
-    const own = sheet;
-    const read = asks.ask(
+    const answer = asks.ask(
       'risks',
       `${about}|${[...open.keys()].join(' ')}`,
       async signal => {
-        const list = [...open];
-        const many = Math.min(
-          MAX_SAMPLE_POINTS,
-          Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length))
-        );
-        await Promise.all(
-          Array.from({ length: Math.ceil(list.length / many) }, async (_, i) => {
-            const part = list.slice(i * many, (i + 1) * many);
-            const { points } = await api.samples(build, {
-              points: part.map(([, { lat, lon }]) => ({ lat, lon })),
-              frames: [frame],
-              layers,
-              signal
-            });
-            for (const { index, sample } of points) {
-              const hour = sample.frames.find(({ id }) => id === frame);
-              cells.set(part[index]![0], hour ? risksOf(assessHour(hour, build)) : null);
-            }
-          })
-        );
-        own.since = {};
+        for (const [cell, risks] of await load(build, frame, layers, [...open], signal)) sheet.cells.set(cell, risks);
+        sheet.since = {};
         return true;
       },
       { most: MOST, wait: WAIT }
     );
     /* no answer: the marks do without, with a dashed edge */
-    return read.state === 'blank' ? { of: place => of(place) ?? null, since: read } : { of, since: sheet.since };
+    if (answer.state === 'blank') return { of: place => of(place) ?? null, since: answer };
+    return { of, since: sheet.since };
   };
 }

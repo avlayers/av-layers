@@ -4,15 +4,18 @@
  */
 import { blank, LOADING, ready, type Reading } from '../reading.ts';
 
-/** `cut` marks an answer whose rest did not come. */
 interface Entry {
   reading: Reading<unknown>;
   readonly stop: AbortController;
+  /** When somebody last looked at it, ms. */
   seen: number;
   readonly drop: ((value: unknown) => void) | undefined;
-  cut?: true;
+  /** The rest of the answer did not come. */
+  cut: boolean;
   done: Promise<void>;
 }
+/** Questions of one kind, the last one looked at at the end. */
+type Kind = Map<string, Entry>;
 interface AskOptions<T> {
   /** Answers of this kind that are kept. */
   readonly most?: number;
@@ -26,137 +29,148 @@ type Load<T> = (signal: AbortSignal, soFar: (value: T) => void) => Promise<T | R
 /** A load nobody looked at for this long makes room for a new one; a question this much younger than the last one was passed over, ms. */
 const FORGOTTEN_MS = 1500;
 const PASSED_MS = 60;
+/** Listeners hear of answers together, at most once a frame, ms. */
+const FRAME_MS = 16;
 const MOST = 40;
+
 const isBlank = (value: unknown): value is Reading<never> =>
   typeof value === 'object' && value !== null && 'state' in value && value.state === 'blank' && 'why' in value;
+const hasFailed = ({ reading, cut }: Entry): boolean =>
+  cut || (reading.state === 'blank' && (reading.why === 'failed' || reading.why === 'offline'));
+const isOffline = (error: unknown): boolean =>
+  error instanceof TypeError && typeof navigator !== 'undefined' && navigator.onLine === false;
+const pause = (ms: number): Promise<void> =>
+  new Promise(done => {
+    setTimeout(done, ms);
+  });
 
-export function createAsks(clock: () => number = Date.now) {
-  const kinds = new Map<string, Map<string, Entry>>();
-  const listeners = new Set<() => void>();
-  let online = true;
-  let telling = false;
-  const tell = (): void => {
-    if (telling) return;
-    telling = true;
+export class Asks {
+  /** False while answers fail for want of a signal. */
+  online = true;
+  private readonly kinds = new Map<string, Kind>();
+  private readonly listeners = new Set<() => void>();
+  private readonly clock: () => number;
+  private telling = false;
+  constructor(clock: () => number = Date.now) {
+    this.clock = clock;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  tell(): void {
+    if (this.telling) return;
+    this.telling = true;
     setTimeout(() => {
-      telling = false;
-      for (const listener of listeners) listener();
-    }, 16);
-  };
-  const letGo = (kind: Map<string, Entry>, key: string): void => {
-    const entry = kind.get(key)!;
+      this.telling = false;
+      for (const listener of this.listeners) listener();
+    }, FRAME_MS);
+  }
+
+  ask<T>(name: string, key: string, load: Load<T>, { most = MOST, drop, wait = 0 }: AskOptions<T> = {}): Reading<T> {
+    const kind = this.kindOf(name);
+    const now = this.clock();
+    const held = kind.get(key);
+    if (held) {
+      held.seen = now;
+      kind.delete(key);
+      kind.set(key, held);
+      return held.reading as Reading<T>;
+    }
+    for (const [old, { reading, seen }] of [...kind])
+      if (kind.size >= most || (reading.state === 'loading' && now - seen > FORGOTTEN_MS)) this.letGo(kind, old);
+    const entry: Entry = {
+      reading: LOADING,
+      stop: new AbortController(),
+      seen: now,
+      drop: drop as Entry['drop'],
+      cut: false,
+      done: Promise.resolve()
+    };
+    kind.set(key, entry);
+    entry.done = this.load(kind, key, entry, load as Load<unknown>, wait);
+    return entry.reading as Reading<T>;
+  }
+
+  /** Keys of a kind with an answer, looked at in the last `lately` ms. */
+  held<T>(name: string, lately = Infinity): readonly (readonly [key: string, value: T])[] {
+    const now = this.clock();
+    return [...this.kindOf(name)].flatMap(([key, { reading, seen }]) =>
+      reading.state === 'ready' && now - seen <= lately ? [[key, reading.value as T] as const] : []
+    );
+  }
+  /** The youngest answer whose question starts like this: something to show while the exact one loads. */
+  like<T>(name: string, start: string): Reading<T> | null {
+    const found = [...this.kindOf(name)].findLast(
+      ([key, { reading }]) => reading.state === 'ready' && key.startsWith(start)
+    );
+    return found ? (found[1].reading as Reading<T>) : null;
+  }
+  /** Puts a newer answer in the place of one that is here. */
+  put(name: string, key: string, value: unknown): void {
+    const entry = this.kindOf(name).get(key);
+    if (entry?.reading.state !== 'ready') return;
+    entry.reading = ready(value);
+    this.tell();
+  }
+  drop(name: string, key: string): void {
+    this.letGo(this.kindOf(name), key);
+  }
+  /** Settles when a question has its answer, or will not get one. */
+  async done(name: string, key: string): Promise<void> {
+    await this.kindOf(name).get(key)?.done;
+  }
+  /** Drops what failed, so the next look asks again. */
+  retry(): void {
+    for (const kind of this.kinds.values())
+      for (const [key, entry] of [...kind]) if (hasFailed(entry)) this.letGo(kind, key);
+    this.online = true;
+    this.tell();
+  }
+
+  private kindOf(name: string): Kind {
+    const kind = this.kinds.get(name) ?? new Map<string, Entry>();
+    this.kinds.set(name, kind);
+    return kind;
+  }
+  private letGo(kind: Kind, key: string): void {
+    const entry = kind.get(key);
+    if (!entry) return;
     kind.delete(key);
     entry.stop.abort();
     if (entry.reading.state === 'ready') entry.drop?.(entry.reading.value);
-  };
-  return {
-    get online() {
-      return online;
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    tell,
-    /** Drops what failed, so the next look asks again. */
-    retry(): void {
-      for (const kind of kinds.values())
-        for (const [key, { reading, cut }] of [...kind])
-          if (cut || (reading.state === 'blank' && (reading.why === 'failed' || reading.why === 'offline')))
-            letGo(kind, key);
-      online = true;
-      tell();
-    },
-    /** Keys of a kind with an answer, looked at in the last `lately` ms. */
-    held<T>(name: string, lately = Infinity): readonly (readonly [key: string, value: T])[] {
-      return [...(kinds.get(name) ?? [])].flatMap(([key, { reading, seen }]) =>
-        reading.state === 'ready' && clock() - seen <= lately ? [[key, reading.value as T] as const] : []
-      );
-    },
-    /** Puts a newer answer in the place of one that is here. */
-    put(name: string, key: string, value: unknown): void {
-      const entry = kinds.get(name)?.get(key);
-      if (entry?.reading.state === 'ready') {
-        entry.reading = ready(value);
-        tell();
-      }
-    },
-    drop(name: string, key: string): void {
-      const kind = kinds.get(name);
-      if (kind?.has(key)) letGo(kind, key);
-    },
-    /** Settles when a question has its answer, or will not get one. */
-    async done(name: string, key: string): Promise<void> {
-      await kinds.get(name)?.get(key)?.done;
-    },
-    /** The youngest answer whose question starts like this: something to show while the exact one loads. */
-    like<T>(name: string, start: string): Reading<T> | null {
-      const kind = kinds.get(name);
-      for (const [key, { reading }] of [...(kind ?? [])].reverse())
-        if (reading.state === 'ready' && key.startsWith(start)) return reading as Reading<T>;
-      return null;
-    },
-    ask<T>(name: string, key: string, load: Load<T>, { most = MOST, drop, wait = 0 }: AskOptions<T> = {}): Reading<T> {
-      let kind = kinds.get(name);
-      if (!kind) kinds.set(name, (kind = new Map()));
-      const now = clock();
-      const held = kind.get(key);
-      if (held) {
-        held.seen = now;
-        kind.delete(key);
-        kind.set(key, held);
-        return held.reading as Reading<T>;
-      }
-      for (const [old, entry] of [...kind])
-        if (kind.size >= most || (entry.reading.state === 'loading' && now - entry.seen > FORGOTTEN_MS))
-          letGo(kind, old);
-      const entry: Entry = {
-        reading: LOADING,
-        stop: new AbortController(),
-        seen: now,
-        drop: drop as Entry['drop'],
-        done: Promise.resolve()
-      };
-      kind.set(key, entry);
-      const say = (reading: Reading<T>): void => {
-        if (entry.stop.signal.aborted) {
-          if (reading.state === 'ready') drop?.(reading.value);
-          return;
-        }
-        entry.reading = reading;
-        tell();
-      };
-      const start = async (): Promise<T | Reading<never>> => {
-        if (wait) {
-          await new Promise(done => {
-            setTimeout(done, wait);
-          });
-          entry.stop.signal.throwIfAborted();
-          const newest = Math.max(...[...kind.values()].map(({ seen }) => seen));
-          if (newest - entry.seen > PASSED_MS) {
-            letGo(kind, key);
-            entry.stop.signal.throwIfAborted();
-          }
-        }
-        return load(entry.stop.signal, value => say(ready(value)));
-      };
-      entry.done = start().then(
-        value => {
-          online = true;
-          say(isBlank(value) ? value : ready(value));
-        },
-        (error: unknown) => {
-          if (entry.stop.signal.aborted) return;
-          const cut = error instanceof TypeError && typeof navigator !== 'undefined' && navigator.onLine === false;
-          if (cut) online = false;
-          if (entry.reading.state === 'ready') entry.cut = true;
-          else say(blank(cut ? 'offline' : 'failed'));
-        }
-      );
-      return entry.reading as Reading<T>;
+  }
+  /** An answer that comes too late is dropped at once. */
+  private answer(entry: Entry, reading: Reading<unknown>): void {
+    if (entry.stop.signal.aborted) {
+      if (reading.state === 'ready') entry.drop?.(reading.value);
+      return;
     }
-  };
+    entry.reading = reading;
+    this.tell();
+  }
+  private async load(kind: Kind, key: string, entry: Entry, load: Load<unknown>, wait: number): Promise<void> {
+    const { signal } = entry.stop;
+    try {
+      if (wait) {
+        await pause(wait);
+        const newest = Math.max(...[...kind.values()].map(({ seen }) => seen));
+        if (newest - entry.seen > PASSED_MS) this.letGo(kind, key);
+        if (signal.aborted) return;
+      }
+      const value = await load(signal, part => this.answer(entry, ready(part)));
+      this.online = true;
+      this.answer(entry, isBlank(value) ? value : ready(value));
+    } catch (error) {
+      if (signal.aborted) return;
+      const offline = isOffline(error);
+      if (offline) this.online = false;
+      /* what came of the answer stays */
+      if (entry.reading.state === 'ready') entry.cut = true;
+      else this.answer(entry, blank(offline ? 'offline' : 'failed'));
+    }
+  }
 }
-export type Asks = ReturnType<typeof createAsks>;

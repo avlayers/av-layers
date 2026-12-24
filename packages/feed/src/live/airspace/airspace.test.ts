@@ -2,10 +2,11 @@ import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { inRing, xy } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
-import { ready, valueOf } from '../reading.ts';
-import type { Airspace, Box } from '../feed.ts';
-import { ceiling, createAirspace } from './airspaces.ts';
-import { createAsks } from './asks.ts';
+import { ready, valueOf } from '../../reading.ts';
+import type { Airspace, Box } from '../../feed.ts';
+import { createAirspace } from './index.ts';
+import { ceiling } from './tile.ts';
+import { Asks } from '../asks.ts';
 
 /* a zone across the seam between two tiles (11.25° east), one with a hole, one in New Zealand's notation */
 const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({
@@ -53,7 +54,7 @@ const [x1, y1] = xy(46.95, 12);
 const view: Box = [x0, y0, x1, y1];
 const read = async (): Promise<readonly Airspace[]> => {
   const over = createAirspace({
-    asks: createAsks(),
+    asks: new Asks(),
     base: '',
     release: 'r1',
     fetchImpl: answer as typeof fetch,
@@ -99,7 +100,7 @@ describe('airspace from the tiles of the site', () => {
   it('does not show an empty sky for a build without airspace', () => {
     expect(
       createAirspace({
-        asks: createAsks(),
+        asks: new Asks(),
         base: '',
         release: '',
         fetchImpl: fetch,

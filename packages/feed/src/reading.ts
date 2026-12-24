@@ -23,8 +23,10 @@ export const unserved = (gap: GapId): Reading<never> => ({ state: 'blank', why: 
 
 export const valueOf = <T>(reading: Reading<T>): T | null => (reading.state === 'ready' ? reading.value : null);
 /** The value; null where there is none, undefined while it is on its way. */
-export const known = <T>(reading: Reading<T>): T | null | undefined =>
-  reading.state === 'ready' ? reading.value : reading.state === 'loading' ? undefined : null;
+export function known<T>(reading: Reading<T>): T | null | undefined {
+  if (reading.state === 'ready') return reading.value;
+  return reading.state === 'loading' ? undefined : null;
+}
 /** What a screen made of several answers waits for: the first that will not come, else the first on its way. */
 export const missing = (...answers: readonly Reading<unknown>[]): Reading<never> | null =>
   (answers.find(({ state }) => state === 'blank') ??

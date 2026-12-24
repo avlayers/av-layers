@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, unserved } from '../reading.ts';
-import { createAsks, type Asks } from './asks.ts';
+import { Asks } from './asks.ts';
 
 describe('questions to the outside', () => {
   let asks: Asks;
   let told: ReturnType<typeof vi.fn<() => void>>;
   beforeEach(() => {
     vi.useFakeTimers();
-    asks = createAsks();
+    asks = new Asks();
     told = vi.fn<() => void>();
     asks.subscribe(told);
     return () => {

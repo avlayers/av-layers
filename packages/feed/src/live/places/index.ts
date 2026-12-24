@@ -1,0 +1,79 @@
+/** Launches of the catalogue, places a pilot picks, and the search. */
+import { bareSpot, isBare, spotOn, spotReach, xy, type LatLon, type Pos, type Relief, type Spot } from '@av/pilot';
+import type { Box } from '../../feed.ts';
+import { blank, ready, valueOf, type Reading } from '../../reading.ts';
+import type { Asks } from '../asks.ts';
+import { createFind } from './find.ts';
+import { createSquares, idOf, sitesFrom, type Row } from './squares.ts';
+
+interface PlacesOptions {
+  readonly asks: Asks;
+  /** Where the launch files lie. */
+  readonly base: string;
+  readonly fetchImpl: typeof fetch;
+  readonly relief: (view: Box, cell: number) => Reading<Relief>;
+}
+/** Metres between heights: for the marks of a view, and for a single place. A view narrower than `CLOSE` units gets the finer ones. */
+const COARSE = 110;
+const FINE = 30;
+const CLOSE = 60;
+const MOST_SPOTS = 4000;
+const MOST_LISTS = 40;
+
+/** The view widened to the ground a single place needs around it. */
+function around([x0, y0, x1, y1]: Box): Box {
+  const at: Pos = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const reach = Math.max(spotReach(at), (x1 - x0) / 2, (y1 - y0) / 2);
+  return [at[0] - reach, at[1] - reach, at[0] + reach, at[1] + reach];
+}
+
+export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
+  const load = sitesFrom(base, fetchImpl);
+  const rowsIn = createSquares(asks, load);
+  /* a launch shows by its name until there is ground to stand it on, and keeps its spot until there is finer ground */
+  const spots = new Map<string, { readonly cell: number; readonly spot: Spot }>();
+  const spotFor = (row: Row, ground: Relief | null, cell: number): Spot => {
+    const held = spots.get(row.id);
+    if (held && held.cell <= cell) return held.spot;
+    const spot = ground && spotOn(ground, row);
+    if (!spot) return held?.spot ?? bareSpot(row);
+    if (spots.size > MOST_SPOTS) spots.clear();
+    spots.set(row.id, { cell, spot });
+    return spot;
+  };
+  /* the same list for the same launches, so a screen can tell that nothing changed */
+  const lists = new Map<string, readonly Spot[]>();
+  const listOf = (all: readonly Spot[]): readonly Spot[] => {
+    const key = all.map(({ id, alt }) => `${id}:${alt}`).join();
+    const list = lists.get(key) ?? all;
+    if (lists.size > MOST_LISTS) lists.clear();
+    lists.set(key, list);
+    return list;
+  };
+  const groundless = new WeakSet<readonly Spot[]>();
+  return {
+    launches(view: Box): Reading<readonly Spot[]> {
+      const rows = rowsIn(view);
+      if (rows.state !== 'ready' || !rows.value.length) return rows as Reading<readonly Spot[]>;
+      const close = Math.max(view[2] - view[0], view[3] - view[1]) < CLOSE;
+      const cell = close ? FINE : COARSE;
+      const land = relief(close ? around(view) : view, cell);
+      const list = listOf(rows.value.map(row => spotFor(row, valueOf(land), cell)));
+      if (land.state === 'blank') groundless.add(list);
+      else groundless.delete(list);
+      return ready(list);
+    },
+    /** The launches of a list whose ground did not load: nothing can be said about them. */
+    lost: (list: readonly Spot[]): readonly Spot[] => (groundless.has(list) ? list.filter(isBare) : []),
+    spot(place: LatLon, name = ''): Reading<Spot> {
+      const [x, y] = xy(place.lat, place.lon);
+      const reach = spotReach([x, y]);
+      const land = relief([x - reach, y - reach, x + reach, y + reach], FINE);
+      if (land.state !== 'ready') return land;
+      const spot = spotOn(land.value, { ...place, id: idOf(place.lat, place.lon), name, area: '', kind: 'pin' });
+      return spot ? ready(spot) : blank('outside');
+    },
+    find: createFind(asks, load)
+  };
+}
+export type Places = ReturnType<typeof createPlaces>;

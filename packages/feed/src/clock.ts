@@ -34,7 +34,8 @@ export function clockAt(zone: string, nowMs: number): Clock {
       const early = Math.min(a, b);
       const late = Math.max(a, b);
       /* an hour that comes twice means the first; one that is jumped over, the moment before the jump on the same day */
-      return shown(early) === wall ? early : shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;
+      if (shown(early) === wall) return early;
+      return shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;
     },
     date: day => new Date(first + day * DAY_MS).toISOString().slice(0, 10)
   };

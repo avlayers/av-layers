@@ -9,13 +9,17 @@ import {
   starReasonCode,
   type StarFactor
 } from '@av/soaring';
+import type { Pos } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt } from '../clock.ts';
 import { blank, valueOf } from '../reading.ts';
 import { climbOf, hourFrom } from './air.ts';
-import { createAsks } from './asks.ts';
+import { airAlong } from './along.ts';
+import { Asks } from './asks.ts';
 import { createRuns, runFrom } from './runs.ts';
-import { createWeeks, frameAt } from './weeks.ts';
+import { frameAt } from './frames.ts';
+import { createSeries } from './series.ts';
+import { createWeeks } from './weeks.ts';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 7, 13, 8);
@@ -224,12 +228,13 @@ describe('a week', () => {
   } as unknown as ApiClient;
   const clock = clockAt('Europe/Vienna', NOW);
   const week = async (choice: { model: string | null; before?: number }) => {
-    const asks = createAsks();
+    const asks = new Asks();
     const runs = createRuns(api, asks, () => NOW);
-    const weeks = createWeeks(api, asks, runs, () => clock);
+    const weeks = createWeeks(createSeries(api, asks), runs, () => clock);
     weeks.week(PLACE, choice);
     return {
       weeks,
+      along: (line: readonly Pos[]) => airAlong(weeks, runs, line, choice),
       week: await vi.waitFor(() => {
         const value = valueOf(weeks.week(PLACE, choice));
         expect(value?.at(100)?.gust ?? value?.at(30)?.gust).toBeTruthy();
@@ -261,28 +266,27 @@ describe('a week', () => {
     );
   });
   it('has the same answer for a place along a line', async () => {
-    const { weeks } = await week({ model: null });
+    const { along } = await week({ model: null });
     const line = [
       [195_800, 130_000],
       [195_900, 130_000]
     ] as const;
-    weeks.along(line, { model: null });
-    const along = await vi.waitFor(() => {
-      const value = valueOf(weeks.along(line, { model: null }));
+    along(line);
+    const air = await vi.waitFor(() => {
+      const value = valueOf(along(line));
       expect(value).not.toBeNull();
       return value!;
     });
-    expect(along.near([195_850, 130_000])?.at(14)?.gust).toBe(6);
-    expect(weeks.along([line[0]], { model: null })).toEqual(blank('outside'));
+    expect(air.near([195_850, 130_000])?.at(14)?.gust).toBe(6);
+    expect(along([line[0]])).toEqual(blank('outside'));
   });
   it('is new at midnight and in another time zone, and the same as long as nothing changed', async () => {
-    let clock = clockAt('Europe/Vienna', NOW);
-    const asks = createAsks();
+    let there = clockAt('Europe/Vienna', NOW);
+    const asks = new Asks();
     const weeks = createWeeks(
-      api,
-      asks,
+      createSeries(api, asks),
       createRuns(api, asks, () => NOW),
-      () => clock
+      () => there
     );
     const now = () => valueOf(weeks.week(PLACE, { model: 'gfs' }));
     await vi.waitFor(() => {
@@ -290,9 +294,9 @@ describe('a week', () => {
     });
     const before = now()!;
     expect(now()).toBe(before);
-    clock = clockAt('Europe/Vienna', NOW + 24 * HOUR);
+    there = clockAt('Europe/Vienna', NOW + 24 * HOUR);
     expect(now()!.at(14)!.at - before.at(14)!.at).toBe(24 * HOUR);
-    clock = clockAt('America/New_York', NOW);
+    there = clockAt('America/New_York', NOW);
     expect([now()!.at(14)!.at - before.at(14)!.at, now()!.at(14)!.hour, before.at(14)!.hour]).toEqual([
       6 * HOUR,
       14,
@@ -372,14 +376,16 @@ describe('a week that is still coming', () => {
           })
       })
     } as unknown as ApiClient;
-    const asks = createAsks();
+    const asks = new Asks();
     const runs = createRuns(api, asks, () => NOW);
-    const weeks = createWeeks(api, asks, runs, () => clock);
+    const series = createSeries(api, asks);
+    const weeks = createWeeks(series, runs, () => clock);
     const ask = () => weeks.week(PLACE, choice, NOON);
     return {
       asks,
       runs,
-      weeks,
+      series,
+      along: (line: readonly Pos[]) => airAlong(weeks, runs, line, choice),
       ask,
       load: async (n: number) => {
         ask();
@@ -430,20 +436,19 @@ describe('a week that is still coming', () => {
     expect(loads().length).toBe(2);
   });
   it('holds a line of a route back until every hour is there', async () => {
-    const { weeks, load } = slow();
+    const { along, load } = slow();
     const line = [
       [195_800, 130_000],
       [195_802, 130_000]
     ] as const;
-    const along = () => weeks.along(line, choice);
-    along();
+    along(line);
     const first = await load(0);
-    along();
+    along(line);
     first.some([frameOf(id)]);
-    expect(along().state).toBe('loading');
+    expect(along(line).state).toBe('loading');
   });
   it('moves to a newer run once that is loaded, and stays with the old one where it is not', async () => {
-    const { ask, load, publish, runs, weeks } = slow();
+    const { ask, load, publish, runs, series } = slow();
     const next = buildOf(
       'gfs',
       'b2',
@@ -455,14 +460,14 @@ describe('a week that is still coming', () => {
     await vi.waitFor(() => {
       expect(cycle()).toBe(CYCLE);
     });
-    await runs.renew(weeks.follow);
+    await runs.renew(series.follow);
     expect(cycle()).toBe(CYCLE);
     publish(next);
-    const cut = runs.renew(weeks.follow);
+    const cut = runs.renew(series.follow);
     (await load(1)).fail();
     await expect(cut).rejects.toThrow('did not load');
     expect(cycle()).toBe(CYCLE);
-    const moved = runs.renew(weeks.follow);
+    const moved = runs.renew(series.follow);
     const last = await load(2);
     expect(cycle()).toBe(CYCLE);
     last.all();

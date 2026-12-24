@@ -1,10 +1,10 @@
 import { SITE_TILES } from '@av/client/site-version';
 import { isBare, xy, type Relief } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
-import type { Box } from '../feed.ts';
-import { blank, LOADING, ready, valueOf, type Reading } from '../reading.ts';
-import { createAsks } from './asks.ts';
-import { createPlaces } from './places.ts';
+import type { Box } from '../../feed.ts';
+import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
+import { Asks } from '../asks.ts';
+import { createPlaces } from './index.ts';
 
 const [ex, ey] = xy(47.0986, 11.3243);
 const here: Box = [ex - 200, ey - 200, ex + 200, ey + 200];
@@ -31,13 +31,11 @@ function setUp(relief: (view: Box, cell: number) => Reading<Relief> = () => read
   const asked: string[] = [];
   const fetchImpl = (async (url: string | URL | Request) => {
     asked.push(String(url));
-    return String(url).endsWith('index.json')
-      ? Response.json(index)
-      : String(url).endsWith('/2198.json')
-        ? Response.json(square)
-        : new Response('<html>', { headers: { 'content-type': 'text/html' } });
+    if (String(url).endsWith('index.json')) return Response.json(index);
+    if (String(url).endsWith('/2198.json')) return Response.json(square);
+    return new Response('<html>', { headers: { 'content-type': 'text/html' } });
   }) as typeof fetch;
-  return { asked, places: createPlaces({ asks: createAsks(), base: '', fetchImpl, relief }) };
+  return { asked, places: createPlaces({ asks: new Asks(), base: '', fetchImpl, relief }) };
 }
 
 describe('launches', () => {

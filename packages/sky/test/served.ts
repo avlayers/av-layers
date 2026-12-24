@@ -105,10 +105,10 @@ const usableTop = (h: ServedHour): number | null => num(h.mapLift.mslM) ?? num(h
 function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const star = num(h.thermalVelocityMps);
   const top = usableTop(h);
-  if (star === null) return { top, climb: null, base: null, cloudTop: null, clouds: null };
-  const climb = Math.max(0, star * BEST - SINK);
   const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
   const base = lcl !== null && lcl > ground ? lcl : null;
+  if (star === null) return { top, climb: null, base, cloudTop: null, clouds: null };
+  const climb = Math.max(0, star * BEST - SINK);
   if (star <= 0 || lcl === null || !isCloudy(h, lcl)) return { top, climb, base, cloudTop: null, clouds: 'none' };
   const depth = isNum(h.cuPotentialM) ? Math.max(0, h.cuPotentialM) : 0;
   return {

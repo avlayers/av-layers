@@ -1,6 +1,6 @@
 import type { Level } from '@av/sky';
 import { describe, expect, it } from 'vitest';
-import { windDown } from './maps.ts';
+import { windDown } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
 describe('the wind on a slope below the lowest served height', () => {
