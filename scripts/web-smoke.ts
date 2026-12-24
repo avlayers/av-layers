@@ -43,6 +43,10 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.mark-pin[data-mark^="pin:"]').length > 2 && !document.querySelector('.signal[data-late], .loading'), undefined, { timeout: 30_000 });
   must(await page.locator('.mark-pin svg.mark').count() > 2, 'v2 judges the launches beside v1');
   must(await page.locator('.map canvas').count() > 0, 'v2 draws the land');
+  const tools = await context.newCDPSession(page), { manifest } = await tools.send('Page.getAppManifest'), { installabilityErrors } = await tools.send('Page.getInstallabilityErrors');
+  /* a test's window counts as a private one */
+  const against = installabilityErrors.filter(({ errorId }) => errorId !== 'in-incognito').map(({ errorId }) => errorId);
+  must(manifest.startUrl === `${stack.baseUrl}/v2/` && !against.length, `v2 can be installed as an app of its own ${against.join()}`);
   await page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first().click();
   await page.locator('.pane-page[data-pane-page="launch"] svg').first().waitFor();
   await page.waitForFunction(() => /[?&]site=/.test(location.search));

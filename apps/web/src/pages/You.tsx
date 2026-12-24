@@ -131,6 +131,6 @@ define({
   wipe() { wipe(phone()); S.saved = []; S.routes = []; S.me = null; S.full = null; S.trail = []; toast('trash'); },
   install,
   /** The same view in the app of before (docs/swap.md). */
-  v1() { location.assign(`${location.pathname.startsWith('/v2') ? '/' : '/v1/'}${writeLink(S, clockNow())}`); },
+  v1() { location.assign(`${document.querySelector('meta[name="v1"]')?.getAttribute('content') ?? '/v1/'}${writeLink(S, clockNow())}`); },
   'single-keys'() { S.keysOff = !S.keysOff; }
 });

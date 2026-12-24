@@ -11,7 +11,8 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'av-fronts-')); site = join(root, 'site'); web = join(root, 'web');
   await put(join(site, 'index.html'), 'v1 <script src="/assets/index-a1.js">'); await put(join(site, 'launches.html'), 'launches <script src="/assets/l-b2.js">'); await put(join(site, 'sw.js'), 'worker of v1');
   await put(join(site, 'assets/index-a1.js'), 'import("./m-c3.js")'); await put(join(site, 'assets/m-c3.js'), ''); await put(join(site, 'assets/l-b2.js'), 'import"./l-d4.js"'); await put(join(site, 'assets/l-d4.js'), '');
-  await put(join(web, 'index.html'), 'v2 <script src="/assets/w-e5.js"><link href="/assets/index-f6.css">'); await put(join(web, 'assets/w-e5.js'), 'import("./w-g7.js");new Worker("/assets/maplibre-gl-worker-h8.js");fetch("/assets/skies-i9.json")');
+  await put(join(site, 'manifest.webmanifest'), '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}');
+  await put(join(web, 'index.html'), 'v2 <link rel="manifest" href="/manifest.webmanifest"><meta name="v1" content="/v1/"><script src="/assets/w-e5.js"><link href="/assets/index-f6.css">'); await put(join(web, 'assets/w-e5.js'), 'import("./w-g7.js");new Worker("/assets/maplibre-gl-worker-h8.js");fetch("/assets/skies-i9.json")');
   for (const name of ['w-g7.js', 'index-f6.css', 'maplibre-gl-worker-h8.js', 'skies-i9.json', 'w-e5.js.map']) await put(join(web, 'assets', name), name);
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
@@ -29,6 +30,16 @@ describe('two front ends in one site', () => {
     await joinFronts({ buildWeb, buildWorker, front: 'v2', site, web });
     expect([await read('index.html'), await read('v1', 'index.html')].map(text => text.slice(0, 2))).toEqual(['v2', 'v1']);
     expect([...buildWorker.mock.lastCall![0]].sort()).toEqual(['index-f6.css', 'l-b2.js', 'l-d4.js', 'maplibre-gl-worker-h8.js', 'w-e5.js', 'w-g7.js'].map(name => `assets/${name}`));
+  });
+  it('makes v2 an app of its own beside v1, at an address that outlives the swap', async () => {
+    const manifest = await read('manifest.webmanifest');
+    for (const [front, v1] of [['v1', '/'], ['v2', '/v1/']] as const) {
+      await joinFronts({ buildWeb, buildWorker, front, site, web });
+      expect(await read('v2', 'index.html')).toContain(`<link rel="manifest" href="/v2/manifest.webmanifest"><meta name="v1" content="${v1}">`);
+      expect(JSON.parse(await read('v2', 'manifest.webmanifest'))).toMatchObject({ id: '/v2/', start_url: '/v2/', scope: '/v2/', display: 'standalone' });
+      expect(await read('manifest.webmanifest')).toBe(manifest);
+    }
+    expect(await read('index.html')).toContain('href="/manifest.webmanifest"');
   });
   it('ships v1 alone when v2 does not build', async () => {
     const said = vi.spyOn(console, 'warn').mockImplementation(() => {});

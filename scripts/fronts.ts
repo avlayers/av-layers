@@ -3,8 +3,8 @@
  * phone remembers, launches, airspace and icons are the same files for both. The word below is the swap. Setting it back undoes it.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 type Front = 'v1' | 'v2';
@@ -21,6 +21,16 @@ export async function reach(site: string, page: string): Promise<ReadonlySet<str
     for (const name of all) if (!out.has(`assets/${name}`) && text.includes(name)) { out.add(`assets/${name}`); open.push(`assets/${name}`); }
   }
   return out;
+}
+
+/** Installed from `/v2/`, v2 is an app of its own. The shared manifest opens whatever is at `/`. */
+const OWN_ICON = { id: '/v2/', name: 'Windmark v2', short_name: 'Windmark v2', start_url: '/v2/', scope: '/v2/' };
+/** The page of v2 for `/v2/`: with its own manifest, and with the address where v1 is. */
+function besideV1(page: string, front: Front): string {
+  const swap = (from: string, to: string): void => { if (!page.includes(from)) throw new Error(`The page of v2 has no ${from}`); page = page.replace(from, to); };
+  swap('href="/manifest.webmanifest"', 'href="/v2/manifest.webmanifest"');
+  if (front === 'v1') swap('name="v1" content="/v1/"', 'name="v1" content="/"');
+  return page;
 }
 
 interface Joining {
@@ -48,10 +58,14 @@ export async function joinFronts({ buildWeb, buildWorker = workerFor(SITE), fron
     await rm(join(site, 'v2'), { recursive: true, force: true });
     return;
   }
-  const place = async (from: string, to: string, move = false): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await (move ? rename : copyFile)(from, to); };
-  if (front === 'v1') { await place(join(web, 'index.html'), join(site, 'v2/index.html')); return; }
-  await place(join(site, 'index.html'), join(site, 'v1/index.html'), true);
-  await place(join(web, 'index.html'), join(site, 'index.html'));
+  /* v2 keeps this address after the swap, for links and icons from the time before it */
+  await mkdir(join(site, 'v2'), { recursive: true });
+  await writeFile(join(site, 'v2/index.html'), besideV1(await readFile(join(web, 'index.html'), 'utf8'), front));
+  await writeFile(join(site, 'v2/manifest.webmanifest'), JSON.stringify({ ...JSON.parse(await readFile(join(site, 'manifest.webmanifest'), 'utf8')), ...OWN_ICON }));
+  if (front === 'v1') return;
+  await mkdir(join(site, 'v1'), { recursive: true });
+  await rename(join(site, 'index.html'), join(site, 'v1/index.html'));
+  await copyFile(join(web, 'index.html'), join(site, 'index.html'));
   await buildWorker(new Set([...await reach(site, 'index.html'), ...await reach(site, 'launches.html')]));
 }
 const workerFor = (site: string) => async (files: ReadonlySet<string>): Promise<void> => {

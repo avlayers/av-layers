@@ -10,7 +10,16 @@ and v2 ([apps/web](../apps/web/README.md)). `FRONT` in
 | `'v2'` | v2 | v1 at `/v1/` |
 
 `/launches`, `/sites`, `/airspace`, icons and `_headers` are one set of files
-in both cases.
+in both cases. `/v2/` keeps answering after the swap, for links and icons from
+the time before it.
+
+## On the home screen
+
+Installed from `/v2/`, v2 is an app of its own, `Windmark v2`, and v1 stays the
+app it is. It opens with a signal only: the service worker belongs to `/`.
+Where v1 is installed Chrome makes no offer at `/v2/`; its menu adds the icon.
+On an iPhone every icon has a storage of its own, so places are not shared
+there.
 
 ## Side by side
 
@@ -23,7 +32,7 @@ pnpm smoke:web        # the built site against a local API, then the swap
 
 - An address works in both: put `/v2` in front of its `?`.
   **You → v1** in v2 opens the same view in v1.
-- Saved places, the open route, the last view and units are shared on a phone.
+- Saved places, the open route, the last view and units are shared in a browser.
   v2 keeps its own settings under `wm.*`.
 - [test/parity](../apps/web/test/parity/links.test.ts) runs v1's own functions against v2's:
   links both ways, route files, airspace ceilings, storage.
