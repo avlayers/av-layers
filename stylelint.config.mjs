@@ -1,4 +1,4 @@
-/** Preview chrome CSS rules ([DESIGN.md](apps/preview/DESIGN.md)); `tokens.css` alone holds raw colours and the theme. */
+/** CSS rules of both front ends ([DESIGN.md](apps/preview/DESIGN.md)); a `tokens.css` alone holds raw colours and the theme. */
 const COLOUR = /^(color|fill|stroke|outline(-color)?|box-shadow|text-shadow|caret-color|background(-color|-image)?|border(-(top|right|bottom|left))?(-color)?)$/;
 
 export default {
@@ -26,7 +26,7 @@ export default {
     { files: ['packages/windgram/src/styles/*.css'], rules: {
       'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'selector-class-pattern': null, 'declaration-property-unit-disallowed-list': null
     } },
-    { files: ['**/styles/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
+    { files: ['**/styles/tokens.css', 'packages/tokens/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
     { files: ['**/styles/base.css', 'packages/windgram/src/styles/windgram-panel.css'], rules: { 'declaration-no-important': null } },
     { files: ['**/features/map/maplibre.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'function-disallowed-list': null, 'media-feature-name-allowed-list': null } }
   ]

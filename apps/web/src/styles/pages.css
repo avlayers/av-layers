@@ -1,0 +1,81 @@
+/* Pages that cover everything: find, settings, sharing, offline, the driver, the briefing. */
+@layer app {
+  .find { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 12px; background: var(--wm-tile); font-size: 1.0625rem; font-weight: 620; }
+  .page-head .icon-button[aria-pressed='true'] { color: var(--wm-plan); }
+  .line { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 3px 10px 3px 14px; border-bottom: 1px solid var(--wm-line); text-align: left; }
+  .line[data-size='tall'] { grid-template-columns: 56px 1fr auto; min-height: 74px; }
+  .line > b { min-width: 0; font-size: 1rem; font-weight: 660; letter-spacing: -.012em; line-height: 1.2; }
+  .line small { display: flex; align-items: center; gap: 7px; color: var(--wm-ink-soft); font-size: var(--wm-text-md); font-weight: 500; line-height: 1.35; }
+  .line small span { display: inline-flex; align-items: center; gap: 3px; }
+  .line small [data-old] { padding: 0 6px; border-radius: 6px; background: var(--wm-care); color: var(--wm-on-care); font-weight: 680; }
+  .line > span { display: flex; align-items: center; gap: 7px; color: var(--wm-ink-soft); font-size: var(--wm-text-base); font-weight: 700; }
+  .line .grid-km { display: flex; align-items: baseline; justify-content: center; gap: 2px; font-size: 1.1875rem; }
+  .line .thumb { border-radius: 10px; }
+  .line .icon-button { width: 38px; }
+  .empty { display: grid; place-items: center; gap: 16px; padding: 60px 0; color: var(--wm-ink-soft); }
+  .page > [data-scroll] > .blank { margin: 12px; width: calc(100% - 24px); }
+
+  .who { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0 12px 10px; }
+  .who button { display: grid; justify-items: center; align-content: center; gap: 5px; min-height: 74px; border-radius: 12px; background: var(--wm-tile); font-size: var(--wm-text-md); font-weight: 680; }
+  .who [aria-pressed='true'] { background: var(--wm-ink); color: var(--wm-paper); }
+  .setting { display: grid; grid-template-columns: 44px 1fr; align-items: center; min-height: 54px; padding: 0 12px 0 4px; }
+  .setting > :first-child { justify-self: center; }
+  .setting-gap { height: 12px; }
+  .words { padding: 4px 18px; }
+  .words p { margin-bottom: 14px; font-size: 1rem; line-height: 1.45; }
+
+  .share, .report { padding: 0 14px; }
+  .shot { position: relative; max-width: 420px; margin: 0 auto; overflow: hidden; border-radius: 14px; box-shadow: var(--wm-shadow); }
+  .shot > svg { width: 100%; height: auto; }
+  .shot[data-wait] { min-height: 330px; background: var(--wm-tile); }
+  .shot[data-faded] { filter: grayscale(.75); opacity: .66; }
+  .shot-bar { background: var(--wm-paper); }
+  .ways { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 420px; margin: 0 auto; padding: 16px 0; }
+  .ways .button { display: grid; justify-items: center; gap: 4px; min-height: 66px; padding: 10px 0; font-size: var(--wm-text-md); }
+  .driver, .guest { padding: 0 16px 16px; }
+  .driver h2 { font-size: 1.75rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+  .driver-when { margin: 4px 0 14px; color: var(--wm-ink-soft); font-size: 1.0625rem; font-weight: 600; }
+  .driver-when b { margin-right: 10px; color: var(--wm-ink); font-size: 1.375rem; font-weight: 800; }
+  .driver-map { overflow: hidden; max-width: 460px; border-radius: 14px; }
+  .driver-note { display: flex; align-items: center; gap: 9px; padding: 12px 0; font-size: 1rem; font-weight: 620; }
+  .driver .button { max-width: 460px; min-height: 58px; font-size: 1.125rem; }
+  .quiet { padding: 12px 0; color: var(--wm-ink-soft); font-size: var(--wm-text-md); }
+  .guest { flex: 1; min-height: 0; padding-top: 6px; }
+  .guest-words { max-width: 420px; margin: 14px auto; font-size: 1rem; line-height: 1.4; }
+  .guest > .button { margin-top: 8px; }
+  .guest > .button:last-child { background: none; }
+  .report .shot { margin: 4px auto 0; }
+
+  .room { padding: 16px 16px 10px; }
+  .room > div { display: flex; gap: 2px; height: 12px; overflow: hidden; border-radius: 6px; background: var(--wm-tile); }
+  .room i { width: var(--w); background: var(--c); }
+  .room p { display: flex; justify-content: space-between; margin-top: 5px; color: var(--wm-ink-soft); font-size: var(--wm-text-md); font-weight: 640; }
+  .sizer { display: flex; align-items: center; justify-content: center; gap: 12px; }
+  .sizer > button { background: var(--wm-tile); }
+  .title:has(.sizer) { justify-content: center; }
+  .head:has(.sizer) { min-height: 66px; padding-right: 12px; }
+
+  .install { display: grid; justify-items: center; align-content: center; gap: 22px; padding: 30px; font-size: 1.25rem; }
+  .install > p { display: flex; align-items: center; gap: 12px; }
+  .install > img { border-radius: 24px; }
+  .keys { padding: 0 18px 18px; }
+  .keys > dl { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(var(--rows), auto); column-gap: 28px; }
+  .keys dl > div { display: grid; grid-template-columns: 112px 1fr; align-items: center; min-height: 43px; border-bottom: 1px solid var(--wm-line); font-size: var(--wm-text-base); font-weight: 560; }
+  .keys dt { display: flex; gap: 5px; }
+  kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; border-radius: 7px; background: var(--wm-tile); font: inherit; font-weight: 700; box-shadow: 0 1.5px 0 var(--wm-line); }
+
+  .brief { --big: 1; display: grid; grid-template: auto 1fr auto auto / minmax(0, 1fr); height: 100%; }
+  .brief .head { gap: calc(24px * var(--big)); min-height: calc(138px * var(--big)); padding: 0 calc(44px * var(--big)) 0 calc(16px * var(--big)); }
+  .brief .head > .mark { width: calc(92px * var(--big)); height: calc(92px * var(--big)); }
+  .brief .head > div { flex: 1; min-width: 0; }
+  .brief .head > div:last-child { text-align: right; }
+  .brief h1 { font-size: calc(3.75rem * var(--big)); font-weight: 820; letter-spacing: -.04em; line-height: 1; }
+  .brief .head p { font-size: max(.8125rem, calc(1.5rem * var(--big))); font-weight: 620; }
+  .brief h2 { font-size: max(1rem, calc(2.125rem * var(--big))); font-weight: 780; letter-spacing: -.03em; }
+  .brief-picture { min-height: 0; overflow: hidden; }
+  .brief-picture > svg { width: 100%; height: 100%; }
+  .brief-says { padding: calc(14px * var(--big)) calc(44px * var(--big)); font-size: calc(2.5rem * var(--big)); font-weight: 800; letter-spacing: -.03em; }
+  .brief-bar { padding: 0 calc(40px * var(--big)) calc(24px * var(--big)); }
+  /* the wall made small: a window pulled narrow, or held in the hand */
+  .app:not([data-wide]) .brief { --big: .45; }
+}

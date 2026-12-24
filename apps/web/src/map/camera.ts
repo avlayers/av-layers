@@ -1,0 +1,53 @@
+/** Moves the one camera. One flight at a time, from where it is; a finger on the map always wins. */
+import { clamp, mix } from '@av/sky/math';
+import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
+import type { Pos } from '@av/pilot';
+import { animate, calm, halt, inOut } from '../core/motion.ts';
+import { render } from '../core/run.ts';
+import { S, type Frame } from '../core/state.ts';
+import { frame, isWide } from '../shell/size.ts';
+import { goal, rests } from '../shell/pane.ts';
+
+interface Screen { readonly size: Size; readonly range: Range; redraw(): void }
+let screen: Screen = { size: { w: frame.w, h: frame.h, below: 0 }, range: WHOLE_WORLD, redraw() {} };
+export const setScreen = (is: Screen): void => { screen = is; };
+export const stopFlight = (): void => halt('camera');
+/** Room between the top of the screen and the marks, under the buttons. */
+const ROOF = 70, SIDE = 34;
+
+/** The map as it will be once the pane has come to rest. */
+const settled = (): Size => { const [below, beside] = rests(); return { ...screen.size, below, beside }; };
+export function inSight([x, y]: Pos): boolean {
+  const size = settled(), [px, py] = toScreen(S.map, size, x, y), [right, floor] = edges(size);
+  return px > SIDE && px < right - SIDE && py > ROOF && py < floor - SIDE;
+}
+
+export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
+  const view = S.map, from = { x: view.x, y: view.y, k: view.k };
+  if (calm()) { halt('camera'); Object.assign(view, { x, y, k }); screen.redraw(); render(); return; }
+  /* a long way: rise a little, so it does not race past */
+  const far = (Math.hypot(x - from.x, y - from.y) * Math.min(from.k, k)) / 390, rise = clamp(far - 1.2, 0, 1.6) * 0.5;
+  animate('camera', ms + 160 * Math.min(2, far), u => {
+    view.x = mix(from.x, x, u); view.y = mix(from.y, y, u);
+    view.k = from.k * (k / from.k) ** u * Math.exp(-rise * Math.sin(Math.PI * u));
+    screen.redraw();
+  }, render, inOut);
+}
+/** Shows all points above a pane of the height it is going to. */
+function fitTo(points: readonly Pos[], { pad = 40, most = 7 }: { readonly pad?: number; readonly most?: number } = {}): void {
+  if (!points.length) return;
+  const to: View = fitView(points, settled(), screen.range, { pad, most }), { x, y, k } = S.map;
+  if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
+  flyTo([to.x, to.y], to.k, 460);
+}
+let kept: { readonly frame: Frame; readonly goal: number; readonly w: number } | null = null, seen: { readonly id: string; readonly w: number } | null = null;
+/** After every draw: what the pilot works on stays in sight when the pane has a new height, and the open launch when the phone is turned. */
+export function keepFrame(): void {
+  const { frame: now, site } = S, to = goal(), open = site && (S.pane === 'launch' || isWide()) ? site : null;
+  if (open && seen?.id === open.id && seen.w !== frame.w) flyTo(open.at);
+  seen = open && inSight(open.at) ? { id: open.id, w: frame.w } : null;
+  if (!now) { kept = null; return; }
+  if (kept?.frame === now && Math.abs(kept.goal - to) < 2 && kept.w === frame.w) return;
+  kept = { frame: now, goal: to, w: frame.w };
+  fitTo(now.points, now);
+}

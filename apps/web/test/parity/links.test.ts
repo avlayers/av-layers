@@ -1,0 +1,38 @@
+/** One address opens the same place, hour, route or glide in v1 and in v2. */
+import { clockAt } from '@av/feed';
+import { distance, kmh, xy } from '@av/pilot';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
+import { encodeRoute } from '../../../preview/src/features/route/route-model';
+import { readLink, writeLink } from '../../src/core/link.ts';
+import { reset, S } from '../../src/core/state.ts';
+
+const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8)), HOUR = '2026-08-14T12:00:00Z', view = { model: 'auto', reference: 'agl' as const, lat: 47.1, lon: 11.3, zoom: 9.5, validTime: HOUR };
+const TURNS = [{ lat: 47.14510, lon: 11.30780 }, { lat: 47.06080, lon: 11.24700 }, { lat: 47.14510, lon: 11.30780 }];
+const v2 = (state: Partial<Parameters<typeof previewUrl>[1]>) => readLink(previewUrl('/', { ...view, ...state }).slice(1));
+const v1 = () => previewQuery(writeLink(S, clock), false);
+beforeEach(() => { reset({ t: 38 }); });
+
+describe('a link from v1 in v2', () => {
+  it('shows the same view, hour and model', () => { const link = v2({ model: 'gfs' }); expect(link.camera!.at).toEqual([expect.closeTo(xy(47.1, 11.3)[0], 3), expect.closeTo(xy(47.1, 11.3)[1], 3)]); expect([link.at, link.model]).toEqual([Date.parse(HOUR), 'gfs']); });
+  it('opens the same launch and chart', () => { for (const [chart, page] of [['windgram', 'sky'], ['meteogram', 'why'], ['sounding', 'sound'], ['models', 'models']] as const) expect(v2({ site: TURNS[0]!, view: chart, full: true })).toMatchObject({ site: TURNS[0], page, tall: true }); });
+  it('opens the same route', () => { const { route } = v2({ route: encodeRoute(TURNS), routeAt: HOUR, routeSpeed: 27, routeSpeedMode: 'ground' }); expect(route).toMatchObject({ start: Date.parse(HOUR), speed: kmh(27), overGround: true }); route!.points.forEach((at, i) => { expect(distance(at, xy(TURNS[i]!.lat, TURNS[i]!.lon))).toBeLessThan(1.5); }); });
+  it('opens the same glide', () => { expect(v2({ glide: { from: TURNS[0]!, to: TURNS[1]!, mode: 'Still air', settings: { ratio: 9.5, speedKmh: 38, extraM: 50, extraSinkMs: 0, minArrival: 100 } } }).glide).toEqual({ from: TURNS[0], to: TURNS[1], still: true, polar: [9.5, 38, 50, 0, 100] }); });
+  it('shows the same layers', () => {
+    expect(v2({ layer: 'cape-jkg' }).layer).toBe('cape'); expect(v2({ ridge: true }).layer).toBe('ridge'); expect(v2({ liftVisible: false }).layer).toBe('call');
+    expect(v2({ windVisible: true, windStyle: 'barbs', windHeight: 1500, airspaceVisible: true, cloudsVisible: true, isobarsVisible: false })).toMatchObject({ height: { kind: 'ground', metres: 1500 }, map: { wind: true, flow: false, marks: true, airspace: true, cloud: true, pressure: false } });
+    expect(v2({ reference: 'msl', windHeight: 3000 }).height).toEqual({ kind: 'sea', metres: 3000 });
+  });
+});
+describe('a link from v2 in v1', () => {
+  it('shows the same view, hour and model', () => { Object.assign(S.map, { x: xy(47.1, 11.3)[0], y: xy(47.1, 11.3)[1], k: 1 }); S.model = 'gfs'; const link = v1(); expect(link.camera!.center).toEqual([expect.closeTo(11.3, 3), expect.closeTo(47.1, 3)]); expect([Date.parse(link.validTime!), link.model]).toEqual([Date.parse(HOUR), 'gfs']); });
+  it('opens the same launch and chart', () => { Object.assign(S, { site: { ...TURNS[0], id: 'x', kind: 'launch', name: 'Kreuzjoch' }, pane: 'launch', page: 'sound', tall: true }); expect(v1()).toMatchObject({ site: TURNS[0], view: 'sounding', full: true, route: null, glide: null }); });
+  it('opens the same route', () => { Object.assign(S, { pane: 'route', route: { ...S.route, points: TURNS.map(({ lat, lon }) => xy(lat, lon)), speed: kmh(27), overGround: true } }); expect(v1()).toMatchObject({ route: encodeRoute(TURNS), routeSpeed: 27, routeSpeedMode: 'ground', routeAt: '2026-08-14T12:00:00.000Z' }); });
+  it('opens the same glide', () => { Object.assign(S, { pane: 'glide', glide: { from: { kind: 'spot', at: xy(47.1451, 11.3078) }, goal: xy(47.0608, 11.247), extra: 50, spare: 100, still: true, back: null }, wing: { ratio: 9.5, speed: kmh(38), sink: 0.2 } }); expect(v1().glide).toEqual({ from: TURNS[0], to: TURNS[1], mode: 'Still air', settings: { ratio: 9.5, speedKmh: 38, extraM: 50, extraSinkMs: 0.2, minArrival: 100 } }); });
+  it('shows the same layers', () => {
+    Object.assign(S.map, { layer: 'cape', wind: true, flow: true, marks: true, height: { kind: 'sea', metres: 3000 }, airspace: true });
+    expect(v1()).toMatchObject({ layer: 'cape-jkg', windVisible: true, windStyle: 'hybrid', windHeight: 3000, reference: 'msl', airspaceVisible: true });
+    Object.assign(S.map, { layer: 'ridge', height: { kind: 'launch' } });
+    expect(v1()).toMatchObject({ layer: null, windHeight: 'surface' });
+  });
+});

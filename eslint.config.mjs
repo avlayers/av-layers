@@ -24,6 +24,19 @@ const ZOD_NAMESPACE = {
   message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in Node code."
 };
 
+// Views: markup through JSX and islands, style through custom properties, short copy (apps/preview/DESIGN.md). Both front ends keep them.
+const VIEW_RULES = [
+  ZOD_NAMESPACE,
+  HTML_SINKS,
+  {
+    selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
+    message: 'JSX style is an object literal of custom properties (--name).'
+  },
+  { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
+  { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
+  ...COPY_RULES
+];
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
   ...tseslint.configs.recommended,
@@ -40,7 +53,7 @@ export default tseslint.config(
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
-    files: ['apps/preview/src/**/*.tsx'],
+    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/ui/src/**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
@@ -62,27 +75,28 @@ export default tseslint.config(
     }
   },
   {
-    // Preview views: markup through JSX and islands, style through custom properties, short copy (apps/preview/DESIGN.md).
-    files: ['apps/preview/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    // `Svg` puts drawings on the page; every drawing escapes its data (`escapeText`).
+    ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
     rules: {
-      'no-restricted-syntax': ['error',
-        ZOD_NAMESPACE,
-        HTML_SINKS,
-        {
-          selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
-          message: 'JSX style is an object literal of custom properties (--name).'
-        },
-        { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
-        { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
-        ...COPY_RULES
-      ]
+      'no-restricted-syntax': ['error', ...VIEW_RULES]
     }
   },
   {
+    // The two front ends share packages, links and what the phone remembers, never code (docs/swap.md). Only tests that compare them see both.
+    files: ['apps/web/**/*.{ts,tsx}'],
+    ignores: ['apps/web/test/parity/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/preview/**', '@av/preview'] }] }
+  },
+  {
+    files: ['apps/preview/**/*.{ts,tsx}'],
+    ignores: ['apps/preview/src/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/web/**', '@av/web'] }] }
+  },
+  {
     // Features request URLs; only the service worker and the pack feature know where bytes are stored (docs/decisions/0006-service-worker.md).
-    files: ['packages/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
-    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**'],
+    files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
+    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/fresh.ts'],
     rules: {
       'no-restricted-globals': ['error', 'caches', 'indexedDB'],
       'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]

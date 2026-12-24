@@ -1,0 +1,167 @@
+/** What the app knows right now. One plain object: everything on the screen is drawn from it, and every command changes only it. */
+import type { IconName } from '@av/tokens/icons';
+import type { FieldId, WindHeight } from '@av/feed';
+import { METRIC, PILOTS, WINGS, type LatLon, type Limits, type PilotId, type Pos, type Spot, type Units, type Wing, type WingId } from '@av/pilot';
+
+export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
+/** Pages of a launch, in the order of their names. */
+export type LaunchPage = 'sky' | 'why' | 'sound' | 'models' | 'runs' | 'live' | 'info';
+export type RoutePage = 'legs' | 'group' | 'wave' | 'send' | 'saved';
+/** Pages that cover everything. */
+export type FullPage = 'find' | 'you' | 'share' | 'driver' | 'guest' | 'brief' | 'offline' | 'guide' | 'keys' | 'sources' | 'report' | 'privacy' | 'robot' | 'install';
+export type GuidePage = 'sky' | 'days' | 'map' | 'nums' | 'trust' | 'hands';
+export type LayerId = 'call' | 'speed' | FieldId;
+export type Theme = 'stone' | 'slate' | 'chart' | 'classic' | 'sat';
+
+/** A place somebody asked for that is not on the screen yet. */
+interface Wanted extends LatLon {
+  readonly name?: string;
+}
+
+interface MapState {
+  /** Middle of the map in world units, and screen pixels per unit. */
+  x: number;
+  y: number;
+  k: number;
+  layer: LayerId;
+  /** The colours are hidden, and how strong they are. */
+  bare: boolean;
+  fade: number;
+  wind: boolean;
+  height: WindHeight;
+  /** How wind is drawn: moving lines, barbs or arrows on top, numbers. */
+  flow: boolean;
+  marks: boolean;
+  mark: 'barb' | 'arrow';
+  numbers: boolean;
+  peaks: boolean;
+  launches: boolean;
+  live: boolean;
+  airspace: boolean;
+  rain: boolean;
+  cloud: boolean;
+  meeting: boolean;
+  pressure: boolean;
+}
+
+/** A glide the pilot is looking at. */
+interface GlideState {
+  /** Starts at the open launch, at a turnpoint of the route, or at any spot. */
+  from: { readonly kind: 'site' } | { readonly kind: 'turn'; readonly index: number } | { readonly kind: 'spot'; readonly at: Pos };
+  goal: Pos | null;
+  /** Metres above the ground at the start, and metres to have left at the end. */
+  extra: number;
+  spare: number;
+  still: boolean;
+  back: Pane | null;
+}
+
+/** The route on the map. Distances and times are worked out from it, never stored. */
+interface RouteState {
+  points: readonly Pos[];
+  name: string;
+  /** Average speed, m/s: through the air, or over the ground. */
+  speed: number;
+  overGround: boolean;
+  /** The turnpoint whose numbers show. */
+  selected: number | null;
+  /** Slowest, middle and fastest wing of a group, m/s. */
+  group: readonly [number, number, number];
+  /** Drawing with one finger. */
+  drawing: boolean;
+  /** Earlier lines, newest last, for undo. */
+  past: readonly (readonly Pos[])[];
+}
+/** Points to keep in view, pixels free around them, and the closest the map may come. */
+export interface Frame { readonly points: readonly Pos[]; readonly pad: number; readonly most: number }
+export interface SavedRoute { readonly id: string; readonly name: string; readonly points: readonly Pos[] }
+
+export interface State {
+  /** The hour on the screen. */
+  t: number;
+  /** A finger moves the time. */
+  scrub: boolean;
+  play: boolean;
+  /** Epoch ms of now, set once a minute. */
+  now: number;
+
+  site: Spot | null;
+  want: Wanted | null;
+  pane: Pane | null;
+  page: LaunchPage | RoutePage | null;
+  tall: boolean;
+  week: boolean;
+  /** The open page, and the pages behind it. */
+  full: FullPage | null;
+  trail: readonly FullPage[];
+  /** A link somebody sent: when, as an hour, whether it shows the day it was sent for, and whose limits come back when the map opens. */
+  sent: { readonly t: number; readonly asSent: boolean; readonly own: { readonly pilot: PilotId; readonly limits: Limits } } | null;
+  guide: { readonly page: GuidePage; readonly topic: string | null; readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null };
+  /** What a report is about. */
+  wrong: number;
+  /** Pixels a side of the square that will be kept for no signal. */
+  cut: number;
+  /** The mountains from the side, and the eye standing on launch in there. */
+  relief: boolean;
+  stand: boolean;
+  naming: boolean;
+  board: 'mine' | 'view';
+  pair: boolean;
+  /** On a big screen: the launch covers the map. */
+  big: boolean;
+  models: boolean;
+  /** A cut through the airspace: where, in which direction, and the zone it is about. */
+  zone: { readonly at: Pos; readonly azimuth: number; readonly name: string } | null;
+  query: string;
+  toast: { readonly icon: IconName; readonly text?: string; readonly done: boolean } | null;
+  hello: boolean;
+  peek: boolean;
+  /** Heights above launch or ground instead of above the sea. */
+  above: boolean;
+  /** Height a finger points at in the day, m above sea level. */
+  probe: { readonly t: number; readonly z: number } | null;
+  /** What the map keeps in view while the pane changes its height, until a finger moves it. */
+  frame: Frame | null;
+  glide: GlideState;
+  route: RouteState;
+  routes: readonly SavedRoute[];
+  station: string | null;
+  topic: string | null;
+
+  pilot: PilotId;
+  limits: Limits;
+  wing: Wing;
+  wingId: WingId;
+  units: Units;
+  words: boolean;
+  keysOff: boolean;
+  still: boolean;
+  theme: Theme;
+  /** null: the best forecast for the place. */
+  model: string | null;
+  saved: readonly Spot[];
+  me: Pos | null;
+  map: MapState;
+}
+
+const initial = (): State => ({
+  t: 12, scrub: false, play: false, now: 0,
+  site: null, want: null, pane: null, page: null, tall: false, week: false, full: null, trail: [], sent: null, guide: { page: 'sky', topic: null, probe: null }, wrong: 0, cut: 250, relief: false, stand: false, naming: false, board: 'mine', pair: false, big: false,
+  models: false, zone: null, query: '', toast: null, hello: false, peek: false, above: false, probe: null, frame: null, station: null, topic: null,
+  glide: { from: { kind: 'site' }, goal: null, extra: 10, spare: 50, still: false, back: null },
+  route: { points: [], name: '', speed: 24 / 3.6, overGround: false, selected: null, group: [5, 22 / 3.6, 7.5], drawing: false, past: [] }, routes: [],
+  pilot: 'local', limits: { ...PILOTS.local }, wing: { ...WINGS.std }, wingId: 'std', units: METRIC, words: false, keysOff: false, still: false, theme: 'stone', model: null, saved: [], me: null,
+  map: {
+    x: 195_960, y: 129_300, k: 0.92, layer: 'call', bare: false, fade: 1, wind: false, height: { kind: 'launch' }, flow: true, marks: false, mark: 'barb', numbers: false,
+    peaks: false, launches: true, live: false, airspace: false, rain: true, cloud: false, meeting: false, pressure: false
+  }
+});
+
+export const S: State = initial();
+/** Puts everything back to how a first visit starts, then applies `change`. @internal */
+export function reset(change: Partial<State> = {}): void {
+  const { map } = S, { map: first, ...rest } = initial();
+  /* the map on the page looks at this very object */
+  Object.assign(S, rest, change, { map: Object.assign(map, first, change.map) });
+}
+export const isDark = (): boolean => S.theme === 'slate';

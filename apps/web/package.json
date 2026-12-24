@@ -1,0 +1,32 @@
+{
+  "name": "@av/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@av/feed": "workspace:*",
+    "@av/map": "workspace:*",
+    "@av/pilot": "workspace:*",
+    "@av/sky": "workspace:*",
+    "@av/solar": "workspace:*",
+    "@av/tokens": "workspace:*",
+    "@av/ui": "workspace:*",
+    "maplibre-gl": "6.16.0",
+    "preact": "10.29.8",
+    "uqr": "0.1.3"
+  },
+  "devDependencies": {
+    "@av/sample": "workspace:*",
+    "@preact/preset-vite": "2.10.6",
+    "preact-render-to-string": "6.8.3",
+    "terser": "5.51.3",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

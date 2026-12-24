@@ -1,0 +1,64 @@
+/* Glide, route and airspace: what a pilot plans with. */
+@layer app {
+  .numbers { display: flex; align-items: center; gap: 6px; font-size: 1.1875rem; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+  .numbers small { font-size: 1rem; font-weight: 650; }
+  .glide-picture { line-height: 0; }
+  .glide-blank { padding: 10px 10px 6px; }
+  .grip { cursor: grab; touch-action: none; }
+  .dials { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding: 2px 8px 6px; }
+  .dial { position: relative; display: flex; align-items: center; justify-content: space-between; min-width: 0; height: 46px; border-radius: 11px; background: var(--wm-tile); cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .dial > button { position: absolute; top: 0; bottom: 0; z-index: 1; display: grid; align-content: end; justify-items: start; width: 50%; padding: 0 2px 3px; color: var(--wm-ink-soft); }
+  .dial > button:first-child { left: 0; }
+  .dial > button:last-child { right: 0; justify-items: end; }
+  .dial > button > svg { width: 13px; }
+  .dial > span { display: grid; flex: 1; justify-items: center; gap: 2px; min-width: 0; }
+  .dial b { font-size: 1rem; font-weight: 780; letter-spacing: -.03em; line-height: 1.1; white-space: nowrap; }
+  .dial i { display: flex; align-items: center; gap: 3px; height: 16px; color: var(--wm-ink-soft); }
+  .dial small { font-size: var(--wm-text-2xs); font-weight: 640; }
+  .dial[role='switch'] { justify-content: center; cursor: pointer; }
+  .dial[aria-checked='true'] { background: var(--wm-ink); color: var(--wm-paper); }
+  .dial[aria-checked='true'] i { color: inherit; opacity: .8; }
+  .wings { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0 8px 8px; }
+  .wings button { display: flex; align-items: center; justify-content: center; gap: 5px; height: 48px; border-radius: 11px; background: var(--wm-tile); }
+  .wings small { font-size: var(--wm-text-md); font-weight: 740; }
+  .wings [aria-pressed='true'] { background: var(--wm-ink); color: var(--wm-paper); }
+
+  .ruler { position: absolute; top: 64px; left: 10px; z-index: var(--wm-z-buttons); display: grid; grid-template-columns: 12px auto; color: var(--wm-on-strong); }
+  .ruler > i { width: 12px; height: 22px; background: var(--c); box-shadow: 0 0 0 1.5px var(--wm-on-strong); }
+  .ruler > i:first-of-type { border-radius: 6px 6px 0 0; }
+  .ruler > i:last-of-type { border-radius: 0 0 6px 6px; }
+  .ruler > u { align-self: end; padding-left: 6px; font-size: var(--wm-text-sm); font-weight: 760; text-shadow: 0 0 3px var(--wm-strap), 0 0 3px var(--wm-strap), 0 0 4px var(--wm-strap); transform: translateY(8px); }
+  .corner ~ .ruler { top: 118px; }
+
+  .mark-pin[data-kind='goal'] > i { inset: 9px; border-radius: 8px; box-shadow: 0 0 0 3.5px var(--wm-time), 0 1px 4px var(--wm-veil); }
+  .mark-pin[data-kind='turn'] { z-index: 2; }
+  .mark-pin[data-kind='turn'][aria-current] > i { box-shadow: 0 0 0 3px var(--wm-on-strong), 0 0 0 6.5px var(--wm-time); }
+  .mark-pin[data-kind='middle'] > i { inset: 15px; background: var(--wm-on-strong); box-shadow: 0 0 0 2.5px var(--wm-plan); }
+  .mark-pin[data-kind='turn'] > i { inset: 7px; background: var(--wm-plan); color: var(--wm-on-strong); font-size: var(--wm-text-md); font-weight: 800; box-shadow: 0 0 0 3px var(--wm-on-strong), 0 2px 6px var(--wm-veil); }
+
+  .route-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding: 8px 8px 2px; }
+  .route-tools > button { display: flex; align-items: center; justify-content: center; gap: 2px; height: 46px; border-radius: 11px; background: var(--wm-tile); }
+  .route-tools > .speed { background: none; font-size: 1.125rem; font-weight: 740; letter-spacing: -.02em; }
+  .rows { max-height: var(--most); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .leg { display: grid; grid-template-columns: 28px 1fr auto auto auto; align-items: center; gap: 9px; width: 100%; min-height: 46px; padding: 3px 10px 3px 14px; border-bottom: 1px solid var(--wm-line); text-align: left; }
+  .leg > b { display: flex; align-items: baseline; gap: 9px; font-size: var(--wm-text-base); font-weight: 660; }
+  .leg small { color: var(--wm-ink-soft); font-size: var(--wm-text-md); font-weight: 600; }
+  .leg > span { display: flex; align-items: center; gap: 5px; min-width: 50px; color: var(--c, var(--wm-ink-soft)); font-size: var(--wm-text-base); font-weight: 700; }
+  .leg > span[data-tone='care'] { color: var(--wm-care-text); }
+  .leg > time { min-width: 44px; font-size: var(--wm-text-base); font-weight: 700; text-align: right; }
+  .route-row { display: flex; align-items: center; gap: 10px; min-height: 54px; padding-right: 8px; border-bottom: 1px solid var(--wm-line); }
+  .route-row[data-here] { background: var(--wm-tile); }
+  .route-row > svg { margin-left: 14px; }
+  .route-row > b, .route-row > button > b { flex: 1; font-size: var(--wm-text-base); font-weight: 660; text-align: left; }
+  .route-row > button:first-child { display: flex; flex: 1; align-items: center; gap: 10px; min-height: 54px; padding-left: 14px; }
+  .route-row span { display: flex; align-items: center; gap: 7px; color: var(--wm-ink-soft); font-size: var(--wm-text-base); font-weight: 700; }
+  .route-side { line-height: 0; }
+  .wave-blank { display: grid; place-items: center; min-height: 160px; padding: 10px; }
+  .send { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 12px; }
+  .send > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .send .button { gap: 7px; min-height: 48px; padding: 0 6px; text-decoration: none; }
+  .send-none { display: grid; place-items: center; width: 168px; height: 168px; border-radius: 12px; background: var(--wm-tile); color: var(--wm-ink-soft); }
+
+  .zone-class { padding: 0 6px; border: 2px solid currentcolor; border-radius: 6px; font-size: var(--wm-text-base); line-height: 1.35; }
+  .zone-hours { display: flex; align-items: center; gap: 3px; font-size: var(--wm-text-md); font-weight: 700; }
+}

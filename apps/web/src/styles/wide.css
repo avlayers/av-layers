@@ -1,0 +1,46 @@
+/* A big screen: list, map and launch side by side, seven days in one line under them. */
+@layer app {
+  .wide { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) auto / 330px minmax(0, 1fr) 390px; pointer-events: none; }
+  .wide > * { pointer-events: auto; }
+  .wide > main { position: relative; pointer-events: none; }
+  .wide > main > * { pointer-events: auto; }
+  .app[data-wide] > .map { right: 390px; bottom: 88px; left: 330px; width: auto; height: auto; }
+  .wide-list, .wide-side { position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--wm-paper); box-shadow: 0 0 0 1px var(--wm-line); }
+  .wide-list > [data-scroll], .wide-tool { flex: 1; min-height: 0; }
+  .wide-top { display: flex; gap: 8px; padding: 12px 12px 8px; }
+  .wide-top .fab { background: var(--wm-tile); box-shadow: none; }
+  .wide-find { display: flex; flex: 1; align-items: center; height: 44px; padding: 0 13px; border-radius: 12px; background: var(--wm-tile); color: var(--wm-ink-soft); }
+  .wide-days { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 4px; border-bottom: 1px solid var(--wm-line); }
+  .wide-days button { padding: 4px 0 5px; color: var(--wm-ink-soft); font-size: var(--wm-text-sm); font-weight: 640; }
+  .wide-days [aria-current] { color: var(--wm-ink); font-weight: 800; }
+  .wide-map { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 6px; font-size: var(--wm-text-md); font-weight: 720; }
+  .wide-list [data-open] { background: var(--wm-tile); }
+
+  .wide-tools { position: absolute; top: 12px; right: 12px; z-index: var(--wm-z-buttons); display: flex; gap: 8px; }
+  .wide-layers { position: absolute; top: 64px; right: 12px; z-index: var(--wm-z-buttons); width: 300px; max-height: calc(100% - 90px); overflow: hidden auto; border-radius: 14px; background: var(--wm-paper); box-shadow: var(--wm-shadow); scrollbar-width: none; }
+  .wide-key { position: absolute; right: 62px; bottom: 10px; left: 90px; display: flex; justify-content: center; pointer-events: none; }
+  .wide-key > * { pointer-events: auto; }
+  .wide main > .credit { left: 10px; bottom: 8px; }
+
+  .wide-side > .head { flex: none; }
+  .wide-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+  .wide-column > [data-scroll] { flex: 1; min-height: 0; }
+  .wide-column section + section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--wm-line); }
+  .axis { flex: none; border-top: 1px solid var(--wm-line); background: var(--wm-paper); cursor: ew-resize; touch-action: none; }
+  .wide-none { display: grid; flex: 1; place-items: center; color: var(--wm-ink-soft); }
+  .wide-columns { display: flex; flex: 1; min-height: 0; }
+  .wide-column + .wide-column { box-shadow: -1px 0 0 var(--wm-line); }
+  .wide[data-big] { grid-template-columns: 330px 0 minmax(0, 1fr); }
+  .wide[data-big] > main { visibility: hidden; }
+
+  /* pages lie over the map as one narrow column; only the briefing wants the whole wall */
+  .page-veil { position: absolute; inset: 0; z-index: var(--wm-z-page); background: var(--wm-veil); }
+  .app[data-wide] > .page:not([data-page='brief']) { inset: 5% auto auto 50%; width: var(--page-w); max-height: 90%; margin-left: calc(var(--page-w) / -2); overflow: hidden; border-radius: var(--wm-radius-xl); box-shadow: var(--wm-shadow); --page-w: 460px; }
+  .app[data-wide] > .page[data-page='find'], .app[data-wide] > .page[data-page='guide'] { height: 90%; }
+  .app[data-wide] > .page[data-page='keys'] { --page-w: 860px; }
+
+  .weekline { position: relative; z-index: 3; grid-column: 1 / -1; height: 88px; background: var(--wm-tile); box-shadow: 0 -1px 0 var(--wm-line), var(--wm-shadow-up); user-select: none; -webkit-user-select: none; }
+  .weekline > .play { position: absolute; top: 22px; left: 4px; display: grid; place-items: center; width: 44px; height: 52px; }
+  .weekline-days { position: absolute; top: 5px; right: 14px; bottom: 4px; left: 52px; cursor: ew-resize; touch-action: none; }
+  .weekline svg { overflow: visible; }
+}

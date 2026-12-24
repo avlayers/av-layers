@@ -26,8 +26,13 @@ export default {
       entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
-    'packages/*': { paths: paths('../../'), project: ['src/**/*.ts!'] }
+    // `demo.ts` runs the app on the invented week of `@av/sample`; nothing of either is in the live app.
+    'apps/web': { paths: paths('../../'), entry: ['src/main.ts!', 'src/demo.ts', 'test/**/*.test.ts'], project: ['src/**/*.{ts,tsx}!', '!src/demo.ts!', 'test/**/*.ts'] },
+    'packages/sample': { paths: paths('../../'), project: ['src/**/*.ts'] },
+    'packages/*': { paths: paths('../../'), project: ['src/**/*.{ts,tsx}!'] }
   },
+  // The sample is for tests, the demo and screenshots only.
+  ...(production ? { ignoreWorkspaces: ['packages/sample'] } : {}),
   ignoreBinaries: ['uv'],
   includeEntryExports: true,
   ignoreIssues: {

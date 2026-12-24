@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Windmark sample</title>
+</head>
+<body>
+  <div id="app" class="app-root"></div>
+  <script type="module">
+    import { startDemo } from '/src/demo.ts';
+    /* ?gaps leaves blank what the server does not have yet; ?net=off, late, loading or failed is a bad connection */
+    const query = new URLSearchParams(location.search), net = query.get('net');
+    await startDemo(document.getElementById('app'), { gaps: query.has('gaps'), ...(net && { net }) });
+  </script>
+</body>
+</html>

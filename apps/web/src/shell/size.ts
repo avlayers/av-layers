@@ -1,0 +1,42 @@
+/** The size of the app on the screen. A phone keyboard shrinks it. */
+import { render } from '../core/run.ts';
+
+export const frame = { w: 390, h: 844 };
+const WIDE = 900, LOW = 480;
+/** A big screen shows the map, the days and a launch side by side. */
+export const isWide = (): boolean => frame.w >= WIDE && frame.h >= LOW;
+/** A phone held sideways: the pane slides in beside the map. */
+export const isLow = (): boolean => frame.h < LOW && frame.w > frame.h * 1.25;
+/** The pane stands beside the map, not over its lower part. */
+export const isBeside = (): boolean => isWide() || isLow();
+export const paneWidth = (): number => isLow() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w;
+/** So little height that panes save it. */
+export const isShort = (): boolean => frame.h < 740;
+
+const resized = new Set<() => void>();
+export const onResize = (listener: () => void): void => { resized.add(listener); };
+
+export function watchSize(root: HTMLElement): void {
+  const page = document.documentElement, view = window.visualViewport;
+  const measure = () => {
+    const { clientWidth: w, clientHeight: h } = root;
+    if (!w || !h || (w === frame.w && h === frame.h)) return;
+    Object.assign(frame, { w, h });
+    for (const listener of resized) listener();
+    render();
+  };
+  new ResizeObserver(measure).observe(root);
+  measure();
+  if (!view) return;
+  /* a phone's keyboard covers the lower half of the page without telling the layout; what is left above it is the screen */
+  let open = false;
+  const fit = () => {
+    const at = document.activeElement, typing = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement, now = typing && window.innerHeight - view.height > 120 && view.scale < 1.05;
+    if (!now && !open) return;
+    open = now;
+    if (now) page.style.setProperty('height', `${Math.round(view.height)}px`); else page.style.removeProperty('height');
+    window.scrollTo(0, 0);
+  };
+  view.addEventListener('resize', fit);
+  addEventListener('focusout', () => setTimeout(fit, 60));
+}
