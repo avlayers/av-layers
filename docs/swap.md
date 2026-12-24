@@ -38,6 +38,9 @@ pnpm smoke:web        # the built site against a local API, then the swap
 - Over the bare map the bar of hours speaks for the launch nearest the middle,
   and the map says its name. v1 rates the middle of the map itself.
 - A launch shows by name before its height is known, and is judged after.
+- The wind at a launch is read at the launch's own height. v1 reads it 10 m above
+  the ground of the grid.
+- A newer run takes over by itself within five minutes, once it is loaded. v1 asks.
 - The ridge layer shows lift. v1 hatches the lee side too.
 
 ## Before the swap
