@@ -465,6 +465,25 @@ importers:
         specifier: workspace:*
         version: link:../solar
 
+  packages/sample:
+    dependencies:
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+    devDependencies:
+      '@types/pngjs':
+        specifier: 6.0.5
+        version: 6.0.5
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
+
   packages/sky:
     dependencies:
       '@av/solar':
