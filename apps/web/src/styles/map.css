@@ -1,59 +1,356 @@
 @layer app {
-  .map, .map-stage { position: absolute; inset: 0; overflow: hidden; }
-  .map { background: var(--wm-map); touch-action: none; cursor: grab; }
-  .map-stage > canvas, .map-land, .map-land canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .map-stage > canvas[data-sheet] { pointer-events: none; }
-  .map-marks { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
+  .map,
+  .map-stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .map {
+    background: var(--wm-map);
+    touch-action: none;
+    cursor: grab;
+  }
+  .map-stage > canvas,
+  .map-land,
+  .map-land canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .map-stage > canvas[data-sheet] {
+    pointer-events: none;
+  }
+  .map-marks {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    pointer-events: none;
+  }
 
-  .mark-pin { position: absolute; top: 0; left: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: auto; transform: translate(var(--x), var(--y)); }
-  .mark-pin > i { position: absolute; inset: 5px; display: grid; place-items: center; border-radius: 50%; background: var(--wm-on-strong); color: var(--wm-on-care); box-shadow: 0 1px 4px var(--wm-veil); }
-  .mark-pin > span { position: absolute; top: 50%; left: 42px; color: var(--wm-ink); font-size: var(--wm-text-md); font-weight: 720; letter-spacing: -.01em; text-shadow: 0 0 3px var(--wm-halo), 0 0 3px var(--wm-halo), 0 0 5px var(--wm-halo), 1px 0 2px var(--wm-halo), -1px 0 2px var(--wm-halo); transform: translateY(-50%); white-space: nowrap; }
-  .mark-pin > span[style] { max-width: var(--most); margin: 0 -4px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
-  .mark-pin[data-side='below'] > span { top: 35px; left: 50%; transform: translateX(-50%); }
-  .mark-pin[data-side='left'] > span { right: 42px; left: auto; }
-  .mark-pin[data-form='dot'] > i { inset: 11px; }
-  .mark-pin[data-form='value'] > i { inset: auto; top: 50%; left: 50%; display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 12px; font-size: var(--wm-text-sm); line-height: 1.3; transform: translate(-50%, -50%); white-space: nowrap; }
-  .mark-pin b { font-weight: 760; }
-  .mark-pin[aria-current] { z-index: 3; }
-  .mark-pin[aria-current] > i { inset: 2px; box-shadow: 0 0 0 4px var(--wm-time), 0 2px 6px var(--wm-veil); }
-  .mark-pin[aria-current][data-form='value'] > i { inset: auto; top: 50%; left: 50%; }
-  .mark-pin[data-kind='place'] { z-index: 3; }
-  .mark-pin[data-kind='place'] > i { inset: 2px; box-shadow: 0 0 0 4px var(--wm-time), 0 2px 6px var(--wm-veil); }
-  .mark-pin[data-kind='landing'] > i { inset: 9px; border-radius: 8px; }
-  .mark-pin[data-kind='me'] { z-index: -1; pointer-events: none; }
-  .mark-pin[data-kind='me'] > i { inset: 14px; background: var(--wm-here); box-shadow: 0 0 0 3px var(--wm-on-strong), 0 0 0 10px var(--wm-here-glow); }
+  .mark-pin {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    pointer-events: auto;
+    transform: translate(var(--x), var(--y));
+  }
+  .mark-pin > i {
+    position: absolute;
+    inset: 5px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--wm-on-strong);
+    color: var(--wm-on-care);
+    box-shadow: 0 1px 4px var(--wm-veil);
+  }
+  .mark-pin > span {
+    position: absolute;
+    top: 50%;
+    left: 42px;
+    color: var(--wm-ink);
+    font-size: var(--wm-text-md);
+    font-weight: 720;
+    letter-spacing: -0.01em;
+    text-shadow:
+      0 0 3px var(--wm-halo),
+      0 0 3px var(--wm-halo),
+      0 0 5px var(--wm-halo),
+      1px 0 2px var(--wm-halo),
+      -1px 0 2px var(--wm-halo);
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+  .mark-pin > span[style] {
+    max-width: var(--most);
+    margin: 0 -4px;
+    padding: 0 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mark-pin[data-side='below'] > span {
+    top: 35px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .mark-pin[data-side='left'] > span {
+    right: 42px;
+    left: auto;
+  }
+  .mark-pin[data-form='dot'] > i {
+    inset: 11px;
+  }
+  .mark-pin[data-form='value'] > i {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px 3px 4px;
+    border-radius: 12px;
+    font-size: var(--wm-text-sm);
+    line-height: 1.3;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+  }
+  .mark-pin b {
+    font-weight: 760;
+  }
+  .mark-pin[aria-current] {
+    z-index: 3;
+  }
+  .mark-pin[aria-current] > i {
+    inset: 2px;
+    box-shadow:
+      0 0 0 4px var(--wm-time),
+      0 2px 6px var(--wm-veil);
+  }
+  .mark-pin[aria-current][data-form='value'] > i {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+  }
+  .mark-pin[data-kind='place'] {
+    z-index: 3;
+  }
+  .mark-pin[data-kind='place'] > i {
+    inset: 2px;
+    box-shadow:
+      0 0 0 4px var(--wm-time),
+      0 2px 6px var(--wm-veil);
+  }
+  .mark-pin[data-kind='landing'] > i {
+    inset: 9px;
+    border-radius: 8px;
+  }
+  .mark-pin[data-kind='me'] {
+    z-index: -1;
+    pointer-events: none;
+  }
+  .mark-pin[data-kind='me'] > i {
+    inset: 14px;
+    background: var(--wm-here);
+    box-shadow:
+      0 0 0 3px var(--wm-on-strong),
+      0 0 0 10px var(--wm-here-glow);
+  }
 
-  .key { position: relative; display: grid; align-content: center; gap: 3px; min-width: 176px; height: 48px; margin: 0 auto; padding: 5px 9px; border-radius: 12px; background: var(--wm-paper); color: var(--wm-ink); pointer-events: auto; touch-action: pan-y; box-shadow: var(--wm-shadow); }
-  .floats > .key { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); }
-  .key > b { display: flex; justify-content: space-between; gap: 12px; font-size: var(--wm-text-sm); font-weight: 780; letter-spacing: -.015em; line-height: 1.1; }
-  .key small { color: var(--wm-ink-soft); font-size: var(--wm-text-xs); font-weight: 620; }
-  .key-colours, .key-steps { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
-  .key-colours { height: 8px; overflow: hidden; border-radius: 4px; }
-  .key-colours > i { background: var(--c); opacity: var(--fade); }
-  .key-colours > [data-clear] { opacity: 1; box-shadow: inset 0 0 0 1px var(--wm-line); }
-  .key-steps > u { font-size: .72rem; font-weight: 700; letter-spacing: -.03em; line-height: 1; text-align: left; }
+  .key {
+    position: relative;
+    display: grid;
+    align-content: center;
+    gap: 3px;
+    min-width: 176px;
+    height: 48px;
+    margin: 0 auto;
+    padding: 5px 9px;
+    border-radius: 12px;
+    background: var(--wm-paper);
+    color: var(--wm-ink);
+    pointer-events: auto;
+    touch-action: pan-y;
+    box-shadow: var(--wm-shadow);
+  }
+  .floats > .key {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .key > b {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: var(--wm-text-sm);
+    font-weight: 780;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+  }
+  .key small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-xs);
+    font-weight: 620;
+  }
+  .key-colours,
+  .key-steps {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+  }
+  .key-colours {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+  }
+  .key-colours > i {
+    background: var(--c);
+    opacity: var(--fade);
+  }
+  .key-colours > [data-clear] {
+    opacity: 1;
+    box-shadow: inset 0 0 0 1px var(--wm-line);
+  }
+  .key-steps > u {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    text-align: left;
+  }
 
-  .wind-height { position: absolute; top: 64px; right: 10px; z-index: var(--wm-z-buttons); width: 44px; height: var(--h); border-radius: 22px; background: var(--wm-paper); cursor: ns-resize; touch-action: none; box-shadow: var(--wm-shadow); }
-  .wind-height > em { position: absolute; top: var(--y); right: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 62px; height: 32px; margin-top: -16px; padding: 0 9px 0 8px; border-radius: 16px; background: var(--wm-ink); color: var(--wm-paper); font-size: var(--wm-text-md); font-weight: 760; box-shadow: 0 1px 4px var(--wm-veil); }
-  .mark-pin[data-kind='station'] { z-index: 1; }
-  .mark-pin[data-kind='station'] > i { inset: 0; display: grid; place-items: center; background: none; box-shadow: none; }
-  .mark-pin[data-kind='station'] svg { overflow: visible; }
+  .wind-height {
+    position: absolute;
+    top: 64px;
+    right: 10px;
+    z-index: var(--wm-z-buttons);
+    width: 44px;
+    height: var(--h);
+    border-radius: 22px;
+    background: var(--wm-paper);
+    cursor: ns-resize;
+    touch-action: none;
+    box-shadow: var(--wm-shadow);
+  }
+  .wind-height > em {
+    position: absolute;
+    top: var(--y);
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    min-width: 62px;
+    height: 32px;
+    margin-top: -16px;
+    padding: 0 9px 0 8px;
+    border-radius: 16px;
+    background: var(--wm-ink);
+    color: var(--wm-paper);
+    font-size: var(--wm-text-md);
+    font-weight: 760;
+    box-shadow: 0 1px 4px var(--wm-veil);
+  }
+  .mark-pin[data-kind='station'] {
+    z-index: 1;
+  }
+  .mark-pin[data-kind='station'] > i {
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: none;
+    box-shadow: none;
+  }
+  .mark-pin[data-kind='station'] svg {
+    overflow: visible;
+  }
 }
 /* The mountains from the side, over the flat map. */
 @layer app {
-  .relief { position: absolute; top: 0; right: 0; left: 0; z-index: 1; height: 100%; overflow: hidden; touch-action: none; cursor: grab; }
-  .relief-canvas { position: absolute; top: 0; left: 0; display: block; }
-  .relief .mark-pin[data-dim] { opacity: .42; }
-  .relief-word { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 2px; color: var(--c, var(--wm-on-care)); font-size: var(--wm-text-sm); font-weight: 740; letter-spacing: -.02em; line-height: 1.15; pointer-events: none; text-shadow: 0 0 3px var(--wm-on-strong), 0 0 3px var(--wm-on-strong), 0 0 5px var(--wm-on-strong); transform: translate(var(--x), var(--y)); white-space: nowrap; will-change: transform; }
-  .relief-word[data-middle] { transform: translate(var(--x), var(--y)) translateX(-50%); }
-  .relief-word[data-kind='wind'], .relief-word[data-kind='gale'] { height: 20px; padding: 0 7px; border-radius: 10px; background: var(--wm-on-strong); font-size: var(--wm-text-md); font-weight: 780; text-shadow: none; box-shadow: 0 1px 2px var(--wm-veil); }
-  .relief-word[data-kind='gale'] { gap: 5px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 1.125rem; }
-  .relief-word small { font-size: .78em; }
-  .relief-word[data-tone='care'] { background: var(--wm-care); }
-  .relief-word[data-tone='no'] { background: var(--wm-no); color: var(--wm-on-strong); }
-  .relief-word[data-kind='top'], .relief-word[data-kind='base'], .relief-word[data-kind='freeze'] { height: 22px; font-size: 1rem; font-weight: 800; }
-  .relief-word[data-kind='freeze'] { color: var(--wm-plan); }
-  .relief-word[data-kind='peak'] { display: grid; justify-items: center; font-weight: 640; line-height: 1.05; }
-  .relief-word[data-kind='peak']::after { width: 0; margin-top: 1px; border: 3.5px solid transparent; border-top: 5px solid currentcolor; border-bottom: 0; content: ''; }
-  .app[data-wide] > .relief { right: 390px; bottom: 88px; left: 330px; height: auto; }
+  .relief {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 1;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+  }
+  .relief-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+  }
+  .relief .mark-pin[data-dim] {
+    opacity: 0.42;
+  }
+  .relief-word {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--c, var(--wm-on-care));
+    font-size: var(--wm-text-sm);
+    font-weight: 740;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    pointer-events: none;
+    text-shadow:
+      0 0 3px var(--wm-on-strong),
+      0 0 3px var(--wm-on-strong),
+      0 0 5px var(--wm-on-strong);
+    transform: translate(var(--x), var(--y));
+    white-space: nowrap;
+    will-change: transform;
+  }
+  .relief-word[data-middle] {
+    transform: translate(var(--x), var(--y)) translateX(-50%);
+  }
+  .relief-word[data-kind='wind'],
+  .relief-word[data-kind='gale'] {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 10px;
+    background: var(--wm-on-strong);
+    font-size: var(--wm-text-md);
+    font-weight: 780;
+    text-shadow: none;
+    box-shadow: 0 1px 2px var(--wm-veil);
+  }
+  .relief-word[data-kind='gale'] {
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 14px;
+    font-size: 1.125rem;
+  }
+  .relief-word small {
+    font-size: 0.78em;
+  }
+  .relief-word[data-tone='care'] {
+    background: var(--wm-care);
+  }
+  .relief-word[data-tone='no'] {
+    background: var(--wm-no);
+    color: var(--wm-on-strong);
+  }
+  .relief-word[data-kind='top'],
+  .relief-word[data-kind='base'],
+  .relief-word[data-kind='freeze'] {
+    height: 22px;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+  .relief-word[data-kind='freeze'] {
+    color: var(--wm-plan);
+  }
+  .relief-word[data-kind='peak'] {
+    display: grid;
+    justify-items: center;
+    font-weight: 640;
+    line-height: 1.05;
+  }
+  .relief-word[data-kind='peak']::after {
+    width: 0;
+    margin-top: 1px;
+    border: 3.5px solid transparent;
+    border-top: 5px solid currentcolor;
+    border-bottom: 0;
+    content: '';
+  }
+  .app[data-wide] > .relief {
+    right: 390px;
+    bottom: 88px;
+    left: 330px;
+    height: auto;
+  }
 }

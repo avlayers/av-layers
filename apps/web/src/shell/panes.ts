@@ -16,18 +16,32 @@ export interface PaneView {
   /** Works on the map while open, so the picker of layers and the key stay away. */
   readonly tool?: true;
 }
-const panes = new Map<Pane, Later<PaneView>>(), pages = new Map<FullPage, Later<ComponentType>>();
-export const pane = (name: Pane, load: () => Promise<PaneView>): void => { panes.set(name, later(load)); };
-export const page = (name: FullPage, load: () => Promise<ComponentType>): void => { pages.set(name, later(load)); };
+const panes = new Map<Pane, Later<PaneView>>();
+const pages = new Map<FullPage, Later<ComponentType>>();
+export const pane = (name: Pane, load: () => Promise<PaneView>): void => {
+  panes.set(name, later(load));
+};
+export const page = (name: FullPage, load: () => Promise<ComponentType>): void => {
+  pages.set(name, later(load));
+};
 export function paneView(name: Pane | null): PaneView | null {
   const part = name && panes.get(name);
-  return part ? bring(part, () => { if (S.pane === name) S.pane = null; }) : null;
+  return part
+    ? bring(part, () => {
+        if (S.pane === name) S.pane = null;
+      })
+    : null;
 }
 export function pageView(name: FullPage | null): ComponentType | null {
   const part = name && pages.get(name);
-  return part ? bring(part, () => { if (S.full === name) act('shut'); }) : null;
+  return part
+    ? bring(part, () => {
+        if (S.full === name) act('shut');
+      })
+    : null;
 }
 /** Brings every part in while nothing else happens, so the first tap finds it there and it works without a signal. */
 export async function warmUp(): Promise<void> {
-  for (const part of [...panes.values(), ...pages.values()]) if (!part.value) part.value = await part.load().catch(() => null) as never;
+  for (const part of [...panes.values(), ...pages.values()])
+    if (!part.value) part.value = (await part.load().catch(() => null)) as never;
 }

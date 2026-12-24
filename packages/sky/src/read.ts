@@ -57,7 +57,12 @@ export interface Air {
   readonly sink: readonly Band[];
   readonly shear: readonly Band[];
   readonly icing: readonly Band[];
-  readonly lift: { readonly top: number; readonly climb: number; readonly blue: boolean; readonly torn: boolean } | null;
+  readonly lift: {
+    readonly top: number;
+    readonly climb: number;
+    readonly blue: boolean;
+    readonly torn: boolean;
+  } | null;
   readonly haze: number;
   /** Inputs this hour does not have. */
   readonly missing: ReadonlySet<'wind' | 'gust' | 'cloud' | 'rain' | 'storm' | 'levels' | 'lift'>;
@@ -68,9 +73,9 @@ const span = (levels: readonly Level[], keep: (a: Level, b: Level) => number | n
   for (let i = 1; i < levels.length; i++) {
     const k = keep(levels[i - 1], levels[i]);
     if (k === null) continue;
-    const last = out.at(-1),
-      lo = levels[i - 1].z,
-      hi = levels[i].z;
+    const last = out.at(-1);
+    const lo = levels[i - 1].z;
+    const hi = levels[i].z;
     if (last && lo - last.hi <= join) {
       last.hi = hi;
       last.k = Math.max(last.k, k);
@@ -102,20 +107,20 @@ function lids(levels: readonly Level[], ground: number, ceiling: number): Lid[] 
 
 /** Runs of levels where a value is at least `edge`, with their exact ends found by halving. */
 function runs(levels: readonly Level[], value: (z: number) => number | null, edge: number): Band[] {
-  const out: Band[] = [],
-    end = (dry: number, wet: number) => {
-      let a = dry,
-        b = wet;
-      for (let i = 0; i < 10; i++) {
-        const m = (a + b) / 2;
-        if ((value(m) ?? 0) >= edge) b = m;
-        else a = m;
-      }
-      return b;
-    };
-  let lo: number | null = null,
-    k = 0,
-    last: number | null = null;
+  const out: Band[] = [];
+  const end = (dry: number, wet: number) => {
+    let a = dry;
+    let b = wet;
+    for (let i = 0; i < 10; i++) {
+      const m = (a + b) / 2;
+      if ((value(m) ?? 0) >= edge) b = m;
+      else a = m;
+    }
+    return b;
+  };
+  let lo: number | null = null;
+  let k = 0;
+  let last: number | null = null;
   for (const l of levels) {
     const v = value(l.z);
     if (v === null) continue;
@@ -138,14 +143,14 @@ function runs(levels: readonly Level[], value: (z: number) => number | null, edg
 type Part = Deck & { readonly full: boolean };
 function decks(h: Hour, levels: readonly Level[], mixed: number): Deck[] {
   const rh = (z: number) => {
-    const t = at(levels, 'temp', z),
-      d = at(levels, 'dew', z);
+    const t = at(levels, 'temp', z);
+    const d = at(levels, 'dew', z);
     return t === null || d === null ? null : cloudRh(t, Math.min(t, d));
   };
   /* saturated layers, and damp ones that never saturate but still hold broken cloud */
-  const solid = runs(levels, rh, R.cloudEdge).filter(b => b.k >= R.cloudFull),
-    damp = runs(levels, rh, R.cloudRh).filter(b => b.k < R.cloudFull),
-    out: Part[] = [];
+  const solid = runs(levels, rh, R.cloudEdge).filter(b => b.k >= R.cloudFull);
+  const damp = runs(levels, rh, R.cloudRh).filter(b => b.k < R.cloudFull);
+  const out: Part[] = [];
   for (const [list, full] of [
     [solid, true],
     [damp, false]
@@ -156,11 +161,11 @@ function decks(h: Hour, levels: readonly Level[], mixed: number): Deck[] {
       for (const top of [h.bands.low, h.bands.mid, Infinity]) {
         const hi = Math.min(b.hi, top);
         if (hi <= lo + 15) continue;
-        const mid = (lo + hi) / 2,
-          level = mid < h.bands.low ? 'low' : mid < h.bands.mid ? 'mid' : 'high',
-          given = h.cover[level],
-          guess = given === null,
-          cover = given ?? (full ? h.cover.all : null);
+        const mid = (lo + hi) / 2;
+        const level = mid < h.bands.low ? 'low' : mid < h.bands.mid ? 'mid' : 'high';
+        const given = h.cover[level];
+        const guess = given === null;
+        const cover = given ?? (full ? h.cover.all : null);
         if (cover !== null && cover > R.coverMin)
           out.push({ lo, hi, k: cover, cover, guess, level, full, ice: (at(levels, 'temp', hi) ?? 0) <= R.glaciated });
         lo = hi;
@@ -213,13 +218,15 @@ function heap(h: Hour, levels: readonly Level[], decks: readonly Deck[]): Heap |
       suck: true
     };
   if (!clouds || clouds === 'none' || base === null || (climb ?? 0) < 0.2 || base - h.ground < 150) return null;
-  const joined = decks.find(d => d.lo <= base + 180 && d.hi >= base - 80),
-    storm = (h.storm ?? 0) >= 2 || (!!joined && joined.hi - joined.lo > 4500 && (h.cape ?? 0) >= 400);
+  const joined = decks.find(d => d.lo <= base + 180 && d.hi >= base - 80);
+  const storm = (h.storm ?? 0) >= 2 || (!!joined && joined.hi - joined.lo > 4500 && (h.cape ?? 0) >= 400);
   let hi = Math.max(cloudTop ?? base, storm && joined ? joined.hi : base);
-  const depth = hi - base,
-    low = h.cover.low ?? h.cover.all,
-    cover =
-      clouds === 'spread' ? clamp(Math.max(low ?? 0, 0.72)) : clamp(low !== null && low >= 0.08 ? low : 0.22 + depth / 3200, 0.1, 0.86);
+  const depth = hi - base;
+  const low = h.cover.low ?? h.cover.all;
+  const cover =
+    clouds === 'spread'
+      ? clamp(Math.max(low ?? 0, 0.72))
+      : clamp(low !== null && low >= 0.08 ? low : 0.22 + depth / 3200, 0.1, 0.86);
   const kind = storm || depth > 3000 ? 'tower' : clouds === 'spread' ? 'spread' : 'cumulus';
   hi = Math.max(hi, base + 80);
   return {
@@ -233,13 +240,29 @@ function heap(h: Hour, levels: readonly Level[], decks: readonly Deck[]): Heap |
   };
 }
 
-function wetness(h: Hour, levels: readonly Level[], decks: readonly Deck[], heap: Heap | null, nose: Band | null): Wet | null {
+function wetness(
+  h: Hour,
+  levels: readonly Level[],
+  decks: readonly Deck[],
+  heap: Heap | null,
+  nose: Band | null
+): Wet | null {
   if (h.rain === null || h.rain < R.rainMin) return null;
-  const p = h.pressure ?? pressureAt(h.ground),
-    wb = h.temp === null ? null : wetBulb(h.temp, h.dew === null ? h.temp - 1 : Math.min(h.temp, h.dew), p),
-    cold = wb !== null && wb <= R.snow;
+  const p = h.pressure ?? pressureAt(h.ground);
+  const wb = h.temp === null ? null : wetBulb(h.temp, h.dew === null ? h.temp - 1 : Math.min(h.temp, h.dew), p);
+  const cold = wb !== null && wb <= R.snow;
   const kind: Wetness =
-    wb === null ? 'rain' : nose && (h.temp ?? 9) <= 0.5 ? 'glaze' : cold ? (nose ? 'sleet' : 'snow') : wb <= R.sleet ? 'sleet' : 'rain';
+    wb === null
+      ? 'rain'
+      : nose && (h.temp ?? 9) <= 0.5
+        ? 'glaze'
+        : cold
+          ? nose
+            ? 'sleet'
+            : 'snow'
+          : wb <= R.sleet
+            ? 'sleet'
+            : 'rain';
   let melts: number | null = null;
   if (kind === 'rain' || kind === 'sleet') {
     let a: { z: number; w: number } | null = null;
@@ -253,8 +276,8 @@ function wetness(h: Hour, levels: readonly Level[], decks: readonly Deck[], heap
       a = { z: l.z, w };
     }
   }
-  const full = decks.filter(d => d.cover > 0.4 && d.level !== 'high'),
-    from = Math.min(heap?.lo ?? Infinity, full.length ? full[0].lo : Infinity, h.lift.base ?? Infinity);
+  const full = decks.filter(d => d.cover > 0.4 && d.level !== 'high');
+  const from = Math.min(heap?.lo ?? Infinity, full.length ? full[0].lo : Infinity, h.lift.base ?? Infinity);
   return {
     rate: h.rain,
     kind,
@@ -266,15 +289,15 @@ function wetness(h: Hour, levels: readonly Level[], decks: readonly Deck[], heap
 
 /** Everything one hour of air has to say. */
 export function read(h: Hour): Air {
-  const levels = column(h),
-    top = h.lift.top,
-    climb = h.lift.climb ?? 0,
-    mixed = top !== null && climb >= R.climbMin ? top : h.ground,
-    all = decks(h, levels, mixed);
-  const wetTop = saturated(levels),
-    deep = wetTop !== null && wetTop - h.ground > R.fogDeep,
-    foggy = wetTop !== null && !deep && wetTop - h.ground >= 90 && (h.cover.low ?? h.cover.all ?? 1) > 0.5,
-    fog = foggy ? wetTop : h.sight !== null && h.sight < R.fogSight ? h.ground + 120 : null;
+  const levels = column(h);
+  const top = h.lift.top;
+  const climb = h.lift.climb ?? 0;
+  const mixed = top !== null && climb >= R.climbMin ? top : h.ground;
+  const all = decks(h, levels, mixed);
+  const wetTop = saturated(levels);
+  const deep = wetTop !== null && wetTop - h.ground > R.fogDeep;
+  const foggy = wetTop !== null && !deep && wetTop - h.ground >= 90 && (h.cover.low ?? h.cover.all ?? 1) > 0.5;
+  const fog = foggy ? wetTop : h.sight !== null && h.sight < R.fogSight ? h.ground + 120 : null;
   /* a layer that touches the ground is fog, or rain cloud hanging low, or just damp morning air */
   const rest = all.flatMap(d =>
     d.lo - h.ground >= R.fogBase
@@ -287,30 +310,36 @@ export function read(h: Hour): Air {
           ? [{ ...d, lo: h.ground + R.lowBase }]
           : []
   );
-  const hp0 = heap(h, levels, rest),
-    solid = hp0 && hp0.kind !== 'tower' && rest.some(d => d.cover >= R.coverFull && d.lo <= hp0.lo + 250 && d.hi > hp0.lo + 300),
-    hp = solid ? null : hp0,
-    /* a broken layer at the height of the cumulus is the cumulus */
-    layers = hp
-      ? rest.filter(
-          d => d.hi < hp.lo - 100 || d.lo > hp.hi + (hp.kind === 'tower' ? 0 : 100) || (hp.kind !== 'tower' && d.cover >= R.coverFull)
-        )
-      : rest,
-    warm = levels.filter(l => isNum(l.temp)),
-    storm = h.storm;
+  const hp0 = heap(h, levels, rest);
+  const solid =
+    hp0 &&
+    hp0.kind !== 'tower' &&
+    rest.some(d => d.cover >= R.coverFull && d.lo <= hp0.lo + 250 && d.hi > hp0.lo + 300);
+  const hp = solid ? null : hp0;
+  /* a broken layer at the height of the cumulus is the cumulus */
+  const layers = hp
+    ? rest.filter(
+        d =>
+          d.hi < hp.lo - 100 ||
+          d.lo > hp.hi + (hp.kind === 'tower' ? 0 : 100) ||
+          (hp.kind !== 'tower' && d.cover >= R.coverFull)
+      )
+    : rest;
+  const warm = levels.filter(l => isNum(l.temp));
+  const storm = h.storm;
   /* cold ground, warm nose above it */
   let nose: Band | null = null;
-  const floor = warm.find(l => l.temp! <= -0.5 && l.z < h.ground + 1500),
-    above = floor && warm.filter(l => l.z > floor.z && l.z <= floor.z + 3500 && l.temp! > 0.5);
+  const floor = warm.find(l => l.temp! <= -0.5 && l.z < h.ground + 1500);
+  const above = floor && warm.filter(l => l.z > floor.z && l.z <= floor.z + 3500 && l.temp! > 0.5);
   if (above?.length) nose = { lo: above[0].z, hi: above.at(-1)!.z, k: Math.max(...above.map(l => l.temp!)) };
   let freeze: number | null = null;
   for (let i = 1; i < warm.length; i++)
     if (warm[i - 1].temp! > 0 && warm[i].temp! <= 0)
       freeze = warm[i - 1].z + ((warm[i].z - warm[i - 1].z) * warm[i - 1].temp!) / (warm[i - 1].temp! - warm[i].temp!);
   if (freeze === null && warm.length && warm[0].temp! <= 0) freeze = h.ground;
-  const quiet = (storm ?? 0) < 2 && (h.rain ?? 0) < 0.5,
-    still = (a: Level, b: Level) => a.z > mixed + 20 && (lapse(a, b) ?? -9.8) > R.waveLapse,
-    up = (a: Level, b: Level) => (isNum(a.up) && isNum(b.up) ? (a.up + b.up) / 2 : null);
+  const quiet = (storm ?? 0) < 2 && (h.rain ?? 0) < 0.5;
+  const still = (a: Level, b: Level) => a.z > mixed + 20 && (lapse(a, b) ?? -9.8) > R.waveLapse;
+  const up = (a: Level, b: Level) => (isNum(a.up) && isNum(b.up) ? (a.up + b.up) / 2 : null);
   const windy = (l: Level) => isNum(l.u) && isNum(l.v) && Math.hypot(l.u, l.v) >= R.waveWind;
   const wave = quiet
     ? span(
@@ -335,20 +364,29 @@ export function read(h: Hour): Air {
   const shear = span(
     levels.filter(l => l.z <= mixed + 200),
     (a, b) => {
-      if (!isNum(a.u) || !isNum(b.u) || !isNum(a.v) || !isNum(b.v) || b.z - a.z < 40 || a.z < h.ground + 60) return null;
+      if (!isNum(a.u) || !isNum(b.u) || !isNum(a.v) || !isNum(b.v) || b.z - a.z < 40 || a.z < h.ground + 60)
+        return null;
       const s = (Math.hypot(b.u - a.u, b.v - a.v) / (b.z - a.z)) * 1000;
       return s >= R.shear ? s : null;
     },
     200
   );
-  const cloudAt = (z: number) => layers.some(d => z >= d.lo && z <= d.hi && d.cover > 0.4) || (!!hp && z >= hp.lo && z <= hp.hi);
+  const cloudAt = (z: number) =>
+    layers.some(d => z >= d.lo && z <= d.hi && d.cover > 0.4) || (!!hp && z >= hp.lo && z <= hp.hi);
   const icing = span(
     levels,
     (a, b) => {
-      const z = (a.z + b.z) / 2,
-        t = at(levels, 'temp', z),
-        d = at(levels, 'dew', z);
-      return t !== null && d !== null && t <= 0 && t >= R.iceCold && liquidRh(t, Math.min(t, d)) >= R.iceRh && cloudAt(z) ? 1 : null;
+      const z = (a.z + b.z) / 2;
+      const t = at(levels, 'temp', z);
+      const d = at(levels, 'dew', z);
+      return t !== null &&
+        d !== null &&
+        t <= 0 &&
+        t >= R.iceCold &&
+        liquidRh(t, Math.min(t, d)) >= R.iceRh &&
+        cloudAt(z)
+        ? 1
+        : null;
     },
     100
   );
@@ -360,11 +398,15 @@ export function read(h: Hour): Air {
   if (h.storm === null) missing.add('storm');
   if (h.levels.length < 3) missing.add('levels');
   if (h.lift.climb === null) missing.add('lift');
-  const reach = levels.at(-1)?.z ?? h.ground,
-    seen = layers.some(d => d.level === 'high');
+  const reach = levels.at(-1)?.z ?? h.ground;
+  const seen = layers.some(d => d.level === 'high');
   /* without a high-cloud field: call it high cloud only when nothing below is damp enough to hide it */
-  const damp = levels.some(l => l.z < h.bands.mid && isNum(l.temp) && isNum(l.dew) && cloudRh(l.temp, Math.min(l.temp, l.dew)) >= 0.78),
-    high = h.cover.high ?? (h.cover.all !== null && h.cover.all >= 0.35 && (h.cover.low ?? 1) < 0.25 && !damp ? h.cover.all : 0);
+  const damp = levels.some(
+    l => l.z < h.bands.mid && isNum(l.temp) && isNum(l.dew) && cloudRh(l.temp, Math.min(l.temp, l.dew)) >= 0.78
+  );
+  const high =
+    h.cover.high ??
+    (h.cover.all !== null && h.cover.all >= 0.35 && (h.cover.low ?? 1) < 0.25 && !damp ? h.cover.all : 0);
   return {
     hour: h,
     lids: lids(levels, h.ground, Math.max(mixed, h.ground + 600) + 2500),
@@ -384,7 +426,10 @@ export function read(h: Hour): Air {
     lift:
       top !== null && climb >= R.climbMin && (storm ?? 0) < 3
         ? {
-            top: layers.reduce((t, d) => (d.cover >= R.coverBroken && d.lo > h.ground + 150 && d.lo < t ? d.lo : t), top),
+            top: layers.reduce(
+              (t, d) => (d.cover >= R.coverBroken && d.lo > h.ground + 150 && d.lo < t ? d.lo : t),
+              top
+            ),
             climb,
             blue: !hp0,
             torn: shear.some(b => b.k >= R.shear * 1.6 || b.hi - b.lo > 0.45 * (top - h.ground))
@@ -397,21 +442,21 @@ export function read(h: Hour): Air {
 
 /** Wind at a height: below the lowest level it fades to the 10 m wind. */
 export function windAt(h: Hour, z: number): { u: number; v: number; speed: number; from: number } | null {
-  const levels = column(h),
-    u = at(levels, 'u', Math.max(z, h.ground + 2)),
-    v = at(levels, 'v', Math.max(z, h.ground + 2));
+  const levels = column(h);
+  const u = at(levels, 'u', Math.max(z, h.ground + 2));
+  const v = at(levels, 'v', Math.max(z, h.ground + 2));
   return u === null || v === null ? null : { u, v, ...polar(u, v) };
 }
 /** How much the wind changes over a field between two heights, m/s: what a tow line has to cross. */
 export function jump(h: Hour, ground: number, low = 50, high = 300): number | null {
-  const a = windAt(h, ground + low),
-    b = windAt(h, ground + high);
+  const a = windAt(h, ground + low);
+  const b = windAt(h, ground + high);
   return a && b ? Math.hypot(b.u - a.u, b.v - a.v) : null;
 }
 /** Temperature, dew point and humidity at a height. */
 export function airAt(h: Hour, z: number): { temp: number; dew: number | null; rh: number | null } | null {
-  const levels = column(h),
-    t = at(levels, 'temp', z),
-    d = at(levels, 'dew', z);
+  const levels = column(h);
+  const t = at(levels, 'temp', z);
+  const d = at(levels, 'dew', z);
   return t === null ? null : { temp: t, dew: d, rh: d === null ? null : liquidRh(t, Math.min(t, d)) };
 }

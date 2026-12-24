@@ -27,6 +27,8 @@ export function slider(name: string, is: Slider): void {
   sliders.set(name, is);
 }
 export const sliderOf = (el: HTMLElement): readonly [Slider, string] | null => {
-  const text = el.dataset.slide ?? '', at = text.indexOf(':'), is = sliders.get(at < 0 ? text : text.slice(0, at));
+  const text = el.dataset.slide ?? '';
+  const at = text.indexOf(':');
+  const is = sliders.get(at < 0 ? text : text.slice(0, at));
   return is ? [is, at < 0 ? '' : text.slice(at + 1)] : null;
 };

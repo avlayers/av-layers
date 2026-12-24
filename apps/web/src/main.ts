@@ -14,16 +14,42 @@ import './styles/index.css';
 
 /** With a weak signal a page that stands counts for more than an hour that is certain. */
 const ZONE_MS = 5000;
-const root = document.querySelector<HTMLElement>('#app')!, shelf = phone(), env = import.meta.env;
-const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed => createLiveFeed({ api: env.AV_API_BASE ?? 'http://localhost:8787', airspace: env.VITE_AIRSPACE ?? '', memory: (navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory ?? 4 }));
+const root = document.querySelector<HTMLElement>('#app')!;
+const shelf = phone();
+const env = import.meta.env;
+const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
+  createLiveFeed({
+    api: env.AV_API_BASE ?? 'http://localhost:8787',
+    airspace: env.VITE_AIRSPACE ?? '',
+    memory: (navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory ?? 4
+  })
+);
 const feed = pending(live);
 
 reloadOnDeploy();
 restore(shelf, navigator.language, Date.now());
-const link = readLink(location.search), first = isNew(shelf) && !link.camera && !link.site && !link.route && !link.glide;
+const link = readLink(location.search);
+const first = isNew(shelf) && !link.camera && !link.site && !link.route && !link.glide;
 /* an hour in a link is an hour at its place, wherever this phone is */
-if (link.at !== null || link.sent !== null || link.route?.start) await Promise.race([live.then(({ zoned }) => zoned), new Promise(done => { setTimeout(done, ZONE_MS); })]);
-start({ root, feed, begin: () => { if (first) { firstPlace(); S.t = firstHour(true); } follow(link); }, ground: async look => (await insist(async () => (await import('./map/land.ts')).land))(look) });
+if (link.at !== null || link.sent !== null || link.route?.start)
+  await Promise.race([
+    live.then(({ zoned }) => zoned),
+    new Promise(done => {
+      setTimeout(done, ZONE_MS);
+    })
+  ]);
+start({
+  root,
+  feed,
+  begin: () => {
+    if (first) {
+      firstPlace();
+      S.t = firstHour(true);
+    }
+    follow(link);
+  },
+  ground: async look => (await insist(async () => (await import('./map/land.ts')).land))(look)
+});
 welcome(root, visit(shelf));
 /* after the first forecast, so it takes nothing from it */
 void live.then(({ zoned }) => zoned).then(() => setTimeout(() => void keepWorker().catch(() => {}), 4000));
@@ -31,18 +57,39 @@ void live.then(({ zoned }) => zoned).then(() => setTimeout(() => void keepWorker
 /* the address and the phone's memory follow what is on the screen, once it rests */
 const REST_MS = 260;
 let waiting: ReturnType<typeof setTimeout> | undefined;
-const note = (): void => { waiting = undefined; keep(shelf); if (S.full !== 'guest') history.replaceState(null, '', `${location.pathname}${writeLink(S, clockNow())}`); };
-const soon = (): void => { clearTimeout(waiting); waiting = setTimeout(note, REST_MS); };
+const note = (): void => {
+  waiting = undefined;
+  keep(shelf);
+  if (S.full !== 'guest') history.replaceState(null, '', `${location.pathname}${writeLink(S, clockNow())}`);
+};
+const soon = (): void => {
+  clearTimeout(waiting);
+  waiting = setTimeout(note, REST_MS);
+};
 watch(soon);
 root.addEventListener('pointerup', soon);
 root.addEventListener('wheel', soon, { passive: true });
-addEventListener('pagehide', () => { if (waiting !== undefined) note(); });
+addEventListener('pagehide', () => {
+  if (waiting !== undefined) note();
+});
 let whole = false;
-void live.then(() => { whole = true; });
+void live.then(() => {
+  whole = true;
+});
 /* some browsers never ask twice for a file that failed: without the feed only a new start helps */
-addEventListener('online', () => { if (whole) act('retry'); else location.reload(); });
+addEventListener('online', () => {
+  if (whole) act('retry');
+  else location.reload();
+});
 /* a minute passed, or the phone woke up: now moves on, and a newer forecast may be out */
-const minute = (): void => { if (document.visibilityState !== 'visible') return; tick(); void live.then(({ renew }) => { renew(); }); render(); };
+const minute = (): void => {
+  if (document.visibilityState !== 'visible') return;
+  tick();
+  void live.then(({ renew }) => {
+    renew();
+  });
+  render();
+};
 document.addEventListener('visibilitychange', minute);
 setInterval(minute, 60_000);
 

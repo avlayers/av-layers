@@ -5,4 +5,21 @@ export { clockAt, dayName, type Clock } from './clock.ts';
 export { insist } from './insist.ts';
 export { pending } from './pending.ts';
 export { bordersOf } from './feed.ts';
-export type { AirColumn, Airspace, Along, Box, Choice, Feed, Field, FieldId, Found, Landing, Lines, Run, Seen, Week, WindField, WindHeight } from './feed.ts';
+export type {
+  AirColumn,
+  Airspace,
+  Along,
+  Box,
+  Choice,
+  Feed,
+  Field,
+  FieldId,
+  Found,
+  Landing,
+  Lines,
+  Run,
+  Seen,
+  Week,
+  WindField,
+  WindHeight
+} from './feed.ts';

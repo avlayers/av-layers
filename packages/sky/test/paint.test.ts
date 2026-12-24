@@ -1,12 +1,23 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, streamer, liftTone, type Hour } from '../src/index.ts';
+import {
+  paintColumn,
+  paintDay,
+  paintField,
+  paintNow,
+  paintWind,
+  read,
+  readDay,
+  streamer,
+  liftTone,
+  type Hour
+} from '../src/index.ts';
 import { EDGES, hill } from './make.ts';
 import { EXAMPLES } from './skies.ts';
 
-const limits = { wind: 7, gust: 11, land: 6 },
-  W = 380,
-  H = 280;
+const limits = { wind: 7, gust: 11, land: 6 };
+const W = 380;
+const H = 280;
 const sound = (svg: string, what: string) => {
   const bad = svg.match(/.{0,60}(NaN|undefined|Infinity|null|\[object).{0,30}/);
   assert.ok(!bad, `${what}: ${bad?.[0]}`);
@@ -28,33 +39,38 @@ const all: [string, readonly Hour[]][] = [
 
 test('every day can be painted at every size, without a hole in the numbers', () => {
   for (const [id, hours] of all) {
-    const ground = hours[0]?.ground ?? 600,
-      day = readDay(hours),
-      place = hill(ground);
+    const ground = hours[0]?.ground ?? 600;
+    const day = readDay(hours);
+    const place = hill(ground);
     for (const [detail, w, h] of [
       [2, W, H],
       [1, 200, 120],
       [0, 50, 200]
     ] as const) {
       const frame = {
-          id: 'x',
-          x: (t: number) => ((t - 5.5) / 15) * w,
-          y: (z: number) => h - 10 - ((z - ground) / 3400) * (h - 18),
-          from: 5.5,
-          to: 20.5,
-          lo: ground,
-          hi: ground + 3400,
-          floor: h - 10,
-          detail,
-          limits,
-          valley: hours.map((_, i) => (i % 5 === 4 ? null : i))
-        },
-        svg = paintDay(day, place, frame);
+        id: 'x',
+        x: (t: number) => ((t - 5.5) / 15) * w,
+        y: (z: number) => h - 10 - ((z - ground) / 3400) * (h - 18),
+        from: 5.5,
+        to: 20.5,
+        lo: ground,
+        hi: ground + 3400,
+        floor: h - 10,
+        detail,
+        limits,
+        valley: hours.map((_, i) => (i % 5 === 4 ? null : i))
+      };
+      const svg = paintDay(day, place, frame);
       sound(svg, `${id} ${detail}`);
       ids(svg, id);
       if (detail === 2)
         sound(
-          paintWind(day, place, frame, { hours: [7, 13, 19], heights: [ground + 200, ground + 2500], style: 'barb', unit: v => v * 1.94 }),
+          paintWind(day, place, frame, {
+            hours: [7, 13, 19],
+            heights: [ground + 200, ground + 2500],
+            style: 'barb',
+            unit: v => v * 1.94
+          }),
           id
         );
     }
@@ -63,18 +79,18 @@ test('every day can be painted at every size, without a hole in the numbers', ()
 test('every hour can be painted as a place, a field and a sounding', () => {
   for (const [id, hours] of all)
     for (const h of hours) {
-      const air = read(h),
-        place = hill(h.ground),
-        now = {
-          id: 'n',
-          w: W,
-          h: 132,
-          limits,
-          height: (z: number) => String(Math.round(z)),
-          speed: (v: number) => String(Math.round(v * 3.6)),
-          marks: {}
-        },
-        what = `${id} at ${h.hour}`;
+      const air = read(h);
+      const place = hill(h.ground);
+      const now = {
+        id: 'n',
+        w: W,
+        h: 132,
+        limits,
+        height: (z: number) => String(Math.round(z)),
+        speed: (v: number) => String(Math.round(v * 3.6)),
+        marks: {}
+      };
+      const what = `${id} at ${h.hour}`;
       for (const svg of [
         paintNow(air, place, now),
         paintNow(air, place, { ...now, h: 300 }),
@@ -83,27 +99,35 @@ test('every hour can be painted as a place, a field and a sounding', () => {
         sound(svg, what);
         ids(svg, what);
       }
-      const y = (z: number) => 270 - ((z - h.ground) / 3400) * 262,
-        c = paintColumn(air, h.ground + 720, { id: 'c', x0: 44, x1: 330, y, lo: h.ground, hi: h.ground + 3400, degrees: t => String(t) });
+      const y = (z: number) => 270 - ((z - h.ground) / 3400) * 262;
+      const c = paintColumn(air, h.ground + 720, {
+        id: 'c',
+        x0: 44,
+        x1: 330,
+        y,
+        lo: h.ground,
+        hi: h.ground + 3400,
+        degrees: t => String(t)
+      });
       sound(c.art, what);
       ids(c.art, what);
       if (c.bubble !== null) assert.ok(c.bubble >= 44 && c.bubble <= 330);
     }
 });
 test('a missing sky is hatched and never looks clear', () => {
-  const day = readDay(EDGES['levels-from-noon'][1]),
-    svg = paintDay(day, hill(600), {
-      id: 'x',
-      x: t => t * 20,
-      y: z => 300 - z / 20,
-      from: 5.5,
-      to: 20.5,
-      lo: 600,
-      hi: 4000,
-      floor: 280,
-      detail: 2,
-      limits
-    });
+  const day = readDay(EDGES['levels-from-noon'][1]);
+  const svg = paintDay(day, hill(600), {
+    id: 'x',
+    x: t => t * 20,
+    y: z => 300 - z / 20,
+    from: 5.5,
+    to: 20.5,
+    lo: 600,
+    hi: 4000,
+    floor: 280,
+    detail: 2,
+    limits
+  });
   assert.match(svg, /url\(#xh\)/);
 });
 test('the lift scale gets darker all the way, so it works without colour vision', () => {

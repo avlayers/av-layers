@@ -8,32 +8,82 @@ import { ceiling, createAirspace } from './airspaces.ts';
 import { createAsks } from './asks.ts';
 
 /* a zone across the seam between two tiles (11.25° east), one with a hole, one in New Zealand's notation */
-const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({ type: 'Feature' as const, properties: { id, k: 'ctl', c: 'D', n: id, s: id, f: '0 ft GND', t: '7000 ft MSL', lo: 0, r: 4000, ...change }, geometry: { type: 'Polygon' as const, coordinates: rings } });
-const square = (w: number, s: number, e: number, n: number): number[][] => [[w, s], [e, s], [e, n], [w, n], [w, s]];
-const index = new GeoJSONVT({ type: 'FeatureCollection', features: [
-  zone('across', {}, square(11.1, 47.2, 11.4, 47.3)),
-  zone('ring', { k: 'nogo', c: '', t: '1000 ft GND' }, square(11.5, 47.3, 11.9, 47.6), square(11.6, 47.4, 11.8, 47.5)),
-  zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
-  zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1))
-] } as never, { maxZoom: 7, indexMaxZoom: 7, indexMaxPoints: 0, tolerance: 1, extent: 8192, buffer: 64 });
+const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({
+  type: 'Feature' as const,
+  properties: { id, k: 'ctl', c: 'D', n: id, s: id, f: '0 ft GND', t: '7000 ft MSL', lo: 0, r: 4000, ...change },
+  geometry: { type: 'Polygon' as const, coordinates: rings }
+});
+const square = (w: number, s: number, e: number, n: number): number[][] => [
+  [w, s],
+  [e, s],
+  [e, n],
+  [w, n],
+  [w, s]
+];
+const index = new GeoJSONVT(
+  {
+    type: 'FeatureCollection',
+    features: [
+      zone('across', {}, square(11.1, 47.2, 11.4, 47.3)),
+      zone(
+        'ring',
+        { k: 'nogo', c: '', t: '1000 ft GND' },
+        square(11.5, 47.3, 11.9, 47.6),
+        square(11.6, 47.4, 11.8, 47.5)
+      ),
+      zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
+      zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1))
+    ]
+  } as never,
+  { maxZoom: 7, indexMaxZoom: 7, indexMaxPoints: 0, tolerance: 1, extent: 8192, buffer: 64 }
+);
 const answer = async (url: string | URL | Request): Promise<Response> => {
-  const [x, y] = (/7\/(\d+)\/(\d+)\.pbf/.exec(String(url)) ?? []).slice(1).map(Number), tile = x === undefined ? null : index.getTile(7, x, y!);
-  if (String(url).endsWith('tiles.json')) return Response.json([67, 68].flatMap(col => [44, 45].filter(row => index.getTile(7, col, row)).map(row => col * 128 + row)));
-  return tile ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer) : new Response(null, { status: 404 });
+  const [x, y] = (/7\/(\d+)\/(\d+)\.pbf/.exec(String(url)) ?? []).slice(1).map(Number);
+  const tile = x === undefined ? null : index.getTile(7, x, y!);
+  if (String(url).endsWith('tiles.json'))
+    return Response.json(
+      [67, 68].flatMap(col => [44, 45].filter(row => index.getTile(7, col, row)).map(row => col * 128 + row))
+    );
+  return tile
+    ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer)
+    : new Response(null, { status: 404 });
 };
-const [x0, y0] = xy(47.7, 11), [x1, y1] = xy(46.95, 12), view: Box = [x0, y0, x1, y1];
+const [x0, y0] = xy(47.7, 11);
+const [x1, y1] = xy(46.95, 12);
+const view: Box = [x0, y0, x1, y1];
 const read = async (): Promise<readonly Airspace[]> => {
-  const over = createAirspace({ asks: createAsks(), base: '', release: 'r1', fetchImpl: answer as typeof fetch, relief: () => ready({ at: () => 1200 }) });
+  const over = createAirspace({
+    asks: createAsks(),
+    base: '',
+    release: 'r1',
+    fetchImpl: answer as typeof fetch,
+    relief: () => ready({ at: () => 1200 })
+  });
   over(view);
-  return vi.waitFor(() => { const list = valueOf(over(view)); expect(list).not.toBeNull(); expect(over(view)).toEqual(ready(list)); return list!; });
+  return vi.waitFor(() => {
+    const list = valueOf(over(view));
+    expect(list).not.toBeNull();
+    expect(over(view)).toEqual(ready(list));
+    return list!;
+  });
 };
 
 describe('airspace from the tiles of the site', () => {
   it('puts one airspace together from its pieces, with borders only where it ends', async () => {
-    const across = (await read()).find(({ name }) => name === 'across')!, inside = (lat: number, lon: number) => across.rings.filter(ring => inRing(xy(lat, lon), ring)).length;
-    expect([inside(47.25, 11.2), inside(47.25, 11.25 - 1e-4), inside(47.25, 11.25 + 1e-4), inside(47.25, 11.35), inside(47.25, 11.45)]).toEqual([1, 1, 1, 1, 0]);
+    const across = (await read()).find(({ name }) => name === 'across')!;
+    const inside = (lat: number, lon: number) => across.rings.filter(ring => inRing(xy(lat, lon), ring)).length;
+    expect([
+      inside(47.25, 11.2),
+      inside(47.25, 11.25 - 1e-4),
+      inside(47.25, 11.25 + 1e-4),
+      inside(47.25, 11.35),
+      inside(47.25, 11.45)
+    ]).toEqual([1, 1, 1, 1, 0]);
     const seam = xy(47.25, 11.25)[0];
-    for (const edge of across.edges!) edge.slice(1).forEach((p, i) => expect(Math.abs(p[0] - seam) < 0.01 && Math.abs(edge[i]![0] - seam) < 0.01).toBe(false));
+    for (const edge of across.edges!)
+      edge
+        .slice(1)
+        .forEach((p, i) => expect(Math.abs(p[0] - seam) < 0.01 && Math.abs(edge[i]![0] - seam) < 0.01).toBe(false));
   });
   it('knows holes, heights and what nobody serves', async () => {
     const ring = (await read()).find(({ name }) => name === 'ring')!;
@@ -41,7 +91,27 @@ describe('airspace from the tiles of the site', () => {
     expect([ring.kind, ring.low, Math.round(ring.high)]).toEqual(['nogo', 0, 1505]);
     expect(ring.hours).toMatchObject({ state: 'blank', gap: 'airspace-hours' });
   });
-  it('reads New Zealand\'s open radio zones as what they are', async () => { const list = await read(); expect(list.some(({ name }) => name.startsWith('NZC'))).toBe(false); expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' }); });
-  it('does not show an empty sky for a build without airspace', () => { expect(createAirspace({ asks: createAsks(), base: '', release: '', fetchImpl: fetch, relief: () => ready({ at: () => 0 }) })(view)).toMatchObject({ state: 'blank' }); });
-  it('takes a ceiling at its highest', () => { expect([ceiling('UNL').metres, Math.round(ceiling('95 FL STD').metres), ceiling('1000 ft GND')]).toEqual([Infinity, 3451, { metres: 304.8, ground: true }]); });
+  it("reads New Zealand's open radio zones as what they are", async () => {
+    const list = await read();
+    expect(list.some(({ name }) => name.startsWith('NZC'))).toBe(false);
+    expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' });
+  });
+  it('does not show an empty sky for a build without airspace', () => {
+    expect(
+      createAirspace({
+        asks: createAsks(),
+        base: '',
+        release: '',
+        fetchImpl: fetch,
+        relief: () => ready({ at: () => 0 })
+      })(view)
+    ).toMatchObject({ state: 'blank' });
+  });
+  it('takes a ceiling at its highest', () => {
+    expect([ceiling('UNL').metres, Math.round(ceiling('95 FL STD').metres), ceiling('1000 ft GND')]).toEqual([
+      Infinity,
+      3451,
+      { metres: 304.8, ground: true }
+    ]);
+  });
 });

@@ -1,7 +1,18 @@
 /** Real launches (ParaglidingEarth, OpenStreetMap) and wind stations (Holfuy, av-stations catalogue) of the sample region; landing spots, airspace shapes and routes are made up. */
 import type { Fit, StationKind } from '@av/pilot';
 
-type LaunchRow = readonly [id: string, name: string, area: string, lat: number, lon: number, alt: number, sectors: string, guessed: 0 | 1, landing: string | null, tow?: 'tow'];
+type LaunchRow = readonly [
+  id: string,
+  name: string,
+  area: string,
+  lat: number,
+  lon: number,
+  alt: number,
+  sectors: string,
+  guessed: 0 | 1,
+  landing: string | null,
+  tow?: 'tow'
+];
 /** Sectors from north, clockwise: 2 good, 1 possible. */
 export const LAUNCHES: readonly LaunchRow[] = [
   ['elfer', 'Elfer', 'Neustift', 47.0986, 11.3243, 1790, '12100000', 0, 'neustift'],
@@ -105,17 +116,123 @@ export const STATIONS: readonly (readonly [id: string, name: string, lat: number
 ];
 export const STATION_KIND: StationKind = 'freeflight';
 
-interface Zone { readonly name: string; readonly cls: string; readonly kind: 'ctl' | 'danger'; readonly lo: number; readonly hi: number; readonly ring: readonly (readonly [lat: number, lon: number])[] }
-export const AIRSPACE: readonly Zone[] = [ 
-  { name: 'Innsbruck CTR', cls: 'D', kind: 'ctl', lo: 0, hi: 2130, ring: [[47.3, 11.18], [47.3, 11.33], [47.29, 11.47], [47.27, 11.56], [47.238, 11.55], [47.235, 11.42], [47.24, 11.3], [47.262, 11.18]] }, 
-  { name: 'Innsbruck TMA', cls: 'D', kind: 'ctl', lo: 2900, hi: 4100, ring: [[47.375, 11.12], [47.38, 11.5], [47.36, 11.72], [47.18, 11.7], [47.13, 11.44], [47.15, 11.18], [47.25, 11.06]] }, 
-  { name: 'Munich TMA', cls: 'C', kind: 'ctl', lo: 1980, hi: 4100, ring: [[48.0, 11.25], [48.0, 11.99], [47.86, 11.99], [47.81, 11.64], [47.86, 11.25]] }, 
-  { name: 'Karwendel nature zone', cls: '', kind: 'danger', lo: 0, hi: 2300, ring: [[47.445, 11.44], [47.45, 11.54], [47.405, 11.59], [47.375, 11.52], [47.385, 11.43]] }
+interface Zone {
+  readonly name: string;
+  readonly cls: string;
+  readonly kind: 'ctl' | 'danger';
+  readonly lo: number;
+  readonly hi: number;
+  readonly ring: readonly (readonly [lat: number, lon: number])[];
+}
+export const AIRSPACE: readonly Zone[] = [
+  {
+    name: 'Innsbruck CTR',
+    cls: 'D',
+    kind: 'ctl',
+    lo: 0,
+    hi: 2130,
+    ring: [
+      [47.3, 11.18],
+      [47.3, 11.33],
+      [47.29, 11.47],
+      [47.27, 11.56],
+      [47.238, 11.55],
+      [47.235, 11.42],
+      [47.24, 11.3],
+      [47.262, 11.18]
+    ]
+  },
+  {
+    name: 'Innsbruck TMA',
+    cls: 'D',
+    kind: 'ctl',
+    lo: 2900,
+    hi: 4100,
+    ring: [
+      [47.375, 11.12],
+      [47.38, 11.5],
+      [47.36, 11.72],
+      [47.18, 11.7],
+      [47.13, 11.44],
+      [47.15, 11.18],
+      [47.25, 11.06]
+    ]
+  },
+  {
+    name: 'Munich TMA',
+    cls: 'C',
+    kind: 'ctl',
+    lo: 1980,
+    hi: 4100,
+    ring: [
+      [48.0, 11.25],
+      [48.0, 11.99],
+      [47.86, 11.99],
+      [47.81, 11.64],
+      [47.86, 11.25]
+    ]
+  },
+  {
+    name: 'Karwendel nature zone',
+    cls: '',
+    kind: 'danger',
+    lo: 0,
+    hi: 2300,
+    ring: [
+      [47.445, 11.44],
+      [47.45, 11.54],
+      [47.405, 11.59],
+      [47.375, 11.52],
+      [47.385, 11.43]
+    ]
+  }
 ];
 
-export const ROUTES: readonly { readonly id: string; readonly name: string; readonly pts: readonly (readonly [lat: number, lon: number])[] }[] = [ 
-  { id: 'rofan', name: 'Rofan triangle', pts: [[47.4412, 11.7583], [47.354, 11.576], [47.2422, 11.593], [47.3177, 11.7697], [47.4308, 11.7329]] }, 
-  { id: 'stubai', name: 'Stubai and back', pts: [[47.1451, 11.3078], [47.0608, 11.247], [47.1451, 11.3078], [47.1546, 11.355]] }, 
-  { id: 'karwendel', name: 'Karwendel crossing', pts: [[47.3052, 11.3774], [47.402, 11.43], [47.5027, 11.6619], [47.6611, 11.7907], [47.6871, 11.7778]] }, 
-  { id: 'ziller', name: 'Zillertal out and return', pts: [[47.1781, 11.8223], [47.3401, 11.8036], [47.1781, 11.8223], [47.1758, 11.8647]] }
+export const ROUTES: readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly pts: readonly (readonly [lat: number, lon: number])[];
+}[] = [
+  {
+    id: 'rofan',
+    name: 'Rofan triangle',
+    pts: [
+      [47.4412, 11.7583],
+      [47.354, 11.576],
+      [47.2422, 11.593],
+      [47.3177, 11.7697],
+      [47.4308, 11.7329]
+    ]
+  },
+  {
+    id: 'stubai',
+    name: 'Stubai and back',
+    pts: [
+      [47.1451, 11.3078],
+      [47.0608, 11.247],
+      [47.1451, 11.3078],
+      [47.1546, 11.355]
+    ]
+  },
+  {
+    id: 'karwendel',
+    name: 'Karwendel crossing',
+    pts: [
+      [47.3052, 11.3774],
+      [47.402, 11.43],
+      [47.5027, 11.6619],
+      [47.6611, 11.7907],
+      [47.6871, 11.7778]
+    ]
+  },
+  {
+    id: 'ziller',
+    name: 'Zillertal out and return',
+    pts: [
+      [47.1781, 11.8223],
+      [47.3401, 11.8036],
+      [47.1781, 11.8223],
+      [47.1758, 11.8647]
+    ]
+  }
 ];

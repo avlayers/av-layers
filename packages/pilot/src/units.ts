@@ -11,18 +11,23 @@ export interface Units {
 export const METRIC: Units = { height: 'm', distance: 'km', wind: 'km/h', climb: 'm/s', temp: '°C' };
 export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', climb: 'ft/min', temp: '°F' };
 
-const FT = 3.28084, KT = 1.943844, MILE = 1609.344;
+const FT = 3.28084;
+const KT = 1.943844;
+const MILE = 1609.344;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
 /** One pair of digits groups thousands everywhere, whatever the phone's language. */
 /** Airspace without a ceiling has no number. */
-const whole = (value: number): string => Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
+const whole = (value: number): string =>
+  Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
-  const wind = (ms: number): string => units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
-  const climb = (ms: number): string => units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KT : ms).toFixed(1);
+  const wind = (ms: number): string =>
+    units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
+  const climb = (ms: number): string =>
+    units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KT : ms).toFixed(1);
   const clock = (hour: number): string => {
     const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -36,15 +41,17 @@ export function formatter(units: Units) {
     rise: (m: number): string => `${whole(feet ? to(m * FT, 10) : to(m, 5))} ${units.height}`,
     exact: (m: number): string => `${whole(feet ? m * FT : m)} ${units.height}`,
     /** Short label of a height on a narrow axis. */
-    axis: (m: number): string => feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m)),
+    axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
     /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft. */
     ticks: (low: number, high: number): number[] => {
-      const every = feet ? 3000 / FT : 1000, out: number[] = [];
+      const every = feet ? 3000 / FT : 1000;
+      const out: number[] = [];
       for (let z = Math.ceil((low + 1) / every) * every; z < high; z += every) out.push(z);
       return out;
     },
     wind,
-    windFrom: (ms: number, from: number | null): string => ms < 0.42 || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
+    windFrom: (ms: number, from: number | null): string =>
+      ms < 0.42 || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
     /** Knots-style barbs count in the pilot's own unit: half a feather is 5, a full one 10. */
     barb: (ms: number): number => ms * PER_MS[units.wind],
     climb,
@@ -58,10 +65,12 @@ export function formatter(units: Units) {
       const far = m / (units.distance === 'mi' ? MILE : 1000);
       return far < 2 ? far.toFixed(1) : String(far < 10 ? Math.round(far) : to(far, 5));
     },
-    temp: (c: number): string => units.temp === '°F' ? `${Math.round(c * 1.8 + 32)}°F` : `${Math.round(c)}°C`,
+    temp: (c: number): string => (units.temp === '°F' ? `${Math.round(c * 1.8 + 32)}°F` : `${Math.round(c)}°C`),
     clock,
-    duration: (minutes: number): string => minutes < 59.5 ? `${Math.round(minutes)} min`
-      : `${Math.floor(Math.round(minutes) / 60)} h ${String(Math.round(minutes) % 60).padStart(2, '0')}`
+    duration: (minutes: number): string =>
+      minutes < 59.5
+        ? `${Math.round(minutes)} min`
+        : `${Math.floor(Math.round(minutes) / 60)} h ${String(Math.round(minutes) % 60).padStart(2, '0')}`
   };
 }
 export type Format = ReturnType<typeof formatter>;

@@ -48,8 +48,8 @@ test('calm ground under strong wind is a jump, steady wind is not', () => {
 
 /* ---- airspace ---- */
 test('airspace shows its floor, or its ceiling when it starts at the ground', () => {
-  const y = (z: number) => 300 - z / 10,
-    zone = (from: number, to: number, kind: Zone['kind'] = 'ctl'): Zone[] => [{ name: 'Test', from, to, kind }];
+  const y = (z: number) => 300 - z / 10;
+  const zone = (from: number, to: number, kind: Zone['kind'] = 'ctl'): Zone[] => [{ name: 'Test', from, to, kind }];
   assert.match(shapes.rooms(zone(1500, 3000), y, 390, 600, 2600), /M0 150(\.0)?H390/, 'floor at 1500 m');
   assert.match(shapes.rooms(zone(0, 1200), y, 390, 600, 2600), /M0 180(\.0)?H390/, 'ceiling at 1200 m');
   assert.equal(shapes.rooms(zone(4000, 5000), y, 390, 600, 2600), '', 'out of the picture, not drawn');
@@ -68,21 +68,26 @@ test('no number leaves the launch picture, in metres or feet', () => {
       (m: number) => String(Math.round(m)),
       (m: number) => (Math.round((m * 3.28084) / 50) * 50).toLocaleString('en-US')
     ]) {
-      const W = 390,
-        svg = paintNow(read(hour(h)), place, {
-          id: 'n',
-          w: W,
-          h: 132,
-          limits: { wind: 7, gust: 9, land: 7 },
-          height,
-          speed: v => String(Math.round(v * 3.6)),
-          marks: {}
-        });
-      for (const m of svg.matchAll(/<text x="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>([^<]*)</g)) {
-        const x = +m[1],
-          wide = m[4].length * +m[2] * 0.56,
-          left = m[3] === 'middle' ? x - wide / 2 : m[3] === 'end' ? x - wide : x;
-        assert.ok(left >= -1 && left + wide <= W + 1, `"${m[4]}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`);
+      const W = 390;
+      const svg = paintNow(read(hour(h)), place, {
+        id: 'n',
+        w: W,
+        h: 132,
+        limits: { wind: 7, gust: 9, land: 7 },
+        height,
+        speed: v => String(Math.round(v * 3.6)),
+        marks: {}
+      });
+      for (const m of svg.matchAll(
+        /<text x="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>([^<]*)</g
+      )) {
+        const x = +m[1];
+        const wide = m[4].length * +m[2] * 0.56;
+        const left = m[3] === 'middle' ? x - wide / 2 : m[3] === 'end' ? x - wide : x;
+        assert.ok(
+          left >= -1 && left + wide <= W + 1,
+          `"${m[4]}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`
+        );
       }
     }
 });

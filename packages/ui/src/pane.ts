@@ -1,23 +1,28 @@
 /** How a sheet moves under a thumb: it follows, stretches past its ends, and comes to rest on a stop. No DOM in here. */
 
 /** Pulled past its end a sheet follows less and less, and never more than `room` pixels. */
-export const stretch = (over: number, room: number): number => (over <= 0 ? 0 : room * (1 - 1 / ((over * 0.6) / room + 1)));
+export const stretch = (over: number, room: number): number =>
+  over <= 0 ? 0 : room * (1 - 1 / ((over * 0.6) / room + 1));
 
 /** Height for a finger, between the lowest and the highest stop, with stretch outside. */
 export function follow(height: number, stops: readonly number[], room = 90): number {
-  const lo = stops[0],
-    hi = stops.at(-1)!;
+  const lo = stops[0];
+  const hi = stops.at(-1)!;
   return height > hi ? hi + stretch(height - hi, room) : height < lo ? lo - stretch(lo - height, room) : height;
 }
 
 /** The stop a released sheet goes to. Slow release: the nearest. Flick: the next one in that direction, two if thrown hard. */
 export function rest(height: number, speed: number, stops: readonly number[]): number {
-  const aim = height + speed * 0.16,
-    near = stops.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a));
+  const aim = height + speed * 0.16;
+  const near = stops.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a));
   if (Math.abs(speed) < 380) return near;
   const ahead = speed > 0 ? stops.filter(s => s > height + 1) : stops.filter(s => s < height - 1).reverse();
   if (!ahead.length) return speed > 0 ? stops.at(-1)! : stops[0];
-  return Math.abs(speed) > 2600 && ahead[1] !== undefined ? ahead[1] : speed > 0 ? Math.max(ahead[0], near) : Math.min(ahead[0], near);
+  return Math.abs(speed) > 2600 && ahead[1] !== undefined
+    ? ahead[1]
+    : speed > 0
+      ? Math.max(ahead[0], near)
+      : Math.min(ahead[0], near);
 }
 
 /** A slightly bouncy spring. Takes over from wherever the sheet is, at whatever speed it has. */
@@ -60,8 +65,8 @@ export class Speed {
     while (this.list.length > 1 && t - this.list[0].t > 90) this.list.shift();
   }
   now(t: number): number {
-    const a = this.list[0],
-      b = this.list.at(-1);
+    const a = this.list[0];
+    const b = this.list.at(-1);
     return !a || !b || b.t - a.t < 8 || t - b.t > 70 ? 0 : ((b.y - a.y) / (b.t - a.t)) * 1000;
   }
 }

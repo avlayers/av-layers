@@ -63,13 +63,13 @@ function follow(
   let open: Open[] = [];
   const close = (o: Open) => done.push({ kind, ...o });
   airs.forEach((a, i) => {
-    const gap = i > 0 && a.hour.hour - airs[i - 1].hour.hour > 3.5,
-      bands = pick(a),
-      next: Open[] = [],
-      used = new Set<Open>();
+    const gap = i > 0 && a.hour.hour - airs[i - 1].hour.hour > 3.5;
+    const bands = pick(a);
+    const next: Open[] = [];
+    const used = new Set<Open>();
     for (const b of bands) {
-      let best: Open | null = null,
-        fit = -reach;
+      let best: Open | null = null;
+      let fit = -reach;
       if (!gap)
         for (const o of open) {
           if (used.has(o)) continue;
@@ -87,9 +87,10 @@ function follow(
       o.k.push(b.k);
       const more = fact(b, a);
       for (const key in more) {
-        const v = more[key],
-          old = o.fact[key];
-        o.fact[key] = typeof v === 'number' && typeof old === 'number' ? Math.max(v, old) : v === true || old === true ? true : v;
+        const v = more[key];
+        const old = o.fact[key];
+        o.fact[key] =
+          typeof v === 'number' && typeof old === 'number' ? Math.max(v, old) : v === true || old === true ? true : v;
       }
       next.push(o);
     }
@@ -104,14 +105,14 @@ function follow(
 function arrivals(airs: readonly Air[]): Thing[] {
   const out: Thing[] = [];
   for (let i = 1; i < airs.length; i++) {
-    const a = airs[i - 1].hour,
-      b = airs[i].hour,
-      c = airs[i + 1]?.hour ?? b;
+    const a = airs[i - 1].hour;
+    const b = airs[i].hour;
+    const c = airs[i + 1]?.hour ?? b;
     if (!isNum(a.u) || !isNum(a.v) || !isNum(b.u) || !isNum(b.v) || b.hour - a.hour > 1.5) continue;
-    const p = polar(a.u, a.v),
-      q = polar(b.u, b.v),
-      jump = Math.hypot(b.u - a.u, b.v - a.v),
-      swing = turn(p.from, q.from);
+    const p = polar(a.u, a.v);
+    const q = polar(b.u, b.v);
+    const jump = Math.hypot(b.u - a.u, b.v - a.v);
+    const swing = turn(p.from, q.from);
     if (!((swing >= R.turn && Math.min(p.speed, q.speed) >= R.turnWind) || jump >= 5.5)) continue;
     /* how deep the new air is: up to where the wind has not changed yet */
     let deep = b.ground;
@@ -122,27 +123,37 @@ function arrivals(airs: readonly Air[]): Thing[] {
     }
     /* the day itself warms or cools the ground: compare with the hour before */
     const usual =
-        i > 1 && isNum(a.temp) && isNum(airs[i - 2].hour.temp) ? Math.max(-0.8, Math.min(1.5, a.temp - airs[i - 2].hour.temp!)) : 0,
-      cooler = isNum(b.temp) && isNum(a.temp) ? a.temp + usual - Math.min(b.temp, c.temp ?? b.temp) : 0,
-      wetter = isNum(b.dew) && isNum(a.dew) ? b.dew - a.dew : 0;
-    const high = b.ground + 1500,
-      ta = at(a.levels, 'temp', high),
-      tb = at(b.levels, 'temp', high),
-      wa = windAt(a, high),
-      wb = windAt(b, high),
-      aloft = (isNum(ta) && isNum(tb) && ta - tb >= 1) || (!!wa && !!wb && turn(wa.from, wb.from) >= 35 && wb.speed >= 5),
-      stormy = [airs[i - 1], airs[i], airs[i - 2]].some(x => x && (x.storm ?? 0) >= 2);
+      i > 1 && isNum(a.temp) && isNum(airs[i - 2].hour.temp)
+        ? Math.max(-0.8, Math.min(1.5, a.temp - airs[i - 2].hour.temp!))
+        : 0;
+    const cooler = isNum(b.temp) && isNum(a.temp) ? a.temp + usual - Math.min(b.temp, c.temp ?? b.temp) : 0;
+    const wetter = isNum(b.dew) && isNum(a.dew) ? b.dew - a.dew : 0;
+    const high = b.ground + 1500;
+    const ta = at(a.levels, 'temp', high);
+    const tb = at(b.levels, 'temp', high);
+    const wa = windAt(a, high);
+    const wb = windAt(b, high);
+    const aloft =
+      (isNum(ta) && isNum(tb) && ta - tb >= 1) || (!!wa && !!wb && turn(wa.from, wb.from) >= 35 && wb.speed >= 5);
+    const stormy = [airs[i - 1], airs[i], airs[i - 2]].some(x => x && (x.storm ?? 0) >= 2);
     /* a front stays; air blown out of a storm does not */
-    const later = airs[i + 3]?.hour ?? airs.at(-1)!.hour,
-      stays =
-        isNum(later.u) &&
-        isNum(later.v) &&
-        turn(polar(later.u, later.v).from, q.from) < 45 &&
-        (!isNum(later.temp) || !isNum(a.temp) || later.temp < a.temp - 2);
+    const later = airs[i + 3]?.hour ?? airs.at(-1)!.hour;
+    const stays =
+      isNum(later.u) &&
+      isNum(later.v) &&
+      turn(polar(later.u, later.v).from, q.from) < 45 &&
+      (!isNum(later.temp) || !isNum(a.temp) || later.temp < a.temp - 2);
     const kind: Kind | null =
-      aloft && cooler >= 0.5 && (stays || !stormy) ? 'front' : stormy ? 'outflow' : cooler >= 1 && deep - b.ground < 1400 ? 'breeze' : null;
+      aloft && cooler >= 0.5 && (stays || !stormy)
+        ? 'front'
+        : stormy
+          ? 'outflow'
+          : cooler >= 1 && deep - b.ground < 1400
+            ? 'breeze'
+            : null;
     if (!kind || out.some(o => o.kind === kind && b.hour - o.hours[0] < 4)) continue;
-    const top = kind === 'front' ? Math.max(deep, b.ground + 1800) : Math.max(b.ground + 250, Math.min(deep, b.ground + 1100));
+    const top =
+      kind === 'front' ? Math.max(deep, b.ground + 1800) : Math.max(b.ground + 250, Math.min(deep, b.ground + 1100));
     out.push({
       kind,
       hours: [(a.hour + b.hour) / 2],
@@ -156,10 +167,12 @@ function arrivals(airs: readonly Air[]): Thing[] {
 }
 
 export function readDay(hours: readonly Hour[]): Day {
-  const airs = hours.map(read),
-    one = (b: Band | null): Band[] => (b ? [b] : []);
+  const airs = hours.map(read);
+  const one = (b: Band | null): Band[] => (b ? [b] : []);
   const things: Thing[] = [
-    ...follow(airs, 'veil', a => (a.veil > 0.3 ? [{ lo: a.hour.bands.mid, hi: a.hour.bands.mid + 2000, k: a.veil }] : [])),
+    ...follow(airs, 'veil', a =>
+      a.veil > 0.3 ? [{ lo: a.hour.bands.mid, hi: a.hour.bands.mid + 2000, k: a.veil }] : []
+    ),
     ...follow(airs, 'sink', a => a.sink, undefined, 1500),
     ...follow(airs, 'wave', a => a.wave, undefined, 1500),
     ...follow(
@@ -180,7 +193,11 @@ export function readDay(hours: readonly Hour[]): Day {
       airs,
       'deck',
       a => a.decks,
-      b => ({ ice: (b as Air['decks'][number]).ice, level: (b as Air['decks'][number]).level, guess: (b as Air['decks'][number]).guess }),
+      b => ({
+        ice: (b as Air['decks'][number]).ice,
+        level: (b as Air['decks'][number]).level,
+        guess: (b as Air['decks'][number]).guess
+      }),
       200
     ),
     ...follow(
@@ -212,13 +229,21 @@ export function readDay(hours: readonly Hour[]): Day {
       'storm',
       a =>
         (a.storm ?? 0) >= 1
-          ? [{ lo: a.heap?.lo ?? a.wet?.from ?? a.hour.ground + 1500, hi: Math.max(a.heap?.hi ?? 0, a.hour.ground + 6000), k: a.storm! }]
+          ? [
+              {
+                lo: a.heap?.lo ?? a.wet?.from ?? a.hour.ground + 1500,
+                hi: Math.max(a.heap?.hi ?? 0, a.hour.ground + 6000),
+                k: a.storm!
+              }
+            ]
           : [],
       (_, a) => ({ dry: a.storm === 1 }),
       9e9
     ),
     ...follow(airs, 'fog', a => (a.fog === null ? [] : [{ lo: a.hour.ground, hi: a.fog, k: 1 }])),
-    ...follow(airs, 'haze', a => (a.haze > 0.25 ? [{ lo: a.hour.ground, hi: a.lift?.top ?? a.hour.ground + 800, k: a.haze }] : [])),
+    ...follow(airs, 'haze', a =>
+      a.haze > 0.25 ? [{ lo: a.hour.ground, hi: a.lift?.top ?? a.hour.ground + 800, k: a.haze }] : []
+    ),
     ...arrivals(airs)
   ];
   return { airs, things };

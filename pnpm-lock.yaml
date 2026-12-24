@@ -124,6 +124,9 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
       stylelint:
         specifier: 18.2.0
         version: 18.2.0
@@ -2908,6 +2911,11 @@ packages:
   probe-image-size@7.5.0:
     resolution: {integrity: sha512-ietdx4XPgmnzHRZOq1/KtcnsBkL4bRsBe+Szj5Tuq1/KPqDG42OspG1IhJb7vz6Z9pSzhp0J6UPnw6hujJTWoQ==}
 
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
+    engines: {node: '>=14'}
+    hasBin: true
+
   protocol-buffers-schema@3.6.1:
     resolution: {integrity: sha512-VG2K63Igkiv9p76tk1lilczEK1cT+kCjKtkdhw1dQZV3k3IXJbd3o6Ho8b9zJZaHSnT2hKe4I+ObmX9w6m5SmQ==}
 
@@ -5458,6 +5466,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
+
+  prettier@3.10.3: {}
 
   protocol-buffers-schema@3.6.1: {}
 

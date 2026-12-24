@@ -45,4 +45,5 @@ export function colorAt(scale: Scale, value: number): string | null {
 }
 
 /** `#rrggbb` as three bytes, for canvases and shaders. */
-export const rgb = (hex: string): [number, number, number] => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
+export const rgb = (hex: string): [number, number, number] =>
+  [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];

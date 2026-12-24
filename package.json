@@ -19,7 +19,8 @@
   "scripts": {
     "ridge": "node --import tsx apps/batch/src/ridge/cli.ts",
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
-    "lint": "eslint . && stylelint \"apps/{preview,web}/src/**/*.css\" \"packages/windgram/src/styles/*.css\" \"packages/{tokens,ui}/**/*.css\"",
+    "lint": "prettier --check . && eslint . && stylelint \"apps/{preview,web}/src/**/*.css\" \"packages/windgram/src/styles/*.css\" \"packages/{tokens,ui}/**/*.css\"",
+    "format": "prettier --write .",
     "knip": "knip --no-progress --tsConfig tsconfig.base.json && knip --production --no-progress --tsConfig tsconfig.base.json",
     "lint:actions": "node scripts/setup-tool.mjs && .tools/actionlint -shellcheck= -pyflakes=",
     "typecheck": "pnpm run \"/^typecheck:/\"",
@@ -100,6 +101,7 @@
     "pixelmatch": "7.1.0",
     "playwright": "1.64.0",
     "pngjs": "7.0.0",
+    "prettier": "3.10.3",
     "stylelint": "18.2.0",
     "stylelint-config-recommended": "19.1.0",
     "tsx": "4.23.15",

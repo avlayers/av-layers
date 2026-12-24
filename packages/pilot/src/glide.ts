@@ -26,8 +26,8 @@ const NO = Infinity;
 
 /** Metres lost for each metre flown over the ground towards (dx, dy), a unit vector. Infinity when the wind wins. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
-  const cross = u * dy - v * dx,
-    left = wing.speed * wing.speed - cross * cross;
+  const cross = u * dy - v * dx;
+  const left = wing.speed * wing.speed - cross * cross;
   if (left <= 0) return NO;
   const over = Math.sqrt(left) + u * dx + v * dy;
   return over < 1.4 ? NO : (wing.speed / wing.ratio + wing.sink) / over;
@@ -67,11 +67,11 @@ class Highest {
     k[i] = cell;
   }
   pop(): [number, number] {
-    const { h, k } = this,
-      top: [number, number] = [h[0], k[0]],
-      v = h.pop()!,
-      cell = k.pop()!,
-      n = h.length;
+    const { h, k } = this;
+    const top: [number, number] = [h[0], k[0]];
+    const v = h.pop()!;
+    const cell = k.pop()!;
+    const n = h.length;
     if (n) {
       let i = 0;
       for (;;) {
@@ -92,36 +92,36 @@ class Highest {
 
 /** `alt` is the start height above the sea, `clear` the height to keep over anything you cross, m. */
 export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, clear = 0): Reach {
-  const { n, cell, z } = ground,
-    mid = n >> 1,
-    start = mid * n + mid,
-    all = n * n,
-    height = new Float32Array(all).fill(-1),
-    from = new Int32Array(all).fill(-1),
-    queue = new Highest(),
-    winds: (readonly [number, number])[] = [];
-  const east = (k: number) => ((k % n) - mid) * cell,
-    north = (k: number) => (mid - ((k / n) | 0)) * cell;
+  const { n, cell, z } = ground;
+  const mid = n >> 1;
+  const start = mid * n + mid;
+  const all = n * n;
+  const height = new Float32Array(all).fill(-1);
+  const from = new Int32Array(all).fill(-1);
+  const queue = new Highest();
+  const winds: (readonly [number, number])[] = [];
+  const east = (k: number) => ((k % n) - mid) * cell;
+  const north = (k: number) => (mid - ((k / n) | 0)) * cell;
   const windOf = (k: number) => (winds[k] ??= wind(east(k), north(k), Math.max(z[k] + 80, height[k] - 120)));
   /* leaving a slope you are close to it; later you keep your distance */
   const keep = (k: number, h: number) =>
     Math.hypot((k % n) - mid, ((k / n) | 0) - mid) < 4 ? -45 : Math.min(Math.max(CLEAR, clear), 0.5 * (alt - h));
   const arrive = (p: number, q: number) => {
-    const dx = (q % n) - (p % n),
-      dy = ((p / n) | 0) - ((q / n) | 0),
-      d = Math.hypot(dx, dy),
-      [u, v] = windOf(p);
+    const dx = (q % n) - (p % n);
+    const dy = ((p / n) | 0) - ((q / n) | 0);
+    const d = Math.hypot(dx, dy);
+    const [u, v] = windOf(p);
     return height[p] - d * cell * loss(wing, u, v, dx / d, dy / d);
   };
   const free = (p: number, q: number, h: number) => {
-    const pi = p % n,
-      pj = (p / n) | 0,
-      dx = (q % n) - pi,
-      dy = ((q / n) | 0) - pj,
-      m = Math.max(Math.abs(dx), Math.abs(dy));
+    const pi = p % n;
+    const pj = (p / n) | 0;
+    const dx = (q % n) - pi;
+    const dy = ((q / n) | 0) - pj;
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
     for (let s = 1; s < m; s++) {
-      const k = Math.round(pj + (dy * s) / m) * n + Math.round(pi + (dx * s) / m),
-        at = height[p] + ((h - height[p]) * s) / m;
+      const k = Math.round(pj + (dy * s) / m) * n + Math.round(pi + (dx * s) / m);
+      const at = height[p] + ((h - height[p]) * s) / m;
       if (at < z[k] + keep(k, at)) return false;
     }
     return true;
@@ -133,17 +133,17 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
   while (queue.size) {
     const [h, c] = queue.pop();
     if (h < height[c] - 0.02) continue;
-    const ci = c % n,
-      cj = (c / n) | 0;
+    const ci = c % n;
+    const cj = (c / n) | 0;
     if (!ci || !cj || ci === n - 1 || cj === n - 1) continue;
     /* a cell is best reached straight from where its neighbour came from, as long as the wind there still counts and nothing is in the way */
-    const p0 = from[c],
-      far = Math.hypot(ci - (p0 % n), cj - ((p0 / n) | 0)) > 12,
-      p = far ? c : p0;
+    const p0 = from[c];
+    const far = Math.hypot(ci - (p0 % n), cj - ((p0 / n) | 0)) > 12;
+    const p = far ? c : p0;
     for (const step of next) {
       const q = c + step;
-      let a = arrive(p, q),
-        via = p;
+      let a = arrive(p, q);
+      let via = p;
       if (a < z[q] + keep(q, a) || (p !== c && !free(p, q, a))) {
         a = arrive(c, q);
         via = c;
@@ -163,11 +163,11 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
 
 /** The bends of the best path to a cell, start first, as metres east and north. Null when it is out of reach. */
 export function pathTo(r: Reach, k: number): [number, number][] | null {
-  const { n, cell } = r.ground,
-    mid = n >> 1;
+  const { n, cell } = r.ground;
+  const mid = n >> 1;
   if (k < 0 || !(r.height[k] > 0)) return null;
-  const out: [number, number][] = [],
-    at = (q: number): [number, number] => [((q % n) - mid) * cell, (mid - ((q / n) | 0)) * cell];
+  const out: [number, number][] = [];
+  const at = (q: number): [number, number] => [((q % n) - mid) * cell, (mid - ((q / n) | 0)) * cell];
   for (let q = k, i = 0; i < 80; i++) {
     out.push(at(q));
     if (r.from[q] === q) break;
@@ -208,42 +208,44 @@ export function fly(
   wind: WindAt,
   spare = 0
 ): Flown {
-  const steps: Flown['steps'][number][] = [{ m: 0, z: alt, ground: height(...path[0]), east: path[0][0], north: path[0][1] }],
-    goal = path.at(-1)!;
-  let z = alt,
-    m = 0,
-    seconds = 0,
-    pushed = 0,
-    low: Flown['low'] = null,
-    hit: Flown['hit'] = null;
+  const steps: Flown['steps'][number][] = [
+    { m: 0, z: alt, ground: height(...path[0]), east: path[0][0], north: path[0][1] }
+  ];
+  const goal = path.at(-1)!;
+  let z = alt;
+  let m = 0;
+  let seconds = 0;
+  let pushed = 0;
+  let low: Flown['low'] = null;
+  let hit: Flown['hit'] = null;
   for (let i = 1; i < path.length; i++) {
-    const [ax, ay] = path[i - 1],
-      [bx, by] = path[i],
-      leg = Math.hypot(bx - ax, by - ay);
+    const [ax, ay] = path[i - 1];
+    const [bx, by] = path[i];
+    const leg = Math.hypot(bx - ax, by - ay);
     if (leg < 1) continue;
-    const n = Math.max(1, Math.ceil(leg / 80)),
-      d = leg / n,
-      dx = (bx - ax) / leg,
-      dy = (by - ay) / leg;
+    const n = Math.max(1, Math.ceil(leg / 80));
+    const d = leg / n;
+    const dx = (bx - ax) / leg;
+    const dy = (by - ay) / leg;
     for (let j = 1; j <= n; j++) {
-      const east = ax + ((bx - ax) * j) / n,
-        north = ay + ((by - ay) * j) / n,
-        ground = height(east, north),
-        [u, v] = wind(east, north, Math.max(ground + 60, z - 40)),
-        cost = Math.min(loss(wing, u, v, dx, dy), 2);
+      const east = ax + ((bx - ax) * j) / n;
+      const north = ay + ((by - ay) * j) / n;
+      const ground = height(east, north);
+      const [u, v] = wind(east, north, Math.max(ground + 60, z - 40));
+      const cost = Math.min(loss(wing, u, v, dx, dy), 2);
       z -= d * cost;
       m += d;
       seconds += (d * cost) / (wing.speed / wing.ratio + wing.sink || 1);
       pushed += d * (u * dx + v * dy);
-      const over = z - ground,
-        togo = Math.hypot(goal[0] - east, goal[1] - north);
+      const over = z - ground;
+      const togo = Math.hypot(goal[0] - east, goal[1] - north);
       if (m > 350 && togo > 500 && (!low || over < low.height)) low = { height: over, m, east, north };
       if (!hit && over < (m < 420 ? -60 : -8) && togo > 60) hit = { m, east, north };
       steps.push({ m, z, ground, east, north });
     }
   }
-  const end = steps.at(-1)!,
-    drop = alt - end.ground - spare;
+  const end = steps.at(-1)!;
+  const drop = alt - end.ground - spare;
   return {
     steps,
     arrive: end.z - end.ground,

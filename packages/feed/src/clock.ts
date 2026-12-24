@@ -13,18 +13,26 @@ export interface Clock {
   date(day: number): string;
 }
 
-const DAY_MS = 86_400_000, HOUR_MS = 3_600_000, MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 
 export function clockAt(zone: string, nowMs: number): Clock {
   /* what the clocks there show, written as if it were UTC; `first` is the midnight that began today */
-  const shown = (ms: number): number => ms + aheadOf(ms, zone), dayOf = (wall: number): number => Math.floor(wall / DAY_MS), first = dayOf(shown(nowMs)) * DAY_MS;
+  const shown = (ms: number): number => ms + aheadOf(ms, zone);
+  const dayOf = (wall: number): number => Math.floor(wall / DAY_MS);
+  const first = dayOf(shown(nowMs)) * DAY_MS;
   const t = (ms: number): number => Math.floor((shown(ms) - first) / MINUTE_MS) / 60;
   return {
     zone,
     now: t(nowMs),
     t,
     ms(at) {
-      const wall = first + Math.round((at * HOUR_MS) / MINUTE_MS) * MINUTE_MS, a = wall - aheadOf(wall, zone), b = wall - aheadOf(a, zone), early = Math.min(a, b), late = Math.max(a, b);
+      const wall = first + Math.round((at * HOUR_MS) / MINUTE_MS) * MINUTE_MS;
+      const a = wall - aheadOf(wall, zone);
+      const b = wall - aheadOf(a, zone);
+      const early = Math.min(a, b);
+      const late = Math.max(a, b);
       /* an hour that comes twice means the first; one that is jumped over, the moment before the jump on the same day */
       return shown(early) === wall ? early : shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;
     },
@@ -33,7 +41,8 @@ export function clockAt(zone: string, nowMs: number): Clock {
 }
 
 const names = (length: 'short' | 'long') => new Intl.DateTimeFormat('en-GB', { weekday: length, timeZone: 'UTC' });
-const SHORT = names('short'), LONG = names('long');
+const SHORT = names('short');
+const LONG = names('long');
 /** How a day is named: `Thu`, `Thursday` and the day of the month. */
 export function dayName(date: string): { readonly short: string; readonly long: string; readonly number: number } {
   const at = new Date(`${date}T12:00:00Z`);

@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 
 const ROOT = fileURLToPath(new URL('../apps/preview', import.meta.url));
-if (!existsSync(`${ROOT}/dist/v1/index.html`) && !existsSync(`${ROOT}/dist/v2/index.html`)) throw new Error('Run pnpm build:site first');
-const swapped = existsSync(`${ROOT}/dist/v1/index.html`), paths = { v1: swapped ? '/v1/' : '/', v2: swapped ? '/' : '/v2/' };
+if (!existsSync(`${ROOT}/dist/v1/index.html`) && !existsSync(`${ROOT}/dist/v2/index.html`))
+  throw new Error('Run pnpm build:site first');
+const swapped = existsSync(`${ROOT}/dist/v1/index.html`);
+const paths = { v1: swapped ? '/v1/' : '/', v2: swapped ? '/' : '/v2/' };
 
 const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>v1 and v2</title>
 <style>
@@ -24,7 +26,20 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 </script>`;
 
 const server = await preview({
-  root: ROOT, configFile: false, appType: 'mpa', preview: { port: 5200, host: '127.0.0.1' },
-  plugins: [{ name: 'compare', configurePreviewServer({ middlewares }) { middlewares.use('/compare', (_request, response) => { response.setHeader('content-type', 'text/html'); response.end(PAGE); }); } }]
+  root: ROOT,
+  configFile: false,
+  appType: 'mpa',
+  preview: { port: 5200, host: '127.0.0.1' },
+  plugins: [
+    {
+      name: 'compare',
+      configurePreviewServer({ middlewares }) {
+        middlewares.use('/compare', (_request, response) => {
+          response.setHeader('content-type', 'text/html');
+          response.end(PAGE);
+        });
+      }
+    }
+  ]
 });
 console.log(`${server.resolvedUrls!.local[0]}compare`);

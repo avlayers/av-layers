@@ -8,10 +8,10 @@ export function column(ground: number, knots: readonly Knot[], step = 150): Leve
   for (let a = knots[0][0]; a <= knots.at(-1)![0]; a += step) {
     let i = 0;
     while (i < knots.length - 2 && knots[i + 1][0] < a) i++;
-    const p = knots[i],
-      q = knots[i + 1],
-      k = (a - p[0]) / (q[0] - p[0]),
-      at = (n: 1 | 2 | 3 | 4 | 5) => (p[n] ?? 0) + ((q[n] ?? 0) - (p[n] ?? 0)) * k;
+    const p = knots[i];
+    const q = knots[i + 1];
+    const k = (a - p[0]) / (q[0] - p[0]);
+    const at = (n: 1 | 2 | 3 | 4 | 5) => (p[n] ?? 0) + ((q[n] ?? 0) - (p[n] ?? 0)) * k;
     out.push({ z: ground + a, temp: at(1), dew: at(2), u: at(3), v: at(4), up: at(5) });
   }
   return out;
@@ -25,9 +25,9 @@ const FAIR: readonly Knot[] = [
 ];
 const NOON = Date.UTC(2026, 6, 14, 10);
 export function hour(h: number, more: Partial<Hour> & { knots?: readonly Knot[] } = {}): Hour {
-  const { knots = FAIR, ...rest } = more,
-    ground = rest.ground ?? 600,
-    levels = rest.levels ?? column(ground, knots);
+  const { knots = FAIR, ...rest } = more;
+  const ground = rest.ground ?? 600;
+  const levels = rest.levels ?? column(ground, knots);
   return {
     at: NOON + (h - 12) * 3600e3,
     hour: h,
@@ -98,7 +98,10 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
             cover: { all: 0.7, low: 0.7, mid: 0.2, high: 0 },
             lift: { top: 1500, climb: 0.9, base: 1300, cloudTop: 3600, clouds: 'cumulus' }
           })
-        : hour(h, { knots: wet('snow'), lift: { top: 1500, climb: 0.9, base: 1300, cloudTop: 1700, clouds: 'cumulus' } })
+        : hour(h, {
+            knots: wet('snow'),
+            lift: { top: 1500, climb: 0.9, base: 1300, cloudTop: 1700, clouds: 'cumulus' }
+          })
     )
   ],
   'dry-lightning': [
@@ -162,8 +165,8 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
   outflow: [
     'Cold air thrown out by a storm',
     hours(6, 20, h => {
-      const hit = h >= 16,
-        storm = h >= 15 && h <= 17;
+      const hit = h >= 16;
+      const storm = h >= 15 && h <= 17;
       return hour(h, {
         u: hit && h < 19 ? -9 : 1.5,
         v: hit && h < 19 ? -5 : 1,
@@ -212,7 +215,9 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
   'levels-from-noon': [
     'The upper air is missing in the morning',
     hours(6, 20, h =>
-      h < 12 ? hour(h, { levels: [], lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null } }) : hour(h)
+      h < 12
+        ? hour(h, { levels: [], lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null } })
+        : hour(h)
     )
   ],
   'no-cloud-data': [
@@ -221,7 +226,9 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
   ],
   'no-wind': [
     'Wind is missing',
-    hours(6, 20, h => hour(h, { u: null, v: null, gust: null, levels: column(600, FAIR).map(l => ({ ...l, u: null, v: null })) }))
+    hours(6, 20, h =>
+      hour(h, { u: null, v: null, gust: null, levels: column(600, FAIR).map(l => ({ ...l, u: null, v: null })) })
+    )
   ],
   'above-the-paper': [
     'Lift higher than the drawing',
@@ -257,14 +264,25 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
 };
 /** A plain hill for all of them: launch 700 m above the landing. */
 export const hill = (ground: number, more: Partial<Place> = {}): Place => {
-  const land = ground + 20,
-    launch = land + 700,
-    front: [number, number][] = [],
-    back: [number, number][] = [];
+  const land = ground + 20;
+  const launch = land + 700;
+  const front: [number, number][] = [];
+  const back: [number, number][] = [];
   for (let i = 0; i <= 40; i++) {
     const u = i / 40;
     front.push([-2600 * (1 - u), land + 700 * Math.max(0, (u - 0.24) / 0.76) ** 1.25]);
   }
   for (let i = 0; i <= 20; i++) back.push([i * 60, launch + 160 * Math.sin((i / 20) * Math.PI * 0.8)]);
-  return { name: 'Test hill', lat: 47.2, lon: 11.4, kind: 'slope', launch, landing: land, faces: 180, front, back, ...more };
+  return {
+    name: 'Test hill',
+    lat: 47.2,
+    lon: 11.4,
+    kind: 'slope',
+    launch,
+    landing: land,
+    faces: 180,
+    front,
+    back,
+    ...more
+  };
 };

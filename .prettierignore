@@ -1,0 +1,36 @@
+# Prettier lays out v2, its packages and its scripts. Everything else keeps its own layout.
+/*
+!/apps
+/apps/*
+!/apps/web
+!/packages
+/packages/*
+!/packages/tokens
+!/packages/sky
+!/packages/pilot
+!/packages/feed
+!/packages/map
+!/packages/ui
+!/packages/sample
+!/scripts
+/scripts/*
+!/scripts/fronts.ts
+!/scripts/fronts.test.ts
+!/scripts/compare.ts
+!/scripts/skies.ts
+!/scripts/skies.test.ts
+!/scripts/tokens.ts
+!/scripts/web-smoke.ts
+!/scripts/alps.integration.test.ts
+!/scripts/fixtures
+/scripts/fixtures/*
+!/scripts/fixtures/alps.ts
+!/scripts/fixtures/alps-land.ts
+!/scripts/fixtures/alps-product.ts
+
+# Written by a script
+/packages/tokens/tokens.css
+*.json
+*.md
+*.html
+dist

@@ -12,18 +12,35 @@ export interface Moment {
   readonly base: number | null;
   readonly storm: Storm;
 }
-const blend = (a: number | null, b: number | null, k: number): number | null => a === null || b === null ? (k < 0.5 ? a : b) : mix(a, b, k);
-const between = <T>(t: number, at: (t: number) => T): readonly [T, T, number] => { const a = Math.floor(t), k = t - a, from = at(a); return [from, k ? at(a + 1) : from, k]; };
+const blend = (a: number | null, b: number | null, k: number): number | null =>
+  a === null || b === null ? (k < 0.5 ? a : b) : mix(a, b, k);
+const between = <T>(t: number, at: (t: number) => T): readonly [T, T, number] => {
+  const a = Math.floor(t);
+  const k = t - a;
+  const from = at(a);
+  return [from, k ? at(a + 1) : from, k];
+};
 
 export function windBetween(spot: Spot, z: number, t: number): Blow | null {
-  const [a, b, k] = between(t, hour => { const air = hourAt(spot, hour); return air && windOver(air, z); });
+  const [a, b, k] = between(t, hour => {
+    const air = hourAt(spot, hour);
+    return air && windOver(air, z);
+  });
   if (!a || !b) return k < 0.5 ? a : b;
-  const part = (blow: Blow): readonly [number, number] => { const to = (blow.from + 180) * Math.PI / 180; return [Math.sin(to) * blow.speed, Math.cos(to) * blow.speed]; };
-  const [au, av] = part(a), [bu, bv] = part(b);
+  const part = (blow: Blow): readonly [number, number] => {
+    const to = ((blow.from + 180) * Math.PI) / 180;
+    return [Math.sin(to) * blow.speed, Math.cos(to) * blow.speed];
+  };
+  const [au, av] = part(a);
+  const [bu, bv] = part(b);
   return polar(mix(au, bu, k), mix(av, bv, k));
 }
 export function momentOf(spot: Spot, t: number): Moment {
-  const [a, b, k] = between(t, hour => { const air = hourAt(spot, hour); return air && facts(air, spot); }), near = k < 0.5 ? a : b;
+  const [a, b, k] = between(t, hour => {
+    const air = hourAt(spot, hour);
+    return air && facts(air, spot);
+  });
+  const near = k < 0.5 ? a : b;
   return {
     wind: windBetween(spot, spot.alt + 30, t),
     gust: blend(a?.gust ?? null, b?.gust ?? null, k),

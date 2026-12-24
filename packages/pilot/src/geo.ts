@@ -13,14 +13,22 @@ const RAD = Math.PI / 180;
 export const WORLD = 360 * 1024;
 const EARTH_M = 40_075_016.686;
 
-export const xy = (lat: number, lon: number): Pos => [(lon + 180) * 1024, ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2) * WORLD];
-export const latLon = ([x, y]: Pos): LatLon => ({ lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) / RAD, lon: x / 1024 - 180 });
+export const xy = (lat: number, lon: number): Pos => [
+  (lon + 180) * 1024,
+  ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2) * WORLD
+];
+export const latLon = ([x, y]: Pos): LatLon => ({
+  lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) / RAD,
+  lon: x / 1024 - 180
+});
 
 /** Metres in one unit at row `y`. */
-export const metresPerUnit = (y: number): number => (EARTH_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));
+export const metresPerUnit = (y: number): number =>
+  (EARTH_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));
 
 /** Metres between two positions, for distances up to a few hundred kilometres. */
-export const distance = (a: Pos, b: Pos): number => Math.hypot(b[0] - a[0], b[1] - a[1]) * metresPerUnit((a[1] + b[1]) / 2);
+export const distance = (a: Pos, b: Pos): number =>
+  Math.hypot(b[0] - a[0], b[1] - a[1]) * metresPerUnit((a[1] + b[1]) / 2);
 
 /** Degrees from north, clockwise, to look from `a` to `b`. */
 export const bearing = (a: Pos, b: Pos): number => (Math.atan2(b[0] - a[0], a[1] - b[1]) / RAD + 360) % 360;
@@ -35,7 +43,8 @@ export const step = (from: Pos, degrees: number, metres: number): Pos => {
 export function inRing([x, y]: Pos, ring: readonly Pos[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [ax, ay] = ring[i]!, [bx, by] = ring[j]!;
+    const [ax, ay] = ring[i]!;
+    const [bx, by] = ring[j]!;
     if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
   }
   return inside;

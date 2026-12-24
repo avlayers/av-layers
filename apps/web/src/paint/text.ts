@@ -9,12 +9,22 @@ interface TextStyle {
   /** Colour of a soft edge that keeps the text readable over anything. */
   readonly halo?: string;
 }
-export const INK = 'var(--wm-ink)', SOFT = 'var(--wm-ink-soft)', PAPER = 'var(--wm-paper)', SKY_LOW = 'var(--wm-sky-low)', TIME = 'var(--wm-time)';
+export const INK = 'var(--wm-ink)';
+export const SOFT = 'var(--wm-ink-soft)';
+export const PAPER = 'var(--wm-paper)';
+export const SKY_LOW = 'var(--wm-sky-low)';
+export const TIME = 'var(--wm-time)';
 /** What a day of hours leaves free on the left for numbers and on the right for the thumb, the same in every drawing. */
-export const GUTTER = 44, EDGE = 8;
+export const GUTTER = 44;
+export const EDGE = 8;
 /** Height of the small picture of an hour. */
 export const PICTURE_H = 132;
-export const text = (x: number, y: number, words: string, { size = 12.5, weight = 680, color = SOFT, align = 'start', halo }: TextStyle = {}): string =>
+export const text = (
+  x: number,
+  y: number,
+  words: string,
+  { size = 12.5, weight = 680, color = SOFT, align = 'start', halo }: TextStyle = {}
+): string =>
   `<text x="${f(x)}" y="${f(y)}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${align}" letter-spacing="-.3"${halo ? ` stroke="${halo}" stroke-width="3.400" stroke-opacity=".88" paint-order="stroke" stroke-linejoin="round"` : ''}>${words}</text>`;
 export const skyGradient = (id: string): string =>
   `<linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--wm-sky-top)"/><stop offset="1" stop-color="var(--wm-sky-low)"/></linearGradient>`;

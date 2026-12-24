@@ -64,14 +64,21 @@ const scene = {
 } as const;
 
 const shadow = {
-  'shadow-up': ['0 -1px 0 rgb(21 48 79 / .14), 0 -5px 18px rgb(21 48 79 / .12)', '0 -1px 0 rgb(0 0 0 / .5), 0 -5px 18px rgb(0 0 0 / .4)'],
-  shadow: ['0 1px 2px rgb(21 48 79 / .32), 0 3px 10px rgb(21 48 79 / .14)', '0 1px 2px rgb(0 0 0 / .6), 0 3px 12px rgb(0 0 0 / .4)']
+  'shadow-up': [
+    '0 -1px 0 rgb(21 48 79 / .14), 0 -5px 18px rgb(21 48 79 / .12)',
+    '0 -1px 0 rgb(0 0 0 / .5), 0 -5px 18px rgb(0 0 0 / .4)'
+  ],
+  shadow: [
+    '0 1px 2px rgb(21 48 79 / .32), 0 3px 10px rgb(21 48 79 / .14)',
+    '0 1px 2px rgb(0 0 0 / .6), 0 3px 12px rgb(0 0 0 / .4)'
+  ]
 } as const;
 
 const looks = { ...surface, ...call, ...meaning, ...scene, ...shadow } as const;
 export type ColorName = keyof typeof looks;
 type Look = Readonly<Record<ColorName, string>>;
-const pick = (at: 0 | 1): Look => Object.fromEntries(Object.entries(looks).map(([name, pair]) => [name, pair[at]])) as Look;
+const pick = (at: 0 | 1): Look =>
+  Object.fromEntries(Object.entries(looks).map(([name, pair]) => [name, pair[at]])) as Look;
 export const light: Look = /* @__PURE__ */ pick(0);
 export const dark: Look = /* @__PURE__ */ pick(1);
 

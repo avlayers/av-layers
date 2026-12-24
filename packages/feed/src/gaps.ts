@@ -4,7 +4,8 @@
  */
 export const GAPS = {
   'map-days': 'Map colours and wind after the last map hour (`mapEndHour` in models.json)',
-  'launch-weeks': 'The bar of all launches in view, for now it speaks for the one in the middle, and the arrow beside a day that turned (a small file of every launch per run)',
+  'launch-weeks':
+    'The bar of all launches in view, for now it speaks for the one in the middle, and the arrow beside a day that turned (a small file of every launch per run)',
   lifts: 'Lift stations near a launch (OpenStreetMap has them; the build does not keep them)',
   landings: 'Landing fields and the wind there (`scripts/sites.ts` keeps launches only)',
   'live-wind': 'Live wind where the Stations project has no agreement (Holfuy in Europe)',

@@ -33,7 +33,9 @@ export function freshness(kind: StationKind, minutes: number | null): Fresh {
 }
 
 /** How the day runs against the forecast: the middle of the differences, m/s. Under three pairs it says nothing. */
-export function runsAt(pairs: readonly { readonly seen: number | null; readonly said: number | null }[]): number | null {
+export function runsAt(
+  pairs: readonly { readonly seen: number | null; readonly said: number | null }[]
+): number | null {
   const d = pairs.flatMap(p => (p.seen === null || p.said === null ? [] : [p.seen - p.said])).sort((a, b) => a - b);
   return d.length < 3 ? null : d[d.length >> 1];
 }

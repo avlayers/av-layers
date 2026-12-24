@@ -2,12 +2,25 @@
 import { S } from '../core/state.ts';
 import { render } from '../core/run.ts';
 
-const VISITS = 3, LASTS_MS = 5200, AFTER_TOUCH_MS = 400;
+const VISITS = 3;
+const LASTS_MS = 5200;
+const AFTER_TOUCH_MS = 400;
 export function welcome(root: HTMLElement, before: number): void {
   if (before >= VISITS || S.pane || S.full) return;
   S.hello = true;
-  const fold = (): void => { if (S.hello) { S.hello = false; render(); } };
+  const fold = (): void => {
+    if (S.hello) {
+      S.hello = false;
+      render();
+    }
+  };
   setTimeout(fold, LASTS_MS);
-  root.addEventListener('pointerdown', () => { setTimeout(fold, AFTER_TOUCH_MS); }, { once: true, capture: true });
+  root.addEventListener(
+    'pointerdown',
+    () => {
+      setTimeout(fold, AFTER_TOUCH_MS);
+    },
+    { once: true, capture: true }
+  );
   render();
 }

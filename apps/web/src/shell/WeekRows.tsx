@@ -11,7 +11,22 @@ export function WeekRows({ w = paneWidth() }: { readonly w?: number }) {
     <div class="rows">
       {Array.from({ length: DAYS }, (_, day) => {
         const { short, long, number } = dayLabel(day);
-        return <HourRow key={day} label={<>{short.slice(0, 1)}<b>{number}</b></>} name={`${long} ${number}`} act={`day:${day}`} state={day === dayOf(S.t) ? 'open' : undefined} bars={hoursOf('main', day)} w={w} />;
+        return (
+          <HourRow
+            key={day}
+            label={
+              <>
+                {short.slice(0, 1)}
+                <b>{number}</b>
+              </>
+            }
+            name={`${long} ${number}`}
+            act={`day:${day}`}
+            state={day === dayOf(S.t) ? 'open' : undefined}
+            bars={hoursOf('main', day)}
+            w={w}
+          />
+        );
       })}
     </div>
   );

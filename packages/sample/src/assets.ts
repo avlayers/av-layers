@@ -7,7 +7,8 @@ import { heightsFrom, type SampleAssets, type SampleMap, type SampleValleys } fr
 
 const file = (name: string): string => join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', name);
 export function sampleAssets(): SampleAssets {
-  const png = PNG.sync.read(readFileSync(file('ground.png'))), grey = new Uint8Array(png.width * png.height);
+  const png = PNG.sync.read(readFileSync(file('ground.png')));
+  const grey = new Uint8Array(png.width * png.height);
   for (let i = 0; i < grey.length; i++) grey[i] = png.data[i * 4]!;
   return {
     heights: heightsFrom(grey),

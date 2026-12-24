@@ -1,6 +1,7 @@
 import { Component, type JSX } from 'preact';
 
-const ROOT = /^<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/, ATTRIBUTE = /([\w:-]+)="([^"]*)"/g;
+const ROOT = /^<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/;
+const ATTRIBUTE = /([\w:-]+)="([^"]*)"/g;
 type Drawn = { readonly of: string } & Omit<JSX.IntrinsicElements['svg'], 'of'>;
 
 /**
@@ -9,7 +10,8 @@ type Drawn = { readonly of: string } & Omit<JSX.IntrinsicElements['svg'], 'of'>;
  */
 export class Svg extends Component<Drawn> {
   override shouldComponentUpdate(next: Drawn): boolean {
-    const now = this.props, keys = Object.keys(next) as (keyof Drawn)[];
+    const now = this.props;
+    const keys = Object.keys(next) as (keyof Drawn)[];
     return keys.length !== Object.keys(now).length || keys.some(key => next[key] !== now[key]);
   }
   override render({ of, ...rest }: Drawn): JSX.Element | null {

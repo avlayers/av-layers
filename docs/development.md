@@ -116,6 +116,8 @@ pnpm verify
   and estimates full-run bytes per model. See [pack sizes](preview-performance.md#offline-packs).
 - `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
   generates a Windgram example SVG.
+- `pnpm format`: lay out v2, its packages and its scripts with Prettier
+  ([.prettierignore](../.prettierignore) lists them). `pnpm lint` checks it.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
   `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs

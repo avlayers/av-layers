@@ -9,11 +9,14 @@ export function useBeat(): void {
 }
 /** Width of an element in whole pixels; `guess` until it is on the page. */
 export function useWidth<T extends HTMLElement>(guess: number): readonly [RefObject<T>, number] {
-  const ref = useRef<T>(null), [width, set] = useState(guess);
+  const ref = useRef<T>(null);
+  const [width, set] = useState(guess);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => { if (el.clientWidth) set(Math.round(el.clientWidth)); };
+    const read = () => {
+      if (el.clientWidth) set(Math.round(el.clientWidth));
+    };
     read();
     const watch = new ResizeObserver(read);
     watch.observe(el);

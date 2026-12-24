@@ -1,7 +1,8 @@
 /** The real ground of the sample region, 47–48° north and 11–12° east: heights every 146 m (AW3D30, © JAXA), lakes, roads and names (© OpenStreetMap). */
 import { gridRelief, xy, type Relief } from '@av/pilot';
 
-const COLS = 512, ROWS = 758;
+const COLS = 512;
+const ROWS = 758;
 /** North-west corner in world units; one cell of the height grid is two units. */
 export const ORIGIN = xy(48, 11);
 const CELL = 2;
@@ -9,12 +10,14 @@ export const REGION = { south: 47, north: 48, west: 11, east: 12 } as const;
 
 /** Heights from the grey picture `ground.png`: high bytes in its upper half, low bytes in its lower half, in steps of 4 m. */
 export function heightsFrom(grey: ArrayLike<number>): Float32Array {
-  const size = COLS * ROWS, z = new Float32Array(size);
+  const size = COLS * ROWS;
+  const z = new Float32Array(size);
   if (grey.length < size * 2) throw new RangeError('Ground picture is too small');
   for (let i = 0; i < size; i++) z[i] = (grey[i]! * 256 + grey[size + i]!) * 4;
   return z;
 }
-export const reliefFrom = (z: Float32Array): Relief => gridRelief({ x0: ORIGIN[0], y0: ORIGIN[1], size: CELL, cols: COLS, rows: ROWS, z });
+export const reliefFrom = (z: Float32Array): Relief =>
+  gridRelief({ x0: ORIGIN[0], y0: ORIGIN[1], size: CELL, cols: COLS, rows: ROWS, z });
 
 export interface SampleMap {
   /** Closed or open lines as deltas in tenths of a unit from the corner. */
@@ -43,13 +46,32 @@ export interface SampleAssets {
 export function sampleLand({ heights, map }: SampleAssets) {
   const at = (x: number, y: number) => [ORIGIN[0] + x, ORIGIN[1] + y] as const;
   return {
-    corner: ORIGIN, cell: CELL, cols: COLS, rows: ROWS, heights,
-    lakes: map.lakes, rivers: map.rivers, border: map.border, lifts: map.lifts,
-    roads: { main: map.roads['m'] ?? [], middle: [...map.roads['t'] ?? [], ...map.roads['p'] ?? []], small: map.roads['s'] ?? [] },
+    corner: ORIGIN,
+    cell: CELL,
+    cols: COLS,
+    rows: ROWS,
+    heights,
+    lakes: map.lakes,
+    rivers: map.rivers,
+    border: map.border,
+    lifts: map.lifts,
+    roads: {
+      main: map.roads['m'] ?? [],
+      middle: [...(map.roads['t'] ?? []), ...(map.roads['p'] ?? [])],
+      small: map.roads['s'] ?? []
+    },
     names: [
       ...map.places.map(([x, y, text, rank]) => ({ text, at: at(x, y), rank: Math.min(3, rank) as 0 | 1 | 2 | 3 })),
-      ...map.peaks.map(([x, y, text, height, small]) => ({ text, at: at(x, y), rank: small ? 5 as const : 4 as const, height }))
+      ...map.peaks.map(([x, y, text, height, small]) => ({
+        text,
+        at: at(x, y),
+        rank: small ? (5 as const) : (4 as const),
+        height
+      }))
     ],
-    credits: [{ name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' }, { name: 'JAXA AW3D30', url: 'https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm' }]
+    credits: [
+      { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
+      { name: 'JAXA AW3D30', url: 'https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm' }
+    ]
   };
 }

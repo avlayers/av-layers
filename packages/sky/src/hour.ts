@@ -57,7 +57,12 @@ export interface Hour {
   /** How far you can see, m. Only some models have it. */
   readonly sight: number | null;
   /** Sky covered, 0–1: all of it, and by height band. */
-  readonly cover: { readonly all: number | null; readonly low: number | null; readonly mid: number | null; readonly high: number | null };
+  readonly cover: {
+    readonly all: number | null;
+    readonly low: number | null;
+    readonly mid: number | null;
+    readonly high: number | null;
+  };
   /** Tops of the low and middle bands, m above sea level. */
   readonly bands: { readonly low: number; readonly mid: number };
   /** Thermals: top a glider can use, strength (net climb), cloud base, cloud top, and what the clouds do. */

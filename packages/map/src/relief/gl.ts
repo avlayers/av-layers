@@ -4,28 +4,89 @@ export type Vec3 = readonly [number, number, number];
 export type Mat4 = Float32Array;
 export const times = (a: Mat4, b: Mat4): Mat4 => {
   const out = new Float32Array(16);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let sum = 0; for (let k = 0; k < 4; k++) sum += a[k * 4 + j]! * b[i * 4 + k]!; out[i * 4 + j] = sum; }
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += a[k * 4 + j]! * b[i * 4 + k]!;
+      out[i * 4 + j] = sum;
+    }
   return out;
 };
-export const lens = (tan: number, aspect: number, near: number, far: number): Mat4 => new Float32Array([1 / (tan * aspect), 0, 0, 0, 0, 1 / tan, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+export const lens = (tan: number, aspect: number, near: number, far: number): Mat4 =>
+  new Float32Array([
+    1 / (tan * aspect),
+    0,
+    0,
+    0,
+    0,
+    1 / tan,
+    0,
+    0,
+    0,
+    0,
+    (far + near) / (near - far),
+    -1,
+    0,
+    0,
+    (2 * far * near) / (near - far),
+    0
+  ]);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /** Axes of a camera that looks along yaw and pitch: right, up, and back, towards the eye. */
-export interface Axes { readonly x: Vec3; readonly y: Vec3; readonly z: Vec3 }
+export interface Axes {
+  readonly x: Vec3;
+  readonly y: Vec3;
+  readonly z: Vec3;
+}
 export function axes(yaw: number, pitch: number): Axes {
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), z: Vec3 = [sy * cp, sp, cy * cp], x: Vec3 = [cy, 0, -sy];
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const z: Vec3 = [sy * cp, sp, cy * cp];
+  const x: Vec3 = [cy, 0, -sy];
   return { x, y: [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], z };
 }
-export const lookFrom = ({ x, y, z }: Axes, eye: Vec3): Mat4 => new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
+export const lookFrom = ({ x, y, z }: Axes, eye: Vec3): Mat4 =>
+  new Float32Array([
+    x[0],
+    y[0],
+    z[0],
+    0,
+    x[1],
+    y[1],
+    z[1],
+    0,
+    x[2],
+    y[2],
+    z[2],
+    0,
+    -dot(x, eye),
+    -dot(y, eye),
+    -dot(z, eye),
+    1
+  ]);
 /** A point on the screen, −1 to 1 from the middle outwards, and how far away it is. null behind the eye. */
 export function project(m: Mat4, [x, y, z]: Vec3): Vec3 | null {
   const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
-  return w < 0.02 ? null : [(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w, (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w, w];
+  return w < 0.02
+    ? null
+    : [(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w, (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w, w];
 }
 
-interface Sampler { readonly texture: WebGLTexture; readonly unit: number }
+interface Sampler {
+  readonly texture: WebGLTexture;
+  readonly unit: number;
+}
 type Uniform = number | readonly number[] | Float32Array | Sampler;
-export interface Program { use(): void; set(values: Readonly<Record<string, Uniform>>): void; bind(buffer: WebGLBuffer): void; free(): void }
-const HEAD = '#extension GL_OES_standard_derivatives : enable\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+export interface Program {
+  use(): void;
+  set(values: Readonly<Record<string, Uniform>>): void;
+  bind(buffer: WebGLBuffer): void;
+  free(): void;
+}
+const HEAD =
+  '#extension GL_OES_standard_derivatives : enable\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
 
 export interface Chip {
   readonly gl: WebGLRenderingContext;
@@ -57,45 +118,90 @@ export function startChip(canvas: HTMLCanvasElement): Chip | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, far ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   };
-  const into = (texture: WebGLTexture): void => { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texture); };
-  const fill = (buffer: WebGLBuffer, data: Float32Array, often = false): WebGLBuffer => { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, often ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return buffer; };
+  const into = (texture: WebGLTexture): void => {
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  };
+  const fill = (buffer: WebGLBuffer, data: Float32Array, often = false): WebGLBuffer => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, often ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    return buffer;
+  };
   return {
-    gl, fill,
+    gl,
+    fill,
     program(vertex, fragment, attributes) {
-      const program = gl.createProgram()!, places = new Map<string, WebGLUniformLocation | null>();
+      const program = gl.createProgram()!;
+      const places = new Map<string, WebGLUniformLocation | null>();
       gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
       gl.attachShader(program, compile(gl.FRAGMENT_SHADER, HEAD + fragment));
       gl.linkProgram(program);
-      const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size })), stride = attributes.reduce((sum, [, size]) => sum + size, 0) * 4;
-      const placeOf = (name: string) => { if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name)); return places.get(name)!; };
+      const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size }));
+      const stride = attributes.reduce((sum, [, size]) => sum + size, 0) * 4;
+      const placeOf = (name: string) => {
+        if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name));
+        return places.get(name)!;
+      };
       return {
-        use() { gl.useProgram(program); },
+        use() {
+          gl.useProgram(program);
+        },
         set(values) {
           for (const [name, value] of Object.entries(values)) {
             const place = placeOf(name);
             if (typeof value === 'number') gl.uniform1f(place, value);
-            else if ('texture' in value) { gl.activeTexture(gl.TEXTURE0 + value.unit); gl.bindTexture(gl.TEXTURE_2D, value.texture); gl.uniform1i(place, value.unit); }
-            else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
-            else if (value.length === 2) gl.uniform2fv(place, value as number[]); else if (value.length === 3) gl.uniform3fv(place, value as number[]); else gl.uniform4fv(place, value as number[]);
+            else if ('texture' in value) {
+              gl.activeTexture(gl.TEXTURE0 + value.unit);
+              gl.bindTexture(gl.TEXTURE_2D, value.texture);
+              gl.uniform1i(place, value.unit);
+            } else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
+            else if (value.length === 2) gl.uniform2fv(place, value as number[]);
+            else if (value.length === 3) gl.uniform3fv(place, value as number[]);
+            else gl.uniform4fv(place, value as number[]);
           }
         },
         bind(buffer) {
           gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
           let offset = 0;
-          for (const { place, size } of at) { if (place >= 0) { gl.enableVertexAttribArray(place); gl.vertexAttribPointer(place, size, gl.FLOAT, false, stride, offset); } offset += size * 4; }
+          for (const { place, size } of at) {
+            if (place >= 0) {
+              gl.enableVertexAttribArray(place);
+              gl.vertexAttribPointer(place, size, gl.FLOAT, false, stride, offset);
+            }
+            offset += size * 4;
+          }
         },
-        free() { for (const { place } of at) if (place >= 0) gl.disableVertexAttribArray(place); }
+        free() {
+          for (const { place } of at) if (place >= 0) gl.disableVertexAttribArray(place);
+        }
       };
     },
-    buffer: data => { const buffer = gl.createBuffer()!; return data ? fill(buffer, data) : buffer; },
-    index(data) { const buffer = gl.createBuffer()!; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW); return { buffer, count: data.length }; },
+    buffer: data => {
+      const buffer = gl.createBuffer()!;
+      return data ? fill(buffer, data) : buffer;
+    },
+    index(data) {
+      const buffer = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return { buffer, count: data.length };
+    },
     texture: () => gl.createTexture()!,
     picture(texture, source, far = false) {
       into(texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       wrap(far);
-      if (far) { gl.generateMipmap(gl.TEXTURE_2D); if (smooth) gl.texParameterf(gl.TEXTURE_2D, smooth.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+      if (far) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        if (smooth) gl.texParameterf(gl.TEXTURE_2D, smooth.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      }
     },
-    cells(texture, w, h, bytes, three = false) { into(texture); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); const format = three ? gl.RGB : gl.LUMINANCE; gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, format, gl.UNSIGNED_BYTE, bytes); wrap(false); }
+    cells(texture, w, h, bytes, three = false) {
+      into(texture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      const format = three ? gl.RGB : gl.LUMINANCE;
+      gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, format, gl.UNSIGNED_BYTE, bytes);
+      wrap(false);
+    }
   };
 }

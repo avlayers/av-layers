@@ -16,15 +16,31 @@ export interface Example {
 /** The API also serves a storm level per hour; the made days predate it, so its published rule fills it in. */
 function made(scenario: (typeof SCENARIOS)[number]): Served {
   const day = scenarioForecast(scenario);
-  return { ...day, hours: day.hours.map(hour => ({ ...hour, stormLevel: (hour.surface.precipitationMmHr ?? 0) >= 0.3 && (hour.surface.capeJkg ?? 0) >= 400 ? 2 : 0 })) };
+  return {
+    ...day,
+    hours: day.hours.map(hour => ({
+      ...hour,
+      stormLevel: (hour.surface.precipitationMmHr ?? 0) >= 0.3 && (hour.surface.capeJkg ?? 0) >= 400 ? 2 : 0
+    }))
+  };
 }
 /** The served shape of one example, before it is read. */
 export function raw(id: string): Served {
   const scenario = SCENARIOS.find(item => item.id === id);
-  return scenario ? made(scenario) : JSON.parse(readFileSync(new URL(`../../windgram/src/fixtures/real/${id}.json`, import.meta.url), 'utf8')) as Served;
+  return scenario
+    ? made(scenario)
+    : (JSON.parse(
+        readFileSync(new URL(`../../windgram/src/fixtures/real/${id}.json`, import.meta.url), 'utf8')
+      ) as Served);
 }
 export const EXAMPLES: readonly Example[] = [...SCENARIOS, ...REAL_DAYS].map(({ id }) => {
-  const day = raw(id), middle = new Date(day.hours[Math.floor(day.hours.length / 2)]!.validAt);
+  const day = raw(id);
+  const middle = new Date(day.hours[Math.floor(day.hours.length / 2)]!.validAt);
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: day.site.timeZone }).format(middle);
-  return { id, lat: day.site.latitude, lon: day.site.longitude, hours: readServed(day, date).filter(hour => hour.hour >= 6 && hour.hour <= 20) };
+  return {
+    id,
+    lat: day.site.latitude,
+    lon: day.site.longitude,
+    hours: readServed(day, date).filter(hour => hour.hour >= 6 && hour.hour <= 20)
+  };
 });

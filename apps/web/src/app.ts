@@ -60,7 +60,17 @@ defineLater(['units', 'words'], () => import('./pages/You.tsx'));
 function measureButtons(root: HTMLElement): void {
   const map = root.querySelector('.map')?.getBoundingClientRect();
   if (!map) return;
-  setBlocked([...root.querySelectorAll('.fab, .key, .ruler, .wind-height, .signal')].map(el => { const box = el.getBoundingClientRect(); return [box.left - map.left - 3, box.top - map.top - 3, box.right - map.left + 3, box.bottom - map.top + 3] as const; }));
+  setBlocked(
+    [...root.querySelectorAll('.fab, .key, .ruler, .wind-height, .signal')].map(el => {
+      const box = el.getBoundingClientRect();
+      return [
+        box.left - map.left - 3,
+        box.top - map.top - 3,
+        box.right - map.left + 3,
+        box.bottom - map.top + 3
+      ] as const;
+    })
+  );
 }
 
 interface Host {

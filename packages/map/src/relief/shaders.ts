@@ -2,7 +2,9 @@
 const AIR = 'vec3 mist(vec3 c,float d){float a=1.-exp(-d*d/(far*far));return mix(c,airC,a*.96);}';
 type Attributes = readonly (readonly [string, number])[];
 export type ShaderName = 'ground' | 'flat' | 'sheet' | 'cloud' | 'sky';
-export const SHADERS: Readonly<Record<ShaderName, readonly [vertex: string, fragment: string, attributes: Attributes]>> = {
+export const SHADERS: Readonly<
+  Record<ShaderName, readonly [vertex: string, fragment: string, attributes: Attributes]>
+> = {
   /** Land: its picture, the sun of the hour with shadows, lines at the heights that matter, air held down under a lid. */
   ground: [
     'attribute vec3 p;attribute vec2 u;uniform mat4 m;varying vec2 v;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);v=u;w=p;}',
@@ -11,13 +13,19 @@ vec3 ring(vec3 c,float h,float at,vec3 col,float k){float f=fwidth(h)+1e-5,d=abs
 void main(){vec3 l=texture2D(light,v).rgb;float h=w.y/ex;vec3 c=texture2D(base,v).rgb*(.66+.42*l.g)*(skyC+sunC*l.r*mix(roof.y,1.,smoothstep(roof.x,roof.x+.12,h)));c=mix(c,c*vec3(.8,.86,.92),wet);vec3 f=texture2D(field,v).rgb*5.;
 c=ring(c,h,f.b,vec3(.12,.38,.66),on.z);c=ring(c,h,f.g,vec3(.32,.4,.5),on.y);c=ring(c,h,f.r,vec3(.9,.35,.12),on.x);
 c=mix(c,vec3(.66,.71,.78),smoothstep(.0,.5,lid.x-h)*lid.y*.5);gl_FragColor=vec4(mist(c,length(w-eye)),1.);}`,
-    [['p', 3], ['u', 2]]
+    [
+      ['p', 3],
+      ['u', 2]
+    ]
   ],
   /** Arrows, walls, lines: a colour at every corner. */
   flat: [
     'attribute vec3 p;attribute vec4 q;uniform mat4 m;varying vec4 c;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);c=q;w=p;}',
     `varying vec4 c;varying vec3 w;uniform vec3 eye,airC;uniform float far;${AIR}void main(){gl_FragColor=vec4(mist(c.rgb,length(w-eye)*.6),c.a);}`,
-    [['p', 3], ['q', 4]]
+    [
+      ['p', 3],
+      ['q', 4]
+    ]
   ],
   /** Fog and closed cloud, lying across the valleys and thinning out against the slopes. */
   sheet: [
@@ -31,7 +39,10 @@ gl_FragColor=vec4(mist(col*(.86+.2*b),length(w-eye)),a);}`,
   cloud: [
     'attribute vec3 p;attribute vec3 u;uniform mat4 m;varying vec3 v;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);v=u;w=p;}',
     `varying vec3 v,w;uniform sampler2D pic;uniform vec3 eye,airC,tone;uniform float far;${AIR}void main(){vec4 c=texture2D(pic,v.xy);if(c.a<.02)discard;gl_FragColor=vec4(mist(c.rgb/max(c.a,.01)*tone,length(w-eye)),c.a*v.z);}`,
-    [['p', 3], ['u', 3]]
+    [
+      ['p', 3],
+      ['u', 3]
+    ]
   ],
   sky: [
     'attribute vec2 p;varying vec2 v;void main(){gl_Position=vec4(p,.9999,1.);v=p;}',

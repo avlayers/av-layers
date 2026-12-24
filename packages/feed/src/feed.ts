@@ -39,13 +39,27 @@ export interface Choice {
 }
 
 /** What can colour the map. */
-export type FieldId = 'climb' | 'top' | 'stars' | 'ridge' | 'vertical' | 'cape' | 'sight' | 'gust' | 'rain' | 'storm' | 'base' | 'cover' | 'low-cloud';
+export type FieldId =
+  | 'climb'
+  | 'top'
+  | 'stars'
+  | 'ridge'
+  | 'vertical'
+  | 'cape'
+  | 'sight'
+  | 'gust'
+  | 'rain'
+  | 'storm'
+  | 'base'
+  | 'cover'
+  | 'low-cloud';
 /** Values over a view, in SI units. null where the model says nothing. */
 export interface Field {
   at(x: number, y: number): number | null;
 }
 /** Wind at launch height, at the top of the lift, or at metres above the sea or the ground. */
-export type WindHeight = { readonly kind: 'launch' | 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
+export type WindHeight =
+  { readonly kind: 'launch' | 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
 export interface WindField {
   /** m/s to the east and to the north. */
   at(x: number, y: number): readonly [number, number] | null;
@@ -68,7 +82,8 @@ export interface Airspace {
 }
 
 /** The borders of an airspace as lines. */
-export const bordersOf = ({ edges, rings }: Airspace): readonly (readonly Pos[])[] => edges ?? rings.map(ring => [...ring, ring[0]!]);
+export const bordersOf = ({ edges, rings }: Airspace): readonly (readonly Pos[])[] =>
+  edges ?? rings.map(ring => [...ring, ring[0]!]);
 
 export interface Landing {
   readonly name: string;

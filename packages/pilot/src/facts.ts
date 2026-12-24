@@ -72,8 +72,11 @@ const CLOSED = 0.35;
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
 
 export function facts(hour: Hour, spot: Spot): Facts {
-  const air = read(hour), wind = windAt(hour, spot.alt + 30), aloft = windAt(hour, spot.alt + 750);
-  const open = spot.sectors.every(fit => fit === 2), fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
+  const air = read(hour);
+  const wind = windAt(hour, spot.alt + 30);
+  const aloft = windAt(hour, spot.alt + 750);
+  const open = spot.sectors.every(fit => fit === 2);
+  const fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
   const deck = air.decks.filter(layer => layer.cover > CLOSED).sort((a, b) => a.lo - b.lo)[0] ?? null;
   return {
     hour,

@@ -53,8 +53,8 @@ export interface ServedHour {
 }
 
 /** Best updraft of the Lenschow profile per m/s of thermal velocity, and the glider's own sink (packages/soaring/src/parameters.ts). */
-const BEST = 4 * Math.cbrt(0.3125) * 0.75,
-  SINK = 1.2;
+const BEST = 4 * Math.cbrt(0.3125) * 0.75;
+const SINK = 1.2;
 const num = (v: N): number | null => (isNum(v) ? v : null);
 const share = (v: N): number | null => (isNum(v) ? clamp(v / 100) : null);
 const least = (...v: N[]): number | null => {
@@ -72,17 +72,19 @@ function heightOf(p: number, levels: ServedHour['levels']): number | null {
   if (k.length < 2) return null;
   let i = 1;
   while (i < k.length - 1 && k[i].pressureHpa! > p) i++;
-  const a = k[i - 1],
-    b = k[i];
-  return a.heightM! + ((b.heightM! - a.heightM!) * Math.log(a.pressureHpa! / p)) / Math.log(a.pressureHpa! / b.pressureHpa!);
+  const a = k[i - 1];
+  const b = k[i];
+  return (
+    a.heightM! + ((b.heightM! - a.heightM!) * Math.log(a.pressureHpa! / p)) / Math.log(a.pressureHpa! / b.pressureHpa!)
+  );
 }
 
 export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1): Hour | null {
   if (h.unsampled || !isNum(h.modelTerrainM)) return null;
-  const ground = h.modelTerrainM,
-    s = h.surface,
-    star = num(h.thermalVelocityMps),
-    levels: Level[] = [];
+  const ground = h.modelTerrainM;
+  const s = h.surface;
+  const star = num(h.thermalVelocityMps);
+  const levels: Level[] = [];
   for (const l of h.levels)
     if (isNum(l.heightM) && l.heightM >= ground - 5)
       levels.push({
@@ -94,15 +96,17 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
         up: rise(l.omegaPaS, l.temperatureC, l.pressureHpa)
       });
   levels.sort((a, b) => a.z - b.z);
-  const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null),
-    dry = num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM),
-    high = num(h.thermalTopM);
-  const mixing = star !== null && star > 0,
-    cloudy =
-      mixing && lcl !== null && (h.overdeveloped === true || h.cloudCapped === true || Math.max(high ?? -1e9, dry ?? -1e9) >= lcl - 25);
-  const top = dry === null ? null : cloudy && lcl !== null && lcl > ground ? Math.min(dry, lcl) : dry,
-    k = h.cloudBandTops,
-    scale = k?.ofSurface ? num(h.surfacePressureHpa) : 1;
+  const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
+  const dry = num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM);
+  const high = num(h.thermalTopM);
+  const mixing = star !== null && star > 0;
+  const cloudy =
+    mixing &&
+    lcl !== null &&
+    (h.overdeveloped === true || h.cloudCapped === true || Math.max(high ?? -1e9, dry ?? -1e9) >= lcl - 25);
+  const top = dry === null ? null : cloudy && lcl !== null && lcl > ground ? Math.min(dry, lcl) : dry;
+  const k = h.cloudBandTops;
+  const scale = k?.ofSurface ? num(h.surfacePressureHpa) : 1;
   return {
     at: Date.parse(h.validAt),
     hour: hourOfDay,
@@ -137,7 +141,9 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
       climb: star === null ? null : Math.max(0, star * BEST - SINK),
       base: lcl !== null && lcl > ground ? lcl : null,
       cloudTop:
-        cloudy && lcl !== null ? Math.max(high ?? lcl, isNum(h.cuPotentialM) && h.cuPotentialM > 0 ? lcl + h.cuPotentialM : lcl) : null,
+        cloudy && lcl !== null
+          ? Math.max(high ?? lcl, isNum(h.cuPotentialM) && h.cuPotentialM > 0 ? lcl + h.cuPotentialM : lcl)
+          : null,
       clouds: star === null ? null : !cloudy ? 'none' : h.overdeveloped ? 'spread' : 'cumulus'
     },
     levels
@@ -147,15 +153,15 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
 /** One local day of a served forecast, hours in order. Hours the site has not loaded are left out. */
 export function readServed(forecast: Served, date: string): Hour[] {
   const local = new Intl.DateTimeFormat('en-CA', {
-      timeZone: forecast.site.timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23'
-    }),
-    out: Hour[] = [];
+    timeZone: forecast.site.timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  });
+  const out: Hour[] = [];
   for (const h of forecast.hours) {
     const part = Object.fromEntries(local.formatToParts(new Date(h.validAt)).map(p => [p.type, p.value]));
     if (`${part.year}-${part.month}-${part.day}` !== date) continue;
@@ -166,6 +172,11 @@ export function readServed(forecast: Served, date: string): Hour[] {
 }
 /** The local dates a forecast covers. */
 export function servedDates(forecast: Served): string[] {
-  const local = new Intl.DateTimeFormat('en-CA', { timeZone: forecast.site.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const local = new Intl.DateTimeFormat('en-CA', {
+    timeZone: forecast.site.timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  });
   return [...new Set(forecast.hours.map(h => local.format(new Date(h.validAt))))];
 }

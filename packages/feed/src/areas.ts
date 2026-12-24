@@ -31,12 +31,19 @@ export const BESIDE = 95;
 const beside = ([x, y]: Pos, line: readonly Pos[]): number => {
   let least = Infinity;
   for (let i = 1; i < line.length; i++) {
-    const [ax, ay] = line[i - 1]!, dx = line[i]![0] - ax, dy = line[i]![1] - ay, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const [ax, ay] = line[i - 1]!;
+    const dx = line[i]![0] - ax;
+    const dy = line[i]![1] - ay;
+    const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
     least = Math.min(least, Math.hypot(ax + dx * u - x, ay + dy * u - y));
   }
   return least;
 };
 /** @internal */
-export const covers = (extent: Extent, at: Pos): boolean => 'box' in extent ? at[0] >= extent.box[0] && at[0] <= extent.box[2] && at[1] >= extent.box[1] && at[1] <= extent.box[3] : beside(at, extent.line) < BESIDE;
+export const covers = (extent: Extent, at: Pos): boolean =>
+  'box' in extent
+    ? at[0] >= extent.box[0] && at[0] <= extent.box[2] && at[1] >= extent.box[1] && at[1] <= extent.box[3]
+    : beside(at, extent.line) < BESIDE;
 /** Whether an area can show a moment: loaded, and the moment lies in its days. */
-export const reaches = ({ share, made, days }: KeptArea, ms: number): boolean => share >= 1 && ms >= made - 86_400_000 && ms < made + days * 86_400_000;
+export const reaches = ({ share, made, days }: KeptArea, ms: number): boolean =>
+  share >= 1 && ms >= made - 86_400_000 && ms < made + days * 86_400_000;

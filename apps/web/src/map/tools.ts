@@ -34,5 +34,7 @@ interface Tool {
   launch?(id: string, at: Pos): void;
 }
 const tools = new Map<Pane, Tool>();
-export const tool = (pane: Pane, is: Tool): void => { tools.set(pane, is); };
-export const openTool = (): Tool | null => S.pane && !S.full ? tools.get(S.pane) ?? null : null;
+export const tool = (pane: Pane, is: Tool): void => {
+  tools.set(pane, is);
+};
+export const openTool = (): Tool | null => (S.pane && !S.full ? (tools.get(S.pane) ?? null) : null);
