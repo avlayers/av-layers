@@ -93,6 +93,7 @@ pnpm test:integration
 pnpm smoke:resume --wind
 pnpm smoke:lift-map
 pnpm smoke:packs
+pnpm smoke:web
 pnpm verify
 ```
 
@@ -105,6 +106,9 @@ pnpm verify
 - `pnpm smoke:packs`: builds preview against the fixture and verifies offline
   packs, offline rendering, worker updates and the `/sw-off.json` kill switch.
   It reports warm reload times.
+- `pnpm smoke:web`: builds [both web apps](swap.md) into one site over an
+  invented Alpine forecast, opens one link in both, then swaps them under a
+  phone that has v1 installed.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
   offline shows as unavailable, then loads once the browser is back online.
   CI adds `--wind` to reuse the browser and fixture across both checks.

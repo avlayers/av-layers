@@ -624,7 +624,10 @@ export async function runOperation(command: string): Promise<void> {
   deploymentMarker(deploymentId);
   await pnpm(['exec', 'vitest', 'run', '--project', 'unit', 'apps/api/test/retained-writers.test.ts', 'packages/contracts/src/descriptors.test.ts']);
   const pages = await verifyPagesProduction(cloud);
-  await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
+  const buildEnv = { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId };
+  await pnpm(['--filter', '@av/preview', 'build'], buildEnv);
+  // v2 beside v1, or in front of it (docs/swap.md).
+  await pnpm(['fronts'], buildEnv);
   if (await superseded()) return;
   if (process.env.VITE_SATELLITE_TILES) {
     const tiles = (args: string[], capture = false, childEnv: NodeJS.ProcessEnv = process.env) =>

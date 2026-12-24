@@ -36,11 +36,12 @@ export async function checkShell(origin: string, api: string, revision: string, 
     }, { timeout: 45_000 });
     await Promise.all([
       read(path => path === '/v1/catalog'),
-      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
+      // v1 colours the map first, v2 reads the hours at its middle.
+      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && /\/data\/|\/sample$/.test(path)),
       open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}`)
     ]);
-    // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced.
-    await page.locator('.ck-track, .ct-track').first().waitFor();
+    // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a bar of hours (docs/swap.md).
+    await page.locator('.ck-track, .ct-track, [data-shell="ready"] .timebar, [data-shell="ready"] .weekline').first().waitFor();
     const base = `/v1/models/${model}/runs/${run}`;
     await Promise.all([
       read(path => path === base), read(path => path === base + '/sample'),

@@ -72,6 +72,22 @@ jobs:
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python -m unittest discover -s apps/batch/src/ridge -p 'test_*.py'
           wait $SMOKE_PID
+  # v2 beside v1 in one built site, then the swap (docs/swap.md). It fails a pull request that breaks v2; a deploy ships v1 without it.
+  web:
+    if: github.event_name != 'push'
+    runs-on: *runner
+    timeout-minutes: 20
+    steps:
+      - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
+        if: runner.environment != 'github-hosted'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - *browser
+      - name: Smoke both web apps from one site
+        run: pnpm smoke:web
   integration:
     runs-on: *runner
     timeout-minutes: 30

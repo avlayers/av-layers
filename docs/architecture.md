@@ -32,6 +32,8 @@ flowchart LR
   and Workers Cache.
 - [apps/preview](../apps/preview/README.md): standalone MapLibre GL map and
   `/launches` pages.
+- [apps/web](../apps/web/README.md): the redesigned web app, served beside
+  `apps/preview` until [the swap](swap.md).
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and
   layer definitions, grids, and palettes.
 - [packages/client](../packages/client/README.md): pinned API requests, map
@@ -46,6 +48,16 @@ flowchart LR
   velocity, convergence, and star ratings.
 - [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
   Meteogram, and route profile charts.
+
+Packages of `apps/web`, each importing only those above it:
+
+- [packages/tokens](../packages/tokens/README.md): colours, sizes, scales, icons.
+- [packages/sky](../packages/sky/README.md): reading and drawing the air.
+- [packages/pilot](../packages/pilot/README.md): the call, glide and route.
+- [packages/feed](../packages/feed/README.md): every question to the outside.
+- [packages/map](../packages/map/README.md): the map and its 3D view.
+- [packages/ui](../packages/ui/README.md): controls and panes.
+- [packages/sample](../packages/sample/README.md): an invented week for tests.
 
 ## Configuration and calculations
 
