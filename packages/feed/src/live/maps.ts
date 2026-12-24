@@ -16,6 +16,8 @@ import type { Box, Choice, Field, FieldId, Lines, Standing, WindField, WindHeigh
 import { blank, mapReading, ready, unserved, type Reading } from '../reading.ts';
 import { climbOf } from './air.ts';
 import type { Asks } from './asks.ts';
+import { createOnce } from './once.ts';
+import { createRisks } from './risks.ts';
 import type { LiveRun, Runs } from './runs.ts';
 import { crests, isolines, type Lattice } from './trace.ts';
 import { viewOf, type View } from './view.ts';
@@ -79,8 +81,8 @@ const AT_50M = Math.log(5) / Math.log(10), SINK = 1, STEEP = 0.85;
 const WAIT = 90;
 const around = (metres: number, list: readonly number[]): readonly [number, number, number] => { const i = list.findIndex(z => z >= metres); if (i < 0) return [list.at(-1)!, list.at(-1)!, 0]; if (i === 0 || list[i] === metres) return [list[i]!, list[i]!, 0]; return [list[i - 1]!, list[i]!, (metres - list[i - 1]!) / (list[i]! - list[i - 1]!)]; };
 
-/** The hour at any place of a view. */
-type HourAt = (place: Standing) => Hour | null;
+/** The hour at any place of a view: null outside the forecast, undefined while part of it is on its way. */
+type HourAt = (place: Standing) => Hour | null | undefined;
 /**
  * Wind over a slope that starts below the lowest served height. The model's own ground there is a smoothed valley floor far under the real one, so
  * its calm 10 m wind says nothing about the slope: the change with height just above goes on downwards instead, until the 10 m wind is reached.
@@ -91,7 +93,8 @@ export function windDown(z: number, low: Level, next: Level, ten: readonly [numb
 }
 
 export function createMaps({ api, asks, runs, clockOf, source, relief }: { readonly api: ApiClient; readonly asks: Asks; readonly runs: Runs; readonly clockOf: (place: LatLon) => Clock; readonly source: MapOptions; readonly relief: (view: Box, cell: number) => Reading<Relief> }) {
-  const fields = new FieldMapSource(source), lifts = new LiftMapSource(source);
+  const fields = new FieldMapSource(source), lifts = new LiftMapSource(source), once = createOnce();
+  const risks = createRisks(api, asks, (build, { lat, lon }) => { const grid = native(build), point = grid && geometryOf(grid).geographicToGrid(lat, lon); return point ? `${Math.round(point.x)},${Math.round(point.y)}` : null; });
   /** The run and the frame that stand for `t` over a place: the finest one that has maps for it. */
   function shotAt(place: LatLon, t: number, choice: Choice): Reading<Shot> {
     const chain = runs.chain(place, choice);
@@ -183,13 +186,14 @@ export function createMaps({ api, asks, runs, clockOf, source, relief }: { reado
         } catch (error) { wind.dispose(); throw error; }
       }, ({ wind }) => wind.dispose(), 6), ({ field }) => field);
     },
-    /** Reads the hour at any place inside a box: what the marks of launches and lists of places are made of. `whose` place decides which run is read, the middle by default. */
-    hours(box: Box, t: number, choice: Choice, whose?: LatLon): Reading<HourAt> {
+    /** Reads the hour at `places` inside a box: what the marks of launches and lists of places are made of. `whose` place decides which run is read, the middle by default. */
+    hours(box: Box, t: number, choice: Choice, places: readonly Standing[], whose?: LatLon): Reading<HourAt> {
       const view = viewOf(box), shot = shotAt(whose ?? view.middle, t, choice), close = whose !== undefined;
       if (shot.state !== 'ready') return shot;
       const { run: { build }, frame, at, hour, span } = shot.value, grid = native(build), top = fine(build), look = close ? { ...view, metresPerPixel: 1 } : view;
       if (!grid || !top) return blank('failed');
-      return mapReading(over<{ readonly hour: HourAt; free(): void }>('hours', `${build.manifest.buildId}|${frame}|${close}`, look, async signal => {
+      const checks = risks(build, frame, places);
+      return mapReading(over<{ readonly hour: (place: Standing) => Hour | null; free(): void }>('hours', `${build.manifest.buildId}|${frame}|${close}`, look, async signal => {
         const wind = windSource(), held: MosaicBox[] = [], free = (): void => { for (const mosaic of held.splice(0)) mosaic.release(); wind.dispose(); };
         try {
           const layer = async (id: LayerId): Promise<FieldMosaic | null> => { if (!build.manifest.layers.includes(id)) return null; const mosaic = await mosaicOf(id, shot.value, look, signal); if (mosaic === 'unavailable') return null; held.push(mosaic); return mosaic; };
@@ -209,14 +213,14 @@ export function createMaps({ api, asks, runs, clockOf, source, relief }: { reado
             if (slope) { const [u, v] = windDown(at30, low, next, ten); levels.unshift({ ...low, z: at30, u, v }); }
             const velocity = rising(lat, lon), tier = tiers(lat, lon), base = lcl(lat, lon), dry = tops(lat, lon), cloudy = tier !== null && tier >= CLOUD_CUMULUS, share = (v: number | null) => v === null ? null : v / 100;
             return {
-              at, hour, span, outlook: false, ground, pressure: null, temp: null, dew: null, u: ten[0], v: ten[1], gust: gusts(lat, lon), rain: wet(lat, lon), storm: storms(lat, lon) as Storm | null, cape: null, sight: null,
+              at, hour, span, outlook: false, ground, pressure: null, temp: null, dew: null, u: ten[0], v: ten[1], gust: gusts(lat, lon), rain: wet(lat, lon), storm: storms(lat, lon) as Storm | null, risks: null, cape: null, sight: null,
               cover: { all: share(all(lat, lon)), low: share(lows(lat, lon)), mid: null, high: null }, bands: { low: ground + 2000, mid: ground + 6000 },
               lift: { top: dry !== null && cloudy && base !== null && base > ground ? Math.min(dry, base) : dry, climb: velocity === null ? null : climbOf(velocity), base: base !== null && base > ground ? base : null, cloudTop: null, clouds: tier === null ? null : !cloudy ? 'none' : tier === CLOUD_SPREADS ? 'spread' : 'cumulus' },
               levels
             };
           } };
         } catch (error) { free(); throw error; }
-      }, ({ free }) => free(), 10), ({ hour: read }) => read);
+      }, ({ free }) => free(), 10), ({ hour: read }) => once(read, checks.since, (): HourAt => place => { const air = read(place), own = checks.of(place); return air && own !== undefined ? { ...air, risks: own } : air && undefined; }));
     },
     lines(id: 'pressure' | 'meeting', t: number, box: Box, choice: Choice): Reading<Lines> {
       const view = viewOf(box), shot = shotAt(view.middle, t, choice);

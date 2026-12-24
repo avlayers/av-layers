@@ -42,6 +42,7 @@ export function hour(h: number, more: Partial<Hour> & { knots?: readonly Knot[] 
     gust: 4,
     rain: 0,
     storm: 0,
+    risks: null,
     cape: 0,
     sight: null,
     cover: { all: 0.2, low: 0.2, mid: 0, high: 0 },

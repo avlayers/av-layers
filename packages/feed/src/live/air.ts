@@ -4,6 +4,7 @@ import { cloudBandTops, type LayerId } from '@av/contracts/layers';
 import type { Hour, Level, Storm } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
+import { risksOf } from './risks.ts';
 
 /** Best updraft of the Lenschow profile for each m/s of thermal velocity. */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
@@ -37,11 +38,11 @@ export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, wind
   const lcl = least(ceiling, read('surface-lcl-msl'), over ? derived?.mixedLayerLclM ?? null : null), dry = lift.mslM ?? native, rising = velocity !== null && velocity > 0;
   const cloudy = rising && lcl !== null && (over || derived?.cloudCapped === true || Math.max(thermalTop ?? -Infinity, dry ?? -Infinity) >= lcl - ALMOST_M), grows = derived?.cuPotentialM ?? 0;
   const parcel = build.manifest.descriptors.layers['cape-jkg']?.definition, factor = parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
-  const bands = cloudBandTops(build.manifest.model), scale = bands?.ofSurface ? pressure : 1, storm = boltLevel(assessHour(frame, build));
+  const bands = cloudBandTops(build.manifest.model), scale = bands?.ofSurface ? pressure : 1, checks = assessHour(frame, build), storm = boltLevel(checks);
   return {
     ...when, ground, pressure, temp: read('sfc-temp-c'), dew: read('sfc-dewpoint-c'), u: read('wind-10m-u'), v: read('wind-10m-v'), gust: read('wind-gust-10m'), rain: read('precip-rate'),
     /* the server sends no level when there is no storm; without storm energy it could not have looked */
-    storm: storm !== null ? clamp(Math.round(storm), 0, 3) as Storm : cape !== null ? 0 : null, cape: cape === null ? null : cape * factor, sight: read('visibility'),
+    storm: storm !== null ? clamp(Math.round(storm), 0, 3) as Storm : cape !== null ? 0 : null, risks: risksOf(checks), cape: cape === null ? null : cape * factor, sight: read('visibility'),
     cover: { all: share(read('cloud-cover-total')), low: share(read('cloud-cover-low')), mid: share(read('cloud-cover-mid')), high: share(read('cloud-cover-high')) },
     bands: { low: (bands && scale ? heightOf(bands.lowTop * scale, served) : null) ?? ground + 2000, mid: (bands && scale ? heightOf(bands.midTop * scale, served) : null) ?? ground + 6000 },
     lift: {

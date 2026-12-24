@@ -56,6 +56,7 @@ export interface Facts {
   readonly deck: Deck | null;
   readonly rain: number | null;
   readonly storm: Hour['storm'];
+  readonly risks: Hour['risks'];
   readonly dark: boolean;
   /** Change of wind a tow line has to cross; null away from flat ground. */
   readonly jump: number | null;
@@ -88,6 +89,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
     deck,
     rain: hour.rain,
     storm: hour.storm,
+    risks: hour.risks,
     dark: !solarPosition(spot.lat, spot.lon, hour.at, TWILIGHT_DEG).isDaylight,
     jump: spot.flat ? jump(hour, spot.alt) : null
   };

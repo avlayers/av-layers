@@ -13,6 +13,8 @@ const EXTRAS = [
 const ABOVE = [60, 140, 260, 400, 560, 740, 940, 1160, 1400, 1660, 1940, 2240, 2560, 2900, 3300, 3800, 4400, 5100, 5900, 6800, 7800];
 /** Thermals have to be worth a turn before they mix the air. */
 const RISING = 0.35;
+/** Energy that lets cumulus grow into storms, J/kg. */
+const GROWS = 800;
 
 /** The hour at local units (x, y). `at` is its epoch ms; `outlook` marks the days only the global model reaches. */
 export function sampleHour(weather: Weather, x: number, y: number, t: number, at: number, outlook: boolean): Hour {
@@ -46,7 +48,8 @@ export function sampleHour(weather: Weather, x: number, y: number, t: number, at
     at, hour, span: 1, outlook, ground, pressure: null, temp: temp2, dew: dew2, u: surface.u * 0.8, v: surface.v * 0.8,
     gust: outlook ? null : gust / KMH,
     rain: weather.rain(x, y, t),
-    storm: storm >= 1 ? storm : 0,
+    storm: storm >= 2 ? storm : 0,
+    risks: { storm: storm === 1 ? 1 : 0, grows: weather.cape(x, y, t) >= GROWS && cumulus > 0.1, showers: false, wind: 0 },
     cape: weather.cape(x, y, t),
     /* at the ground, not inside the cloud on launch */
     sight: 1000 * (layer && layer.cover > 0.35 ? Math.max(weather.sight(x, y, t), 9) : weather.sight(x, y, t)),

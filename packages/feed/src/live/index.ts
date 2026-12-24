@@ -10,6 +10,7 @@ import { createAsks } from './asks.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
 import type { AirspaceOver } from './airspaces.ts';
 import type { Maps } from './maps.ts';
+import { createOnce } from './once.ts';
 import { createPlaces } from './places.ts';
 import { createRuns } from './runs.ts';
 import { createWeeks } from './weeks.ts';
@@ -70,13 +71,12 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
   });
 
   /* the same map for the same launches and hour, so a mark keeps its judgement between two frames */
-  const hourLists = new WeakMap<object, WeakMap<object, unknown>>();
-  const once = <T>(a: object, b: object, make: () => T): T => { let inner = hourLists.get(a); if (!inner) hourLists.set(a, inner = new WeakMap()); if (!inner.has(b)) inner.set(b, make()); return inner.get(b) as T; };
-  const lists = new Map<string, readonly Standing[]>();
-  /** The hour at one place out of the map's own tiles. Places that lie together under one run share a read. */
-  const hourAt = (place: Standing, t: number, choice: Choice): Reading<Hour | null> => {
-    const [x, y] = squareOf(place), read = maps?.hours([x * GROUP + 1, y * GROUP + 1, (x + 1) * GROUP - 1, (y + 1) * GROUP - 1], t, choice, place) ?? LOADING;
-    return mapReading(read, at => at(place));
+  const once = createOnce(), lists = new Map<string, readonly Standing[]>();
+  /** The hour at one of `all` places out of the map's own tiles. Places that lie together under one run share a read. */
+  const hourAt = (place: Standing, all: readonly Standing[], t: number, choice: Choice): Reading<Hour | null> => {
+    const [x, y] = squareOf(place), beside = all.filter(other => { const [a, b] = squareOf(other); return a === x && b === y; });
+    const read = maps?.hours([x * GROUP + 1, y * GROUP + 1, (x + 1) * GROUP - 1, (y + 1) * GROUP - 1], t, choice, beside, place) ?? LOADING, hour = mapReading(read, at => at(place));
+    return hour.state === 'ready' ? hour.value === undefined ? LOADING : ready(hour.value) : hour;
   };
 
   return {
@@ -106,18 +106,19 @@ export function createLiveFeed({ api: base, files = '', airspace = '', ground = 
       const all = places.launches(view);
       if (all.state !== 'ready') return all;
       const known = once(all.value, places, () => all.value.filter(spot => !isBare(spot)));
-      const read = maps?.hours(view, t, choice) ?? LOADING;
+      const read = maps?.hours(view, t, choice, known) ?? LOADING;
       if (read.state === 'loading') return read;
       const own = read.state === 'ready' ? once(read.value, known, () => new Map(known.flatMap(spot => { const hour = read.value(spot); return hour ? [[spot.id, hour] as const] : []; }))) : new Map<string, Hour>();
       /* where a fine forecast ends inside the view, the launches beyond its border are judged by the one that covers them */
-      const beyond = own.size < known.length ? known.flatMap(spot => { const hour = own.has(spot.id) ? null : valueOf(hourAt(spot, t, choice)); return hour ? [[spot.id, hour] as const] : []; }) : [];
+      const rest = own.size < known.length ? known.filter(spot => !own.has(spot.id) && (read.state !== 'ready' || read.value(spot) === null)) : [];
+      const beyond = rest.flatMap(spot => { const hour = valueOf(hourAt(spot, rest, t, choice)); return hour ? [[spot.id, hour] as const] : []; });
       return own.size || beyond.length || read.state === 'ready' ? ready(beyond.length ? new Map([...own, ...beyond]) : own) : read;
     },
     hoursAt(all, t, choice) {
       const key = all.map(({ lat, lon, alt }) => `${lat},${lon},${alt ?? ''}`).join(';');
       let list = lists.get(key);
       if (!list) { if (lists.size > 20) lists.clear(); lists.set(key, list = all); }
-      const reads = list.map(place => hourAt(place, t, choice));
+      const reads = list.map(place => hourAt(place, list, t, choice));
       if (reads.length && reads.every(({ state }) => state === 'blank')) return reads[0] as Reading<never>;
       /* what is there already shows at once; a far place must not hold back the near ones */
       return reads.length && reads.every(({ state }) => state === 'loading') ? LOADING : ready(reads.map(valueOf));

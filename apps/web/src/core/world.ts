@@ -79,7 +79,12 @@ export function judge(spot: Spot, hour: Hour | null): Look {
   return made;
 }
 /** The hour at a launch in view, as far as the maps tell. */
-export const launchHour = (spot: Spot, t: number): Hour | null => valueOf(feed().launchHours(viewBox(), Math.round(t), chosen()))?.get(spot.id) ?? null;
+export function launchHour(spot: Spot, t: number): Hour | null {
+  const view = viewBox(), key = `${view.join()}|${Math.round(t)}|${S.model}|${version}`;
+  if (marks?.key !== key || !marks.hours) marks = { key, hours: valueOf(feed().launchHours(view, Math.round(t), chosen())) };
+  return marks.hours?.get(spot.id) ?? null;
+}
+let marks: { readonly key: string; readonly hours: ReadonlyMap<string, Hour> | null } | null = null;
 
 export function look(spot: Spot, t: number, choice: Choice = chosen()): Look {
   if (isBare(spot)) return NOTHING;

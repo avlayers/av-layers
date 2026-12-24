@@ -119,6 +119,7 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
       s.precipitationMmHr
     ) /* the site sends no storm level when there is no storm; without storm energy it could not have checked */,
     storm: isNum(h.stormLevel) ? (clamp(Math.round(h.stormLevel), 0, 3) as Storm) : isNum(s.capeJkg) ? 0 : null,
+    risks: null,
     cape: isNum(s.capeJkg) ? s.capeJkg * capeFactor : null,
     sight: num(s.visibilityM),
     cover: {

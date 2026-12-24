@@ -2,7 +2,7 @@
  * The call: may this pilot launch here in this hour? One function answers for the map, the launch, the lists, the week and every share.
  * A failed check beats everything good, and something unknown never reads as fine.
  */
-import { RULES } from '@av/sky';
+import { RULES, type Hour } from '@av/sky';
 import type { Facts, Spot } from './facts.ts';
 import { kmh, type Limits } from './limits.ts';
 
@@ -10,9 +10,9 @@ export type Verdict = 'ok' | 'care' | 'no' | 'unknown';
 export type CheckId = 'site' | 'light' | 'rain' | 'cloud' | 'wind' | 'lee' | 'land' | 'shear' | 'air' | 'lift';
 /** Why a check is not fine. Words and signs for each live in `REASONS`. */
 export type Reason =
-  | 'closed' | 'dark' | 'storm' | 'storm-near' | 'rain' | 'showers'
+  | 'closed' | 'dark' | 'storm' | 'storm-near' | 'storm-grow' | 'rain' | 'showers'
   | 'in-cloud' | 'over-cloud' | 'cloud-close'
-  | 'wind' | 'wind-far' | 'gust' | 'gust-far' | 'behind' | 'across'
+  | 'wind' | 'wind-far' | 'gust' | 'gust-far' | 'behind' | 'across' | 'aloft'
   | 'lee' | 'lee-maybe' | 'lee-unchecked'
   | 'landing' | 'landing-far' | 'jump' | 'airspace' | 'strong' | 'missing';
 interface Check {
@@ -49,11 +49,18 @@ const SHOWERS = 0.15, RAIN = 1;
 const against = (value: number, limit: number): Verdict => value <= limit + SLACK ? 'ok' : value <= limit * RULES.farOver ? 'care' : 'no';
 const worse = (a: Verdict, b: Verdict): Verdict => a === 'no' || b === 'no' ? 'no' : a === 'care' || b === 'care' ? 'care' : a;
 
-function rainCheck({ rain, storm }: Facts): Check {
-  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'rain', verdict, reason });
-  if (storm !== null && storm >= 2) return of('no', 'storm');
-  if (rain !== null && rain >= RAIN) return of('no', 'rain');
-  if (storm === 1) return of('care', 'storm-near');
+/** Storms, here or around: the same for a launch and for a stretch of a route. */
+export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Pick<Check, 'verdict' | 'reason'> {
+  if (storm) return { verdict: 'no', reason: 'storm' };
+  if (risks?.storm === 2) return { verdict: 'no', reason: 'storm-near' };
+  if (risks?.showers) return { verdict: 'no', reason: 'showers' };
+  if (risks?.storm) return { verdict: 'care', reason: 'storm-near' };
+  return risks?.grows ? { verdict: 'care', reason: 'storm-grow' } : { verdict: 'ok', reason: null };
+}
+function rainCheck(facts: Facts): Check {
+  const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'rain', verdict, reason }), { rain } = facts, storm = stormCheck(facts);
+  if (storm.verdict !== 'no' && rain !== null && rain >= RAIN) return of('no', 'rain');
+  if (storm.reason) return of(storm.verdict, storm.reason);
   if (rain !== null && rain > SHOWERS) return of('care', 'showers');
   return rain === null ? of('unknown', 'missing') : of('ok', null);
 }
@@ -69,7 +76,12 @@ function cloudCheck({ base, deck, air }: Facts, spot: Spot, limits: Limits): Che
   return air.missing.has('cloud') && air.missing.has('levels') ? of('unknown', 'missing') : of('ok', null);
 }
 
-function windCheck({ wind, gust, fit, climb }: Facts, spot: Spot, limits: Limits): Check {
+/** The wind on launch, then the wind above it. */
+function windCheck(facts: Facts, spot: Spot, limits: Limits): Check {
+  const own = launchWind(facts, spot, limits), above = facts.risks?.wind ?? 0;
+  return (above === 2 && own.verdict !== 'no') || (above === 1 && own.verdict === 'ok') ? { id: 'wind', verdict: above === 2 ? 'no' : 'care', reason: 'aloft' } : own;
+}
+function launchWind({ wind, gust, fit, climb }: Facts, spot: Spot, limits: Limits): Check {
   const of = (verdict: Verdict, reason: Reason | null): Check => ({ id: 'wind', verdict, reason });
   if (!wind) return of('unknown', 'missing');
   const mean = wind.speed >= HARD.wind ? 'no' : against(wind.speed, limits.wind);
@@ -121,7 +133,7 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
   const care = find(SOFTEST, 'care'), unsure = checks.find(check => check.id === 'lee' && check.verdict === 'unknown');
   return {
     verdict: care ? 'care' : 'ok',
-    soft: facts.hour.outlook || !!unsure || facts.gust === null,
+    soft: facts.hour.outlook || !!unsure || facts.gust === null || facts.risks === null,
     reason: care ? care.reason : unsure ? unsure.reason : null,
     checks
   };
@@ -136,8 +148,9 @@ export const REASONS = {
   dark: { icon: 'moon', name: 'Dark' },
   storm: { icon: 'storm', name: 'Thunderstorm' },
   'storm-near': { icon: 'storm', name: 'Storms close' },
+  'storm-grow': { icon: 'storm', name: 'Storms may grow' },
   rain: { icon: 'rain', name: 'Rain' },
-  showers: { icon: 'rain', name: 'Showers near' },
+  showers: { icon: 'rain', name: 'Showers' },
   'in-cloud': { icon: 'cloud', name: 'In cloud' },
   'over-cloud': { icon: 'cloud', name: 'Cloud below launch' },
   'cloud-close': { icon: 'cloud', name: 'Cloud close' },
@@ -147,6 +160,7 @@ export const REASONS = {
   'gust-far': { icon: 'sock', name: 'Too gusty' },
   behind: { icon: 'cross', name: 'Tailwind' },
   across: { icon: 'cross', name: 'Crosswind' },
+  aloft: { icon: 'gust', name: 'Strong wind above' },
   lee: { icon: 'lee', name: 'Lee side' },
   'lee-maybe': { icon: 'lee', name: 'Lee side possible' },
   'lee-unchecked': { icon: 'lee', name: 'Lee unchecked' },

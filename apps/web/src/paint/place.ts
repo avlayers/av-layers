@@ -8,7 +8,7 @@ import { S } from '../core/state.ts';
 
 /** An hour nobody has: every value missing, so a drawing shows a gap and not calm air. */
 const noHour = (at: number, hour: number, ground: number): Hour => ({
-  at, hour, ground, span: 1, outlook: false, pressure: null, temp: null, dew: null, u: null, v: null, gust: null, rain: null, storm: null, cape: null, sight: null,
+  at, hour, ground, span: 1, outlook: false, pressure: null, temp: null, dew: null, u: null, v: null, gust: null, rain: null, storm: null, risks: null, cape: null, sight: null,
   cover: { all: null, low: null, mid: null, high: null }, bands: { low: 2400, mid: 6000 }, lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null }, levels: []
 });
 

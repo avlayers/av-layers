@@ -24,7 +24,7 @@ function open(sky: Sky, packed: Packed): Hour {
   const [hour, ground, span, outlook, temp, dew, u, v, gust, rain, storm, cape, sight, all, low, mid, high, lowTop, midTop, top, climb, base, cloudTop, clouds, L] = packed, levels: Hour['levels'][number][] = [];
   for (let i = 0; i < L.length; i += 6) levels.push({ z: ground + L[i]!, temp: part(L[i + 1]!, 10), dew: part(L[i + 2]!, 10), u: part(L[i + 3]!, 10), v: part(L[i + 4]!, 10), up: part(L[i + 5]!, 100) });
   return {
-    at: sky.at + hour * 3_600_000, hour, span, outlook: !!outlook, ground, pressure: null, temp: part(temp, 10), dew: part(dew, 10), u: part(u, 10), v: part(v, 10), gust: part(gust, 10), rain: part(rain, 10), storm, cape: part(cape, 0.1), sight: part(sight, 0.01),
+    at: sky.at + hour * 3_600_000, hour, span, outlook: !!outlook, ground, pressure: null, temp: part(temp, 10), dew: part(dew, 10), u: part(u, 10), v: part(v, 10), gust: part(gust, 10), rain: part(rain, 10), storm, risks: null, cape: part(cape, 0.1), sight: part(sight, 0.01),
     cover: { all: part(all, 100), low: part(low, 100), mid: part(mid, 100), high: part(high, 100) }, bands: { low: ground + lowTop, mid: ground + midTop }, lift: { top, climb: part(climb, 100), base, cloudTop, clouds }, levels
   };
 }

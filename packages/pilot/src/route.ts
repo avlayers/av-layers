@@ -1,7 +1,8 @@
 /** Flies a line in time: every kilometre is checked at the hour you get there. */
+import type { Hour } from '@av/sky';
 import { distance, inRing, type Pos } from './geo.ts';
 import { kmh, type Limits } from './limits.ts';
-import type { Verdict } from './call.ts';
+import { stormCheck, type Verdict } from './call.ts';
 
 /** The air over one point of a route. Heights above sea level, m; speeds m/s. null where the forecast has nothing. */
 export interface RouteAir {
@@ -14,7 +15,8 @@ export interface RouteAir {
   /** Wind towards the east and the north at a height above the sea. */
   wind(z: number): readonly [east: number, north: number] | null;
   readonly rain: number | null;
-  readonly storm: 0 | 1 | 2 | 3 | null;
+  readonly storm: Hour['storm'];
+  readonly risks: Hour['risks'];
   readonly dark: boolean;
 }
 type RouteAirAt = (at: Pos, t: number) => RouteAir | null;
@@ -104,9 +106,9 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
         else if (!landing && top - air.ground < 550 && air.ground > air.floor + 500) say('care', 'low-top');
         if (push < -HEADWIND) say('care', 'headwind');
         if (wind && Math.hypot(...wind) > limits.wind + OVER) say(Math.hypot(...wind) > limits.gust + FAR_OVER ? 'no' : 'care', 'wind');
-        if (air.storm === 1) say('care', 'storm');
-        if ((air.storm ?? 0) >= 2) say('no', 'storm');
-        else if ((air.rain ?? 0) > 1) say('no', 'rain');
+        const storm = stormCheck(air).verdict;
+        if (storm === 'no' || storm === 'care') say(storm, 'storm');
+        if (storm !== 'no' && (air.rain ?? 0) > 1) say('no', 'rain');
         if (air.dark) say('no', 'dark');
       }
       const over = overGround ? speed : Math.max(SLOWEST, speed * paceIn(air?.climb ?? 2) + push);

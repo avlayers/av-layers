@@ -8,7 +8,7 @@ export { kmh, PILOTS, WINGS, type Limits, type PilotId, type WingId } from './li
 export { facts, windOver, type Blow, type Facts, type Fit, type Spot } from './facts.ts';
 export { bareSpot, isBare } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
-export { call, longest, NO_CALL, REASONS, VERDICTS, type Call, type CheckId, type Reason, type Shut, type Verdict } from './call.ts';
+export { call, longest, NO_CALL, REASONS, stormCheck, VERDICTS, type Call, type CheckId, type Reason, type Shut, type Verdict } from './call.ts';
 export { fly, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay, type Glide, type GlideMap } from './gliding.ts';
 export { sunlight } from './sunlight.ts';

@@ -18,8 +18,19 @@ export interface Level {
   readonly up: number | null;
 }
 
-/** 0 none, 1 dry lightning, 2 storms possible, 3 storms expected. */
+/** 0 none, 1 dry lightning, 2 a storm, 3 a storm with lightning in the model. */
 export type Storm = 0 | 1 | 2 | 3;
+/** What the forecast's own checks see that the column of air over one place does not show. */
+export interface Risks {
+  /** Storms around: 1 within 30 km, 2 within 15 km. */
+  readonly storm: 0 | 1 | 2;
+  /** Cumulus have the energy and the room to grow into storms. */
+  readonly grows: boolean;
+  /** Showers out of unstable air. */
+  readonly showers: boolean;
+  /** Wind between launch and the top of the climbs: 1 strong, 2 too strong for anybody. */
+  readonly wind: 0 | 1 | 2;
+}
 
 export interface Hour {
   /** Valid time, epoch milliseconds, and the same moment as a local hour of the day. */
@@ -41,6 +52,7 @@ export interface Hour {
   /** Rain or melted snow, mm/h. */
   readonly rain: number | null;
   readonly storm: Storm | null;
+  readonly risks: Risks | null;
   readonly cape: number | null;
   /** How far you can see, m. Only some models have it. */
   readonly sight: number | null;

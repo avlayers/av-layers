@@ -26,7 +26,7 @@ const airIn = (hour: Hour, at: Pos): Air => {
   if (!air) {
     const { lat, lon } = latLon(at), { top, climb, base } = hour.lift;
     air = {
-      top, climb, base, rain: hour.rain, storm: hour.storm, dark: !solarPosition(lat, lon, hour.at, TWILIGHT_DEG).isDaylight,
+      top, climb, base, rain: hour.rain, storm: hour.storm, risks: hour.risks, dark: !solarPosition(lat, lon, hour.at, TWILIGHT_DEG).isDaylight,
       wind(z) { const blow = windOver(hour, z), to = blow ? ((blow.from + 180) * Math.PI) / 180 : 0; return blow && [Math.sin(to) * blow.speed, Math.cos(to) * blow.speed]; }
     };
     airs.set(hour, air);

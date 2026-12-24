@@ -1,7 +1,7 @@
 /** The new front end's feed against the real API over the real batch's output: the same numbers as the old charts, the same on the map as in a week. */
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
-import { ApiClient, type PointFrame } from '@av/client';
+import { ApiClient, assessHour, type PointFrame } from '@av/client';
 import { valueOf, type Box, type FieldId, type Reading, type Week } from '@av/feed';
 import { createLiveFeed, type LiveFeed } from '@av/feed/live';
 import { call, facts, isBare, PILOTS, xy, type LatLon, type Spot } from '@av/pilot';
@@ -54,10 +54,26 @@ describe('a week at one place', () => {
     expect(frames.length).toBeGreaterThan(60);
     old.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!, before = readServedHour(hour, 12, old.semantics.capeFactor), now = hourFrom(frame, build, { at: Date.parse(hour.validAt), hour: 12, span: 1, outlook: false });
-      /* the old charts never drew how far one can see */
-      expect({ ...now, sight: null }, hour.validAt).toEqual(before);
+      /* the old charts never drew how far one can see, nor the storms around */
+      expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual(before);
     });
     series.dispose();
+  });
+  it('never calls an hour fine that the old site warns about', async () => {
+    const api = new ApiClient({ baseUrl: origin }), [entry] = await api.catalog(), build = await api.latest(entry!.model), greener: string[] = [];
+    let warned = 0;
+    for (const spot of (await launches()).slice(0, 12)) {
+      const series = api.pointSeries(build, spot, { terrain: false, visibility: true }), { frames } = await series.load('forecast', AbortSignal.timeout(20_000), {});
+      for (const frame of frames) {
+        const old = assessHour(frame, build), hour = hourFrom(frame, build, { at: Date.parse(frame.validTime), hour: 12, span: 1, outlook: false })!, { verdict } = call(facts(hour, spot), spot, PILOTS.xc);
+        const danger = old.hazards.some(({ id }) => id !== 'storm-ring' && id !== 'gusts'), sign = danger || old.hazards.length > 0 || old.advisories.includes('unstable');
+        if (sign) warned++;
+        if (danger ? verdict !== 'no' : sign && verdict === 'ok') greener.push(`${spot.name} ${frame.validTime}: ${verdict}, ${old.hazards.map(({ id }) => id).join()}`);
+      }
+      series.dispose();
+    }
+    expect(greener).toEqual([]);
+    expect(warned).toBeGreaterThan(20);
   });
   it('covers the days the run reaches, and says who made it', async () => {
     const week = await weekAt(ELFER), hours = [9, 12, 15].map(h => week.at(24 + h));
@@ -72,6 +88,7 @@ describe('the map', () => {
     const list = await launches(), marks = await known(() => { const now = feed.hoursAt(list, NOON, CHOICE); return now.state === 'ready' && now.value.some(hour => !hour) ? { state: 'loading' } as const : now; }), apart: string[] = [];
     for (const [i, spot] of list.entries()) {
       const own = (await weekAt(spot)).at(NOON)!, there = marks[i]!, say = (hour: Hour) => call(facts(hour, spot), spot, PILOTS.local).verdict, wind = (hour: Hour) => facts(hour, spot).wind!.speed;
+      expect(there.risks, spot.name).toEqual(own.risks);
       expect(Math.abs(wind(there) - wind(own)), spot.name).toBeLessThan(1.5);
       expect(Math.abs(there.gust! - own.gust!), spot.name).toBeLessThan(1.2);
       expect(Math.abs(there.lift.climb! - own.lift.climb!), spot.name).toBeLessThan(0.7);

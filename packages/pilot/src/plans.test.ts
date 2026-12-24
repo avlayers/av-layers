@@ -39,7 +39,7 @@ describe('gliding over real distances', () => {
 });
 
 describe('flying a route in time', () => {
-  const air = (change: Partial<RouteAir> = {}): RouteAir => ({ ground: 1200, floor: 1000, top: 2800, climb: 2.25, base: null, wind: () => [0, 0], rain: 0, storm: 0, dark: false, ...change });
+  const air = (change: Partial<RouteAir> = {}): RouteAir => ({ ground: 1200, floor: 1000, top: 2800, climb: 2.25, base: null, wind: () => [0, 0], rain: 0, storm: 0, risks: null, dark: false, ...change });
   const options: RouteOptions = { speed: kmh(24), overGround: false, limits: PILOTS.local, zones: [] }, line = [A, B, A] as const;
   it('takes the time the wind leaves it', () => {
     const still = flyRoute(line, 11, options, () => air()), against = flyRoute([A, B], 11, options, () => air({ wind: () => [kmh(8), kmh(8)] }));

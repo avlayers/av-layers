@@ -4,7 +4,7 @@ import { liftTone, RULES, shapes } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, escapeText } from '@av/ui';
 import { valueOf } from '@av/feed';
-import type { CheckId, Facts, Spot } from '@av/pilot';
+import { stormCheck, type CheckId, type Facts, type Spot } from '@av/pilot';
 import { dayLooks, heightText, landingAt, landingWind, shutAt, U, type Look } from '../core/world.ts';
 import { skyOf } from '../core/bars.ts';
 import { S } from '../core/state.ts';
@@ -64,9 +64,9 @@ export function checksChart(spot: Spot, w: number): string {
       end(high);
     }
     { /* rain and storms */
-      const high = 22, wet = looks.map(({ facts }) => { const sky = skyOf(facts); return { ...NO_BAR, sky: sky >= 2 ? sky : 0 } as const; }), { rain = null, storm = null } = here.facts ?? {};
+      const high = 22, wet = looks.map(({ facts }) => { const sky = skyOf(facts); return { ...NO_BAR, sky: sky >= 2 ? sky : 0 } as const; }), rain = here.facts?.rain ?? null, stormy = (known: Facts | null) => !!known && stormCheck(known).reason !== null, storm = stormy(here.facts);
       out += sign('rain', y, high, 'Rain and storms', verdict(here, 'rain')) + weather(wet, GUTTER, hour, y, y + high + 1, true);
-      looks.forEach(({ facts }, i) => { if (facts?.storm === 1) out += shapes.bolt(at(HOURS[i]!), y + 11, 0.8, true); else if (!wet[i]!.sky) out += dot(HOURS[i]!); });
+      looks.forEach(({ facts }, i) => { if (stormy(facts) && wet[i]!.sky !== 3) out += shapes.bolt(at(HOURS[i]!), y + 11, 0.8, true); else if (!wet[i]!.sky) out += dot(HOURS[i]!); });
       say(y + high / 2, !storm && rain !== null && rain > 0.15 ? rain.toFixed(1) : rain === null ? '?' : '', 'rain', storm ? { icon: 'storm' } : rain !== null && rain <= 0.15 ? { icon: 'check' } : {});
       end(high);
     }

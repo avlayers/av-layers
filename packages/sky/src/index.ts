@@ -2,7 +2,7 @@
  * The air over a place, drawn. Data flows one way: `Hour` → `read` (what the air does) → `readDay` (what it does through the day) →
  * `paint…` (SVG text). No fetch, no DOM.
  */
-export type { Hour, Level, Place, Storm, Zone } from './hour.ts';
+export type { Hour, Level, Place, Risks, Storm, Zone } from './hour.ts';
 export { airAt, jump, read, windAt, type Air, type Deck } from './read.ts';
 export { readDay, type Day, type Kind } from './day.ts';
 export { paintDay, paintWind, type Frame, type Limits } from './paint-day.ts';

@@ -1,4 +1,4 @@
-import type { Hour, Level } from '@av/sky';
+import type { Hour, Level, Risks } from '@av/sky';
 import { describe, expect, it } from 'vitest';
 import { call, longest, REASONS, type Around, type Reason, type Verdict } from './call.ts';
 import { facts, type Fit, type Spot } from './facts.ts';
@@ -12,7 +12,7 @@ const spot = (change: Partial<Spot> = {}): Spot => ({ id: 'x', name: 'Elfer', ar
 const hour = ({ from = 45, speed = 10, aloft = speed, aloftFrom = from, ...change }: { from?: number; speed?: number; aloft?: number; aloftFrom?: number } & Partial<Hour> = {}): Hour => {
   const blow = (degrees: number, v: number) => ({ u: -Math.sin(degrees * Math.PI / 180) * kmh(v), v: -Math.cos(degrees * Math.PI / 180) * kmh(v) });
   const levels: Level[] = [1100, 1300, 1500, 1700, 1900, 2100, 2450, 2800, 3300, 4000].map(z => ({ z, temp: 24 - (z - GROUND) * 0.0065, dew: 4 - (z - GROUND) * 0.005, up: 0, ...(z >= 2400 ? blow(aloftFrom, aloft) : blow(from, speed)) }));
-  return { at: NOON, hour: 13, span: 1, outlook: false, ground: GROUND, pressure: 900, temp: 24, dew: 5, ...blow(from, speed), gust: kmh(speed * 1.3), rain: 0, storm: 0, cape: 0, sight: 40_000, cover: { all: 0, low: 0, mid: 0, high: 0 }, bands: { low: 3400, mid: 7000 }, lift: { top: 2900, climb: 2, base: null, cloudTop: null, clouds: 'none' }, levels, ...change };
+  return { at: NOON, hour: 13, span: 1, outlook: false, ground: GROUND, pressure: 900, temp: 24, dew: 5, ...blow(from, speed), gust: kmh(speed * 1.3), rain: 0, storm: 0, risks: { storm: 0, grows: false, showers: false, wind: 0 }, cape: 0, sight: 40_000, cover: { all: 0, low: 0, mid: 0, high: 0 }, bands: { low: 3400, mid: 7000 }, lift: { top: 2900, climb: 2, base: null, cloudTop: null, clouds: 'none' }, levels, ...change };
 };
 const judge = (air: Hour, at = spot(), around: Around = {}, pilot: keyof typeof PILOTS = 'local') => call(facts(air, at), at, PILOTS[pilot], around);
 const says = (verdict: Verdict, reason: Reason | null, air: Hour, at = spot(), around: Around = {}) => { const said = judge(air, at, around); expect([said.verdict, said.reason]).toEqual([verdict, reason]); };
@@ -32,6 +32,19 @@ describe('the call', () => {
     says('no', 'lee', hour({ aloftFrom: 225, aloft: 35 }));
     says('care', 'strong', hour({ lift: { top: 3000, climb: 4, base: null, cloudTop: null, clouds: 'none' } }));
     says('no', 'dark', { ...hour(), at: Date.UTC(2026, 7, 15, 22) });
+  });
+  it('hears what the forecast itself warns of', () => {
+    const quiet = { storm: 0, grows: false, showers: false, wind: 0 } as const, with_ = (change: Partial<Risks>, more: Partial<Hour> = {}) => hour({ ...more, risks: { ...quiet, ...change } });
+    says('no', 'storm', hour({ storm: 1 }));
+    says('no', 'storm-near', with_({ storm: 2 }));
+    says('care', 'storm-near', with_({ storm: 1 }));
+    says('care', 'storm-grow', with_({ grows: true }));
+    says('no', 'showers', with_({ showers: true, grows: true }));
+    says('no', 'rain', with_({ grows: true }, { rain: 1.5 }));
+    says('no', 'aloft', with_({ wind: 2 }));
+    says('care', 'aloft', with_({ wind: 1 }));
+    says('no', 'wind-far', { ...hour({ speed: 40, gust: kmh(41) }), risks: { ...quiet, wind: 2 } });
+    expect(judge(hour({ risks: null }))).toMatchObject({ verdict: 'ok', soft: true });
   });
   it('puts the worst first: a failed check beats everything good', () => { says('no', 'storm', hour({ storm: 3, rain: 0.4, gust: kmh(35) })); });
   it('never reads something unknown as fine', () => {

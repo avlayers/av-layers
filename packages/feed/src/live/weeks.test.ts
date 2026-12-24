@@ -1,5 +1,6 @@
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
 import { DEFAULT_PRODUCT } from '@av/contracts/models';
+import { STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, starReasonCode, type StarFactor } from '@av/soaring';
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt } from '../clock.ts';
 import { blank, valueOf } from '../reading.ts';
@@ -44,6 +45,17 @@ describe('a served hour', () => {
     expect(climbOf(1.8)).toBeCloseTo(2.44, 1);
     /* one pascal a second upwards is about ten centimetres a second */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
+  });
+  it('passes on what the forecast itself warns of', () => {
+    const at = (stars: number | 'hazard', factor: StarFactor, flags = 0, checks = 0) => hourFrom(frameOf('f1', {}, { 'star-rating': stars === 'hazard' ? { ...valid(0), status: 'hazard' } : valid(stars), 'star-rating-reason': valid(starReasonCode({ status: 'valid', stars: 0, factor, flags, checks })!), 'storm-level': valid(0) }), rated, when)!.risks;
+    const rated = { ...build, manifest: { ...build.manifest, descriptors: { layers: { 'star-rating': { methodId: 'native-star-rating-v19' } } } } } as unknown as PinnedBuild, none = { storm: 0, grows: false, showers: false, wind: 0 };
+    expect(at(4, 'climb')).toEqual(none);
+    expect(at(1, 'storm-nearby', STAR_FLAG_STORM)).toEqual({ ...none, storm: 1 });
+    expect(at('hazard', 'storm-nearby', STAR_FLAG_STORM)).toEqual({ ...none, storm: 2 });
+    expect(at('hazard', 'showers', STAR_FLAG_STORM)).toEqual({ ...none, showers: true });
+    expect([at(4, 'storms'), at(2.5, 'storms'), at(1, 'climb', STAR_FLAG_UNSTABLE)].map(risks => risks?.grows)).toEqual([false, true, true]);
+    expect([at('hazard', 'wind-aloft', 0, STAR_CHECK_WIND_ALOFT), at(3, 'climb', 0, STAR_CHECK_WIND_LOW), at(3, 'climb', 0, STAR_CHECK_GUSTS)].map(risks => risks?.wind)).toEqual([2, 1, 0]);
+    expect(hourFrom(frameOf('f1'), rated, when)!.risks).toBeNull();
   });
   it('leaves a gap where the server has none', () => {
     const hour = hourFrom(frameOf('f1', {}, { 'wind-gust-10m': { status: 'unavailable', value: null }, visibility: undefined, 'cape-jkg': undefined }), build, when)!;
