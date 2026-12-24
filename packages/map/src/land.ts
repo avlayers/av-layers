@@ -4,7 +4,7 @@ import type { GroundLook } from './stage.ts';
 
 type Ramp = readonly (readonly [height: number, color: string])[];
 /** Land by height. Pale where a colour layer lies on top. */
-export const LAND: Readonly<Record<'stone' | 'classic' | 'slate', Ramp>> = {
+const LAND: Readonly<Record<'stone' | 'classic' | 'slate', Ramp>> = {
   stone: [
     [500, '#c6daaa'],
     [850, '#c3d6a9'],
@@ -31,6 +31,14 @@ export const LAND: Readonly<Record<'stone' | 'classic' | 'slate', Ramp>> = {
     [3300, '#7d93a6']
   ]
 };
+const LOOKS: Readonly<Record<GroundLook, keyof typeof LAND>> = {
+  stone: 'stone',
+  chart: 'stone',
+  classic: 'classic',
+  slate: 'slate',
+  sat: 'slate'
+};
+export const rampOf = (look: GroundLook): Ramp => LAND[LOOKS[look]];
 function landColor(ramp: Ramp, height: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
   let i = 0;
   while (i < ramp.length - 2 && height > ramp[i + 1]![0]) i++;
@@ -56,9 +64,12 @@ export function landPicture({ cols, rows, metres, at }: LandGrid, look: GroundLo
   const c = canvas.getContext('2d')!;
   const image = c.createImageData(cols, rows);
   const ink: [number, number, number] = [0, 0, 0];
-  const ramp = LAND[look === 'classic' ? 'classic' : look === 'slate' || look === 'sat' ? 'slate' : 'stone'];
+  const ramp = rampOf(look);
   const step = metres * 2;
-  const level = (z: number) => Math.floor(z / CONTOUR_M);
+  const level = (i: number, j: number) => Math.floor(at(i, j) / CONTOUR_M);
+  /* the chart has lines of equal height */
+  const isContour = (i: number, j: number) =>
+    look === 'chart' && i > 0 && j > 0 && (level(i, j) !== level(i - 1, j) || level(i, j) !== level(i, j - 1));
   for (let j = 0, o = 0; j < rows; j++)
     for (let i = 0; i < cols; i++, o += 4) {
       const z = at(i, j);
@@ -67,8 +78,7 @@ export function landPicture({ cols, rows, metres, at }: LandGrid, look: GroundLo
       const light = (0.62 * east + 0.62 * south + 0.74) / Math.sqrt(1 + (east * east + south * south) * 1.5);
       const shade = 0.42 + 0.72 * Math.max(0, Math.min(1.12, light));
       landColor(ramp, z, ink);
-      const line =
-        look === 'chart' && i && j && (level(z) !== level(at(i - 1, j)) || level(z) !== level(at(i, j - 1))) ? 0.78 : 1;
+      const line = isContour(i, j) ? 0.78 : 1;
       for (let k = 0; k < 3; k++) image.data[o + k] = Math.min(255, ink[k]! * shade * line);
       image.data[o + 3] = 255;
     }

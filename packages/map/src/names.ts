@@ -38,17 +38,27 @@ const FONT: Record<Name['rank'], string> = {
   5: '540 12.5px'
 };
 
+const MOST_WIDTHS = 4000;
 const widths = new Map<string, number>();
 export function textWidth(c: CanvasRenderingContext2D, text: string, font: string): number {
   const key = font + text;
-  let w = widths.get(key);
-  if (w === undefined) {
-    if (widths.size > 4000) widths.clear();
-    c.font = font;
-    widths.set(key, (w = c.measureText(text).width));
-  }
-  return w;
+  const held = widths.get(key);
+  if (held !== undefined) return held;
+  c.font = font;
+  const { width } = c.measureText(text);
+  if (widths.size > MOST_WIDTHS) widths.clear();
+  widths.set(key, width);
+  return width;
 }
+const INKS = {
+  light: { halo: 'rgba(255,255,255,.85)', town: '#43566a', summit: '#5b5148' },
+  dark: { halo: 'rgba(11,24,38,.75)', town: '#c9d6e3', summit: '#afc0d1' }
+} as const;
+/** Pixels per unit from which summits get their height. */
+const HEIGHTS_FROM = 3.2;
+const isSummit = ({ rank }: Name): boolean => rank >= 4;
+
+/** The more important a name, the earlier it takes its place. */
 export function writeNames(
   c: CanvasRenderingContext2D,
   names: readonly Name[],
@@ -56,49 +66,43 @@ export function writeNames(
   size: Size,
   toScreen: (at: Pos) => readonly [number, number],
   room: Room,
-  style: NameStyle
+  { dark, wordy, family, height }: NameStyle
 ): void {
-  const { dark, wordy, family } = style;
+  const ink = INKS[dark ? 'dark' : 'light'];
   const gap = wordy ? 3 : 16;
-  const halo = dark ? 'rgba(11,24,38,.75)' : 'rgba(255,255,255,.85)';
-  const town = dark ? '#c9d6e3' : '#43566a';
-  const summit = dark ? '#afc0d1' : '#5b5148';
+  const [right, floor] = edges(size);
   c.textAlign = 'left';
   c.lineJoin = 'round';
   c.lineWidth = 3.6;
-  c.strokeStyle = halo;
-  const [right, floor] = edges(size);
-  for (const name of [...names].sort((a, b) => a.rank - b.rank)) {
-    if (k < FROM[name.rank][wordy ? 1 : 0]) continue;
+  c.strokeStyle = ink.halo;
+  const shown = names.filter(({ rank }) => k >= FROM[rank][wordy ? 1 : 0]).sort((a, b) => a.rank - b.rank);
+  for (const name of shown) {
     const [x, y] = toScreen(name.at);
-    const peak = name.rank >= 4;
-    const words =
-      peak && name.height !== undefined && (k > 3.2 || wordy) ? `${name.text} ${style.height(name.height)}` : name.text;
     if (x < 0 || y < 0 || x > right || y > floor + 20) continue;
+    const summit = isSummit(name);
+    const high = summit && (wordy || k > HEIGHTS_FROM) ? name.height : undefined;
+    const words = high === undefined ? name.text : `${name.text} ${height(high)}`;
     const font = `${FONT[name.rank]} ${family}`;
-    const w = textWidth(c, words, font);
-    const left = peak ? x + 8 : x - w / 2;
+    const wide = textWidth(c, words, font);
+    const left = summit ? x + 8 : x - wide / 2;
     const base = y + 4;
-    if (
-      left < 3 ||
-      left + w > right - 3 ||
-      base < 12 ||
-      !room.free([left - gap, base - 11 - gap / 2, left + w + gap, base + 5 + gap / 2])
-    )
-      continue;
-    room.take([left - 3, base - 11, left + w + 3, base + 5]);
+    const isSeen = left >= 3 && left + wide <= right - 3 && base >= 12;
+    if (!isSeen || !room.free([left - gap, base - 11 - gap / 2, left + wide + gap, base + 5 + gap / 2])) continue;
+    room.take([left - 3, base - 11, left + wide + 3, base + 5]);
     c.font = font;
     c.strokeText(words, left, base);
-    c.fillStyle = peak ? summit : town;
+    c.fillStyle = summit ? ink.summit : ink.town;
     c.fillText(words, left, base);
-    if (!peak) continue;
-    c.beginPath();
-    c.moveTo(x, y - 4);
-    c.lineTo(x + 4.5, y + 4);
-    c.lineTo(x - 4.5, y + 4);
-    c.closePath();
-    c.fill();
+    if (summit) triangle(c, x, y);
   }
+}
+function triangle(c: CanvasRenderingContext2D, x: number, y: number): void {
+  c.beginPath();
+  c.moveTo(x, y - 4);
+  c.lineTo(x + 4.5, y + 4);
+  c.lineTo(x - 4.5, y + 4);
+  c.closePath();
+  c.fill();
 }
 
 /** A number on the map, with a soft edge. */

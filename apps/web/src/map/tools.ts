@@ -1,5 +1,5 @@
 /** What an open pane adds to the map: marks, drawing on the sheets, its own meaning for a tap, things a finger can take along. */
-import type { Drag, Stage } from '@av/map';
+import type { MapDrag, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { S, type Pane } from '../core/state.ts';
 
@@ -25,7 +25,7 @@ export interface Extra {
 interface Tool {
   tap?(at: Pos): void;
   hold?(at: Pos): void;
-  take?(mark: string | null, at: Pos): Drag | null;
+  take?(mark: string | null, at: Pos): MapDrag | null;
   /** On the sheet of lines, under the wind; and on the top sheet, over it. */
   under?(stage: Stage, c: CanvasRenderingContext2D): void;
   over?(stage: Stage, c: CanvasRenderingContext2D): void;

@@ -1,5 +1,5 @@
 /** Routes, airspace limits and the phone's memory mean the same in v1 and in v2. */
-import { ceiling } from '../../../../packages/feed/src/live/airspaces.ts';
+import { ceiling } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import {
   decodeLine,
   encodeLine,

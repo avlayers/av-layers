@@ -13,23 +13,12 @@ export const times = (a: Mat4, b: Mat4): Mat4 => {
   return out;
 };
 export const lens = (tan: number, aspect: number, near: number, far: number): Mat4 =>
+  // prettier-ignore
   new Float32Array([
-    1 / (tan * aspect),
-    0,
-    0,
-    0,
-    0,
-    1 / tan,
-    0,
-    0,
-    0,
-    0,
-    (far + near) / (near - far),
-    -1,
-    0,
-    0,
-    (2 * far * near) / (near - far),
-    0
+    1 / (tan * aspect), 0, 0, 0,
+    0, 1 / tan, 0, 0,
+    0, 0, (far + near) / (near - far), -1,
+    0, 0, (2 * far * near) / (near - far), 0
   ]);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /** Axes of a camera that looks along yaw and pitch: right, up, and back, towards the eye. */
@@ -48,30 +37,20 @@ export function axes(yaw: number, pitch: number): Axes {
   return { x, y: [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], z };
 }
 export const lookFrom = ({ x, y, z }: Axes, eye: Vec3): Mat4 =>
+  // prettier-ignore
   new Float32Array([
-    x[0],
-    y[0],
-    z[0],
-    0,
-    x[1],
-    y[1],
-    z[1],
-    0,
-    x[2],
-    y[2],
-    z[2],
-    0,
-    -dot(x, eye),
-    -dot(y, eye),
-    -dot(z, eye),
-    1
+    x[0], y[0], z[0], 0,
+    x[1], y[1], z[1], 0,
+    x[2], y[2], z[2], 0,
+    -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
   ]);
+/** Closer than this a point is behind the eye, km. */
+const NEAREST = 0.02;
 /** A point on the screen, −1 to 1 from the middle outwards, and how far away it is. null behind the eye. */
 export function project(m: Mat4, [x, y, z]: Vec3): Vec3 | null {
   const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
-  return w < 0.02
-    ? null
-    : [(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w, (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w, w];
+  if (w < NEAREST) return null;
+  return [(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w, (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w, w];
 }
 
 interface Sampler {
@@ -85,13 +64,24 @@ export interface Program {
   bind(buffer: WebGLBuffer): void;
   free(): void;
 }
-const HEAD =
-  '#extension GL_OES_standard_derivatives : enable\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+/** Attributes lie one after the other in the buffer. */
+export type Attributes = readonly (readonly [name: string, size: number])[];
+interface Source {
+  readonly vertex: string;
+  readonly fragment: string;
+  readonly attributes: Attributes;
+}
+const HEAD = /* glsl */ `#extension GL_OES_standard_derivatives : enable
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
 
 export interface Chip {
   readonly gl: WebGLRenderingContext;
-  /** Attributes as [name, size]; they lie one after the other in the buffer. */
-  program(vertex: string, fragment: string, attributes: readonly (readonly [string, number])[]): Program;
+  program(source: Source): Program;
   buffer(data?: Float32Array): WebGLBuffer;
   fill(buffer: WebGLBuffer, data: Float32Array, often?: boolean): WebGLBuffer;
   index(data: Uint16Array): { readonly buffer: WebGLBuffer; readonly count: number };
@@ -100,24 +90,72 @@ export interface Chip {
   /** Raw bytes, one or three to a cell. */
   cells(texture: WebGLTexture, w: number, h: number, bytes: Uint8Array, three?: boolean): void;
 }
+function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
+  return shader;
+}
+/** Hands a value over in the form its size asks for. */
+function setUniform(gl: WebGLRenderingContext, place: WebGLUniformLocation | null, value: Uniform): void {
+  if (typeof value === 'number') gl.uniform1f(place, value);
+  else if ('texture' in value) {
+    gl.activeTexture(gl.TEXTURE0 + value.unit);
+    gl.bindTexture(gl.TEXTURE_2D, value.texture);
+    gl.uniform1i(place, value.unit);
+  } else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
+  else if (value.length === 2) gl.uniform2fv(place, value as number[]);
+  else if (value.length === 3) gl.uniform3fv(place, value as number[]);
+  else gl.uniform4fv(place, value as number[]);
+}
+const FLOAT_BYTES = 4;
+function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: Source): Program {
+  const program = gl.createProgram()!;
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, HEAD + fragment));
+  gl.linkProgram(program);
+  const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size }));
+  const stride = attributes.reduce((sum, [, size]) => sum + size, 0) * FLOAT_BYTES;
+  const places = new Map<string, WebGLUniformLocation | null>();
+  const placeOf = (name: string): WebGLUniformLocation | null => {
+    if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name));
+    return places.get(name)!;
+  };
+  return {
+    use: () => gl.useProgram(program),
+    set(values) {
+      for (const [name, value] of Object.entries(values)) setUniform(gl, placeOf(name), value);
+    },
+    bind(buffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      let offset = 0;
+      for (const { place, size } of at) {
+        if (place >= 0) {
+          gl.enableVertexAttribArray(place);
+          gl.vertexAttribPointer(place, size, gl.FLOAT, false, stride, offset);
+        }
+        offset += size * FLOAT_BYTES;
+      }
+    },
+    free() {
+      for (const { place } of at) if (place >= 0) gl.disableVertexAttribArray(place);
+    }
+  };
+}
+
 /** null where the phone has no WebGL. */
 export function startChip(canvas: HTMLCanvasElement): Chip | null {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
   if (!gl) return null;
   gl.getExtension('OES_standard_derivatives');
   const smooth = gl.getExtension('EXT_texture_filter_anisotropic');
-  const compile = (type: number, source: string): WebGLShader => {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
-    return shader;
-  };
   const wrap = (far: boolean): void => {
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, far ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   };
+  /* a unit of its own, so that filling a texture leaves those in use alone */
   const into = (texture: WebGLTexture): void => {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -130,52 +168,7 @@ export function startChip(canvas: HTMLCanvasElement): Chip | null {
   return {
     gl,
     fill,
-    program(vertex, fragment, attributes) {
-      const program = gl.createProgram()!;
-      const places = new Map<string, WebGLUniformLocation | null>();
-      gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
-      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, HEAD + fragment));
-      gl.linkProgram(program);
-      const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size }));
-      const stride = attributes.reduce((sum, [, size]) => sum + size, 0) * 4;
-      const placeOf = (name: string) => {
-        if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name));
-        return places.get(name)!;
-      };
-      return {
-        use() {
-          gl.useProgram(program);
-        },
-        set(values) {
-          for (const [name, value] of Object.entries(values)) {
-            const place = placeOf(name);
-            if (typeof value === 'number') gl.uniform1f(place, value);
-            else if ('texture' in value) {
-              gl.activeTexture(gl.TEXTURE0 + value.unit);
-              gl.bindTexture(gl.TEXTURE_2D, value.texture);
-              gl.uniform1i(place, value.unit);
-            } else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
-            else if (value.length === 2) gl.uniform2fv(place, value as number[]);
-            else if (value.length === 3) gl.uniform3fv(place, value as number[]);
-            else gl.uniform4fv(place, value as number[]);
-          }
-        },
-        bind(buffer) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-          let offset = 0;
-          for (const { place, size } of at) {
-            if (place >= 0) {
-              gl.enableVertexAttribArray(place);
-              gl.vertexAttribPointer(place, size, gl.FLOAT, false, stride, offset);
-            }
-            offset += size * 4;
-          }
-        },
-        free() {
-          for (const { place } of at) if (place >= 0) gl.disableVertexAttribArray(place);
-        }
-      };
-    },
+    program: source => programOn(gl, source),
     buffer: data => {
       const buffer = gl.createBuffer()!;
       return data ? fill(buffer, data) : buffer;
@@ -191,10 +184,9 @@ export function startChip(canvas: HTMLCanvasElement): Chip | null {
       into(texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       wrap(far);
-      if (far) {
-        gl.generateMipmap(gl.TEXTURE_2D);
-        if (smooth) gl.texParameterf(gl.TEXTURE_2D, smooth.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-      }
+      if (!far) return;
+      gl.generateMipmap(gl.TEXTURE_2D);
+      if (smooth) gl.texParameterf(gl.TEXTURE_2D, smooth.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     },
     cells(texture, w, h, bytes, three = false) {
       into(texture);

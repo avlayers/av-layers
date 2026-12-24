@@ -7,6 +7,6 @@ export { textWidth, writeNames, writeNumber, writePeak } from './names.ts';
 export { Room, type Rect } from './room.ts';
 export { landPicture } from './land.ts';
 export { createSheet, type SheetData } from './sheet.ts';
-export { Stage, type Drag, type Ground, type GroundLook } from './stage.ts';
+export { Stage, type Ground, type GroundLook, type MapDrag } from './stage.ts';
 export { peaks, spread, type Value } from './values.ts';
 export { arrow, barb, type MarkInk } from './winds.ts';

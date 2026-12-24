@@ -184,7 +184,7 @@ function scene(world: World | null): ReliefScene | null {
     paint,
     build(kit) {
       const things = own
-        ? standing(kit, own, t, flightPath(), view!.look.yaw)
+        ? standing(kit, own, t, flightPath(), view!.yaw)
         : { flat: [], free: [], marks: [], moves: false };
       marks = things.marks;
       return things;

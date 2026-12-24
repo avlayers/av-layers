@@ -15,6 +15,7 @@ import {
   type Size,
   type View
 } from './camera.ts';
+import { Fingers, type Drag, type Spot } from './fingers.ts';
 import type { Name } from './names.ts';
 
 export type GroundLook = 'stone' | 'chart' | 'classic' | 'slate' | 'sat';
@@ -43,29 +44,32 @@ export interface Ground {
 /** Sheets from the ground up. Names and numbers lie above the moving wind, so nothing strikes through them. */
 const SHEETS = ['colours', 'lines', 'flow', 'top'] as const;
 type Sheet = (typeof SHEETS)[number];
-export interface Drag {
-  move(at: Pos): void;
-  end?(at: Pos): void;
-}
+/** Something of the map that a finger takes along. */
+export type MapDrag = Drag<Pos>;
 interface MapHands {
   tap(at: Pos, on: HTMLElement | null): void;
   /** A finger that waits on bare ground. */
   hold(at: Pos): void;
   /** Something a finger can take along; null lets the map move. */
-  take?(on: HTMLElement | null, at: Pos): Drag | null;
+  take?(on: HTMLElement | null, at: Pos): MapDrag | null;
   /** A finger or the wheel took the map: nobody else steers it now. */
   moved?(): void;
   /** The map came to rest. */
   settled?(): void;
 }
 
-const HOLD_MS = 520;
-const TAP_PX = 6;
-const TWICE_MS = 260;
-const TWICE_PX = 28;
+/** The map is at rest after this long without a movement, ms. */
 const REST_MS = 90;
+/** A thrown map slows down over this time, ms, from at least this speed to that one, pixels a millisecond. */
 const GLIDE_MS = 240;
-const STEP = 1.9;
+const THROWN = 0.25;
+const STOPPED = 0.02;
+/** Longest frame of a glide, ms: after a pause it goes on where it was. */
+const FRAME_MS = 40;
+/** Growth for two taps. */
+const TWICE = 1.9;
+/** Pixels on the screen for one on a sheet, at most. Names need to be the sharpest. */
+const SHARP = { top: 3, others: 2 };
 const calm = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Stage {
@@ -80,7 +84,8 @@ export class Stage {
   private readonly densities = {} as Record<Sheet, number>;
   private ground: Ground | null = null;
   private frame = 0;
-  private resting = 0;
+  private glide = 0;
+  private resting: ReturnType<typeof setTimeout> | undefined;
   private readonly paint: (stage: Stage) => void;
   private readonly hands: MapHands;
 
@@ -99,7 +104,32 @@ export class Stage {
     }
     this.marks = Object.assign(document.createElement('div'), { className: 'map-marks' });
     this.el.append(this.marks);
-    this.listen();
+    new Fingers<Pos>(
+      this.el,
+      {
+        aim: at => this.back(...at),
+        begin: () => this.stop(),
+        drag: (dx, dy) => {
+          this.steer();
+          this.pan(dx, dy);
+        },
+        pinch: (by, [x, y], dx, dy) => {
+          this.steer();
+          this.pan(dx, dy);
+          this.zoom(by, x, y);
+        },
+        zoom: (by, at) => {
+          this.steer();
+          this.zoom(by, ...(at ?? []));
+        },
+        tap: (at, on) => hands.tap(at, on),
+        twice: at => this.zoom(TWICE, ...at),
+        hold: at => hands.hold(at),
+        take: (on, at) => hands.take?.(on, at) ?? null,
+        release: velocity => this.release(velocity)
+      },
+      { marks: '[data-mark]' }
+    );
     /* the page around it decides how large the map is; a new size is drawn before anybody sees the old one stretched */
     new ResizeObserver(() => {
       this.measure();
@@ -161,17 +191,18 @@ export class Stage {
   measure(): void {
     const w = this.el.clientWidth;
     const h = this.el.clientHeight;
-    const density = Math.max(1, Math.min(3, devicePixelRatio || 1));
+    const density = Math.max(1, devicePixelRatio || 1);
     if (!w || !h) return;
     if (w !== this.size.w || h !== this.size.h) {
       this.size = { ...this.size, w, h };
       for (const name of SHEETS) {
         const { canvas } = this.sheets[name];
-        const d = (this.densities[name] = name === 'top' ? density : Math.min(2, density));
-        canvas.width = Math.round(w * d);
-        canvas.height = Math.round(h * d);
+        const sharp = Math.min(density, name === 'top' ? SHARP.top : SHARP.others);
+        this.densities[name] = sharp;
+        canvas.width = Math.round(w * sharp);
+        canvas.height = Math.round(h * sharp);
       }
-      this.ground?.resize(w, h, Math.min(2, density));
+      this.ground?.resize(w, h, Math.min(SHARP.others, density));
     }
     this.redraw();
   }
@@ -216,210 +247,46 @@ export class Stage {
   }
   destroy(): void {
     this.ground?.destroy();
-    if (this.frame) cancelAnimationFrame(this.frame);
+    this.stop();
+    cancelAnimationFrame(this.frame);
     this.el.remove();
   }
 
-  /* ---- fingers: drag and let it run on, pinch, tap, tap twice (and pull to zoom with one thumb), wait ---- */
+  /* ---- movement ---- */
+  private pan(dx: number, dy: number): void {
+    this.view.x -= dx / this.view.k;
+    this.view.y -= dy / this.view.k;
+    this.redraw();
+  }
+  /** Fingers have the map now. */
+  private steer(): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.hands.moved?.();
+  }
+  private release([vx, vy]: Spot): void {
+    if (Math.hypot(vx, vy) > THROWN && !calm()) this.glideOn(vx, vy, performance.now());
+    else this.rest();
+  }
+  /** A thrown map runs on and slows down. */
+  private glideOn(vx: number, vy: number, before: number): void {
+    this.glide = requestAnimationFrame(now => {
+      const ms = Math.min(FRAME_MS, now - before);
+      const left = Math.exp(-ms / GLIDE_MS);
+      this.pan(vx * ms, vy * ms);
+      if (Math.hypot(vx, vy) * left > STOPPED) this.glideOn(vx * left, vy * left, now);
+      else this.rest();
+    });
+  }
+  private stop(): void {
+    cancelAnimationFrame(this.glide);
+  }
   private rest(): void {
     clearTimeout(this.resting);
-    this.resting = window.setTimeout(() => {
+    this.resting = setTimeout(() => {
       this.busy = false;
       this.hands.settled?.();
       this.redraw();
     }, REST_MS);
-  }
-  private listen(): void {
-    const { el, view } = this;
-    const fingers = new Map<number, [number, number]>();
-    let moved = 0;
-    let waiting = 0;
-    let spread = 0;
-    let on: HTMLElement | null = null;
-    let drag: Drag | null = null;
-    let held = false;
-    let glide = 0;
-    let thumb: { y: number } | null = null;
-    let late = 0;
-    let last: { readonly at: number; readonly x: number; readonly y: number } | null = null;
-    let trail: { readonly t: number; readonly x: number; readonly y: number }[] = [];
-    const where = (event: PointerEvent | WheelEvent): [number, number] => {
-      const box = el.getBoundingClientRect();
-      const s = box.width / el.clientWidth || 1;
-      return [(event.clientX - box.left) / s, (event.clientY - box.top) / s];
-    };
-    const pan = (dx: number, dy: number) => {
-      view.x -= dx / view.k;
-      view.y -= dy / view.k;
-      this.redraw();
-    };
-    const steer = () => {
-      if (!this.busy) {
-        this.busy = true;
-        this.hands.moved?.();
-      }
-    };
-
-    const run = (vx: number, vy: number, was: number) => {
-      glide = requestAnimationFrame(now => {
-        const dt = Math.min(40, now - was);
-        const fade = Math.exp(-dt / GLIDE_MS);
-        pan(vx * dt, vy * dt);
-        if (Math.hypot(vx, vy) * fade > 0.02) run(vx * fade, vy * fade, now);
-        else {
-          glide = 0;
-          this.rest();
-        }
-      });
-    };
-    const stop = () => {
-      if (glide) cancelAnimationFrame(glide);
-      glide = 0;
-    };
-
-    el.addEventListener('pointerdown', event => {
-      if (event.button > 0) return;
-      stop();
-      const p = where(event);
-      const now = performance.now();
-      fingers.set(event.pointerId, p);
-      try {
-        el.setPointerCapture(event.pointerId);
-      } catch {
-        /* the finger left already */
-      }
-      if (fingers.size === 1) {
-        moved = 0;
-        held = false;
-        drag = null;
-        trail = [{ t: now, x: p[0], y: p[1] }];
-        on = (event.target as Element).closest<HTMLElement>('[data-mark]');
-        clearTimeout(waiting);
-        if (last && !on && now - last.at < TWICE_MS && Math.hypot(p[0] - last.x, p[1] - last.y) < TWICE_PX) {
-          clearTimeout(late);
-          thumb = { y: p[1] };
-          last = null;
-          return;
-        }
-        drag = this.hands.take?.(on, this.back(...p)) ?? null;
-        if (!on && !drag)
-          waiting = window.setTimeout(() => {
-            if (moved < TAP_PX && fingers.size === 1) {
-              held = true;
-              this.hands.hold(this.back(...p));
-            }
-          }, HOLD_MS);
-      } else if (fingers.size === 2) {
-        clearTimeout(waiting);
-        const [a, b] = [...fingers.values()] as [[number, number], [number, number]];
-        spread = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      }
-    });
-    el.addEventListener('pointermove', event => {
-      const old = fingers.get(event.pointerId);
-      if (!old) return;
-      const p = where(event);
-      const dx = p[0] - old[0];
-      const dy = p[1] - old[1];
-      moved += Math.hypot(dx, dy);
-      fingers.set(event.pointerId, p);
-      if (moved > TAP_PX) clearTimeout(waiting);
-      if (drag) {
-        drag.move(this.back(...p));
-        return;
-      }
-      if (thumb) {
-        if (moved > TAP_PX) {
-          steer();
-          this.zoom(Math.exp((p[1] - thumb.y) * 0.009));
-        }
-        thumb.y = p[1];
-        return;
-      }
-      if (fingers.size === 2) {
-        const [a, b] = [...fingers.values()] as [[number, number], [number, number]];
-        const wide = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        steer();
-        pan(dx / 2, dy / 2);
-        this.zoom(wide / (spread || wide), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-        spread = wide;
-        return;
-      }
-      if (moved <= TAP_PX - 2 || held) return;
-      steer();
-      pan(dx, dy);
-      const now = performance.now();
-      trail.push({ t: now, x: p[0], y: p[1] });
-      while (trail.length > 2 && now - trail[0]!.t > 90) trail.shift();
-    });
-    const up = (event: PointerEvent): void => {
-      const p = fingers.get(event.pointerId);
-      if (!p) return;
-      fingers.delete(event.pointerId);
-      clearTimeout(waiting);
-      if (fingers.size) {
-        trail = [];
-        return;
-      }
-      if (thumb) {
-        if (moved <= TAP_PX) this.zoom(STEP, ...p);
-        thumb = null;
-        this.rest();
-        return;
-      }
-      if (drag) {
-        const one = drag;
-        drag = null;
-        if (moved > TAP_PX) {
-          one.end?.(this.back(...p));
-          return;
-        }
-      }
-      if (moved <= TAP_PX) {
-        if (event.type !== 'pointerup' || held) return;
-        if (on) {
-          this.hands.tap(this.back(...p), on);
-          return;
-        }
-        /* bare ground waits a moment: a second tap means zoom */
-        last = { at: performance.now(), x: p[0], y: p[1] };
-        const at = this.back(...p);
-        late = window.setTimeout(() => {
-          last = null;
-          this.hands.tap(at, null);
-        }, TWICE_MS);
-        return;
-      }
-      const a = trail[0];
-      const b = trail.at(-1);
-      const dt = a && b ? b.t - a.t : 0;
-      const now = performance.now();
-      if (a && b && dt > 12 && now - b.t < 50 && !calm()) {
-        const vx = (b.x - a.x) / dt;
-        const vy = (b.y - a.y) / dt;
-        if (Math.hypot(vx, vy) > 0.25) {
-          run(vx, vy, now);
-          return;
-        }
-      }
-      this.rest();
-    };
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener(
-      'wheel',
-      event => {
-        event.preventDefault();
-        stop();
-        steer();
-        this.zoom(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0016)), ...where(event));
-      },
-      { passive: false }
-    );
-    /* a mark reached with the keyboard */
-    el.addEventListener('click', event => {
-      const mark = event.detail ? null : (event.target as Element).closest<HTMLElement>('[data-mark]');
-      if (mark) this.hands.tap(this.back(0, 0), mark);
-    });
   }
 }

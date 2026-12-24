@@ -38,62 +38,75 @@ interface Paint {
   /** Blends a second grid of the same shape in: the next hour while time moves. */
   readonly next?: { readonly v: Float32Array; readonly share: number };
 }
+type Ink = readonly [red: number, green: number, blue: number];
+/** Which step of a scale a value has reached, from its first one on. */
+function stepOf(steps: readonly number[], value: number): number {
+  let step = 0;
+  while (step < steps.length - 1 && value >= steps[step + 1]!) step++;
+  return step;
+}
+/** The colour of a value, or null where the ground shows through. */
+function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: number) => Ink | null; clear: Range } {
+  const [inks, downInks] = [scale.colors.map(rgb), below?.colors.map(rgb)];
+  const low = scale.steps[0]!;
+  const down = below ? -below.steps[0]! : -Infinity;
+  return {
+    clear: { from: down, to: low },
+    of: value => {
+      if (value >= low) return inks[stepOf(scale.steps, value)]!;
+      return below && value <= down ? downInks![stepOf(below.steps, -value)]! : null;
+    }
+  };
+}
+/** Values between these two have no colour. */
+interface Range {
+  readonly from: number;
+  readonly to: number;
+}
+/** The value of a sample, on its way to the next hour while time moves. Where one of the two is not known the other speaks alone. */
+function valuesOf(v: Float32Array, next: Paint['next']): (n: number) => number {
+  if (!next) return n => v[n]!;
+  return n => {
+    const [now, then] = [v[n]!, next.v[n]!];
+    if (Number.isNaN(now)) return then;
+    return Number.isNaN(then) ? now : now + (then - now) * next.share;
+  };
+}
 /** RGBA pixels, `size` to each side of a sample. The picture starts at the first sample and ends at the last. */
 export function paintGrid(
-  grid: ValueGrid,
+  { cols, rows, v }: ValueGrid,
   size: number,
   { scale, below, alpha = 205, next }: Paint
 ): { readonly w: number; readonly h: number; readonly pixels: Uint8ClampedArray<ArrayBuffer> } {
-  const { cols, rows, v } = grid;
   const w = (cols - 1) * size;
   const h = (rows - 1) * size;
   const pixels = new Uint8ClampedArray(w * h * 4);
-  const steps = scale.steps;
-  const inks = scale.colors.map(rgb);
-  const low = steps[0]!;
-  const downSteps = below?.steps;
-  const downInks = below?.colors.map(rgb);
-  const down = downSteps ? -downSteps[0]! : -Infinity;
-  const at = next
-    ? (n: number) => {
-        const a = v[n]!;
-        const b = next.v[n]!;
-        return a !== a ? b : b !== b ? a : a + (b - a) * next.share;
+  const { of: ink, clear } = inkFor(scale, below);
+  const at = valuesOf(v, next);
+  /** One cell between four samples, `first` its first pixel. */
+  const cell = (first: number, a: number, b: number, c: number, d: number): void => {
+    for (let row = 0; row < size; row++) {
+      const down = (row + 0.5) / size;
+      const left = a + (c - a) * down;
+      const right = b + (d - b) * down;
+      for (let column = 0; column < size; column++) {
+        const color = ink(left + ((right - left) * (column + 0.5)) / size);
+        if (!color) continue;
+        const o = (first + row * w + column) * 4;
+        pixels[o] = color[0];
+        pixels[o + 1] = color[1];
+        pixels[o + 2] = color[2];
+        pixels[o + 3] = alpha;
       }
-    : (n: number) => v[n]!;
+    }
+  };
   for (let j = 0; j < rows - 1; j++)
     for (let i = 0; i < cols - 1; i++) {
       const n = j * cols + i;
-      const a = at(n);
-      const b = at(n + 1);
-      const c = at(n + cols);
-      const d = at(n + cols + 1);
-      if (a !== a || b !== b || c !== c || d !== d) continue;
-      const top = Math.max(a, b, c, d);
-      if (top < low && Math.min(a, b, c, d) > down) continue;
-      for (let q = 0; q < size; q++) {
-        const t = (q + 0.5) / size;
-        const left = a + (c - a) * t;
-        const right = b + (d - b) * t;
-        for (let p = 0, o = ((j * size + q) * w + i * size) * 4; p < size; p++, o += 4) {
-          const z = left + ((right - left) * (p + 0.5)) / size;
-          let ink: readonly [number, number, number] | undefined;
-          if (z >= low) {
-            let m = 1;
-            while (m < steps.length && z >= steps[m]!) m++;
-            ink = inks[m - 1];
-          } else if (z <= down) {
-            let m = 1;
-            while (m < downSteps!.length && -z >= downSteps![m]!) m++;
-            ink = downInks![m - 1];
-          }
-          if (!ink) continue;
-          pixels[o] = ink[0];
-          pixels[o + 1] = ink[1];
-          pixels[o + 2] = ink[2];
-          pixels[o + 3] = alpha;
-        }
-      }
+      const [a, b, c, d] = [at(n), at(n + 1), at(n + cols), at(n + cols + 1)];
+      const highest = Math.max(a, b, c, d);
+      const isClear = highest < clear.to && Math.min(a, b, c, d) > clear.from;
+      if (!isClear && !Number.isNaN(highest)) cell((j * w + i) * size, a, b, c, d);
     }
   return { w, h, pixels };
 }

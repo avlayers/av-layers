@@ -29,9 +29,13 @@ interface MarkStyle {
   /** Width of a text in pixels. */
   measure(text: string, kind: 'name' | 'value'): number;
 }
+/** Half the size of a mark in each form, px. */
 const FULL = 21;
 const DOT = 9;
 const VALUE = 14;
+/** A name keeps this far from the edges of the map, px. */
+const RIM = 2;
+const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 /** `wishes` in the order of their importance. */
 export function placeMarks(
@@ -40,56 +44,44 @@ export function placeMarks(
   room: Room,
   { far, measure }: MarkStyle
 ): PlacedMark[] {
-  /* a name under a number waits until every launch has its mark */
-  const placed: PlacedMark[] = [];
-  const names: (() => void)[] = [];
   const [edge, floor] = edges(size);
-  const around = (x: number, y: number, r: number): Rect => [x - r, y - r, x + r, y + r];
-  for (const { id, x, y, name, open, named, value } of wishes) {
-    const put = (form: PlacedMark['form'], side: PlacedMark['side'] = null, most?: number) =>
-      placed.push({ id, x, y, form, side, ...(most === undefined ? {} : { most }) });
-    const dot = () => {
-      if (room.free(around(x, y, DOT))) {
-        room.take(around(x, y, DOT + 2));
-        put('dot');
-      }
-    };
-    if (value !== undefined) {
-      const half = (measure(value, 'value') + 32) / 2;
-      const box: Rect = [x - half, y - VALUE, x + half, y + VALUE];
-      if (open || (room.free(box) && box[0] > 3 && box[2] < edge - 3 && box[1] > 0 && box[3] < floor)) {
-        room.take(box);
-        const half = (measure(name, 'name') + 6) / 2;
-        const under: Rect = [x - half, y + VALUE, x + half, y + VALUE + 19];
-        const i = placed.length;
-        put('value');
-        if (named || open)
-          names.push(() => {
-            if (under[0] > 2 && under[2] < edge - 2 && under[3] < floor && room.claim(under))
-              placed[i] = { ...placed[i]!, side: 'below' };
-          });
-      } else dot();
-      continue;
-    }
-    if (!open && (far || !room.free(around(x, y, FULL)))) {
-      dot();
-      continue;
-    }
-    room.take(around(x, y, FULL));
-    if (!named && !open) {
-      put('full');
-      continue;
-    }
-    const wide = measure(name, 'name') + 6;
-    const right: Rect = [x + 22, y - 10, x + 24 + wide, y + 10];
-    const left: Rect = [x - 24 - wide, y - 10, x - 22, y + 10];
-    if (right[2] < edge - 2 && room.claim(right)) put('full', 'right');
-    else if (left[0] > 2 && room.claim(left)) put('full', 'left');
-    else if (!open) put('full');
-    else put('full', x > edge / 2 ? 'left' : 'right', Math.max(x, edge - x) - 26);
-  }
-  for (const name of names) name();
-  return placed;
+  type Place = Omit<PlacedMark, 'id' | 'x' | 'y'>;
+  const dot = ({ x, y }: MarkWish): Place | null => {
+    if (!room.free(square(x, y, DOT))) return null;
+    room.take(square(x, y, DOT + 2));
+    return { form: 'dot', side: null };
+  };
+  const value = (wish: MarkWish, words: string): Place | null => {
+    const { x, y } = wish;
+    const half = (measure(words, 'value') + 32) / 2;
+    const box: Rect = [x - half, y - VALUE, x + half, y + VALUE];
+    const isSeen = box[0] > 3 && box[2] < edge - 3 && box[1] > 0 && box[3] < floor;
+    if (!wish.open && !(isSeen && room.free(box))) return dot(wish);
+    room.take(box);
+    return { form: 'value', side: null };
+  };
+  const full = (wish: MarkWish): Place | null => {
+    const { x, y, name, open, named } = wish;
+    if (!open && (far || !room.free(square(x, y, FULL)))) return dot(wish);
+    room.take(square(x, y, FULL));
+    if (!named && !open) return { form: 'full', side: null };
+    const side = placeLabel(x, y, measure(name, 'name') + 6, size, room);
+    if (side || !open) return { form: 'full', side };
+    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', most: Math.max(x, edge - x) - 26 };
+  };
+  const placed = wishes.flatMap((wish): (PlacedMark & { readonly wish: MarkWish })[] => {
+    const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
+    return place ? [{ id: wish.id, x: wish.x, y: wish.y, ...place, wish }] : [];
+  });
+  /* a name under a number waits until every launch has its mark */
+  const fitsBelow = ({ x, y, name }: MarkWish): boolean => {
+    const half = (measure(name, 'name') + 6) / 2;
+    const under: Rect = [x - half, y + VALUE, x + half, y + VALUE + 19];
+    return under[0] > RIM && under[2] < edge - RIM && under[3] < floor && room.claim(under);
+  };
+  return placed.map(({ wish, ...mark }) =>
+    mark.form === 'value' && (wish.named || wish.open) && fitsBelow(wish) ? { ...mark, side: 'below' } : mark
+  );
 }
 
 /** A point with a label beside it: a landing, a station, a turnpoint. `side` is where the label found room, null when there was none. */
@@ -101,11 +93,11 @@ export function placeLabel(
   room: Room,
   leftFirst = false
 ): 'left' | 'right' | null {
-  const right: Rect = [x + 20, y - 10, x + 24 + wide, y + 10];
-  const left: Rect = [x - 24 - wide, y - 10, x - 20, y + 10];
-  for (const side of leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const)) {
-    const box = side === 'left' ? left : right;
-    if (box[0] > 2 && box[2] < edges(size)[0] - 2 && room.claim(box)) return side;
-  }
-  return null;
+  const boxes = {
+    right: [x + 22, y - 10, x + 24 + wide, y + 10],
+    left: [x - 24 - wide, y - 10, x - 22, y + 10]
+  } as const;
+  const isSeen = (box: Rect) => box[0] > RIM && box[2] < edges(size)[0] - RIM;
+  const order = leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const);
+  return order.find(side => isSeen(boxes[side]) && room.claim(boxes[side])) ?? null;
 }

@@ -1,52 +1,184 @@
-/** What the graphics chip draws with. Heights are kilometres; distance fades into the colour of the air. */
-const AIR = 'vec3 mist(vec3 c,float d){float a=1.-exp(-d*d/(far*far));return mix(c,airC,a*.96);}';
-type Attributes = readonly (readonly [string, number])[];
-export type ShaderName = 'ground' | 'flat' | 'sheet' | 'cloud' | 'sky';
-export const SHADERS: Readonly<
-  Record<ShaderName, readonly [vertex: string, fragment: string, attributes: Attributes]>
-> = {
-  /** Land: its picture, the sun of the hour with shadows, lines at the heights that matter, air held down under a lid. */
-  ground: [
-    'attribute vec3 p;attribute vec2 u;uniform mat4 m;varying vec2 v;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);v=u;w=p;}',
-    `varying vec2 v;varying vec3 w;uniform sampler2D base,light,field;uniform vec3 eye,sunC,skyC,airC;uniform vec3 on;uniform vec2 lid,roof;uniform float far,ex,wet;${AIR}
-vec3 ring(vec3 c,float h,float at,vec3 col,float k){float f=fwidth(h)+1e-5,d=abs(h-at);k*=1.-smoothstep(.07,.2,f);c=mix(c,vec3(1.),(1.-smoothstep(f*1.7,f*3.,d))*k*.7);return mix(c,col,(1.-smoothstep(f*.8,f*1.7,d))*k);}
-void main(){vec3 l=texture2D(light,v).rgb;float h=w.y/ex;vec3 c=texture2D(base,v).rgb*(.66+.42*l.g)*(skyC+sunC*l.r*mix(roof.y,1.,smoothstep(roof.x,roof.x+.12,h)));c=mix(c,c*vec3(.8,.86,.92),wet);vec3 f=texture2D(field,v).rgb*5.;
-c=ring(c,h,f.b,vec3(.12,.38,.66),on.z);c=ring(c,h,f.g,vec3(.32,.4,.5),on.y);c=ring(c,h,f.r,vec3(.9,.35,.12),on.x);
-c=mix(c,vec3(.66,.71,.78),smoothstep(.0,.5,lid.x-h)*lid.y*.5);gl_FragColor=vec4(mist(c,length(w-eye)),1.);}`,
-    [
-      ['p', 3],
-      ['u', 2]
-    ]
+/** What the graphics card draws with. Places are kilometres, east, up and south of the middle; `tall` is how much taller heights are drawn. */
+import type { Attributes } from './gl.ts';
+
+interface Shader {
+  readonly vertex: string;
+  readonly fragment: string;
+  readonly attributes: Attributes;
+}
+
+/** Distance fades into the colour of the air; after `far` kilometres almost everything is air. */
+const MIST = /* glsl */ `
+uniform vec3 eye, air;
+uniform float far;
+vec3 mist(vec3 color, float way) {
+  float share = 1. - exp(-way * way / (far * far));
+  return mix(color, air, share * .96);
+}`;
+
+/** Land: its picture, the sun of the hour with shadows, lines at the heights that matter, air held down under a lid. */
+const ground: Shader = {
+  attributes: [
+    ['corner', 3],
+    ['spot', 2]
   ],
-  /** Arrows, walls, lines: a colour at every corner. */
-  flat: [
-    'attribute vec3 p;attribute vec4 q;uniform mat4 m;varying vec4 c;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);c=q;w=p;}',
-    `varying vec4 c;varying vec3 w;uniform vec3 eye,airC;uniform float far;${AIR}void main(){gl_FragColor=vec4(mist(c.rgb,length(w-eye)*.6),c.a);}`,
-    [
-      ['p', 3],
-      ['q', 4]
-    ]
-  ],
-  /** Fog and closed cloud, lying across the valleys and thinning out against the slopes. */
-  sheet: [
-    'attribute vec3 p;uniform mat4 m;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);w=p;}',
-    `varying vec3 w;uniform sampler2D land;uniform vec3 eye,airC,col;uniform float far,ex,half_,alpha,drift,rough;${AIR}
-float r2(vec2 p){return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5);}float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(r2(i),r2(i+vec2(1,0)),f.x),mix(r2(i+vec2(0,1)),r2(i+vec2(1,1)),f.x),f.y);}
-void main(){vec2 u=w.xz/half_*.5+.5;float in_=step(0.,min(min(u.x,u.y),min(1.-u.x,1.-u.y))),g=mix(.7,texture2D(land,clamp(u,0.,1.)).r*5.,in_),h=w.y/ex;float b=n2(w.xz*1.1+drift)*.5+n2(w.xz*2.7-drift)*.3+n2(w.xz*6.1)*.2;float a=alpha*smoothstep(-.02,.16+.1*b,h-g)*mix(1.,smoothstep(.25,.62,b),rough);
-gl_FragColor=vec4(mist(col*(.86+.2*b),length(w-eye)),a);}`,
-    [['p', 3]]
-  ],
-  cloud: [
-    'attribute vec3 p;attribute vec3 u;uniform mat4 m;varying vec3 v;varying vec3 w;void main(){gl_Position=m*vec4(p,1.);v=u;w=p;}',
-    `varying vec3 v,w;uniform sampler2D pic;uniform vec3 eye,airC,tone;uniform float far;${AIR}void main(){vec4 c=texture2D(pic,v.xy);if(c.a<.02)discard;gl_FragColor=vec4(mist(c.rgb/max(c.a,.01)*tone,length(w-eye)),c.a*v.z);}`,
-    [
-      ['p', 3],
-      ['u', 3]
-    ]
-  ],
-  sky: [
-    'attribute vec2 p;varying vec2 v;void main(){gl_Position=vec4(p,.9999,1.);v=p;}',
-    'varying vec2 v;uniform vec3 rx,ry,rz,sun,low,high,glow;uniform vec2 lens;void main(){vec3 d=normalize(rx*v.x*lens.x+ry*v.y*lens.y-rz);vec3 c=mix(low,high,smoothstep(-.02,.5,d.y));float s=max(dot(d,sun),0.);c+=glow*(pow(s,900.)*1.2+pow(s,24.)*.28);gl_FragColor=vec4(c,1.);}',
-    [['p', 2]]
-  ]
+  vertex: /* glsl */ `
+attribute vec3 corner;
+attribute vec2 spot;
+uniform mat4 camera;
+varying vec2 at;
+varying vec3 place;
+void main() {
+  gl_Position = camera * vec4(corner, 1.);
+  at = spot;
+  place = corner;
+}`,
+  fragment: /* glsl */ `
+varying vec2 at;
+varying vec3 place;
+uniform sampler2D base, light, heights;
+uniform vec3 sunlight, skylight, rings;
+uniform vec2 lid, roof;
+uniform float tall, wet;
+${MIST}
+/* a line on the slope at one height, with a white rim; too flat a slope would smear it */
+vec3 ring(vec3 color, float height, float at, vec3 ink, float strength) {
+  float pixel = fwidth(height) + 1e-5;
+  float off = abs(height - at);
+  strength *= 1. - smoothstep(.07, .2, pixel);
+  color = mix(color, vec3(1.), (1. - smoothstep(pixel * 1.7, pixel * 3., off)) * strength * .7);
+  return mix(color, ink, (1. - smoothstep(pixel * .8, pixel * 1.7, off)) * strength);
+}
+void main() {
+  vec3 lit = texture2D(light, at).rgb;
+  float height = place.y / tall;
+  float underCloud = mix(roof.y, 1., smoothstep(roof.x, roof.x + .12, height));
+  vec3 color = texture2D(base, at).rgb * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
+  color = mix(color, color * vec3(.8, .86, .92), wet);
+  vec3 level = texture2D(heights, at).rgb * 5.;
+  color = ring(color, height, level.b, vec3(.12, .38, .66), rings.z);
+  color = ring(color, height, level.g, vec3(.32, .4, .5), rings.y);
+  color = ring(color, height, level.r, vec3(.9, .35, .12), rings.x);
+  color = mix(color, vec3(.66, .71, .78), smoothstep(.0, .5, lid.x - height) * lid.y * .5);
+  gl_FragColor = vec4(mist(color, length(place - eye)), 1.);
+}`
 };
+
+/** Arrows, walls, lines: a colour at every corner. */
+const flat: Shader = {
+  attributes: [
+    ['corner', 3],
+    ['ink', 4]
+  ],
+  vertex: /* glsl */ `
+attribute vec3 corner;
+attribute vec4 ink;
+uniform mat4 camera;
+varying vec4 color;
+varying vec3 place;
+void main() {
+  gl_Position = camera * vec4(corner, 1.);
+  color = ink;
+  place = corner;
+}`,
+  fragment: /* glsl */ `
+varying vec4 color;
+varying vec3 place;
+${MIST}
+void main() {
+  gl_FragColor = vec4(mist(color.rgb, length(place - eye) * .6), color.a);
+}`
+};
+
+/** Fog and closed cloud, lying across the valleys and thinning out against the slopes. */
+const sheet: Shader = {
+  attributes: [['corner', 3]],
+  vertex: /* glsl */ `
+attribute vec3 corner;
+uniform mat4 camera;
+varying vec3 place;
+void main() {
+  gl_Position = camera * vec4(corner, 1.);
+  place = corner;
+}`,
+  fragment: /* glsl */ `
+varying vec3 place;
+uniform sampler2D land;
+uniform vec3 color;
+uniform float tall, reach, alpha, drift, rough;
+${MIST}
+float random(vec2 p) {
+  return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5);
+}
+float noise(vec2 p) {
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(
+    mix(random(cell), random(cell + vec2(1, 0)), f.x),
+    mix(random(cell + vec2(0, 1)), random(cell + vec2(1, 1)), f.x),
+    f.y);
+}
+void main() {
+  vec2 at = place.xz / reach * .5 + .5;
+  float known = step(0., min(min(at.x, at.y), min(1. - at.x, 1. - at.y)));
+  float ground = mix(.7, texture2D(land, clamp(at, 0., 1.)).r * 5., known);
+  float height = place.y / tall;
+  float wool = noise(place.xz * 1.1 + drift) * .5 + noise(place.xz * 2.7 - drift) * .3 + noise(place.xz * 6.1) * .2;
+  float cover = mix(1., smoothstep(.25, .62, wool), rough);
+  float seen = alpha * smoothstep(-.02, .16 + .1 * wool, height - ground) * cover;
+  gl_FragColor = vec4(mist(color * (.86 + .2 * wool), length(place - eye)), seen);
+}`
+};
+
+/** Single clouds, cut from one picture. */
+const cloud: Shader = {
+  attributes: [
+    ['corner', 3],
+    ['cut', 3]
+  ],
+  vertex: /* glsl */ `
+attribute vec3 corner, cut;
+uniform mat4 camera;
+varying vec3 at, place;
+void main() {
+  gl_Position = camera * vec4(corner, 1.);
+  at = cut;
+  place = corner;
+}`,
+  fragment: /* glsl */ `
+varying vec3 at, place;
+uniform sampler2D picture;
+uniform vec3 tone;
+${MIST}
+void main() {
+  vec4 color = texture2D(picture, at.xy);
+  if (color.a < .02) discard;
+  gl_FragColor = vec4(mist(color.rgb / max(color.a, .01) * tone, length(place - eye)), color.a * at.z);
+}`
+};
+
+/** The sky behind everything, with the sun in it. */
+const sky: Shader = {
+  attributes: [['corner', 2]],
+  vertex: /* glsl */ `
+attribute vec2 corner;
+varying vec2 at;
+void main() {
+  gl_Position = vec4(corner, .9999, 1.);
+  at = corner;
+}`,
+  fragment: /* glsl */ `
+varying vec2 at;
+uniform vec3 right, up, back, sun, low, high, glow;
+uniform vec2 lens;
+void main() {
+  vec3 way = normalize(right * at.x * lens.x + up * at.y * lens.y - back);
+  vec3 color = mix(low, high, smoothstep(-.02, .5, way.y));
+  float toSun = max(dot(way, sun), 0.);
+  color += glow * (pow(toSun, 900.) * 1.2 + pow(toSun, 24.) * .28);
+  gl_FragColor = vec4(color, 1.);
+}`
+};
+
+export const SHADERS = { ground, flat, sheet, cloud, sky };
