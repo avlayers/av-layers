@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { groundCut } from './cut.ts';
+import { metresPerUnit, xy } from './geo.ts';
+import { along, footOf, gridRelief, range, slope, type Relief } from './relief.ts';
+import { facing, spotOn } from './spot.ts';
+
+const at = xy(47, 11), m = metresPerUnit(at[1]);
+/** A ridge that runs west to east: 1,000 m at the foot, 2,000 m on top two kilometres north, falling again behind. */
+const ridge: Relief = { at: (_x, y) => { const north = (at[1] - y) * m; return north < -2000 ? 1000 : north < 2000 ? 1500 + north / 4 : Math.max(1200, 2000 - (north - 2000) / 3); } };
+const flat: Relief = { at: () => 500 };
+
+describe('the shape of the ground', () => {
+  it('reads a grid between its cells and nothing outside', () => {
+    const grid = gridRelief({ x0: 0, y0: 0, size: 2, cols: 2, rows: 2, z: [0, 10, 20, 30] });
+    expect([grid.at(1, 1), grid.at(2, 1), grid.at(2, 2), grid.at(-3, 1)]).toEqual([0, expect.closeTo(5, 0), expect.closeTo(15, 0), null]);
+  });
+  it('knows which way it falls, and how steeply', () => { const lie = slope(ridge, at)!; expect(lie.faces).toBeCloseTo(180, 0); expect(lie.grade).toBeCloseTo(0.25, 1); });
+  it('finds the foot of a slope', () => { const foot = footOf(ridge, at, 180)!; expect(ridge.at(...foot.at)).toBeCloseTo(1000, -1); expect(foot.metres).toBeGreaterThan(1900); });
+  it('stops at the edge of what it knows', () => {
+    const half: Relief = { at: (x, y) => y > at[1] + 10 ? null : ridge.at(x, y) };
+    expect(range(half, at, 2000)).toBeNull();
+    expect(along(half, at, 180, 0, 3000, 30).length).toBeLessThan(10);
+  });
+});
+describe('a place on it', () => {
+  const place = { id: 'a', name: 'A', area: '', lat: 47, lon: 11, kind: 'launch' as const };
+  it('faces down the slope when nobody listed its winds', () => {
+    const spot = spotOn(ridge, place)!;
+    expect([spot.alt, spot.guessed, spot.flat]).toEqual([1500, true, false]);
+    expect(spot.sectors).toEqual([0, 0, 0, 1, 2, 1, 0, 0]);
+  });
+  it('believes the list more than the ground', () => { const spot = spotOn(ridge, { ...place, sectors: [0, 0, 0, 0, 0, 1, 2, 1] })!; expect(spot.guessed).toBe(false); expect(spot.faces).toBeCloseTo(270, 0); });
+  it('takes any wind on a field', () => { const spot = spotOn(flat, { ...place, kind: 'pin' })!; expect([spot.flat, spot.faces, spot.sectors.every(fit => fit === 2)]).toEqual([true, null, true]); });
+  it('reads in its name that it is closed', () => { const closed = (name: string) => spotOn(ridge, { ...place, name })!.closed; expect(['Fort Funston (no PG)', 'Stonehenge (Closed)', 'Hang gliders only', 'Elfer', 'Beynes (private)', 'Closeburn'].map(closed)).toEqual([true, true, true, false, false, false]); });
+  it('waits while the ground is unknown', () => { expect(spotOn({ at: () => null }, place)).toBeNull(); });
+  it('has no direction when the winds cancel out', () => { expect(facing([2, 0, 0, 0, 2, 0, 0, 0])).toBeNull(); expect(facing([0, 0, 1, 2, 1, 0, 0, 0])).toBeCloseTo(135, 5); });
+  it('stands on a cut from the foot to behind the ridge, exactly at its height', () => {
+    const cut = groundCut(ridge, spotOn(ridge, place)!, null)!;
+    expect(cut.front.at(-1)).toEqual([expect.closeTo(0), expect.closeTo(1500)]);
+    expect(cut.back[0]).toEqual([expect.closeTo(0), expect.closeTo(1500)]);
+    expect(Math.min(...cut.front.map(([, z]) => z))).toBeLessThan(1050);
+    expect(Math.max(...cut.back.map(([, z]) => z))).toBeGreaterThan(1900);
+  });
+});

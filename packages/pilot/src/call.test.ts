@@ -1,0 +1,65 @@
+import type { Hour, Level } from '@av/sky';
+import { describe, expect, it } from 'vitest';
+import { call, longest, REASONS, type Around, type Reason, type Verdict } from './call.ts';
+import { facts, type Fit, type Spot } from './facts.ts';
+import { xy } from './geo.ts';
+import { kmh, PILOTS } from './limits.ts';
+
+/** Noon in August over the Stubai valley, a north-east slope at 1,780 m. */
+const NOON = Date.UTC(2026, 7, 15, 11), GROUND = 1000;
+const spot = (change: Partial<Spot> = {}): Spot => ({ id: 'x', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243, at: xy(47.0986, 11.3243), alt: 1780, sectors: [1, 2, 1, 0, 0, 0, 0, 0] as Fit[], guessed: false, flat: false, faces: 45, kind: 'launch', closed: false, ...change });
+/** Wind from one direction at every height, km/h, over a dry and quiet noon. */
+const hour = ({ from = 45, speed = 10, aloft = speed, aloftFrom = from, ...change }: { from?: number; speed?: number; aloft?: number; aloftFrom?: number } & Partial<Hour> = {}): Hour => {
+  const blow = (degrees: number, v: number) => ({ u: -Math.sin(degrees * Math.PI / 180) * kmh(v), v: -Math.cos(degrees * Math.PI / 180) * kmh(v) });
+  const levels: Level[] = [1100, 1300, 1500, 1700, 1900, 2100, 2450, 2800, 3300, 4000].map(z => ({ z, temp: 24 - (z - GROUND) * 0.0065, dew: 4 - (z - GROUND) * 0.005, up: 0, ...(z >= 2400 ? blow(aloftFrom, aloft) : blow(from, speed)) }));
+  return { at: NOON, hour: 13, span: 1, outlook: false, ground: GROUND, pressure: 900, temp: 24, dew: 5, ...blow(from, speed), gust: kmh(speed * 1.3), rain: 0, storm: 0, cape: 0, sight: 40_000, cover: { all: 0, low: 0, mid: 0, high: 0 }, bands: { low: 3400, mid: 7000 }, lift: { top: 2900, climb: 2, base: null, cloudTop: null, clouds: 'none' }, levels, ...change };
+};
+const judge = (air: Hour, at = spot(), around: Around = {}, pilot: keyof typeof PILOTS = 'local') => call(facts(air, at), at, PILOTS[pilot], around);
+const says = (verdict: Verdict, reason: Reason | null, air: Hour, at = spot(), around: Around = {}) => { const said = judge(air, at, around); expect([said.verdict, said.reason]).toEqual([verdict, reason]); };
+
+describe('the call', () => {
+  it('is yes on a quiet noon', () => { says('ok', null, hour()); expect(judge(hour()).soft).toBe(false); });
+  it('names what stops the pilot', () => {
+    says('no', 'storm', hour({ storm: 2 }));
+    says('no', 'rain', hour({ rain: 1.5 }));
+    says('care', 'showers', hour({ rain: 0.4 }));
+    says('care', 'wind', hour({ speed: 27, gust: kmh(30) }));
+    says('no', 'wind-far', hour({ speed: 40, gust: kmh(41) }));
+    says('care', 'gust', hour({ gust: kmh(35) }));
+    says('no', 'gust-far', hour({ gust: kmh(46) }));
+    says('no', 'behind', hour({ from: 225, speed: 14 }));
+    says('no', 'across', hour({ from: 135, speed: 14 }));
+    says('no', 'lee', hour({ aloftFrom: 225, aloft: 35 }));
+    says('care', 'strong', hour({ lift: { top: 3000, climb: 4, base: null, cloudTop: null, clouds: 'none' } }));
+    says('no', 'dark', { ...hour(), at: Date.UTC(2026, 7, 15, 22) });
+  });
+  it('puts the worst first: a failed check beats everything good', () => { says('no', 'storm', hour({ storm: 3, rain: 0.4, gust: kmh(35) })); });
+  it('never reads something unknown as fine', () => {
+    says('unknown', 'missing', hour({ rain: null, storm: null }));
+    says('unknown', 'missing', { ...hour(), levels: [], u: null, v: null });
+    const blind = judge(hour({ gust: null }));
+    expect([blind.verdict, blind.soft]).toEqual(['ok', true]);
+  });
+  it('does not forbid by a direction it only guessed', () => { says('care', 'across', hour({ from: 135, speed: 14 }), spot({ guessed: true })); });
+  it('looks at the landing and the airspace where it knows them', () => {
+    says('care', 'landing', hour(), spot(), { landing: kmh(28) });
+    says('no', 'landing-far', hour(), spot(), { landing: kmh(45) });
+    says('care', 'airspace', hour(), spot(), { shut: { name: 'CTR', closed: false } });
+    says('no', 'airspace', hour(), spot(), { shut: { name: 'R', closed: true } });
+  });
+  it('lets any wind direction do on a tow field', () => { says('ok', null, hour({ from: 225, speed: 14 }), spot({ flat: true, faces: null, alt: 1050, sectors: Array(8).fill(2) as Fit[] })); });
+  it('never opens a closed launch', () => { says('no', 'closed', hour(), spot({ closed: true })); });
+  it('is dashed for a day only the global model reaches', () => { expect(judge(hour({ outlook: true })).soft).toBe(true); });
+  it('is stricter for a student than for a cross-country pilot', () => {
+    const windy = hour({ speed: 17, gust: kmh(23) });
+    expect(judge(windy, spot(), {}, 'student').verdict).toBe('care');
+    expect(judge(windy, spot(), {}, 'xc').verdict).toBe('ok');
+  });
+  it('has a name of three words at most for every reason', () => { for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4); });
+});
+
+it('finds the longest run of hours', () => {
+  const day = 'nnoocoooon'.split('').map((letter, i) => [6 + i, { verdict: letter === 'o' ? 'ok' : letter === 'c' ? 'care' : 'no' }] as const);
+  expect(longest(day, 'ok')).toEqual([11, 14]);
+  expect(longest(day, 'unknown')).toBeNull();
+});

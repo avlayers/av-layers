@@ -1,0 +1,94 @@
+/** What one hour of air means at one place: only numbers a pilot compares with a limit, and null for every one the forecast lacks. */
+import { read, windAt, jump, type Air, type Deck, type Hour } from '@av/sky';
+import { solarPosition } from '@av/solar';
+import { octant, type Pos } from './geo.ts';
+import { kmh } from './limits.ts';
+
+/** How well a wind suits a launch: 2 good, 1 possible, 0 no. */
+export type Fit = 0 | 1 | 2;
+export interface Spot {
+  readonly id: string;
+  readonly name: string;
+  /** Village or region, to tell namesakes apart. */
+  readonly area: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly at: Pos;
+  /** Metres above sea level. */
+  readonly alt: number;
+  /** Winds the launch works in, eight sectors from north. None while the ground is not known (`isBare`). */
+  readonly sectors: readonly Fit[];
+  /** Nobody listed the sectors: they come from the shape of the ground. */
+  readonly guessed: boolean;
+  /** A tow field, a meadow or a landing: any wind direction will do. */
+  readonly flat: boolean;
+  /** Degrees the slope faces, null on flat ground. */
+  readonly faces: number | null;
+  /** A launch of the catalogue, or a place the pilot picked. */
+  readonly kind: 'launch' | 'pin';
+  /** Its own name says that nobody, or no paraglider, may launch there. */
+  readonly closed: boolean;
+  /** The launch at its source: rules, access, who to ask. */
+  readonly page?: string;
+}
+
+/** Speed in m/s and the direction it blows from, degrees. */
+export interface Blow {
+  readonly speed: number;
+  readonly from: number;
+}
+
+export interface Facts {
+  readonly hour: Hour;
+  readonly air: Air;
+  readonly wind: Blow | null;
+  readonly gust: number | null;
+  /** 750 m above launch: the wind that comes over the ridge. */
+  readonly aloft: Blow | null;
+  readonly fit: Fit | null;
+  /** The wind up there comes from behind the launch, strong enough to roll over it. */
+  readonly lee: boolean | null;
+  /** Average climb, and the height it ends at. */
+  readonly climb: number | null;
+  readonly top: number | null;
+  /** Base of cumulus, and the lowest closed layer. */
+  readonly base: number | null;
+  readonly deck: Deck | null;
+  readonly rain: number | null;
+  readonly storm: Hour['storm'];
+  readonly dark: boolean;
+  /** Change of wind a tow line has to cross; null away from flat ground. */
+  readonly jump: number | null;
+}
+
+/** Wind aloft from here on can turn the lee side of a ridge rough. */
+const LEE = kmh(20);
+/** Flying is legal until civil twilight ends: the sun 6° under the horizon. */
+const TWILIGHT_DEG = -6;
+const CLOSED = 0.35;
+
+/** Wind at a height above the sea, m/s. */
+export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
+
+export function facts(hour: Hour, spot: Spot): Facts {
+  const air = read(hour), wind = windAt(hour, spot.alt + 30), aloft = windAt(hour, spot.alt + 750);
+  const open = spot.sectors.every(fit => fit === 2), fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
+  const deck = air.decks.filter(layer => layer.cover > CLOSED).sort((a, b) => a.lo - b.lo)[0] ?? null;
+  return {
+    hour,
+    air,
+    wind,
+    gust: hour.gust,
+    aloft,
+    fit: open ? 2 : wind && (wind.speed < kmh(5) ? 2 : fitOf(wind.from)),
+    lee: open ? false : aloft && aloft.speed >= LEE && fitOf(aloft.from) === 0,
+    climb: hour.lift.climb,
+    top: air.lift?.top ?? null,
+    base: air.heap?.lo ?? null,
+    deck,
+    rain: hour.rain,
+    storm: hour.storm,
+    dark: !solarPosition(spot.lat, spot.lon, hour.at, TWILIGHT_DEG).isDaylight,
+    jump: spot.flat ? jump(hour, spot.alt) : null
+  };
+}

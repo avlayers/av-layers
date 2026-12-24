@@ -1,0 +1,126 @@
+/** A glide on the map: how far a wing gets from a point, what it arrives with, and what stands in the way. */
+import type { Call, Reason, Shut, Verdict } from './call.ts';
+import { inRing, metresPerUnit, type Pos } from './geo.ts';
+import { fly, pathTo, reach, type Ground, type Reach, type Wing, type WindAt } from './glide.ts';
+import type { Relief } from './relief.ts';
+import type { RouteZone } from './route.ts';
+
+/** Cell size in world units (about 150 m in the Alps) and cells to each side; twice the cell while a finger drags the start. */
+const CELL = 2, SIDE = 86, QUICK_SIDE = 43;
+/** From high up a glide leaves the first grid: look again with bigger cells, up to four times as far. */
+const WIDEST = 4;
+/** Unknown ground counts as a wall, so nothing is promised beyond it. */
+const WALL = 9999;
+
+export interface GlideMap {
+  readonly at: Pos;
+  /** Height the glide starts at, above sea level. */
+  readonly alt: number;
+  readonly wing: Wing;
+  readonly spare: number;
+  readonly reach: Reach;
+  readonly ground: Ground;
+  /** World units per cell, and cells to each side of the start. */
+  readonly cell: number;
+  readonly side: number;
+  readonly wind: WindAt;
+  readonly relief: Relief;
+}
+
+interface GlideStep { readonly metres: number; readonly z: number; readonly ground: number; readonly at: Pos }
+export interface Glide {
+  /** The goal is within reach. */
+  readonly ok: boolean;
+  /** Bends of the best path, start first. */
+  readonly path: readonly Pos[];
+  readonly steps: readonly GlideStep[];
+  /** Height above the ground on arrival; negative: this much too low. */
+  readonly arrive: number;
+  readonly metres: number;
+  readonly minutes: number;
+  /** Metres forward per metre down: what the goal asks for, and what the wing makes of this air. */
+  readonly need: number;
+  readonly have: number;
+  /** Average tailwind, m/s. */
+  readonly push: number;
+  readonly low: { readonly height: number; readonly metres: number; readonly at: Pos } | null;
+  readonly hit: { readonly metres: number; readonly at: Pos } | null;
+}
+
+function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): Ground | null {
+  const n = side * 2 + 1, z = new Float32Array(n * n), q = cell * 0.35;
+  if (relief.at(x, y) === null) return null;
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+    const a = x + (i - side) * cell, b = y + (j - side) * cell, here = relief.at(a, b);
+    if (here === null) { z[k] = WALL; continue; }
+    /* a ridge between two samples must not be flown through */
+    const p = relief.at(a + q, b + q) ?? here, r = relief.at(a - q, b - q) ?? here;
+    z[k] = Math.max(here, 0.5 * (p + r));
+  }
+  return { n, cell: metresPerUnit(y) * cell, z };
+}
+const leaves = ({ height, ground: { n } }: Reach): boolean => {
+  for (let i = 0; i < n; i++) if (height[i]! > 0 || height[(n - 1) * n + i]! > 0 || height[i * n]! > 0 || height[i * n + n - 1]! > 0) return true;
+  return false;
+};
+
+/** `spare` is the height to have left at the goal. null while the ground is not known yet. */
+export function glideMap(relief: Relief, at: Pos, alt: number, wing: Wing, wind: WindAt, spare: number, quick = false): GlideMap | null {
+  const side = quick ? QUICK_SIDE : SIDE, small = quick ? CELL * 2 : CELL;
+  for (let wide = 1; ; wide *= 2) {
+    const ground = groundAround(relief, at, side, small * wide);
+    if (!ground) return null;
+    const found = reach(ground, alt, wing, wind, spare);
+    if (wide >= WIDEST || !leaves(found)) return { at, alt, wing, spare, reach: found, ground, cell: small * wide, side, wind, relief };
+  }
+}
+
+/** Flies the best path to a goal and measures it. null when the goal lies outside of what was looked at. */
+export function glideTo(map: GlideMap, goal: Pos): Glide | null {
+  const { at: [x, y], alt, wing, wind, relief, reach: r, cell, side, spare } = map, n = r.ground.n, metres = metresPerUnit(y);
+  const i = Math.round((goal[0] - x) / cell) + side, j = Math.round((goal[1] - y) / cell) + side;
+  if (i < 0 || j < 0 || i >= n || j >= n) return null;
+  const end: [number, number] = [(goal[0] - x) * metres, (y - goal[1]) * metres], bends = pathTo(r, j * n + i);
+  const legs = bends && bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0] as [number, number], end];
+  const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
+  const flown = fly(legs, alt, wing, (east, north) => relief.at(...back(east, north)) ?? WALL, wind, spare);
+  return {
+    ok: !!bends,
+    path: legs.map(([east, north]) => back(east, north)),
+    steps: flown.steps.map(step => ({ metres: step.m, z: step.z, ground: step.ground, at: back(step.east, step.north) })),
+    arrive: flown.arrive, metres: flown.metres, minutes: flown.minutes, need: flown.need, have: flown.have, push: flown.push,
+    low: flown.low && { height: flown.low.height, metres: flown.low.m, at: back(flown.low.east, flown.low.north) },
+    hit: flown.hit && { metres: flown.hit.m, at: back(flown.hit.east, flown.hit.north) }
+  };
+}
+
+/** Flies the same line again in other wind: the next hour, or still air. */
+export function glideAgain(map: GlideMap, glide: Glide, wind: WindAt): { readonly ok: boolean; readonly arrive: number } {
+  const { at: [x, y], alt, wing, spare, relief } = map, metres = metresPerUnit(y);
+  const flown = fly(glide.path.map(([a, b]): [number, number] => [(a - x) * metres, (y - b) * metres]), alt, wing, (east, north) => relief.at(x + east / metres, y - north / metres) ?? WALL, wind, spare);
+  return { ok: !flown.hit, arrive: flown.arrive };
+}
+
+/** Height left at the goal alone: too low, only just, or fine with 100 m on top. */
+export const margin = (glide: Glide | null, spare: number): Exclude<Verdict, 'unknown'> => !glide || !glide.ok || glide.arrive < spare ? 'no' : glide.arrive < spare + 100 ? 'care' : 'ok';
+
+/** The first airspace the line flies into. */
+export function zoneOnWay<Z extends RouteZone>(glide: Glide, zones: readonly Z[]): Z | null {
+  for (const { z, at } of glide.steps) {
+    const zone = zones.find(item => z >= item.low && z <= item.high && item.rings.some(ring => inRing(at, ring)));
+    if (zone) return zone;
+  }
+  return null;
+}
+
+type GlideReason = Reason | 'too-low' | 'just';
+/** What the launch forbids, then height in hand, then what nobody knows, then airspace on the way, then what the launch warns of. */
+export function glideCall(glide: Glide | null, spare: number, zone: Shut | null, start: Call | null): { readonly verdict: Verdict; readonly reason: GlideReason | null } {
+  if (start?.verdict === 'no') return start;
+  const left = margin(glide, spare);
+  if (left === 'no') return { verdict: 'no', reason: 'too-low' };
+  if (start?.verdict === 'unknown') return start;
+  if (zone) return { verdict: zone.closed ? 'no' : 'care', reason: 'airspace' };
+  if (left === 'care') return { verdict: 'care', reason: 'just' };
+  return start?.verdict === 'care' ? { verdict: 'care', reason: start.reason } : { verdict: 'ok', reason: null };
+}
