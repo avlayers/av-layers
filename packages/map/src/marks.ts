@@ -67,7 +67,7 @@ export function placeLabel(x: number, y: number, wide: number, size: Size, room:
   const right: Rect = [x + 20, y - 10, x + 24 + wide, y + 10], left: Rect = [x - 24 - wide, y - 10, x - 20, y + 10];
   for (const side of leftFirst ? ['left', 'right'] as const : ['right', 'left'] as const) {
     const box = side === 'left' ? left : right;
-    if (box[0] > 2 && box[2] < edges(size)[0] - 2 && room.open(box)) { room.take(box); return side; }
+    if (box[0] > 2 && box[2] < edges(size)[0] - 2 && room.claim(box)) return side;
   }
   return null;
 }

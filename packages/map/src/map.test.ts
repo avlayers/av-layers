@@ -46,6 +46,10 @@ describe('the marks of launches', () => {
   it('are dots from far away and stay off the pane', () => { expect(place([wish('a', 100, 100)], true)[0]!.form).toBe('dot'); expect(place([wish('a', 100, 572, { value: '2.4' })])[0]!.form).toBe('dot'); });
   it('carry the number of the layer', () => { expect(place([wish('a', 100, 100, { value: '2.4' }), wish('b', 100, 126, { value: '1.0' })]).map(({ form }) => form)).toEqual(['value', 'dot']); });
   it('has its name under the number', () => { expect(place([wish('a', 100, 100, { value: '2.4' }), wish('b', 8, 300, { value: '2.4', open: true, name: 'A long name' })]).map(({ side }) => side)).toEqual(['below', null]); });
+  it('never lay one label on another', () => {
+    const room = new Room(), side = () => placeLabel(100, 100, 40, phone, room);
+    expect([side(), side(), side()]).toEqual(['right', 'left', null]);
+  });
   it('leave no label under a button', () => { expect(placeLabel(100, 100, 40, phone, new Room([[110, 90, 200, 110]]))).toBe('left'); expect(placeLabel(10, 100, 400, phone, new Room())).toBeNull(); });
 });
 

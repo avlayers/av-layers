@@ -70,7 +70,14 @@ export function paint(stage: Stage): void {
   if (!S.map.flow || !S.map.wind) drawMarks(stage, lines, dark);
   drawShade(stage, lines, dark);
 
-  /* marks take their room first, then numbers, then names */
+  /* what the open pane adds takes its room first, then launches, other marks, numbers and names */
+  const put = (list: readonly Extra[]): readonly PlacedExtra[] => list.flatMap(extra => {
+    const [ax, ay] = stage.at(...extra.at), [dx, dy] = extra.shift ?? [0, 0], x = ax + dx, y = ay + dy;
+    if (x < -40 || y < -40 || x > size.w + 40 || y > size.h + 40 || (extra.kind === 'landing' && !room.open([x - 9, y - 9, x + 9, y + 9]))) return [];
+    if (!extra.light) room.take([x - 16, y - 16, x + 16, y + 16]);
+    return [{ extra, x, y, side: extra.label ? placeLabel(x, y, textWidth(measure, extra.label, `720 14.5px ${FONT}`) + 6, size, room, extra.labelLeft) : null }];
+  });
+  const added = put(tool?.marks?.() ?? []);
   inView = launches(stage);
   const voice = speaker(), openId = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const named = (spot: Spot) => S.words || spot.id === voice?.id || view.k > 2.1 || (view.k > 0.7 && S.saved.some(one => one.id === spot.id));
@@ -79,12 +86,7 @@ export function paint(stage: Stage): void {
   const shown = S.map.launches || S.pane === 'launch' ? inView.filter(one => S.map.launches || one.spot.id === S.site?.id) : [];
   const wishes = shown.map(one => { const value = valueOfMark(one); return { id: one.spot.id, x: one.x, y: one.y, name: one.spot.name, open: one.spot.id === openId, named: named(one.spot), ...(value === null ? {} : { value }) }; });
   const placed = placeMarks(wishes, size, room, { far: view.k <= 0.5, measure: (words, kind) => textWidth(measure, words, kind === 'name' ? NAME : VALUE) });
-  const extras: PlacedExtra[] = [...stationMarks(stage, placed, room, dark), ...standing(), ...(tool?.marks?.() ?? [])].flatMap(extra => {
-    const [ax, ay] = stage.at(...extra.at), [dx, dy] = extra.shift ?? [0, 0], x = ax + dx, y = ay + dy;
-    if (x < -40 || y < -40 || x > size.w + 40 || y > size.h + 40 || (extra.kind === 'landing' && !room.open([x - 9, y - 9, x + 9, y + 9]))) return [];
-    if (!extra.light) room.take([x - 16, y - 16, x + 16, y + 16]);
-    return [{ extra, x, y, side: extra.label ? placeLabel(x, y, textWidth(measure, extra.label, `720 14.5px ${FONT}`) + 6, size, room, extra.labelLeft) : null }];
-  });
+  const extras = [...put([...stationMarks(stage, placed, room, dark), ...standing()]), ...added];
   renderInto(<Marks open={openId} placed={placed} shown={shown} values={new Map(wishes.flatMap(wish => 'value' in wish ? [[wish.id, wish.value!] as const] : []))} extras={extras} />, stage.marks);
 
   const top = stage.clear('top');
@@ -93,7 +95,7 @@ export function paint(stage: Stage): void {
   drawPeaks(stage, top, room);
   drawNumbers(stage, top, dark, room);
   writeNames(top, stage.land?.names() ?? [], view.k, size, (at: Pos) => stage.at(...at), room, { dark, wordy: S.words, family: FONT, height: metres => U().height(metres) });
-  tool?.over?.(stage, top, room);
+  tool?.over?.(stage, top);
 }
 
 /** Launches and other marks as real buttons, so a keyboard and a screen reader reach them. */

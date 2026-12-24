@@ -200,7 +200,7 @@ define({
 
 /* ---- on the map ---- */
 /** Points of a hand-drawn line closer than this on the screen are one, and bumps smaller than that are straight, px. */
-const APART_PX = 6, BUMP_PX = 14, LABELS_FROM = 0.5, MIDDLE_PX = 70;
+const APART_PX = 6, BUMP_PX = 14, BESIDE = 34, LABELS_FROM = 0.5, MIDDLE_PX = 70;
 tool('route', {
   tap(at) { if (S.page) S.page = null; else if (S.route.selected !== null) S.route.selected = null; else add(at); },
   hold: add,
@@ -239,7 +239,6 @@ tool('route', {
     if (!flown) points.slice(1).forEach((at, i) => line(points[i]!, at, light.plan, 5.4));
     else for (const { from, to, verdict } of flown.stretches) line(from, to, verdict === 'no' ? light.no : verdict === 'care' ? light.care : verdict === 'unknown' ? '#8494a8' : light.plan, 5.4);
   },
-  over(stage, _c, room) { const worst = routeNow()?.worst; if (worst) { const [x, y] = stage.at(...worst.middle); room.take([x - 14, y - 14, x + 14, y + 14]); } },
   marks() {
     const { points, selected } = S.route, flown = routeNow(), out: Extra[] = [];
     points.forEach((at, i) => {
@@ -248,7 +247,11 @@ tool('route', {
       out.push({ id: `turn-${i}`, at, kind: 'turn', ...(i === 0 ? { art: iconSvg('glide', 17, 2.6) } : last ? { art: iconSvg('flag', 15, 2.8) } : { text: String(i) }), act: `route-pick:${i}`, ...(selected === i ? { on: true } : {}), ...(time !== undefined && i && S.map.k > LABELS_FROM ? { label: clock(time) } : {}), name: i ? `Turnpoint ${i}${time === undefined ? '' : `, ${clock(time)}`}` : 'Start of the route' });
     });
     points.slice(1).forEach((at, i) => { const a = points[i]!; if (Math.hypot(at[0] - a[0], at[1] - a[1]) * S.map.k > MIDDLE_PX) out.push({ id: `middle-${i}`, at: [(a[0] + at[0]) / 2, (a[1] + at[1]) / 2], kind: 'middle', light: true, name: 'Drag to add a turnpoint' }); });
-    if (flown?.worst && flown.worst.verdict !== 'ok') out.push({ id: 'worst', at: flown.worst.middle, kind: 'note', art: markSvg(flown.worst.verdict, 24), light: true, act: 'route-page:legs', name: flown.reason ? ROUTE_REASONS[flown.reason].name : 'Not known' });
+    if (flown?.worst && flown.worst.verdict !== 'ok') {
+      /* on a turnpoint the sign stands beside it */
+      const { middle: [wx, wy] } = flown.worst, under = points.map(([x, y]) => [(wx - x) * S.map.k, (wy - y) * S.map.k] as const).find(([x, y]) => Math.hypot(x, y) < BESIDE);
+      out.push({ id: 'worst', at: flown.worst.middle, ...(under ? { shift: [-BESIDE - under[0], -under[1]] as const } : {}), kind: 'note', art: markSvg(flown.worst.verdict, 24), act: 'route-page:legs', name: flown.reason ? ROUTE_REASONS[flown.reason].name : 'Not known' });
+    }
     return out;
   }
 });

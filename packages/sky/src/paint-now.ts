@@ -200,8 +200,10 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
     g += `<defs><linearGradient id="${id}q${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${l.onGround ? INK.coldPool : INK.smoke}" stop-opacity="${f(0.2 + 0.3 * k)}"/><stop offset="1" stop-color="${l.onGround ? INK.coldPool : INK.smoke}" stop-opacity="${l.onGround ? 0.12 : 0}"/></linearGradient><linearGradient id="${id}g${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${INK.lidFill}" stop-opacity="0"/><stop offset="1" stop-color="${INK.lidFill}" stop-opacity="${f(0.4 + 0.4 * k)}"/></linearGradient></defs><rect y="${f(py)}" width="${W}" height="${f(hazy)}" fill="url(#${id}q${n})"/><rect y="${f(py - 12)}" width="${W}" height="12" fill="url(#${id}g${n})"/><path d="M0 ${f(py)}H${W}" stroke="${INK.lid}" stroke-width="${f(1.6 + 1.8 * k)}"/>`;
   }
 
+  /* heights are written last, over every line and cloud */
+  let words = '';
+
   /* cumulus on its base, right of launch, clear of the numbers */
-  let late = '';
   const heap = air.heap;
   if (heap && heap.kind !== 'tower' && !storm) {
     const raw = y(heap.lo),
@@ -219,14 +221,14 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
       }
       if (heap.suck && tall)
         g += `<path d="M${f(W * 0.8 - 11)} ${f(b + 19)}q8 -4 9 -14M${f(W * 0.8 + 11)} ${f(b + 19)}q-8 -4 -9 -14M${f(W * 0.8 - 7)} ${f(b + 10)}l5 -5.5 2 7M${f(W * 0.8 + 7)} ${f(b + 10)}l-5 -5.5 -2 7" ${line} stroke="${liftInk(air.lift?.climb ?? 2, dark || !!F.night)}" stroke-width="2.4"/>`;
-      if (!F.bare && marks.lee !== 'no') {
+      if (!F.bare && marks.lee !== 'no' && !low.some(d => d.cover > 0.35 && d.lo < heap.lo)) {
         const yt = b + 15,
           free = (px: number) =>
             (px + 24 < right0 || px - 24 > right1 || Math.abs(yt - (ly - 14)) > 24) &&
             [-20, 0, 20].every(q => ground(Math.min(W, px + q)) > yt + 5),
           spot = [0.8, 0.92, 0.7].map(k => W * k).find(free),
           below = Math.max(yt, ground(W * 0.86) + 17);
-        late += spot
+        words += spot
           ? num(spot, yt, F.height(heap.lo), { mark: marks.cloud, anchor: 'middle', size: 14 })
           : below < H - 5
             ? num(W * 0.86, below, F.height(heap.lo), { anchor: 'middle', size: 14, col: INK.white })
@@ -251,7 +253,7 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
     /* no room beside the wind of the launch: one line higher */
     const crowded = x0 > lx - 112 && Math.abs(top - 3 - (ly - 14)) < 21;
     if (!F.bare && marks.wind !== 'no')
-      g += num(x0, Math.max(14, crowded ? ly - 36 : top - 3), F.height(air.lift.top), {
+      words += num(x0, Math.max(14, crowded ? ly - 36 : top - 3), F.height(air.lift.top), {
         mark: marks.lift,
         anchor: 'middle',
         size: 14,
@@ -259,7 +261,7 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
       });
   }
 
-  g += `<path d="${G.line}L${W} ${H}L0 ${H}Z" fill="${INK.hill}"/><path d="${G.line}" fill="none" stroke="${INK.hillEdge}" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".55"/>${late}`;
+  g += `<path d="${G.line}L${W} ${H}L0 ${H}Z" fill="${INK.hill}"/><path d="${G.line}" fill="none" stroke="${INK.hillEdge}" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".55"/>`;
 
   /* layers in front: a deck you are under, in, or above */
   low.forEach((d, n) => {
@@ -292,7 +294,7 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
         { size: tall ? 56 : 46, seed: n * 5 }
       );
     if (!F.bare && n === 0 && d.cover > 0.35)
-      g += num(W - 14, Math.min(H - 8, Math.max(20, b - 9)), F.height(d.lo), {
+      words += num(W - 14, Math.min(H - 8, Math.max(20, b - 9)), F.height(d.lo), {
         mark: marks.cloud,
         anchor: 'end',
         size: 15,
@@ -311,7 +313,7 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
       H + 2,
       `${id}f`
     );
-    if (!F.bare) g += num(W - 14, Math.max(16, t - 6), F.height(air.fog), { anchor: 'end', size: 14, mark: marks.cloud });
+    if (!F.bare) words += num(W - 14, Math.max(16, t - 6), F.height(air.fog), { anchor: 'end', size: 14, mark: marks.cloud });
   }
   if (storm) {
     g += `<path d="M-6 -6H${W + 6}V22c-16 14-34 12-48 3-14 16-44 15-58 0-18 18-52 16-66-1-16 20-56 22-72 2-18 17-50 15-62-2-16 12-40 12-52 0-14 9-26 8-38 3z" fill="${INK.tower}"/>${bolt(W * (onto ? 0.79 : 0.27), 50, 3.2)}`;
@@ -331,7 +333,7 @@ export function paintNow(air: Air, place: Place, F: NowFrame): string {
         : `<path d="M0 ${f(py)}H${W - 24}" stroke="${dark ? INK.iceNight : INK.ice}" stroke-width="1.7" stroke-dasharray=".5 5" stroke-linecap="round"/>`) +
       flake(W - 13, cold ? 14 : py, 6.5, dark ? INK.iceNight : INK.ice);
   }
-  g += rooms(place.airspace, y, W, G.lo, G.hi);
+  g += rooms(place.airspace, y, W, G.lo, G.hi) + words;
 
   /* valley: smoke says inversion, flag says landing */
   const deep = -place.front[0][0],
