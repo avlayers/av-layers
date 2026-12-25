@@ -173,6 +173,9 @@ export const MAIN = [
   'cover',
   'sight'
 ] as const satisfies readonly LayerId[];
+/** Those with colours and a legend. */
+export type MainColour = Exclude<(typeof MAIN)[number], 'call'>;
+export const MAIN_COLOURS: readonly MainColour[] = MAIN.filter(id => id !== 'call');
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The layer on the map, or null. */
 export const shownLayer = (): Colour | null =>

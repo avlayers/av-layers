@@ -11,6 +11,7 @@ import {
   REASONS,
   settle,
   squareAround,
+  windOnLanding,
   windOver,
   zoneOnWay,
   type Glide,
@@ -27,6 +28,7 @@ import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
 import { dataVersion, feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
+import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
@@ -123,25 +125,35 @@ export function glideGoal(): Pos | null {
 export const startCall = ({ at, alt, spot }: Start, t: number): Settled =>
   spot ? assess(spot, t).call : airCallAt(at, alt, t);
 const zonesAround = ({ at, side, cell }: GlideMap) => knownZones(feed().airspace(squareAround(at, side * cell)));
+/** Wind over the ground at a goal, m/s. */
+function windAtGoal(goal: Pos, { relief }: GlideMap, t: number): number | null {
+  const hour = hourAt(latLon(goal), t);
+  const ground = relief.at(...goal);
+  return hour && ground !== null ? (windOnLanding(hour, ground)?.speed ?? null) : null;
+}
 interface Judged {
   /** Airspace on the path. */
   readonly zone: Airspace | null;
   readonly call: Settled;
 }
-/** The verdict of a path in one hour. Without a known wind only the start is judged. */
-export function judgeLine(
-  line: Glide | null,
-  { zones, hasAllZones }: KnownZones,
-  hasWind: boolean,
-  start: Settled
-): Judged {
-  const zone = line?.ok ? zoneOnWay(line, zones) : null;
-  if (!hasWind) return { zone, call: settle([start, NO_CALL]) };
-  return { zone, call: glideCall(line, S.glide.goalHeight, zone ?? (hasAllZones ? null : undefined), start) };
-}
-export interface GlideNow extends Settled, KnownZones {
+interface Flown extends KnownZones {
   readonly start: Start;
   readonly map: GlideMap;
+}
+/** The verdict of a path to a goal at a time. Without a known wind only the start is judged. */
+export function judgeLine(line: Glide | null, goal: Pos, t: number, { start, map, zones, hasAllZones }: Flown): Judged {
+  const zone = line?.ok ? zoneOnWay(line, zones) : null;
+  const ownCall = startCall(start, t);
+  if (!windOn(start, t)) return { zone, call: settle([ownCall, NO_CALL]) };
+  const input = {
+    goalHeight: S.glide.goalHeight,
+    zone: zone ?? (hasAllZones ? null : undefined),
+    landingWind: windAtGoal(goal, map, t),
+    start: ownCall
+  };
+  return { zone, call: glideCall(line, input, limitsNow()) };
+}
+export interface GlideNow extends Settled, Flown {
   readonly goal: Pos | null;
   readonly line: Glide | null;
   readonly zone: Airspace | null;
@@ -155,12 +167,11 @@ export function glideNow(): GlideNow | null {
   if (!start || !map) return null;
   const goal = glideGoal();
   const line = goal && lineTo(map, goal);
-  const around = zonesAround(map);
+  const flown = { ...zonesAround(map), start, map };
   const flow = windOn(start, S.t) ?? null;
   const wind = flow && Math.hypot(...flow(0, 0, start.alt));
-  const ownCall = startCall(start, S.t);
-  const { zone, call } = goal ? judgeLine(line, around, flow !== null, ownCall) : { zone: null, call: ownCall };
-  return { ...call, ...around, start, map, goal, line, zone, wind };
+  const { zone, call } = goal ? judgeLine(line, goal, S.t, flown) : { zone: null, call: startCall(start, S.t) };
+  return { ...call, ...flown, goal, line, zone, wind };
 }
 /** The reason of the verdict, with the name of the airspace if that is the reason. */
 export function glideReason({ reason, zone }: Pick<GlideNow, 'reason' | 'zone'>): string {

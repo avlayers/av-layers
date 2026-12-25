@@ -2,8 +2,10 @@
 import { isClosed, isRestrictive, isUnder, limitsOver, type AirZone } from './airspace.ts';
 import { zoneCheck } from './call/air.ts';
 import { care, FINE, no, settle, type Known, type Settled } from './call/judge.ts';
+import { LANDING, landingCheck } from './call/wind.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
 import { fly, isReached, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
+import type { Limits } from './limits.ts';
 import type { Relief } from './relief.ts';
 
 /** Cell size in world units, about 150 m in the Alps, and the number of cells to each side. The cells are twice as large while the start is dragged. */
@@ -175,14 +177,23 @@ export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z
   return first(zones.filter(isClosed)) ?? first(zones.filter(isRestrictive));
 }
 
-/** `start` is the call of the launch, or of the air at the start. `zone` is undefined while airspace is still loading. */
+interface GlideInput {
+  /** Least height at the goal, m above the ground. */
+  readonly goalHeight: number;
+  /** Airspace on the path. Undefined while it is still loading. */
+  readonly zone: Pick<AirZone, 'kind'> | null | undefined;
+  /** Wind over the ground at the goal, m/s. Null if it is not known. */
+  readonly landingWind: number | null;
+  /** The call of the launch, or of the air at the start. */
+  readonly start: Settled;
+}
 export function glideCall(
   glide: Glide | null,
-  goalHeight: number,
-  zone: Pick<AirZone, 'kind'> | null | undefined,
-  start: Settled
+  { goalHeight, zone, landingWind, start }: GlideInput,
+  limits: Limits
 ): Settled {
-  const left = arrivalVerdict(glide, goalHeight);
-  const height = { no: no('too-low'), care: care('just'), ok: FINE }[left];
-  return settle([start, zoneCheck(zone), height]);
+  const height = { no: no('too-low'), care: care('just'), ok: FINE }[arrivalVerdict(glide, goalHeight)];
+  /* a wing that arrives higher does not land there */
+  const landing = goalHeight < LANDING.above ? landingCheck(landingWind, limits) : FINE;
+  return settle([start, zoneCheck(zone), height, landing]);
 }

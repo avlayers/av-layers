@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 /** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { valueOf } from '@av/feed';
-import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
+import { mapReading, valueOf } from '@av/feed';
+import { distance, kmh, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Bar } from '../src/core/bar.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
-import { connect } from '../src/core/feed.ts';
+import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { HOURS } from '../src/core/time.ts';
@@ -15,7 +15,7 @@ import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
-import { NOON, openPhone, quietly, withHours } from './phone.ts';
+import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -81,6 +81,34 @@ describe('a glide', () => {
     expect(said()).toBe('No, Tailwind');
     await from([launch[0] + 0.5, launch[1] + 0.5], 700);
     expect(said()).toBe('In limits');
+  });
+  it('depends on the wind at its goal', async () => {
+    weather({});
+    await open();
+    /* a field 400 m beside the landing of the launch */
+    const [x, y] = valueOf(feed.landing(S.site!))!.at;
+    const goal: Pos = [x + 4, y + 4];
+    const isGoal = (place: LatLon): boolean => distance(xy(place.lat, place.lon), goal) < 100;
+    const calm = currentFeed();
+    const windy = (hour: Hour): Hour => ({
+      ...hour,
+      levels: hour.levels.map(level => ({ ...level, ...wind(45, 60) }))
+    });
+    S.glide.goal = goal;
+    await phone.settle();
+    const before = said();
+    connect(
+      changed(calm, {
+        week: (place, ...how) =>
+          mapReading(calm.week(place, ...how), week => ({
+            ...week,
+            at: ms => (isGoal(place) ? windy(week.at(ms)!) : week.at(ms))
+          }))
+      })
+    );
+    await phone.settle();
+    expect([before, said()]).toEqual(['In limits', 'No, Landing too windy']);
+    expect(bars().some(isGreen)).toBe(false);
   });
   it('has the same result after its link is opened', async () => {
     for (const change of [{}, STORM, { from: 225, speed: 20 }, { gust: kmh(36) }]) {

@@ -3,7 +3,7 @@ import type { Limits } from '@av/pilot';
 import type { Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import type { LayerId } from '../core/state.ts';
+import type { MainColour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
 
 /* ---- sky: every topic with an example ---- */
@@ -119,7 +119,7 @@ export const BAR = {
     'Pointing down it got worse. Shown from a change of three flyable hours.'
   ]
 } as const satisfies Record<string, Entry>;
-export const LAYER: Readonly<Partial<Record<LayerId, Entry>>> = {
+export const LAYER: Readonly<Record<MainColour, Entry>> = {
   climb: [
     'Mean climb rate in the core of a thermal, minus the sink rate of the glider.',
     'From the heating of the ground and the depth of the mixed layer. The best thermals are stronger.'

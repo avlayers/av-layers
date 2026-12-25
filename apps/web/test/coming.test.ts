@@ -15,6 +15,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { airOf } from '../src/paint/place.ts';
 import { follow } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
+import { checksOf } from './checks.ts';
 import { changed, eventually, NOON, openPhone, quietly, withHours } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
@@ -163,10 +164,13 @@ describe('an hour without data', () => {
     expect(note()).toBeUndefined();
   });
   it('has daylight but no passed checks', async () => {
+    const passed = (): number => Object.entries(checksOf(root)).filter(row => row.join().includes('in limits')).length;
+    await phone.walk(['open:elfer', 'page:why']);
+    expect(passed()).toBeGreaterThan(4);
     connect(withHours(feed, () => null));
     await phone.walk(['open:elfer', 'page:why']);
+    expect(passed()).toBe(0);
     expect(airOf(S.site!, NOON).hour).toMatchObject({ at: feed.clock(S.site!).ms(NOON), hour: NOON, levels: [] });
-    expect(root.querySelector('[data-section=why] svg')?.innerHTML).not.toContain('M5 12.8');
   });
 });
 

@@ -20,9 +20,8 @@ function barAt(now: GlideNow, t: number): Bar {
   const wind = windOn(start, t);
   if (wind === undefined) return SOON_BAR;
   const flown = line && glideInWind(map, line, wind ?? map.wind);
-  const call = startCall(start, t);
-  const said = goal ? judgeLine(flown, now, wind !== null, call).call : call;
-  return barFrom(said, flown ? heightOf(flown.arrivalHeight) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
+  const call = goal ? judgeLine(flown, goal, t, now).call : startCall(start, t);
+  return barFrom(call, flown ? heightOf(flown.arrivalHeight) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
 }
 const days = new Cache<string, Bars>(14);
 function barsOn(day: number): Reading<Bars> {

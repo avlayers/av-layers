@@ -25,7 +25,7 @@ export const windVerdict = (limits: Limits, speed: number, gust: number | null =
 export const landingVerdict = (limits: Limits, speed: number): Known => compare(speed, limits.land, limits);
 
 /** The limit for landing applies up to this far above the landing, and at least this far below launch, m. */
-const LANDING = { above: 300, below: 80 };
+export const LANDING = { above: 300, below: 80 };
 /** A wind at any height relative to the limit that applies there. */
 export const strainOver =
   (limits: Limits, launch: number, landing: number | null): Strain =>
