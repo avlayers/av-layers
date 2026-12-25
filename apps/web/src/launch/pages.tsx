@@ -1,9 +1,9 @@
-/** The pages of a launch, in order. */
+/** The pages of a launch. */
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
 import { Svg } from '@av/ui';
 import { isLandscape, isWide } from '../core/size.ts';
-import type { LaunchPage } from '../core/state.ts';
+import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
 import { LivePage } from '../live/LivePage.tsx';
 import { nearest } from '../live/stations.ts';
 import { dayHeight } from '../parts/pane/index.ts';
@@ -35,22 +35,22 @@ const Sounding = ({ spot, w }: PageProps) => (
     <Svg of={throughTheDay(spot, w)} />
   </>
 );
-const PAGES: readonly PageView[] = [
-  { id: 'sky', name: 'Sky', label: 'Lift, cloud and wind by height', Body: Sky },
-  { id: 'why', name: 'Checks', label: 'Checks for every hour', Body: Checks },
-  { id: 'sound', name: 'Sounding', label: 'Temperature by height', Body: Sounding },
-  { id: 'models', name: 'Models', label: 'Comparison of the models', Body: ModelsPage },
-  { id: 'runs', name: 'Runs', label: 'Changes between model runs', Body: RunsPage },
-  { id: 'live', name: 'Live', label: 'Measured wind', Body: LivePage },
-  { id: 'info', name: 'Place', label: 'Launch and landing', Body: PlacePage }
-];
+const PAGES: Readonly<Record<LaunchPage, Omit<PageView, 'id'>>> = {
+  sky: { name: 'Sky', label: 'Lift, cloud and wind by height', Body: Sky },
+  why: { name: 'Checks', label: 'Checks for every hour', Body: Checks },
+  sound: { name: 'Sounding', label: 'Temperature by height', Body: Sounding },
+  models: { name: 'Models', label: 'Comparison of the models', Body: ModelsPage },
+  runs: { name: 'Runs', label: 'Changes between model runs', Body: RunsPage },
+  live: { name: 'Live', label: 'Measured wind', Body: LivePage },
+  info: { name: 'Place', label: 'Launch and landing', Body: PlacePage }
+};
 /** False only if it is certain that no station is near. */
 function mayHaveStation(spot: Spot): boolean {
   const near = nearest(spot, 1);
   return near.state !== 'ready' || near.value.length > 0;
 }
 export const pagesOf = (spot: Spot): readonly PageView[] =>
-  PAGES.filter(({ id }) => id !== 'live' || mayHaveStation(spot));
+  LAUNCH_PAGES.filter(id => id !== 'live' || mayHaveStation(spot)).map(id => ({ id, ...PAGES[id] }));
 
 /** One page. With `isOver` it covers the day. In landscape on a phone it scrolls; elsewhere the pane is pulled up instead. */
 export function Page({

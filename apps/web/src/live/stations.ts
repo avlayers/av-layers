@@ -14,12 +14,11 @@ import {
   type Station
 } from '@av/pilot';
 import type { Fresh } from '@av/sky';
-import { by } from '@av/sky/math';
+import { by, MINUTE_MS } from '@av/sky/math';
 import { clockNow, isNow, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { limitsNow } from '../core/limits.ts';
 
-const MINUTE_MS = 60_000;
 /** A reading may be this far in the future, because clocks differ, min. Beyond that its age is not known. */
 const AHEAD_MIN = 10;
 /** Age of a reading, min; null if it is not known. */

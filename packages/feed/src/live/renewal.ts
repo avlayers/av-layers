@@ -1,12 +1,13 @@
 /** Looks for newer runs at intervals. */
+import { MINUTE_MS } from '@av/sky/math';
 interface RenewalOptions {
   readonly now: () => number;
   /** Resolves to false if it has to look again soon. */
   readonly renew: () => Promise<boolean>;
 }
 /** Interval, and pause after an incomplete result, ms. The first repeat after a failure is earlier: a phone that wakes up connects late. */
-const EVERY_MS = 5 * 60_000;
-const AGAIN_MS = 60_000;
+const EVERY_MS = 5 * MINUTE_MS;
+const AGAIN_MS = MINUTE_MS;
 const SOON_MS = 5000;
 export function createRenewal({ now, renew }: RenewalOptions) {
   let isLooking = false;

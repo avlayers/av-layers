@@ -1,4 +1,5 @@
 /** The frames of a run for a moment. */
+import { HOUR_MS } from '@av/sky/math';
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -24,7 +25,7 @@ export function sideOf<T>(layer: LayerId, { now, next }: Pair<T>, { manifest }: 
   return support === 'interval-mean' || support === 'interval-maximum' ? next : now;
 }
 /** Longest step between two frames, ms. A longer gap has no data. */
-const LONGEST_MS = 6 * 3_600_000;
+const LONGEST_MS = 6 * HOUR_MS;
 
 interface Schedule {
   readonly frames: readonly Frame[];

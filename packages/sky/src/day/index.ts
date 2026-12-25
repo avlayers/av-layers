@@ -1,6 +1,7 @@
 /** Joins hours into features with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use them. */
 import type { Hour } from '../hour.ts';
 import { read, type Air } from '../read/index.ts';
+import { RULES } from '../rules.ts';
 import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
 import type { Day, Feature, Kind } from './model.ts';
@@ -28,15 +29,15 @@ const cumulus = (isTower: boolean, reach: number): Rule =>
     layers: ({ thermalCloud: cloud }) => (cloud && (cloud.kind === 'tower') === isTower ? [cloud] : []),
     reach
   });
-/** Least cover of high cloud and least density of haze, 0 to 1. */
-const MIN = { highCloud: 0.3, haze: 0.25 };
+/** Least cover of high cloud, 0 to 1. */
+const HIGH_CLOUD = 0.3;
 /** Assumed depth of high cloud and of haze without lift, and assumed base and least height of a storm without a cloud in the forecast, m. */
 const DEPTH = { highCloud: 2000, haze: 800, stormBase: 1500, storm: 6000 };
 /** The features that are followed through the day. */
 const FOLLOWED: readonly Rule[] = [
   rule('high-cloud', {
     layers: ({ highCloud, hour: { bands } }) =>
-      highCloud > MIN.highCloud ? [{ lo: bands.mid, hi: bands.mid + DEPTH.highCloud, value: highCloud }] : []
+      highCloud > HIGH_CLOUD ? [{ lo: bands.mid, hi: bands.mid + DEPTH.highCloud, value: highCloud }] : []
   }),
   rule('sink', { layers: ({ sink }) => sink, reach: 1500 }),
   rule('wave', { layers: ({ wave }) => wave, reach: 1500 }),
@@ -64,7 +65,7 @@ const FOLLOWED: readonly Rule[] = [
   rule('fog', { layers: ({ fog, hour }) => (fog === null ? [] : [{ lo: hour.ground, hi: fog, value: 1 }]) }),
   rule('haze', {
     layers: ({ haze, hour, lift }) =>
-      haze > MIN.haze ? [{ lo: hour.ground, hi: lift?.top ?? hour.ground + DEPTH.haze, value: haze }] : []
+      haze > RULES.hazeMin ? [{ lo: hour.ground, hi: lift?.top ?? hour.ground + DEPTH.haze, value: haze }] : []
   })
 ];
 

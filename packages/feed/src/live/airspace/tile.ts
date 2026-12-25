@@ -1,4 +1,5 @@
 /** One airspace tile of the site (`/airspace/<release>/7/x/y.pbf`, written by `scripts/airspace.ts`). */
+import { FOOT } from '@av/sky/math';
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { WORLD, type AirZone, type Bound, type Pos } from '@av/pilot';
@@ -7,7 +8,6 @@ export const ZOOM = 7;
 /** Side of a tile in world units, and in units of the tile. */
 export const SIDE = WORLD / 2 ** ZOOM;
 const EXTENT = 8192;
-const FOOT = 0.3048;
 
 /** A part of an airspace in a tile: its kind, its class, its name and its published limits. */
 interface Props {

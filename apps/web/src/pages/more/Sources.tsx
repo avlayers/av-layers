@@ -1,4 +1,5 @@
 /** The models of this place with their last run, and the data sources of the app. */
+import { DAY_MS } from '@av/sky/math';
 import { valueOf, type Run } from '@av/feed';
 import { Icon } from '@av/ui';
 import { momentText } from '../../core/clock.ts';
@@ -27,7 +28,6 @@ const SOURCES: readonly { readonly name: string; readonly what: string; readonly
   { name: 'WRF', what: 'Regional models', href: 'https://www2.mmm.ucar.edu/wrf/users/' }
 ];
 const SOURCE_CODE = 'https://github.com/avlayers/av-layers';
-const DAY_MS = 86_400_000;
 function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Run }) {
   return (
     <div class="line" data-size="tall">

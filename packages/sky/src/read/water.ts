@@ -24,15 +24,14 @@ interface LowClouds {
   /** The layers to draw. Fog is drawn as fog, and only layers well above it are drawn as layers. */
   readonly decks: readonly Deck[];
 }
-/** Least depth of fog, and its depth without a top in the profile, m. A separate layer has to end this far above the fog and start this far above it. */
-const MIN_FOG = 90;
+/** Depth of fog without a top in the profile, m. A separate layer has to end this far above the fog and start this far above it. */
 const THIN_FOG = 120;
 const OVER_FOG = { ends: 400, begins: 200 };
 export function lowCloudsOf(hour: Hour, levels: readonly Level[], found: readonly Deck[]): LowClouds {
   const { ground, cover, sight } = hour;
   const top = saturatedTop(levels);
   const deep = top === null ? 0 : top - ground;
-  const isDamp = deep >= MIN_FOG && deep <= R.fogDeep;
+  const isDamp = deep >= R.fogMin && deep <= R.fogDeep;
   const foggy = top !== null && isDamp && (cover.low ?? cover.all ?? 1) > R.coverBroken;
   const isOnGround = ({ lo }: Deck): boolean => lo - ground < R.fogBase;
   const isDeep = ({ hi }: Deck): boolean => hi - ground > R.fogDeep;

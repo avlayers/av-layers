@@ -2,6 +2,7 @@
 import { at, liquidRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { isNum, polar } from '../math.ts';
+import { RULES as R } from '../rules.ts';
 import type { Band } from './model.ts';
 
 /** The ground is the lowest level, with the 2 m temperature and the 10 m wind. */
@@ -86,12 +87,10 @@ export function strongestWind(hour: Hour, from: number, to: number): number | nu
   const speeds = [...ends, ...between];
   return speeds.length ? Math.max(...speeds) : null;
 }
-/** Height range of a tow line above the ground, m. */
-const TOW = { low: 50, high: 300 };
 /** Change of the wind along a tow line, m/s. */
 export function jump(hour: Hour, ground: number): number | null {
-  const a = windAt(hour, ground + TOW.low);
-  const b = windAt(hour, ground + TOW.high);
+  const a = windAt(hour, ground + R.towLow);
+  const b = windAt(hour, ground + R.towHigh);
   return a && b ? Math.hypot(b.u - a.u, b.v - a.v) : null;
 }
 /** Temperature, dew point and humidity at a height. */

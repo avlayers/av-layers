@@ -1,5 +1,6 @@
 /** Behind the hill: the sky, cirrus, wave, inversions, cumulus and the climbs below them. */
 import { clamp, f } from '../../math.ts';
+import { RULES as R } from '../../rules.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
 import { freePlace } from './rooms.ts';
@@ -79,7 +80,7 @@ export function cumulus(scene: Scene): string {
   const base = cumulusBase(scene);
   if (!thermalCloud || base === null) return '';
   const deep = clamp(base - geo.y(thermalCloud.hi), 0, tall ? 70 : base);
-  const grey = thermalCloud.kind !== 'cumulus' && thermalCloud.cover > 0.8;
+  const grey = thermalCloud.kind !== 'cumulus' && thermalCloud.cover > R.coverGrey;
   const count = Math.round(clamp(thermalCloud.cover * 9, 1, 5));
   const puffs = PUFFS.slice(0, count).map(([at, size], seed) =>
     cloud(w * at, base, 52 * size * (tall ? 1.25 : 1), Math.max(24 * size, deep * size), { grey, seed })
@@ -94,7 +95,7 @@ export function cumulusNumber(scene: Scene): string {
   const { w, h } = frame;
   const base = cumulusBase(scene);
   if (!thermalCloud || base === null || frame.bare) return '';
-  if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= thermalCloud.lo)) return '';
+  if (layers.some(({ cover, lo }) => cover > R.coverSeen && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const text = frame.height(thermalCloud.lo);
   const isInAir = (x: number) => [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);

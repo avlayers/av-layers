@@ -1,12 +1,11 @@
 /** Daylight: dawn, dusk and night, and the shade of thick cloud. */
 import { solarPosition } from '@av/solar';
-import { clamp, mix, smoothstep } from '../../math.ts';
+import { clamp, HOUR_MS, mix, smoothstep } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import { isStormy } from '../../rules.ts';
 import { gradient, rect, type Stop } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
-const HOUR_MS = 3_600_000;
 /** What lies over the sky at an hour, and how much of it, 0 to 1. */
 type Shade = (hour: number) => readonly [name: string, share: number];
 

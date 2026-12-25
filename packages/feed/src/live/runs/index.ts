@@ -1,4 +1,5 @@
 /** The forecasts for a place, and the run of each. The finest grid comes first. */
+import { HOUR_MS } from '@av/sky/math';
 import { rankCatalogModels, type ApiClient } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
@@ -31,7 +32,7 @@ const rank = ({ entries, at }: ModelList, { lat, lon }: LatLon): readonly ModelI
     .map(({ model }) => model.model as ModelId);
 
 /** Least additional time of a run that is added, ms. */
-const MIN_EXTENSION_MS = 6 * 3_600_000;
+const MIN_EXTENSION_MS = 6 * HOUR_MS;
 export function createRuns(api: ApiClient, requests: RequestCache, now: () => number, onRun: OnRun = () => {}) {
   const { listed, run, renew } = createCatalogue(api, requests, now, onRun);
   const reach = createReach(api, requests);

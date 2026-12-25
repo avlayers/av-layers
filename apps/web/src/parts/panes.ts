@@ -27,15 +27,19 @@ export interface PaneView {
   /** Command of Ctrl+Z. */
   readonly undo?: string;
 }
+interface PagePart {
+  /** For screen readers. */
+  readonly name: string;
+  readonly load: () => Promise<ComponentType>;
+}
 const panes = new Map<Pane, Lazy<PaneView>>();
-const pages = new Map<FullPage, Lazy<ComponentType> & { readonly name: string }>();
-export const pane = (name: Pane, load: () => Promise<PaneView>): void => {
-  panes.set(name, lazy(load));
-};
-/** `name` is for screen readers. */
-export const page = (id: FullPage, name: string, load: () => Promise<ComponentType>): void => {
-  pages.set(id, { ...lazy(load), name });
-};
+const pages = new Map<FullPage, Lazy<ComponentType> & PagePart>();
+export function registerPanes(parts: Readonly<Record<Pane, () => Promise<PaneView>>>): void {
+  for (const [name, load] of Object.entries(parts)) panes.set(name as Pane, lazy(load));
+}
+export function registerPages(parts: Readonly<Record<FullPage, PagePart>>): void {
+  for (const [id, { name, load }] of Object.entries(parts)) pages.set(id as FullPage, { ...lazy(load), name });
+}
 export const nameOfPage = (id: FullPage): string | undefined => pages.get(id)?.name;
 /** Null while it loads. If loading fails the pane closes. */
 export function paneView(name: Pane | null): PaneView | null {

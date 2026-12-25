@@ -27,9 +27,13 @@ export const f = (v: number): string => {
   const r = Math.round(v * 10) / 10;
   return Object.is(r, -0) ? '0' : String(r);
 };
-/** Km/h and knots in 1 m/s. */
+/** Km/h and knots in 1 m/s, and metres in a foot. */
 export const KMH = 3.6;
 export const KNOTS = 1.943844;
+export const FOOT = 0.3048;
+export const MINUTE_MS = 60_000;
+export const HOUR_MS = 60 * MINUTE_MS;
+export const DAY_MS = 24 * HOUR_MS;
 /** Smallest angle between two directions, degrees. */
 export const angleBetween = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** Radians in a degree. */

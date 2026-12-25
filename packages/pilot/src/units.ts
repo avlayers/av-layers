@@ -1,4 +1,5 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
+import { FOOT, KMH, KNOTS } from '@av/sky/math';
 import { isCalm } from '@av/sky';
 import { pointName } from './geo.ts';
 import type { Steps } from './limits.ts';
@@ -13,14 +14,13 @@ export interface Units {
 export const METRIC: Units = { height: 'm', distance: 'km', wind: 'km/h', climb: 'm/s', temp: '°C' };
 export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', climb: 'ft/min', temp: '°F' };
 
-const FT = 3.28084;
-const KT = 1.943844;
+const FT = 1 / FOOT;
 const MILE = 1609.344;
 /** Square kilometres per square mile. */
 const MILE_2 = 2.589988;
-const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
+const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
 /** Smallest displayed step of a climb rate, m/s. */
-const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KT };
+const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KNOTS };
 /** With commas between thousands in every language. Unlimited airspace has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
@@ -39,7 +39,7 @@ export function formatter(units: Units) {
   const wind = (ms: number): string =>
     units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
   const climb = (ms: number): string =>
-    units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KT : ms).toFixed(1);
+    units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KNOTS : ms).toFixed(1);
   const perDegree = units.temp === '°F' ? 1.8 : 1;
   const degrees = (c: number): string => `${Math.round(c * perDegree + (units.temp === '°F' ? 32 : 0))}°`;
   const clock = (hour: number): string => {

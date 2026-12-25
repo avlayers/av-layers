@@ -1,4 +1,5 @@
 /** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
+import { HOUR_MS } from '@av/sky/math';
 import { callText, landingVerdict, REASONS, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
@@ -40,7 +41,6 @@ function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; 
     </i>
   );
 }
-const HOUR_MS = 3_600_000;
 /** The current moment in the strip of a launch, 0 to 1; null if it is another day there. */
 function shareOf(spot: Spot, day: number): number | null {
   const [first] = hoursThere(spot, day);

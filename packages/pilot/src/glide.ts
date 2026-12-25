@@ -33,7 +33,7 @@ export interface GlideSetup {
 
 const NO_PROGRESS = Infinity;
 /** Least height over ridges, m. While less height is lost, half of the loss is enough. */
-const CLEARANCE = 50;
+export const CLEARANCE = 50;
 const clearanceAfter = (lost: number, max = CLEARANCE): number => Math.min(max, 0.5 * lost);
 /**
  * A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run

@@ -2,7 +2,7 @@
 import { ready, unserved, type Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { RULES } from '@av/sky';
-import { f } from '@av/sky/math';
+import { f, HOUR_MS } from '@av/sky/math';
 import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
@@ -18,7 +18,6 @@ import { HourRow } from '../parts/HourRow.tsx';
 
 /** Runs before the newest one. */
 const BACK = [0, 1, 2, 3, 4] as const;
-const HOUR_MS = 3_600_000;
 interface RunRow {
   readonly before: number;
   readonly run: Run | null;

@@ -1,4 +1,5 @@
 /** Areas that are saved for offline use: the terrain, the forecast and the airspace of an area, or along a route, for a few days. */
+import { DAY_MS } from '@av/sky/math';
 import type { Box, Pos } from '@av/pilot';
 
 export type Extent = { readonly box: Box } | { readonly line: readonly Pos[] };
@@ -45,4 +46,4 @@ export const covers = (extent: Extent, at: Pos): boolean =>
     : beside(at, extent.line) < BESIDE;
 /** Whether an area has data for a moment. */
 export const reaches = ({ share, made, days }: SavedArea, ms: number): boolean =>
-  share >= 1 && ms >= made - 86_400_000 && ms < made + days * 86_400_000;
+  share >= 1 && ms >= made - DAY_MS && ms < made + days * DAY_MS;

@@ -1,6 +1,8 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
+import { MINUTE_MS } from '@av/sky/math';
 import { LOWEST_WIND, type FieldId, type WindHeight } from '@av/feed';
 import {
+  kmh,
   latLon,
   METRIC,
   PILOTS,
@@ -295,7 +297,7 @@ const initial = (): State => ({
   route: {
     points: [],
     name: '',
-    speed: 24 / 3.6,
+    speed: kmh(24),
     overGround: false,
     own: null,
     selected: null,
@@ -345,5 +347,5 @@ export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;
 /** The open place, or else the centre of the map. */
 export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
-const POSITION_MS = 10 * 60_000;
+const POSITION_MS = 10 * MINUTE_MS;
 export const hasPosition = (): boolean => S.me !== null && Date.now() - S.me.ms < POSITION_MS;

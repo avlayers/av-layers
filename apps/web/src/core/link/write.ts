@@ -1,4 +1,5 @@
 /** Writes the link to the current view. */
+import { HOUR_MS } from '@av/sky/math';
 import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
@@ -10,7 +11,6 @@ import { layerName, OVERLAY_NAMES, viewName, windStyleName } from './names.ts';
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
 const placeText = ({ lat, lon }: LatLon): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-const HOUR_MS = 3_600_000;
 const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 /** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
 const hourText = (clock: Clock, t: number): string =>

@@ -1,7 +1,7 @@
 /** The guide. Its pictures are drawn by the code of the app from example skies. */
 import type { ComponentType } from 'preact';
 import { lackOf } from '@av/feed';
-import { S, type GuidePage } from '../core/state.ts';
+import { GUIDE_PAGES, S, type GuidePage } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { Tabs } from '../parts/Tabs.tsx';
@@ -15,22 +15,23 @@ import { SkyPage } from './pages/SkyPage.tsx';
 import { skies } from './skies/library.ts';
 
 interface Tab {
-  readonly id: GuidePage;
   readonly name: string;
   readonly Page: ComponentType;
   /** Needs the example skies. */
   readonly hasSkies?: true;
 }
-const TABS: readonly Tab[] = [
-  { id: 'sky', name: 'Sky', Page: SkyPage, hasSkies: true },
-  { id: 'days', name: 'Days', Page: DaysPage, hasSkies: true },
-  { id: 'signs', name: 'Signs', Page: SignsPage },
-  { id: 'map', name: 'Map', Page: MapPage },
-  { id: 'accuracy', name: 'Accuracy', Page: AccuracyPage },
-  { id: 'controls', name: 'Controls', Page: ControlsPage }
-];
+const PAGES: Readonly<Record<GuidePage, Tab>> = {
+  sky: { name: 'Sky', Page: SkyPage, hasSkies: true },
+  days: { name: 'Days', Page: DaysPage, hasSkies: true },
+  signs: { name: 'Signs', Page: SignsPage },
+  map: { name: 'Map', Page: MapPage },
+  accuracy: { name: 'Accuracy', Page: AccuracyPage },
+  controls: { name: 'Controls', Page: ControlsPage }
+};
+const TABS = GUIDE_PAGES.map(id => ({ id, name: PAGES[id].name }));
 export function Guide() {
-  const { id: open, Page, hasSkies = false } = TABS.find(({ id }) => id === S.guide.page)!;
+  const { page: open } = S.guide;
+  const { Page, hasSkies = false } = PAGES[open];
   const lack = hasSkies ? lackOf(skies()) : null;
   return (
     <>

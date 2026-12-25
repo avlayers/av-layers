@@ -48,6 +48,7 @@ export {
   facts,
   isDark,
   isLifting,
+  OVER_LANDING,
   windOnLanding,
   windOver,
   type Wind,
@@ -86,7 +87,7 @@ export {
   type Settled,
   type Verdict
 } from './call/index.ts';
-export { isReached, reach, type Ground, type Wing, type WindAt } from './glide.ts';
+export { CLEARANCE, isReached, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export {
   glideInWind,
   glideCall,

@@ -1,10 +1,13 @@
 /** The texts of the guide. Those about the sky are in @av/sky (WORDS), because the readout of a touched picture uses them too. */
-import type { Limits } from '@av/pilot';
-import type { Topic } from '@av/sky';
+import { CLEARANCE, OVER_LANDING, type Limits } from '@av/pilot';
+import { CHECKED, RULES as R, type Topic } from '@av/sky';
+import { KMH } from '@av/sky/math';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import type { MainColour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
+
+const BASE_IS_WITHIN = `within ${CHECKED.base.half} m half the time, more than ${CHECKED.base.far} m out four times in ten.`;
 
 /* ---- sky: every topic with an example ---- */
 const WINDY: Partial<Limits> = { wind: 7, gust: 11, land: 5 };
@@ -153,7 +156,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       [
         'land',
         'Landing',
-        'Wind 40 m above the field. A question mark means the app has no landing for this launch.',
+        `Wind ${OVER_LANDING} m above the field. A question mark means the app has no landing for this launch.`,
         'Expect more on a sunny afternoon. Models make valley winds too weak.'
       ],
       [
@@ -162,19 +165,19 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'Above sea level. Tap the scale to see it above launch instead.',
         'Any higher and thermals rise slower than you sink.'
       ],
-      ['jump', 'Wind gradient on tow', 'Between 50 and 300 m up.', 'Amber from 14 km/h of difference.'],
+      [
+        'jump',
+        'Wind gradient on tow',
+        `Between ${R.towLow} and ${R.towHigh} m up.`,
+        `Amber from ${Math.round(R.towJump * KMH)} km/h of difference.`
+      ],
       [
         'climb',
         'Climb rate',
         'One arrow for each m/s.',
-        'The average updraft in the core minus the 1.2 m/s you sink. Roughly what your vario reads.'
+        `The average updraft in the core minus the ${R.sink} m/s you sink. Roughly what your vario reads.`
       ],
-      [
-        'base',
-        'Cloud base',
-        'Above sea level.',
-        'Checked against airport reports: within 380 m half the time, more than 500 m out four times in ten.'
-      ],
+      ['base', 'Cloud base', 'Above sea level.', `Checked against airport reports: ${BASE_IS_WITHIN}`],
       ['freeze', 'Freezing level', 'Above sea level.', 'If there are several, the highest one.']
     ]
   ],
@@ -197,7 +200,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'tight',
         'Closest to the ground',
         "The lowest you'll be on the way.",
-        "The line clears ridges by 50 m and goes around anything higher. It doesn't know about trees, cables or sink in the lee."
+        `The line clears ridges by ${CLEARANCE} m and goes around anything higher. It doesn't know about trees, cables or sink in the lee.`
       ]
     ]
   ],
@@ -276,7 +279,10 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
     'How high the thermals take you.',
     "Up to where they rise slower than you sink, or to cloud base if that's lower."
   ],
-  base: ['Only of cumulus. No colour, no cumulus.', 'Compared with airport reports it comes out about 240 m too high.'],
+  base: [
+    'Only of cumulus. No colour, no cumulus.',
+    `Compared with airport reports it comes out about ${CHECKED.base.tooHigh} m too high.`
+  ],
   stars: [
     'Climb, height and wind in one score, up to four stars.',
     'Good for comparing areas. For a launch, go by its own mark.'
@@ -288,7 +294,10 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
   vertical: ['Warm colours go up, brown goes down.', 'Thermals and wind pushed over the terrain, together.'],
   speed: ['Pick the height on the ruler. Amber and red are over your limit.'],
   gust: ['10 m up, for the next three days.', 'Exposed launches get more.'],
-  cape: ['What storms feed on, also called CAPE.', 'In J/kg. Under 400 storms are rare, over 1000 they build fast.'],
+  cape: [
+    'What storms feed on, also called CAPE.',
+    `In J/kg. Under ${R.stormCape} storms are rare, over 1000 they build fast.`
+  ],
   cover: ['How much of the sky is covered.'],
   sight: ['Few models forecast it. In the Alps only the 25 km one does.']
 };
@@ -327,10 +336,9 @@ export const RELIEF = {
 export const ACCURACY = {
   grid: 'One cell of a 7 km grid is as wide as a side valley, so the model has never heard of your slope.',
   clouds: 'How often airports really had cloud when the forecast said:',
-  against: "From GFS in July, compared with 220 airports in the US. The other models haven't been compared yet.",
-  base: 'About 240 m too high on average. Within 380 m half the time, more than 500 m out four times in ten.',
-  storms:
-    "One forecast storm in five has lightning nearby. Two real storms in three aren't forecast at all, so no bolt doesn't mean no storm.",
+  against: `From GFS in July, compared with ${CHECKED.airports} airports in the US. The other models haven't been compared yet.`,
+  base: `About ${CHECKED.base.tooHigh} m too high on average, ${BASE_IS_WITHIN}`,
+  storms: `${CHECKED.storms} So no bolt doesn't mean no storm.`,
   last: 'If the sky looks different from the forecast, believe the sky.'
 } as const;
 export const CLOUDY = [

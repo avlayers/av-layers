@@ -2,11 +2,12 @@
  * Keeps an open app on the current version. After a deploy an open tab may request files that no longer exist; it then reloads once. The service
  * worker (docs/decisions/0006-service-worker.md) serves the app offline and is replaced while the app is hidden.
  */
+import { MINUTE_MS } from '@av/sky/math';
 import { isOnWifi, isSavingData } from '../core/net.ts';
 
 const RELOADED = 'wm.reloaded';
 /** Least time between two reloads, so an outdated cache cannot cause a loop, ms. */
-const AGAIN_MS = 60_000;
+const AGAIN_MS = MINUTE_MS;
 /** Set by v1 if the device stores forecasts. */
 const PACKS = 'av.packs';
 

@@ -2,6 +2,7 @@
  * Settings and saved data in the local storage. Places, the open route, the last view and the units have the keys and the formats of v1, so
  * both versions share them. An entry is written only if it changed in this window, so windows do not overwrite each other.
  */
+import { DAY_MS } from '@av/sky/math';
 import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
 import { scaleOfZoom } from '../link/index.ts';
@@ -42,7 +43,7 @@ const isChanged = (entry: Entry): boolean => entry.write() !== synced.get(entry.
 
 /** The last position of the device, written by v1, and its greatest age, ms. */
 const POSITION = 'av.fix.v1';
-const POSITION_MS = 86_400_000;
+const POSITION_MS = DAY_MS;
 function restorePosition(store: Store | null, now: number): void {
   const { lat, lon, atMs } = fieldsIn(read(store, POSITION));
   if (typeof lat !== 'number' || typeof lon !== 'number' || typeof atMs !== 'number') return;

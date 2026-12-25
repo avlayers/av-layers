@@ -1,9 +1,9 @@
 /** Local time of places. Places in the same time zone share a clock, which is replaced every minute. */
+import { MINUTE_MS } from '@av/sky/math';
 import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { clockAt, type Clock } from '../clock.ts';
 
-const MINUTE_MS = 60_000;
 type ZoneOf = (lat: number, lon: number) => string;
 
 export class Clocks {

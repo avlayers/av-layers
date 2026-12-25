@@ -2,6 +2,7 @@
 import type { Place } from '../hour.ts';
 import { clamp, f } from '../math.ts';
 import { windAt, type Air } from '../read/index.ts';
+import { RULES } from '../rules.ts';
 import {
   airspace,
   arrow,
@@ -87,7 +88,7 @@ const inversions = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): st
 /** A closed layer with its base, or two small cumulus with theirs. */
 function clouds({ air, storm, ground, y, frame }: Field): string {
   const { id, w, bare } = frame;
-  const low = air.decks.find(({ level, cover }) => level === 'low' && cover > 0.3);
+  const low = air.decks.find(({ level, cover }) => level === 'low' && cover > RULES.coverSeen);
   if (low) {
     if (low.lo - ground >= 2500) return '';
     const base = Math.max(16, y(low.lo - ground));

@@ -1,4 +1,5 @@
 /** The compact file format of the example skies: rows of integers. `scripts/skies.ts` writes it, the guide reads it. */
+import { HOUR_MS } from '@av/sky/math';
 import type { Hour, Level } from '@av/sky';
 
 /** The columns of a row, with the factor applied before rounding. */
@@ -51,7 +52,6 @@ export function packHour(of: Hour): PackedHour {
     levels: levels.filter(({ z }) => z < ground + HIGHEST).map(level => [over(level.z), ...pack(level, LEVEL)])
   };
 }
-const HOUR_MS = 3_600_000;
 /** `midnight` is that of the day, epoch ms. */
 export function openHour(packed: PackedHour, midnight: number): Hour {
   const { hour, ground, rough, storm, clouds, air, cover, bands, lift, levels } = packed;

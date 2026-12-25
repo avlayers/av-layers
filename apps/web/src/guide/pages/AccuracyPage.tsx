@@ -1,11 +1,11 @@
 /** The models behind the numbers, and their accuracy. */
+import { DAY_MS } from '@av/sky/math';
 import { valueOf } from '@av/feed';
 import { feed } from '../../core/feed.ts';
 import { middle } from '../../core/state.ts';
 import { Line, Sign } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 
-const DAY_MS = 86_400_000;
 const Models = () => (
   <>
     <h2>Models</h2>

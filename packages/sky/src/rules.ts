@@ -9,6 +9,8 @@ export const RULES = {
   climbMin: 0.35,
   /** The same for thermals below a cumulus. (new) */
   climbCloud: 0.2,
+  /** Sink rate of a glider, which the climb rate of the forecast already leaves out, m/s. (av) */
+  sink: 1.2,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */
   inversionGain: 0.5,
   inversionStrong: 4,
@@ -26,7 +28,11 @@ export const RULES = {
   coverFew: 0.25,
   coverBroken: 0.5,
   coverFull: 0.85,
-  /** Cloud with a base below this height above the ground is fog, m. (new) */
+  /** Cover from which a layer counts in the picture of an hour, and from which its cloud is grey. (new) */
+  coverSeen: 0.35,
+  coverGrey: 0.8,
+  /** Least depth of fog, m. Cloud with a base below `fogBase` above the ground is fog. (new) */
+  fogMin: 90,
   fogBase: 60,
   /** Air that is saturated from the ground to above this height is a rain cloud, m. Its base is then at `lowBase` above the ground. (new) */
   fogDeep: 1200,
@@ -44,7 +50,9 @@ export const RULES = {
   waveLapse: -8,
   /** Change of wind with height that tears thermals, m/s per km. (av) */
   shear: 6,
-  /** Change of wind between 50 and 300 m above a tow field that is a warning, m/s. (new) */
+  /** Heights of a tow above the ground, m, and the change of wind between them that is a warning, m/s. (new) */
+  towLow: 50,
+  towHigh: 300,
   towJump: 4,
   /** Icing: liquid humidity and temperature range. (av) */
   iceRh: 0.94,
@@ -72,7 +80,9 @@ export const RULES = {
   turnJump: 5.5,
   /** Visibility that counts as haze, and as fog, m. (av) */
   haze: 10000,
-  fogSight: 1000
+  fogSight: 1000,
+  /** Least density of haze that is drawn, 0 to 1. (new) */
+  hazeMin: 0.25
 } as const;
 
 /** Weaker wind has no direction, m/s (2 km/h). */

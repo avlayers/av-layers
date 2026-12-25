@@ -26,8 +26,8 @@ server. `?gaps` leaves out the data that no server supplies yet. `?net=off`,
   A reading is ready, loading or blank.
 - [core/assessment.ts](src/core/assessment.ts): the call for a launch and an hour,
   from [`@av/pilot`](../../packages/pilot/README.md).
-- [app.ts](src/app.ts): registers panes, full pages and commands. Their code loads
-  on first use.
+- [register.ts](src/register.ts): the panes and full pages. Their code loads on
+  first use.
 - [shell/firstlook.ts](src/shell/firstlook.ts): the launches in view and their
   calls load first. The land, the other parts and the service worker follow.
 
@@ -56,12 +56,15 @@ Stylesheets in [styles/](src/styles/index.css) and `@av/sky/sky.css` set colours
 fonts from [`@av/tokens`](../../packages/tokens/README.md). Canvases read the same
 tokens in TypeScript. Text from users, links or servers goes through `escapeText`.
 
-## Add a pane
+## Add a pane or a page
 
-1. Add its name to `Pane` in [core/state.ts](src/core/state.ts).
-2. Export a `PaneView` ([parts/panes.ts](src/parts/panes.ts)) from its folder and
-   register it in [app.ts](src/app.ts), with the commands that open it.
-3. Optional: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
+1. Add its name in [core/state.ts](src/core/state.ts): to `Pane`, to `FULL_PAGES`
+   for a page over the whole screen, or to `LAUNCH_PAGES`, `ROUTE_PAGES` or
+   `GUIDE_PAGES` for a tab.
+2. A pane exports a `PaneView` ([parts/panes.ts](src/parts/panes.ts)), a page a
+   component. Add it to [register.ts](src/register.ts), or a tab to `PAGES` of its
+   pane. The compiler reports a name without one.
+3. Optional for a pane: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
    time bar, and `tool` ([map/tools.ts](src/map/tools.ts)) for its drawings and
    gestures on the map.
 4. Add its screens to [test/screens.ts](test/screens.ts).

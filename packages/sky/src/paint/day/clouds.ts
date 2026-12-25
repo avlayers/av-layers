@@ -75,7 +75,7 @@ function row(paper: Paper, feature: Feature<'cumulus'>, n: number): string {
       base,
       size * (0.85 + (0.3 * ((i * 37) % 10)) / 10),
       clamp(base - heightAt(feature.hi, at), size * 0.42, small ? size * 0.6 : 58),
-      { grey: spread && cover > 0.8, seed: i + n * 11 }
+      { grey: spread && cover > R.coverGrey, seed: i + n * 11 }
     );
   }
   return big ? out + pull(paper, feature) : out;

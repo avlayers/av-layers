@@ -14,6 +14,6 @@ export { inversionAt, probe } from './probe.ts';
 export { isCalm, isStormy, isWet, rises, RULES } from './rules.ts';
 export { sideOf, type Side } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';
-export { topicOf, WORDS, type Topic } from './words.ts';
+export { CHECKED, topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';
 export * as air from './air.ts';

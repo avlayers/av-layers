@@ -62,7 +62,7 @@ export function cloudNumber(scene: Scene): string {
     const { x, y } = unknownPlace(scene);
     return number(frame, x, y, UNKNOWN, { verdict, anchor: 'middle' });
   }
-  if (!first || first !== layers[0] || first.cover <= 0.35) return '';
+  if (!first || first !== layers[0] || first.cover <= R.coverSeen) return '';
   return heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined);
 }
 
@@ -81,7 +81,7 @@ export function fogNumber(scene: Scene): string {
   const { air, geo, frame, layers } = scene;
   const { fog: top } = air;
   /* a closed layer just above has its own number */
-  if (top === null || frame.bare || layers.some(({ cover, lo }) => cover > 0.8 && lo < top + 250)) return '';
+  if (top === null || frame.bare || layers.some(({ cover, lo }) => cover > R.coverGrey && lo < top + 250)) return '';
   return number(frame, frame.w - 14, Math.max(16, geo.y(top) - 6), frame.height(top), {
     anchor: 'end',
     size: 'md',
@@ -109,4 +109,6 @@ export function freezing({ air: { freezingLevel }, geo, place, frame: { w } }: S
   return path('freezing-level', `M0 ${Math.round(y)}H${w - 24}`) + flake(w - 13, y, 6.5);
 }
 export const haze = ({ air, dark, frame: { w, h } }: Scene): string =>
-  air.haze > 0.3 && !dark ? rect('haze-over', { width: w, height: h }, { thick: smoothstep(0.3, 1, air.haze) }) : '';
+  air.haze > R.hazeMin && !dark
+    ? rect('haze-over', { width: w, height: h }, { thick: smoothstep(R.hazeMin, 1, air.haze) })
+    : '';

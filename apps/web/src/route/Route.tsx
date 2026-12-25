@@ -5,7 +5,7 @@ import { lengthOf, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { S, type RoutePage } from '../core/state.ts';
+import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
 import { GUTTER } from '../paint/sheet.ts';
@@ -38,13 +38,14 @@ const GroupPage = ({ flown, w }: PageProps) =>
       {isWide() && <Svg of={hourScale(w)} />}
     </>
   );
-const PAGES: readonly { readonly id: RoutePage; readonly name: string; readonly Body: ComponentType<PageProps> }[] = [
-  { id: 'legs', name: 'Legs', Body: LegsPage },
-  { id: 'group', name: 'Group', Body: GroupPage },
-  { id: 'wave', name: 'Wave', Body: WavePage },
-  { id: 'send', name: 'Send', Body: Send },
-  { id: 'saved', name: 'Saved', Body: Saved }
-];
+const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
+  legs: { name: 'Legs', Body: LegsPage },
+  group: { name: 'Group', Body: GroupPage },
+  wave: { name: 'Wave', Body: WavePage },
+  send: { name: 'Send', Body: Send },
+  saved: { name: 'Saved', Body: Saved }
+};
+const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
 /** Height of the picture in the wide layout, px. */
 const WIDE_H = 220;
 
@@ -94,24 +95,28 @@ function Picture({ flown, w }: PageProps) {
     </div>
   );
 }
+function Page({ id, ...props }: PageProps & { readonly id: RoutePage }) {
+  const { Body } = PAGES[id];
+  return (
+    <>
+      <Tabs of={TABS} open={id} act="route-page" />
+      <section key={id} class="over">
+        <Body {...props} />
+      </section>
+    </>
+  );
+}
 function Route({ w }: { readonly w: number }) {
   if (S.route.points.length < 2) return <NoLine />;
   const flown = routeNow();
   /* the wide layout has room for a page and the tools */
-  const open = PAGES.find(({ id }) => id === (S.page ?? (isWide() ? 'legs' : null)));
+  const open = ROUTE_PAGES.find(id => id === (S.page ?? (isWide() ? 'legs' : null)));
   return (
     <>
       <RouteHead flown={flown} isOpen={open !== undefined} />
       <Picture flown={flown} w={w} />
       {(!open || isWide()) && <Tools />}
-      {open && (
-        <>
-          <Tabs of={PAGES} open={open.id} act="route-page" />
-          <section key={open.id} class="over">
-            <open.Body flown={flown} w={w} />
-          </section>
-        </>
-      )}
+      {open && <Page id={open} flown={flown} w={w} />}
     </>
   );
 }

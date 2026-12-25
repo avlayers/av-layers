@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/sky/math';
 import { aheadOf } from './zone.ts';
 
 /**
@@ -14,10 +15,6 @@ export interface Clock {
   /** The day of a date, counted from today. */
   day(date: string): number;
 }
-
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
-const MINUTE_MS = 60_000;
 
 export function clockAt(zone: string, nowMs: number): Clock {
   /* the local clock time, written as if it were UTC; `first` is the midnight at the start of today */

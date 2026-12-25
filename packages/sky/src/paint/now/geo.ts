@@ -1,6 +1,7 @@
 /** Positions in the picture of one hour. The day view starts from it when it opens. */
 import { valleyOf, type Place } from '../../hour.ts';
 import type { Air } from '../../read/index.ts';
+import { RULES } from '../../rules.ts';
 import { heightOn, type Pt } from '../../shapes/index.ts';
 
 export interface NowGeo {
@@ -18,7 +19,7 @@ export interface NowGeo {
 /** The picture shows at least the ridge, and in a tall one also the clouds and the top of the climbs. */
 function ceiling(place: Place, air: Air, tall: boolean): number {
   const crest = Math.max(...place.back.map(([, z]) => z));
-  const deck = air.decks.find(({ cover, level }) => cover > 0.35 && level !== 'high');
+  const deck = air.decks.find(({ cover, level }) => cover > RULES.coverSeen && level !== 'high');
   const base = deck ? deck.lo : (air.thermalCloud?.lo ?? null);
   let hi = Math.max(crest + 90, place.launch + 380);
   if (base !== null && base < hi + (tall ? 2500 : 900)) hi = Math.max(hi, base + (tall ? 420 : 130));

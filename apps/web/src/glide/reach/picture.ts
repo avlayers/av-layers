@@ -1,4 +1,5 @@
 /** The reach as a picture: a darker blue is more height above the ground. */
+import { FOOT } from '@av/sky/math';
 import type { GlideMap, Units } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
@@ -8,7 +9,7 @@ import { edgeOf, shapeOf, valueAt, type Shape } from './shape.ts';
 type HeightUnit = Units['height'];
 /** Round numbers in the unit of the pilot, and metres in one unit. */
 const SCALES: Readonly<Record<HeightUnit, Scale>> = { m: scales.reachMetres, ft: scales.reachFeet };
-const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: 0.3048 };
+const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: FOOT };
 export const reachKey = (): readonly { readonly color: string; readonly from: number }[] => {
   const { steps, colors } = SCALES[S.units.height];
   return steps.map((from, i) => ({ color: colors[i]!, from }));

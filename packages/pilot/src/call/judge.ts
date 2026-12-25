@@ -1,6 +1,6 @@
 /** The verdict of a check, and of several checks together. */
 import { verdictOf } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { KMH, minBy } from '@av/sky/math';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
 
@@ -63,7 +63,7 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
 }
 
 /** Steps in which speeds and climb rates are shown, m/s, unless the units of the pilot give others. */
-const STEPS = { wind: 1 / 3.6, climb: 0.1 };
+const STEPS = { wind: 1 / KMH, climb: 0.1 };
 /** Whether a value is over a limit when both are rounded as on the screen: 25.4 km/h is shown as 25. */
 export const isOver = (value: number, limit: number, { steps }: Limits, what: keyof typeof STEPS): boolean => {
   const step = (steps ?? STEPS)[what];

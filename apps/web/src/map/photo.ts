@@ -1,4 +1,5 @@
 /** Satellite pictures and their credits. The tile server (apps/tiles) lists the providers by area. */
+import { MINUTE_MS } from '@av/sky/math';
 import { zoomOf } from '@av/map';
 import { latLon } from '@av/pilot';
 import { render } from '../core/frames.ts';
@@ -48,7 +49,7 @@ export function creditsIn(sources: readonly Source[], view: Box, zoom: number): 
 let sources: readonly Source[] | null = null;
 /** Time of the next request, epoch ms. Never after an answer. */
 let nextAt = 0;
-const AGAIN_MS = 60_000;
+const AGAIN_MS = MINUTE_MS;
 const sourcesOf = ({ sources: all = [], attribution = '' }: Meta): readonly Source[] =>
   all.length ? all : [{ attribution }];
 /** Requests the metadata once, and again after a minute if that failed. */
