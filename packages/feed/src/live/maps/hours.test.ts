@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOUD_CUMULUS, CLOUD_SPREADS } from '@av/contracts/wind-data';
-import { call, facts, PILOTS, type Call, type Spot } from '@av/pilot';
+import { call, facts, latLon, PILOTS, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
+import { answerOf, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { Standing } from '../../feed.ts';
+import { valueOf } from '../../reading.ts';
 import { climbOf } from '../air.ts';
-import { hourAt, windAtSlope, type Readers } from './hours.ts';
+import { createHours, hourAt, windAtSlope, type Readers } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
 describe('wind at a slope below the lowest served height', () => {
@@ -108,6 +110,26 @@ describe('an hour from the tiles', () => {
     const isRough = (low: number | null, base: number | null = 2700) =>
       read({ lowCover: () => low, base: () => base })!.rough;
     expect([isRough(0.51), isRough(0.5), isRough(null), isRough(0.9, null)]).toEqual([true, false, false, false]);
+  });
+});
+
+describe('the hours of a view', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it('are read from the tiles, with the height of their ground', async () => {
+    const box = [195_000, 129_000, 196_000, 130_000] as const;
+    const layers = { 'precip-rate': evenly(1), 'cloud-cover-low': evenly(30), 'surface-lcl-msl': evenly(2100) };
+    const { maps } = mapSourceWith({ ground: 1200, wind: height => (height === 'surface' ? [4, 0] : [9, 0]), layers });
+    const hours = createHours(maps, () => ({ of: () => null, since: {} }));
+    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
+    const answer = await answerOf(() => hours({ box, frame, places: [], isFine: false, repeat() {} }));
+    const hour = valueOf(answer)!(latLon([195_400, 129_400]));
+    expect(hour).toMatchObject({ ground: 1200, u: 4, rain: 1, cover: { all: null, low: 0.3 }, lift: { base: 2100 } });
+    expect(hour!.levels.map(({ z, u }) => [z, u])).toEqual([1300, 1450, 1700, 2200, 2700, 3200, 4200].map(z => [z, 9]));
   });
 });
 

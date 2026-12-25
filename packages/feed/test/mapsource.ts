@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { STATUS_VALID } from '@av/contracts/layers';
+import { clockAt } from '../src/clock.ts';
 import { createMapSource, type MapSource, type MapView } from '../src/live/maps/source.ts';
 import type { Wind } from '../src/live/maps/winds.ts';
 import { RequestCache } from '../src/live/requests.ts';
@@ -22,7 +23,10 @@ const GRID = {
   earthRadiusM: 6_371_229,
   wrapLongitude: false
 } as const;
-const SURFACES = [{ kind: 'native', grid: GRID }];
+const SURFACES = [
+  { kind: 'native', grid: GRID },
+  { kind: 'fine', grid: GRID }
+];
 /** A layer with the same value everywhere, and its extra bits. */
 export function evenly(value: number, spare = 0): FieldMosaic {
   const { width, height } = GRID;
@@ -43,6 +47,8 @@ interface Air {
   readonly descriptors?: object;
   /** Values of layers at single points. */
   readonly samples?: ApiClient['samples'];
+  /** Height of the ground, m. */
+  readonly ground?: number;
   /** Response for a request of winds. */
   readonly state?: string;
   /** The moment, epoch ms. */
@@ -53,6 +59,7 @@ export function mapSourceWith({
   layers = {},
   descriptors = {},
   samples,
+  ground,
   state = 'ready',
   at = 0
 }: Air) {
@@ -61,9 +68,7 @@ export function mapSourceWith({
     api: { samples } as unknown as ApiClient,
     requests,
     runs: {} as Runs,
-    clockOf: () => {
-      throw new Error('No clock is needed here');
-    },
+    clockOf: () => clockAt('Europe/Vienna', at),
     source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
   });
   /** Numbers of requests and releases. */
@@ -97,10 +102,12 @@ export function mapSourceWith({
     ...maps,
     viewAt: box => ready({ view: viewOf(box), frame }),
     winds: hold => take(source, hold),
-    surfaceWinds: async (_view, _heights, _signal, hold) => {
+    surfaceWinds: async (_view, { withGround }, _signal, hold) => {
       const winds = take(source, hold);
-      return state === 'ready' ? winds : null;
+      const groundAt = (): number | null => (withGround ? (ground ?? null) : null);
+      return state === 'ready' ? (Object.assign(winds, { groundAt }) as typeof winds) : null;
     },
+    lift: async () => null,
     layer: async (layer, _look, _signal, hold) => (layers[layer] ? take(layers[layer], hold) : null)
   };
   return { maps: own, requests, held };
