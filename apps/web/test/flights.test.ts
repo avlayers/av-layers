@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 /** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapReading, valueOf, type Feed } from '@av/feed';
+import { mapReading, valueOf, type Airspace, type Feed } from '@av/feed';
 import { distance, isDark, kmh, latLon, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
+import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import type { Bar } from '../src/core/bar.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
@@ -14,7 +15,8 @@ import { S } from '../src/core/state.ts';
 import { dayOf, hourOf, HOURS } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
-import { flight, routeNow } from '../src/route/flight.ts';
+import { flight, reliefOf, routeNow } from '../src/route/flight.ts';
+import { routeProfile } from '../src/route/profile.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
@@ -199,6 +201,43 @@ describe('a route', () => {
     weather({ gust: kmh(60) });
     for (const aside of [0, 3]) expect((await fly(aside)).reason).toBe('gust-far');
     expect(bars().some(isGreen)).toBe(false);
+  });
+  it('shows the forecast at a turnpoint for the time of arrival, and then has its own start again', async () => {
+    weather({});
+    await phone.walk(['route', 'route-load:rofan']);
+    S.t = 11.25;
+    await phone.settle();
+    const arrival = routeNow()!.times[2]!;
+    expect(arrival).toBeGreaterThan(12);
+    await phone.go('route-pick:2', 'route-here');
+    expect([S.pane, S.t]).toEqual(['launch', Math.round(arrival)]);
+    await phone.go('back');
+    expect([S.pane, S.t]).toEqual(['route', 11.25]);
+  });
+  it('keeps the sign of its verdict clear of the names of airspace', async () => {
+    weather({});
+    await phone.walk(['route', 'route-load:stubai']);
+    const { points } = S.route;
+    const relief = valueOf(reliefOf(points))!;
+    const flown = routeNow()!;
+    /* the name of a zone over the whole route is in the middle */
+    const over = { ...zoneOn(square(points[1]!, 900), { floor: sea(3000), ceiling: sea(6000) }), id: 'over', cls: 'D' };
+    const signAt = (share: number): number => {
+      const stretch = flown.stretches[Math.floor(flown.stretches.length * share)]!;
+      const worst = { ...stretch, verdict: 'no' } as const;
+      const svg = routeProfile({ ...flown, worst }, { points, relief, zones: [over as unknown as Airspace] }, 360);
+      expect(svg).toMatch(/airspace-name.*class="mark"/);
+      return Number(/.*class="mark"[^>]* y="([\d.-]+)"/.exec(svg)![1]);
+    };
+    expect(signAt(0.5) - signAt(0.1)).toBeGreaterThan(8);
+  });
+  it('has a group whose middle wing flies at its own speed', async () => {
+    weather({});
+    await phone.walk(['route', 'route-load:rofan', 'route-page:group']);
+    const speeds = [...root.querySelectorAll('.over .value')].map(({ textContent }) => textContent);
+    expect(speeds).toEqual(['18', '24', '30']);
+    const landings = [...root.querySelectorAll('.over .number')].map(({ textContent }) => textContent);
+    expect(root.querySelector('.head small')?.textContent).toBe(`13:00–${landings[1]}`);
   });
   it('has the wind of its verdict at the landing on the page of the group', async () => {
     const warnings = async (speed: number): Promise<number> => {

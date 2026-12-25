@@ -4,14 +4,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
 import { dayBars, viewBars } from '../src/core/bars.ts';
-import { clockNow, dayLabel, msOf, nowT, tick } from '../src/core/clock.ts';
+import { clockNow, dayLabel, msOf, nowT, tick, timeText } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
-import { format } from '../src/core/format.ts';
 import { render } from '../src/core/frames.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { beforeDraw } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { hourOf, HOURS } from '../src/core/time.ts';
+import { HOURS } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { airOf, airOfDay } from '../src/paint/place.ts';
@@ -29,8 +28,8 @@ afterEach(() => {
 });
 const change = (doors: Partial<Feed>): void => connect(changed(feed, doors));
 const waits = (): boolean => root.querySelector('.picture-wait') !== null;
-/** An hour as the page for the driver shows it, rounded to ten minutes. */
-const clockTens = (t: number): string => format().clock(Math.round(hourOf(t) * 6) / 6);
+/** A time as the page for the driver shows it, rounded to ten minutes. */
+const inTens = (t: number): string => timeText(Math.round(t * 6) / 6);
 const labels = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin[data-mark^="pin:"]')].map(mark => mark.getAttribute('aria-label'));
 
@@ -103,6 +102,15 @@ describe('while a forecast is loading', () => {
     expect(await barOver(() => LOADING)).toBe('loading');
     expect(await barOver(() => blank('outside'))).toBe('blank');
   });
+  it('a glide says so', async () => {
+    const said = (): string | null | undefined => root.querySelector('.head .mark')?.getAttribute('aria-label');
+    change({ week: () => LOADING });
+    await phone.walk(['open:elfer', 'glide']);
+    expect(said()).toBe('Loading');
+    connect(withHours(feed, () => null));
+    await phone.settle();
+    expect(said()).toBe('Unknown, No data');
+  });
   it('the shared picture appears with the forecast', async () => {
     change({ week: () => LOADING });
     await phone.walk(['open:elfer', 'show:share']);
@@ -136,13 +144,13 @@ describe('while a forecast is loading', () => {
     await phone.go('show:driver');
     const { points, speed } = S.route;
     const byLength = NOON + lengthOf(points) / speed / 3600;
-    expect(time()).toBe(clockTens(byLength));
+    expect(time()).toBe(inTens(byLength));
     connect(feed);
     await phone.settle();
     await eventually(() => {
-      expect(time()).toBe(clockTens(landsAt(routeNow()!)));
+      expect(time()).toBe(inTens(landsAt(routeNow()!)));
     });
-    expect(time()).not.toBe(clockTens(byLength));
+    expect(time()).not.toBe(inTens(byLength));
   });
   it.each(Object.entries(SCREENS))('%s stands without it', async (_name, acts) => {
     change({

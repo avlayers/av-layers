@@ -107,6 +107,12 @@ it('has the climb rate in place of the top if that is over the limit', () => {
   expect(plates({ lift: { verdict: 'care', value: 4.2 } })).toContain('4.2');
 });
 
+it('has a question mark at a landing that is not known', () => {
+  const landingOf = (svg: string): string | undefined => /data-part="land">(.*?)<\/g>/.exec(svg)?.[1];
+  const nowhere = { ...place, landing: null };
+  expect(landingOf(paintNow(read(dry()), nowhere, frame))).toMatch(/class="flag".*>\?</);
+  expect(landingOf(paintNow(read(dry()), nowhere, { ...frame, bare: true }))).toBeUndefined();
+});
 describe('numbers', () => {
   type Box = readonly [words: string, left: number, right: number, top: number, bottom: number];
   const boxes = (svg: string): readonly Box[] =>

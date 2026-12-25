@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { kmh, latLon, PILOTS } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -74,6 +74,36 @@ it('sends the driver to the goal of the glide', async () => {
   await phone.go(`glide-to:${x + 8},${y - 8}`, 'show:driver');
   const { lat, lon } = latLon([x + 8, y - 8]);
   expect(drive()).toBe(`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`);
+});
+it('sends a route to the driver, who sees the end of it', async () => {
+  const copied: string[] = [];
+  vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } });
+  await phone.walk(['route', 'route-load:stubai']);
+  phone.root.querySelector<HTMLElement>('.head [data-act="show:share"]')!.click();
+  await phone.settle();
+  await phone.go('show:driver');
+  const page = (): string | undefined => phone.root.querySelector('.driver')?.textContent;
+  const own = page();
+  expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Planned landing, timed with the forecast wind\.$/);
+  await phone.go('send-driver');
+  const [link] = copied;
+  await phone.walk([]);
+  follow(readLink(new URL(link!).search));
+  await phone.settle();
+  expect([S.full, S.pane, page()]).toEqual(['driver', 'route', own]);
+  await phone.go('shut');
+  expect([S.full, S.pane]).toEqual([null, 'route']);
+  vi.unstubAllGlobals();
+});
+it.each([
+  { pane: 'glide', acts: ['open:elfer', 'glide'] },
+  { pane: 'route', acts: ['route', 'route-load:stubai'] }
+])('says that the time of a $pane leaves out a wind that is not known', async ({ acts }) => {
+  connect(withHours(phone.feed, () => null));
+  await phone.walk([...acts, 'show:driver']);
+  expect(phone.root.querySelector('.driver .quiet')?.textContent).toBe(
+    'Planned landing. The time leaves out the wind.'
+  );
 });
 describe('a shared picture', () => {
   const glide = async (hour: Parameters<typeof withHours>[1]) => {

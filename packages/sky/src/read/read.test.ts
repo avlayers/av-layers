@@ -59,7 +59,7 @@ describe('the example days', () => {
   });
 });
 describe('the rare cases', () => {
-  it.each<readonly [string, Kind]>([
+  it.each<readonly [keyof typeof EDGES, Kind]>([
     ['freezing-rain', 'freezing-rain'],
     ['freezing-rain', 'deck'],
     ['sleet', 'sleet'],

@@ -24,7 +24,7 @@ it('names every number that the picture shows', async () => {
     expect.stringMatching(/^Thermals up to [\d,]+ m, climbs [\d.]+ m\/s$/),
     expect.stringMatching(/^Wind at launch \d+, gusts \d+ km\/h, from the front$/),
     expect.stringMatching(/^Wind at the landing NE \d+ km\/h$/),
-    expect.stringMatching(/^Wind from NE\. Green: directions this launch works in$/)
+    expect.stringMatching(/^Wind from NE\. Green is what the launch takes$/)
   ]);
 });
 it('takes the part nearest to the finger', async () => {

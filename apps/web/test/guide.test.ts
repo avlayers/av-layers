@@ -21,3 +21,12 @@ it('requests the example skies once, reports a failure, and tries again on a tap
   await phone.settle();
   expect(phone.root.querySelectorAll('.guide-card').length).toBeGreaterThan(5);
 });
+it('has weather in its example days, and no forecasts with gaps', async () => {
+  const phone = await openPhone();
+  await phone.walk(['guide:days']);
+  await phone.settle();
+  const names = [...phone.root.querySelectorAll('.guide-card b')].map(({ textContent }) => textContent);
+  expect(names.length).toBeGreaterThan(30);
+  expect(names).toEqual(expect.arrayContaining(['Annecy, FR', 'Cold front', 'Freezing rain']));
+  expect(names.filter(name => /data|Outlook/.test(name))).toEqual([]);
+});
