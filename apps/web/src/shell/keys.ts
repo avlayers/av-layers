@@ -11,11 +11,24 @@ import { paneView } from '../parts/panes.ts';
 const ZOOM = 1.35;
 const STRIDE = 120;
 /** The command of a key, or a function that returns it. */
-const KEYS: Readonly<Record<string, string | (() => string)>> = {
+type Commands = Readonly<Record<string, string | (() => string)>>;
+/** These repeat while the key is held. */
+const STEPS: Commands = {
   ArrowRight: 'later:1',
   ArrowLeft: 'later:-1',
   PageDown: 'day-by:1',
   PageUp: 'day-by:-1',
+  'Shift ArrowRight': `drag:${-STRIDE},0`,
+  'Shift ArrowLeft': `drag:${STRIDE},0`,
+  'Shift ArrowUp': `drag:0,${STRIDE}`,
+  'Shift ArrowDown': `drag:0,${-STRIDE}`,
+  '+': 'zoom:1',
+  '=': 'zoom:1',
+  '-': 'zoom:-1',
+  ',': 'fade:-0.1',
+  '.': 'fade:0.1'
+};
+const KEYS: Commands = {
   n: 'now',
   '/': 'show:find',
   f: () => (S.relief ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
@@ -34,21 +47,12 @@ const KEYS: Readonly<Record<string, string | (() => string)>> = {
   i: 'over:live',
   k: 'drawn:numbers',
   j: 'drawn:peaks',
-  ',': 'fade:-0.1',
-  '.': 'fade:0.1',
-  e: () => `theme:${S.theme === 'sat' ? 'stone' : 'sat'}`,
+  e: 'photo',
   '[': 'theme:-',
   ']': 'theme:+',
   m: 'next-model',
   a: 'above',
   u: 'units',
-  '+': 'zoom:1',
-  '=': 'zoom:1',
-  '-': 'zoom:-1',
-  'Shift ArrowRight': `drag:${-STRIDE},0`,
-  'Shift ArrowLeft': `drag:${STRIDE},0`,
-  'Shift ArrowUp': `drag:0,${STRIDE}`,
-  'Shift ArrowDown': `drag:0,${-STRIDE}`,
   '?': () => (S.full ? 'shut' : `show:${isWide() ? 'keys' : 'guide'}`)
 };
 define({
@@ -108,12 +112,22 @@ const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
 function whileTyping({ key, isComposing }: KeyboardEvent): Action {
   if (isComposing) return null;
   if (key === 'Escape') return command('back');
-  return key === 'Enter' && S.naming ? command('named') : null;
+  if (key !== 'Enter') return null;
+  if (S.naming) return command('named');
+  return S.full === 'find' ? command('go-first') : null;
+}
+/** In the search the arrow keys move between the field and the results. */
+function amongResults(key: string, focus: Element): Action {
+  const by = { ArrowDown: 1, ArrowUp: -1 }[key];
+  if (S.full !== 'find' || !by) return null;
+  const stops = [...document.querySelectorAll<HTMLElement>('.page :is([data-type=search], .line)')];
+  const next = stops[stops.indexOf(focus as HTMLElement) + by];
+  return next ? () => next.focus() : null;
 }
 /** Arrow keys move the focused slider. */
-const STEPS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+const ARROWS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
 function onSlider(key: string, focus: Element): Action {
-  const by = STEPS[key];
+  const by = ARROWS[key];
   const el = focus.closest<HTMLElement>('[role=slider]');
   const [slider, arg] = (el && sliderOf(el)) ?? [];
   if (!by || !slider?.step) return null;
@@ -122,13 +136,12 @@ function onSlider(key: string, focus: Element): Action {
     render();
   };
 }
+const nothing = (): void => {};
 function shortcut(key: string, isRepeat: boolean): Action {
-  if (key === ' ')
-    return () => {
-      if (!isRepeat) peek(true);
-    };
-  const does = KEYS[key] ?? KEYS[key.toLowerCase()];
+  if (key === ' ') return isRepeat ? nothing : () => peek(true);
+  const does = STEPS[key] ?? KEYS[key] ?? KEYS[key.toLowerCase()];
   if (does === undefined) return null;
+  if (isRepeat && !(key in STEPS)) return nothing;
   return command(typeof does === 'string' ? does : does());
 }
 /** Buttons and links handle Enter and Space themselves; a slider ignores them. */
@@ -149,15 +162,15 @@ function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const { repeat, altKey, metaKey, ctrlKey } = event;
   const key = nameOf(event);
   const target = event.target as Element;
-  if (target.matches('input,textarea')) return whileTyping(event);
+  if (target.matches('input,textarea')) return amongResults(key, target) ?? whileTyping(event);
   if (metaKey || ctrlKey) {
-    const undo = paneView(S.pane)?.undo;
+    const undo = S.full ? undefined : paneView(S.pane)?.undo;
     return key === 'z' && undo ? command(undo) : null;
   }
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside ? (onSlider(key, target) ?? onDrawing(key, target)) : null;
+  const own = isInside ? (amongResults(key, target) ?? onSlider(key, target) ?? onDrawing(key, target)) : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? shortcut(key, repeat) : null;
 }

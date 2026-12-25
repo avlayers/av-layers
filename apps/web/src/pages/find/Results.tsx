@@ -5,9 +5,9 @@ import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
 import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
 import { launchAt } from '../../places/known.ts';
 import { goTo } from './commands.ts';
+import { searchCentre } from './found.ts';
 
 const ICONS: Readonly<Record<Found['kind'], IconName>> = {
   launch: 'flag',
@@ -17,8 +17,8 @@ const ICONS: Readonly<Record<Found['kind'], IconName>> = {
 };
 /** The launch of a result; null while the map around it is loading. */
 const launchOf = ({ place: { lat, lon } }: Found): Spot | null => valueOf(launchAt(xy(lat, lon)));
-/** Distance from the pilot, or from the centre of the map, m. */
-const awayOf = ({ place }: Found): number => distance(S.me?.at ?? [S.map.x, S.map.y], xy(place.lat, place.lon));
+/** m */
+const awayOf = ({ place }: Found): number => distance(searchCentre(), xy(place.lat, place.lon));
 /** Launches show their verdict up to this distance, m. Farther ones would each load another region of map data. */
 const NEARBY_M = 100_000;
 

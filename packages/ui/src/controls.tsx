@@ -40,7 +40,7 @@ export function Fab({
   readonly children?: ComponentChildren;
 }) {
   return (
-    <button class="fab" data-act={act} aria-label={label} aria-pressed={on}>
+    <button class="fab" data-act={act} aria-label={label} title={label} aria-pressed={on}>
       {children ?? <Icon id={icon!} />}
       {word && <em aria-hidden="true">{word}</em>}
     </button>
@@ -53,7 +53,7 @@ interface IconButtonProps extends Act, IconLook {
   readonly pressed?: boolean;
 }
 export const IconButton = ({ act, label, icon, pressed, ...look }: IconButtonProps) => (
-  <button class="icon-button" data-act={act} aria-label={label} aria-pressed={pressed}>
+  <button class="icon-button" data-act={act} aria-label={label} title={label} aria-pressed={pressed}>
     <Icon id={icon} size="lg" {...look} />
   </button>
 );

@@ -4,11 +4,13 @@ import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
 import { openPane, showMap } from '../../core/navigation.ts';
-import { define } from '../../core/run.ts';
+import { act, define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { flyTo, lookAt } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { requestPlace } from '../../places/open.ts';
+import { placeIn } from './coords.ts';
+import { foundNow } from './found.ts';
 
 /** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
 export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
@@ -44,6 +46,13 @@ define({
   'find-near'() {
     S.query = '';
     locate(() => {});
+  },
+  /** The typed position, or the first result. */
+  'go-first'() {
+    const at = placeIn(S.query);
+    const first = valueOf(foundNow())?.[0];
+    if (at) act(goTo('spot', at));
+    else if (first) act(goTo(first.kind, first.place, first.name));
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);

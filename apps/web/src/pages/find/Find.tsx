@@ -1,10 +1,10 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the nearest launches. */
-import { latLon } from '@av/pilot';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
 import { feed } from '../../core/feed.ts';
 import { hasPosition, S } from '../../core/state.ts';
 import { goTo } from './commands.ts';
 import { placeIn } from './coords.ts';
+import { foundNow } from './found.ts';
 import { Results } from './Results.tsx';
 
 const Field = () => (
@@ -41,14 +41,13 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
   </button>
 );
 function Search() {
-  const { query, me, map } = S;
-  const found = feed().find(query, latLon(me?.at ?? [map.x, map.y]));
+  const found = foundNow();
   const hasSummits = feed().finds.includes('summit');
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
       {found.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
-      {query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
+      {S.query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
     </>
   );
 }

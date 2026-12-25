@@ -1,4 +1,10 @@
 @layer ui {
+  @media (hover: hover) {
+    :is(.fab, .icon-button, .button, .segments button, .stepper button):hover {
+      --tint: color-mix(in srgb, currentcolor 9%, transparent);
+      background-image: linear-gradient(var(--tint), var(--tint));
+    }
+  }
   .fab {
     position: relative;
     display: grid;

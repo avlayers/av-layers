@@ -2,7 +2,7 @@
 interface Tab {
   readonly id: string;
   readonly name: string;
-  /** For screen readers, if the name is not enough. */
+  /** Added to the name for screen readers. */
   readonly label?: string | undefined;
 }
 interface TabsProps {
@@ -16,7 +16,13 @@ interface TabsProps {
 export const Tabs = ({ of, open, act, inert }: TabsProps) => (
   <div class="page-names" role="tablist" inert={inert}>
     {of.map(({ id, name, label }) => (
-      <button key={id} role="tab" aria-selected={id === open} aria-label={label} data-act={`${act}:${id}`}>
+      <button
+        key={id}
+        role="tab"
+        aria-selected={id === open}
+        aria-label={label && `${name}: ${label}`}
+        data-act={`${act}:${id}`}
+      >
         {name}
       </button>
     ))}

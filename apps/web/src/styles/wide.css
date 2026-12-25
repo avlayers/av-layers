@@ -121,6 +121,10 @@
   .wide-key > * {
     pointer-events: auto;
   }
+  .wide main > .wind-height {
+    top: 12px;
+    left: 12px;
+  }
   .wide main > .credit {
     left: 10px;
     bottom: 8px;

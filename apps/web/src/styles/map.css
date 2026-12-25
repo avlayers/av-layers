@@ -261,10 +261,11 @@
     text-align: left;
   }
 
+  /* on the left, because the other corner has a varying number of buttons */
   .wind-height {
     position: absolute;
-    top: 64px;
-    right: 10px;
+    top: calc(max(10px, env(safe-area-inset-top)) + var(--wm-hit) + var(--wm-space-lg));
+    left: calc(10px + env(safe-area-inset-left));
     z-index: var(--wm-z-buttons);
     width: var(--wm-hit);
     height: var(--h);
@@ -277,14 +278,13 @@
   .wind-height > em {
     position: absolute;
     top: var(--y);
-    right: 0;
+    left: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: var(--wm-space-xs);
     min-width: 62px;
     height: 32px;
-    padding: 0 var(--wm-space-lg) 0 var(--wm-space-md);
+    padding: 0 var(--wm-space-md) 0 var(--wm-space-lg);
     border-radius: var(--wm-radius-xl);
     background: var(--wm-ink);
     color: var(--wm-paper);

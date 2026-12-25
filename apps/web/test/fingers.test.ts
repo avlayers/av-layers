@@ -160,7 +160,7 @@ it('restores the time when the system cancels the touch', async () => {
 describe('in the wide layout', () => {
   const phoneSize = { ...frame };
   it('scrolls the charts by touch and changes the time with the mouse', async () => {
-    Object.assign(frame, { w: 1024, h: 768 });
+    Object.assign(frame, { w: 1280, h: 800 });
     await phone.walk(['open:elfer']);
     const chart = (): HTMLElement => find('.wide-side [data-slide^=chart]');
     pointer(chart(), 'pointerdown', 360, 600);

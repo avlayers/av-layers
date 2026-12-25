@@ -5,7 +5,7 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
-import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
+import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Theme } from '../core/state.ts';
 import { MAIN, MAIN_COLOURS, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 
@@ -27,6 +27,8 @@ function show(id: LayerId): void {
   /* the speed layer shows with the moving lines */
   if (map.layer === 'speed' && !map.wind) assign(map, { wind: true, flow: true });
 }
+/** The last map style without pictures. */
+let drawnLand: Theme = 'stone';
 /** Selects barbs or arrows, or hides the ones that show. */
 function toggleMarks(mark: 'barb' | 'arrow'): void {
   const { map } = S;
@@ -71,6 +73,12 @@ define({
   theme(id) {
     const isStep = id === '+' || id === '-';
     S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : named(THEMES, id);
+  },
+  /** Satellite pictures, and back to the last map style. */
+  photo() {
+    const { theme } = S;
+    S.theme = theme === 'sat' ? drawnLand : 'sat';
+    if (theme !== 'sat') drawnLand = theme;
   },
   models() {
     S.models = !S.models;

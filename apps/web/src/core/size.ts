@@ -2,17 +2,17 @@
 import { render } from './frames.ts';
 
 export const frame = { w: 390, h: 844 };
-const WIDE_WIDTH = 900;
-const LANDSCAPE_HEIGHT = 480;
+/** Least size of the wide layout, px. At this width the map between the two columns is as wide as on a large phone. */
+const WIDE = { w: 1180, h: 480 };
 /** A keyboard covers at least this height, px. */
 const KEYBOARD = 120;
 /** Height of the open keyboard, px. The layout ignores it, because a change of the layout would remove the focused field. */
 let keyboard = 0;
 const height = (): number => frame.h + keyboard;
 /** The wide layout: list, map and launch side by side. */
-export const isWide = (): boolean => frame.w >= WIDE_WIDTH && height() >= LANDSCAPE_HEIGHT;
+export const isWide = (): boolean => frame.w >= WIDE.w && height() >= WIDE.h;
 /** A phone in landscape: the pane slides in beside the map. */
-export const isLandscape = (): boolean => height() < LANDSCAPE_HEIGHT && frame.w > height() * 1.25;
+export const isLandscape = (): boolean => height() < WIDE.h && frame.w > height() * 1.25;
 /** Whether the pane is beside the map and not over its lower part. */
 export const isPaneBeside = (): boolean => isWide() || isLandscape();
 export const paneWidth = (): number =>

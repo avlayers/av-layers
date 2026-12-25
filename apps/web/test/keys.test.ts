@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from 'vitest';
+/** Keyboard shortcuts and the keys in text fields. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watch } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -8,11 +9,14 @@ import { openPhone, quietly } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
+const { root } = phone;
 
 /** A key in the list, and the event of the browser. */
 const NAMES: Readonly<Record<string, string>> = {
   '←': 'ArrowLeft',
   '→': 'ArrowRight',
+  '↑': 'ArrowUp',
+  '↓': 'ArrowDown',
   PgUp: 'PageUp',
   PgDn: 'PageDown',
   Space: ' ',
@@ -20,49 +24,126 @@ const NAMES: Readonly<Record<string, string>> = {
   Enter: 'Enter',
   '−': '-'
 };
-/** Undo needs a change to a route. */
-const LISTED = KEYS.flatMap(({ keys }) => keys).filter(key => key !== 'Ctrl Z');
-function press(key: string): KeyboardEvent {
+/** Presses a key of the list on the element with the focus. */
+function press(name: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  const key = name.replace(/^(Shift|Ctrl) /, '');
   const event = new KeyboardEvent('keydown', {
     key: NAMES[key] ?? key.toLowerCase(),
+    shiftKey: name.startsWith('Shift '),
+    ctrlKey: name.startsWith('Ctrl '),
     bubbles: true,
-    cancelable: true
+    cancelable: true,
+    ...init
   });
-  document.body.dispatchEvent(event);
+  (document.activeElement ?? document.body).dispatchEvent(event);
   return event;
 }
+const seen = (): string => JSON.stringify([S.map, S.t, S.theme, S.model, S.tall]);
+const { w, h } = frame;
+afterEach(() => {
+  Object.assign(frame, { w, h });
+});
+
 const SIZES = [
   { w: 390, h: 844 },
   { w: 1280, h: 800 }
 ];
-it.each(SIZES)('supports every listed shortcut at $w × $h', { timeout: 40_000 }, async size => {
-  Object.assign(frame, size);
-  const heard = vi.fn();
-  const off = watch(heard);
-  const seen = (): string => JSON.stringify([S.map, S.t, S.theme, S.model, S.tall]);
-  const dead: string[] = [];
-  for (const key of LISTED) {
+/** Undo needs a change to a route. */
+const LISTED = KEYS.flatMap(({ keys }) => keys).filter(key => key !== 'Ctrl Z');
+it.each(SIZES.flatMap(size => LISTED.map(key => ({ ...size, key }))))(
+  'the listed shortcut "$key" does something at $w × $h',
+  async ({ key, ...size }) => {
+    Object.assign(frame, size);
+    /* a button with the focus handles Enter and Space itself */
+    (document.activeElement as HTMLElement | null)?.blur();
     await phone.walk(['open:elfer']);
+    const heard = vi.fn();
+    const off = watch(heard);
     const before = seen();
-    heard.mockClear();
     const { defaultPrevented } = press(key);
     await phone.settle();
     const didSomething = heard.mock.calls.length > 0 || seen() !== before;
-    if (!defaultPrevented || !didSomething) dead.push(key);
+    off();
     dispatchEvent(new Event('blur'));
+    expect({ defaultPrevented, didSomething }).toEqual({
+      defaultPrevented: true,
+      didSomething: true
+    });
   }
-  off();
-  Object.assign(frame, SIZES[0]);
-  expect(dead).toEqual([]);
-});
-it('leaves letters to a text field, and Escape as well', async () => {
-  await phone.walk(['show:find']);
-  const field = phone.root.querySelector<HTMLInputElement>('input')!;
-  const typed = (key: string) => {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-    field.dispatchEvent(event);
-    return event.defaultPrevented;
+);
+
+describe('a held key', () => {
+  const hold = (key: string): void => {
+    press(key);
+    for (let i = 0; i < 3; i++) press(key, { repeat: true });
   };
-  expect([typed('g'), typed('Enter'), S.full]).toEqual([false, false, 'find']);
-  expect([typed('Escape'), S.full]).toEqual([true, null]);
+  it('repeats a step', async () => {
+    await phone.walk([]);
+    const { t } = S;
+    hold('→');
+    expect(S.t).toBe(t + 4);
+  });
+  it('runs any other command once, and is not left to the browser', async () => {
+    await phone.walk([]);
+    hold('L');
+    expect(S.pane).toBe('layers');
+    expect(press('L', { repeat: true }).defaultPrevented).toBe(true);
+  });
+});
+it('E returns from satellite pictures to the last map style', async () => {
+  await phone.walk([]);
+  for (const theme of ['chart', 'slate', 'stone'] as const) {
+    S.theme = theme;
+    press('E');
+    expect(S.theme).toBe('sat');
+    press('E');
+    expect(S.theme).toBe(theme);
+  }
+});
+it('Ctrl Z takes back a change of the route, but not below a page', async () => {
+  await phone.walk(['route', 'tap:195900,128900', 'tap:195960,128840', 'show:share']);
+  press('Ctrl Z');
+  expect(S.route.points).toHaveLength(2);
+  await phone.go('shut');
+  press('Ctrl Z');
+  expect(S.route.points).toHaveLength(1);
+});
+
+describe('in the search', () => {
+  const field = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[data-type=search]')!;
+  const type = async (text: string): Promise<void> => {
+    field().value = text;
+    field().dispatchEvent(new Event('input', { bubbles: true }));
+    await phone.settle();
+  };
+  it('letters belong to the field, and Escape closes the page', async () => {
+    await phone.walk(['show:find']);
+    expect(document.activeElement === field()).toBe(true);
+    expect([press('g').defaultPrevented, S.full]).toEqual([false, 'find']);
+    expect([press('Esc').defaultPrevented, S.full]).toEqual([true, null]);
+  });
+  it('Enter opens the first result, or the typed position', async () => {
+    await phone.walk(['show:find']);
+    await type('Seegrube');
+    press('Enter');
+    await phone.settle();
+    expect([S.full, S.site?.id]).toEqual([null, 'seegrube']);
+    await phone.walk(['show:find']);
+    await type('47.1, 11.32');
+    press('Enter');
+    await phone.settle();
+    expect([S.full, S.site?.lat.toFixed(1)]).toEqual([null, '47.1']);
+  });
+  it('arrow keys move between the field and the results', async () => {
+    await phone.walk(['show:find']);
+    const lines = [...root.querySelectorAll<HTMLElement>('.page .line')];
+    expect(lines.length).toBeGreaterThan(2);
+    const at = (): number => lines.indexOf(document.activeElement as HTMLElement);
+    const way = ['↓', '↓', '↑', '↑'].map(key => {
+      press(key);
+      return at();
+    });
+    expect(way).toEqual([0, 1, 0, -1]);
+    expect(document.activeElement === field()).toBe(true);
+  });
 });

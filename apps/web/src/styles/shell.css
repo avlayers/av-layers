@@ -212,14 +212,23 @@
   .app[data-landscape] .floats > div {
     display: flex;
   }
+  /* between the buttons, which are a row here */
   .app[data-landscape] .floats > .key {
-    left: calc((100% - var(--in)) / 2);
+    position: relative;
+    left: auto;
+    order: 1;
+    transform: none;
   }
-  .app[data-landscape] > .corner[data-side='right'],
-  .app[data-landscape] > .wind-height {
-    right: calc(10px + env(safe-area-inset-right) + var(--in));
+  .app[data-landscape] .floats > div:nth-child(2) {
+    order: 2;
+    margin-left: 0;
+  }
+  .app[data-landscape] .floats > .key ~ .credit {
+    right: calc(var(--wm-space-lg) + var(--in));
+    left: auto;
   }
   .app[data-landscape] > .corner[data-side='right'] {
+    right: calc(10px + env(safe-area-inset-right) + var(--in));
     display: flex;
     flex-direction: row-reverse;
   }

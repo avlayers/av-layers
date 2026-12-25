@@ -2,7 +2,7 @@
 /** The 3D view: flights, missing terrain, and closing. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
-import { distance, xy, type Pos } from '@av/pilot';
+import { distance, xy } from '@av/pilot';
 import { shownT } from '../src/core/clockwork.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
