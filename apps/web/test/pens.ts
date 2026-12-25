@@ -1,33 +1,15 @@
-/** Substitutes for canvas and WebGL that draw nothing. */
+/** Substitutes for canvas and WebGL. A 2D canvas records what is drawn on it; WebGL draws nothing. */
+import { RecordedPath, recordingCanvas, type Ink } from '../../../packages/map/test/canvas.ts';
 
-const picture = (width: number, height: number) => ({
-  width,
-  height,
-  data: new Uint8ClampedArray(Math.max(0, Math.round(width) * Math.round(height) * 4))
-});
-const gradient = () => ({ addColorStop() {} });
 const nothing = (): void => {};
-/** Width of a letter, px. The exact value does not matter. */
-const LETTER = 7;
-/** Draws nothing, but measures text. */
-function pen(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const known: Record<string, unknown> = {
-    canvas,
-    measureText: (text: string) => ({ width: text.length * LETTER }),
-    createImageData: picture,
-    getImageData: (_x: number, _y: number, w: number, h: number) => picture(w, h),
-    createLinearGradient: gradient,
-    createRadialGradient: gradient,
-    createPattern: () => null
-  };
-  return new Proxy(known, {
-    get: (own, key) => (key in own ? own[key as string] : nothing),
-    set: (own, key, value) => {
-      own[key as string] = value;
-      return true;
-    }
-  }) as unknown as CanvasRenderingContext2D;
+const canvases = new WeakMap<HTMLCanvasElement, ReturnType<typeof recordingCanvas>>();
+function recorded(canvas: HTMLCanvasElement): ReturnType<typeof recordingCanvas> {
+  const own = canvases.get(canvas) ?? recordingCanvas(canvas);
+  canvases.set(canvas, own);
+  return own;
 }
+/** What is drawn on a canvas since it was cleared. */
+export const inkOn = (canvas: HTMLCanvasElement): readonly Ink[] => recorded(canvas).ink;
 
 /** Constants are numbers, `create…` returns an object, and all other calls return true. */
 function answerOf(name: string): unknown {
@@ -49,14 +31,11 @@ function card(canvas: HTMLCanvasElement): WebGLRenderingContext {
     get: (own, key) => (key in own ? own[key as string] : answerOf(String(key)))
   }) as unknown as WebGLRenderingContext;
 }
-/** Paths are used for hit tests only, which no test needs. */
-const outline = new Proxy(class {}, { construct: () => new Proxy({}, { get: () => nothing }) });
-
 /** Adds what happy-dom lacks: canvases, animations, and a size for every element. */
 export function furnish(w: number, h: number): void {
   Object.assign(HTMLCanvasElement.prototype, {
     getContext(this: HTMLCanvasElement, kind: string) {
-      if (kind === '2d') return pen(this);
+      if (kind === '2d') return recorded(this).c;
       return kind === 'webgl' ? card(this) : null;
     }
   });
@@ -77,5 +56,5 @@ export function furnish(w: number, h: number): void {
     clientWidth: { configurable: true, get: () => w },
     clientHeight: { configurable: true, get: () => h }
   });
-  if (!('Path2D' in globalThis)) Object.assign(globalThis, { Path2D: outline });
+  Object.assign(globalThis, { Path2D: RecordedPath });
 }

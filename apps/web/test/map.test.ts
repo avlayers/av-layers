@@ -1,0 +1,161 @@
+// @vitest-environment happy-dom
+/** What is drawn on the map: directions, colours and order. */
+import { afterEach, describe, expect, it } from 'vitest';
+import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
+import { Stage } from '@av/map';
+import { RANK, xy } from '@av/pilot';
+import { compass, polar } from '@av/sky/math';
+import { drawn, mapStyle } from '@av/tokens';
+import { clockNow, nowT } from '../src/core/clock.ts';
+import { connect } from '../src/core/feed.ts';
+import { S } from '../src/core/state.ts';
+import { drawnColours } from '../src/map/colours.ts';
+import { launchesInView } from '../src/map/launches.ts';
+import { mapStage } from '../src/map/MapView.tsx';
+import { drawWindMarks } from '../src/map/windmarks.ts';
+import { inkOn } from './pens.ts';
+import { changed, NOON, openPhone, quietly } from './phone.ts';
+
+quietly();
+const phone = await openPhone();
+const { feed, root } = phone;
+type Sheet = Parameters<Stage['sheet']>[0];
+const inkIn = (sheet: Sheet) => inkOn(mapStage()!.sheet(sheet).canvas);
+type Wind = readonly [east: number, north: number];
+const inWind = (wind: Wind): Feed => changed(feed, { wind: () => ready({ at: () => wind }) });
+/** Fields with the same value everywhere, or by position. */
+const withFields = (fields: Partial<Record<FieldId, (x: number, y: number) => number | null>>): Feed =>
+  changed(feed, {
+    field: (id, ...how) => (fields[id] ? ready({ at: fields[id] }) : feed.field(id, ...how))
+  });
+/** Draws the map without a pane, with some settings of the map changed. */
+async function show(source: Feed, map: Partial<typeof S.map>): Promise<void> {
+  connect(source);
+  await phone.walk([]);
+  S.still = true;
+  Object.assign(S.map, map);
+  await phone.settle();
+}
+afterEach(() => {
+  connect(feed);
+});
+
+describe('wind', () => {
+  const MARKS = { wind: true, marks: true, flow: false, launches: false, rain: false } as const;
+  const WINDS: readonly Wind[] = [
+    [5, 0],
+    [0, 5],
+    [-4, -3]
+  ];
+  it.each(WINDS)('of [%s, %s] has barbs with the shaft against it', async (...wind) => {
+    await show(inWind(wind), { ...MARKS, mark: 'barb' });
+    const barbs = inkIn('lines').filter(({ kind, width }) => kind === 'stroke' && width === mapStyle.light.barb.width);
+    expect(barbs.length).toBeGreaterThan(30);
+    for (const { points } of barbs) {
+      const [[x0, y0], [x1, y1]] = [points[0]!, points[1]!];
+      expect(compass(x1 - x0, y0 - y1)).toBeCloseTo(polar(...wind).from, 4);
+    }
+  });
+  it.each(WINDS)('of [%s, %s] moves the lines with it', async (...wind) => {
+    await show(inWind(wind), { ...MARKS, marks: false, flow: true });
+    const { points } = inkIn('flow').find(({ kind }) => kind === 'stroke')!;
+    expect(points.length).toBeGreaterThan(100);
+    const [[x0, y0], [x1, y1]] = [points[0]!, points[1]!];
+    expect(compass(x1 - x0, y0 - y1)).toBeCloseTo((polar(...wind).from + 180) % 360, 4);
+  });
+  it('has the feathers on the other side south of the equator', () => {
+    connect(inWind([0, -5]));
+    Object.assign(S.map, MARKS, { mark: 'barb' });
+    const feathers = (lat: number): number => {
+      const [x, y] = xy(lat, 11);
+      const hands = { tap() {}, longPress() {}, pressMark() {}, isStill: () => true };
+      const stage = new Stage({ x, y, k: 1 }, hands, () => {});
+      stage.size = { w: 200, h: 200, below: 0 };
+      const c = stage.sheet('lines');
+      drawWindMarks(stage, c, mapStyle.light);
+      const { points } = inkOn(c.canvas).find(({ kind }) => kind === 'stroke')!;
+      return Math.sign(points.at(-1)![0] - points[0]![0]);
+    };
+    expect([feathers(47), feathers(-37)]).toEqual([1, -1]);
+  });
+  it('has numbers beside a barb on the side without feathers', async () => {
+    await show(inWind([5, 0]), { ...MARKS, mark: 'barb', numbers: true });
+    const numbers = inkIn('top').filter(({ kind, text }) => kind === 'text' && text === '18');
+    const feet = inkIn('lines').flatMap(({ kind, points }) => (kind === 'stroke' ? [points[0]!] : []));
+    expect(numbers.length).toBeGreaterThan(10);
+    for (const { points } of numbers) {
+      const [[x, y]] = points as readonly [readonly [number, number]];
+      expect(feet.some(foot => x - foot[0] > 10 && x - foot[0] < 30 && Math.abs(y - foot[1]) < 12)).toBe(true);
+    }
+  });
+  it('of a station has its numbers upwind, and no direction if it is calm', async () => {
+    const [seen] = valueOf(feed.stations([0, 0, 1e6, 1e6]))!;
+    const { station } = seen!;
+    const markIn = async (from: number | null): Promise<HTMLElement> => {
+      const now = { at: clockNow().ms(nowT()), speed: 6, gust: null, from, temp: null };
+      connect(changed(feed, { stations: () => ready([{ station, now }]) }));
+      await phone.walk([]);
+      S.t = nowT();
+      const [x, y] = xy(station.lat, station.lon);
+      Object.assign(S.map, { live: true, launches: false, x, y, k: 6 });
+      await phone.settle();
+      return root.querySelector<HTMLElement>('[data-kind=station]')!;
+    };
+    const mark = await markIn(270);
+    expect(mark.getAttribute('aria-label')).toMatch(/, W 22 km/);
+    expect(Number(mark.querySelector('.station-number')!.getAttribute('x'))).toBeLessThan(-10);
+    expect((await markIn(null)).getAttribute('aria-label')).toMatch(/, calm 22 km/);
+  });
+});
+
+describe('weather', () => {
+  it('has a cloud for a storm, a darker one for a severe storm, and only a bolt for dry lightning', async () => {
+    const { cloud, severe, bolt, dryBolt } = drawn.storm;
+    const colours = async (level: number): Promise<readonly boolean[]> => {
+      await show(withFields({ storm: () => level, rain: () => 3 }), { launches: false });
+      const fills = new Set(inkIn('lines').flatMap(({ kind, color }) => (kind === 'fill' ? [color] : [])));
+      return [cloud, severe, bolt, dryBolt].map(color => fills.has(color));
+    };
+    expect(await colours(0)).toEqual([false, false, false, false]);
+    expect(await colours(1)).toEqual([false, false, false, true]);
+    expect(await colours(2)).toEqual([true, false, true, false]);
+    expect(await colours(3)).toEqual([false, true, true, false]);
+  });
+  it('colours the current hour, and half an hour later a mix with the next one', async () => {
+    await show(feed, { layer: 'climb' });
+    expect(drawnColours()!.key).toContain(`|${NOON}|`);
+    S.t = NOON + 0.5;
+    await phone.settle();
+    expect(drawnColours()!.key).toMatch(new RegExp(`\\|${NOON}\\|.*,0\\.5,`));
+  });
+  it('tags the highest values and the lowest ones', async () => {
+    const { x } = S.map;
+    await show(withFields({ top: at => 2000 + (at - x) }), { layer: 'top', peaks: true, launches: false });
+    const tops = (color: string): readonly number[] =>
+      inkIn('top').flatMap(ink => (ink.color === color ? ink.points.map(([px]) => px) : []));
+    const { high, low } = drawn.peak;
+    expect(Math.min(...tops(high))).toBeGreaterThan(Math.max(...tops(low)));
+  });
+});
+
+it('draws low airspace stronger than high airspace', async () => {
+  const [zone] = valueOf(feed.airspace([0, 0, 1e6, 1e6]))!;
+  const zoneFrom = (kind: Airspace['kind'], metres: number): Airspace => ({
+    ...zone!,
+    kind,
+    floor: { ...zone!.floor, metres }
+  });
+  await show(changed(feed, { airspace: () => ready([zoneFrom('ctl', 0), zoneFrom('nogo', 3000)]) }), {
+    airspace: true
+  });
+  const area = (kind: 'ctl' | 'nogo') =>
+    inkIn('lines').find(ink => ink.kind === 'fill' && ink.color === drawn.airspace[kind].color)!.opacity;
+  expect([area('ctl'), area('nogo')]).toEqual([drawn.zone.low.fill, drawn.zone.high.fill]);
+});
+
+it('gives the launches in limits their marks first', async () => {
+  await phone.walk([]);
+  const ranks = launchesInView().map(({ assessment }) => RANK[assessment.call.verdict]);
+  expect(new Set(ranks).size).toBeGreaterThan(1);
+  expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+});
