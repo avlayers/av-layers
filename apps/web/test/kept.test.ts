@@ -7,7 +7,7 @@ import { S } from '../src/core/state.ts';
 import { connect } from '../src/core/world.ts';
 import { sky } from '../src/paint/sky/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, NOON, openPhone, quietly } from './phone.ts';
+import { changed, eventually, NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -80,7 +80,7 @@ describe('the phone', () => {
     await phone.go('open:elfer', 'save', 'close', 'show:privacy');
     await rest();
     await phone.go('wipe');
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(again).toHaveBeenCalledWith(location.pathname);
     });
     dispatchEvent(new Event('pagehide'));

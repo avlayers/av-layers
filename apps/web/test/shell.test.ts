@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { connect } from '../src/core/world.ts';
-import { changed, openPhone } from './phone.ts';
+import { changed, eventually, openPhone } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 const phone = await openPhone();
@@ -82,7 +82,7 @@ it('writes any name into a drawing and out of it', async () => {
 describe('the Back of a phone', () => {
   it('closes one thing after another, and has nothing left when all is closed', async () => {
     await phone.walk([]);
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(history.state).toBeNull();
     });
     const added = vi.spyOn(history, 'pushState');

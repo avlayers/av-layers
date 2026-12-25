@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /** The line of a route: every way it changes, and the way back. */
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import type { Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { finger } from './hand.ts';
-import { openPhone, quietly } from './phone.ts';
+import { eventually, openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
@@ -51,10 +51,10 @@ it('takes no turnpoint more than a link can carry, and says so', async () => {
   const most = Array.from({ length: 30 }, (_, i) => at(i).join());
   await phone.walk([`route-set:${most.slice(0, 29).join(';')}`]);
   await phone.go(`tap:${most[29]}`);
-  expect([line().length, S.message]).toEqual([30, null]);
+  expect([line().length, phone.said]).toEqual([30, []]);
   await phone.go(`tap:${at(30).join()}`);
   expect(line()).toHaveLength(30);
-  expect(S.message).toMatchObject({ icon: 'route', done: false });
+  expect(phone.said).toMatchObject([{ icon: 'route', done: false }]);
 });
 it('takes a launch by its own place, from a finger and from the keyboard', async () => {
   await phone.walk(['open:elfer']);
@@ -91,7 +91,7 @@ it('is what the pencil draws, and a tap puts the pencil away', async () => {
   expect(S.route.drawing).toBe(false);
   await phone.go('route-draw');
   finger(map()).down(80, 420).up();
-  await vi.waitFor(() => {
+  await eventually(() => {
     expect(line()).toHaveLength(4);
   });
   expect(S.route.drawing).toBe(false);

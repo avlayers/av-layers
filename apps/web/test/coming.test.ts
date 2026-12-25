@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
 import { hoursOf, mapBars } from '../src/core/bars.ts';
@@ -13,7 +13,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { airOf } from '../src/paint/place.ts';
 import { follow } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
-import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
+import { changed, eventually, NOON, openPhone, quietly, withHours } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
@@ -104,7 +104,7 @@ describe('while a forecast is on its way', () => {
     expect(picture()).toBeNull();
     connect(feed);
     await phone.settle();
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(picture()).not.toBeNull();
     });
   });
@@ -133,7 +133,7 @@ describe('while a forecast is on its way', () => {
     expect(time()).toBe(clockTens(byLength));
     connect(feed);
     await phone.settle();
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(time()).toBe(clockTens(landsAt(routeNow()!)));
     });
     expect(time()).not.toBe(clockTens(byLength));

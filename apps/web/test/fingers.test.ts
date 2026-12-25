@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 /** Fingers on the glass: what a tap, a pull and a second finger mean. In this page every element reaches from the top left to 390 × 844. */
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { finger } from './hand.ts';
-import { NOON, openPhone, quietly } from './phone.ts';
+import { eventually, NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -26,7 +26,7 @@ it('reads the hour under a tap and under a pull, and moves the pane when it goes
   await phone.settle();
   const [low] = rests();
   finger(chart()).down(200, 600).to(200, 580).to(200, 300).up();
-  await vi.waitFor(() => {
+  await eventually(() => {
     expect(S.tall).toBe(true);
   });
   expect(rests()[0]).toBeGreaterThan(low);

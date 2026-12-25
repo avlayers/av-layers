@@ -11,8 +11,8 @@ import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptio
 import { sampleAssets } from '@av/sample/assets';
 import { start } from '../src/app.ts';
 import { render } from '../src/core/frames.ts';
-import { act } from '../src/core/run.ts';
-import { reset } from '../src/core/state.ts';
+import { act, beforeDraw } from '../src/core/run.ts';
+import { reset, S, type Message } from '../src/core/state.ts';
 import { warmUp } from '../src/parts/panes.ts';
 import { exorcise } from '../src/shell/ghosts.ts';
 import { faults } from './faults.ts';
@@ -47,6 +47,8 @@ export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => 
       }))
   });
 }
+/** Waits until a check holds, for as long as a slow machine needs. */
+export const eventually = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 8000 });
 /** No test of the file may leave a complaint on the console. Spies end with their test, so each gets its own. */
 export function quietly(): void {
   const complaints: unknown[][] = [];
@@ -62,6 +64,8 @@ export function quietly(): void {
 interface Phone {
   readonly root: HTMLElement;
   readonly feed: SampleFeed;
+  /** What the app has said since the last walk, newest last: a message leaves by itself, sooner than a slow machine reads it. */
+  readonly said: readonly Message[];
   /** Lets the screen settle: every draw that is asked for, and what those ask for. */
   settle(): Promise<void>;
   /** Runs commands one after another and lets the screen settle after each. */
@@ -100,6 +104,10 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
   /* parts that load on their first use are here before the first tap */
   await Promise.all([warmUp(), import('../src/shell/wide/Wide.tsx'), import('../src/relief/Relief.tsx')]);
 
+  const said: Message[] = [];
+  beforeDraw(() => {
+    if (S.message && S.message !== said.at(-1)) said.push(S.message);
+  });
   const draw = (): Promise<void> =>
     new Promise(done => {
       render();
@@ -108,6 +116,7 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
   const phone: Phone = {
     root,
     feed,
+    said,
     async settle() {
       for (let i = 0; i < DRAWS; i++) await draw();
       exorcise(root);
@@ -120,6 +129,7 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
     },
     async walk(acts) {
       reset({ t: NOON, routes: KEPT });
+      said.length = 0;
       await phone.settle();
       await phone.go(...acts);
       return faults(root);

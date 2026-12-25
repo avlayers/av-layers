@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { leastBy } from '@av/sky/math';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { rests } from '../src/parts/pane/index.ts';
-import { openPhone, quietly } from './phone.ts';
+import { eventually, openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
@@ -19,7 +19,7 @@ it('keeps the open launch in sight, in what the pane leaves of the map', async (
   expect(beside()).toBe(0);
   const { spot: eastmost } = leastBy(launchesInView(), ({ spot }) => -spot.at[0])!;
   await phone.go(`open:${eastmost.id}`, 'page:sky');
-  await vi.waitFor(() => {
+  await eventually(() => {
     expect(inSight(eastmost.at)).toBe(true);
   });
   expect(beside()).toBe(405);

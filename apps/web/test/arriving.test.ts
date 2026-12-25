@@ -100,7 +100,7 @@ it('a link to a day that is over shows now, and says so', async () => {
   S.t = Math.floor(nowT());
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z`));
   await phone.settle();
-  expect([S.t, root.querySelector('.toast')?.textContent]).toEqual([Math.floor(nowT()), 'Mon 10 is over']);
+  expect([S.t, phone.said.map(({ text }) => text)]).toEqual([Math.floor(nowT()), ['Mon 10 is over']]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z&sent=2026-08-09T18:00Z&by=student`));
   await phone.settle();
   expect(root.querySelector('.guest .driver-note')?.textContent).toBe('Mon 10 is over. This is today');
