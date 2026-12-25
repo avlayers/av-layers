@@ -10,6 +10,7 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptions } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import { start } from '../src/app.ts';
+import { showTime } from '../src/core/clockwork.ts';
 import { render } from '../src/core/frames.ts';
 import { act, beforeDraw } from '../src/core/run.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
@@ -126,8 +127,9 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
       }
     },
     async walk(acts) {
-      /* the map may still move because of the previous walk */
+      /* the map and the time may still move because of the previous walk */
       stopFlight();
+      showTime(null);
       reset({ t: NOON, routes: KEPT });
       said.length = 0;
       await phone.settle();

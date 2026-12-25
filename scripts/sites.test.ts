@@ -121,7 +121,7 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors(null)).toBe(0);
 });
 
-it('repairs names that were read in the wrong alphabet, and leaves all others alone', () => {
+it('repairs names that were decoded as Windows-1252, and keeps all others', () => {
   expect(repaired('EdelweiÃŸspitze')).toBe('Edelweißspitze');
   expect(repaired('HohenpÃƒÆ’Ã‚Â¶lz')).toBe('Hohenpölz');
   expect(repaired('BartÃ„â€¦Ã…Â¼ek')).toBe('Bartążek');

@@ -1,6 +1,6 @@
 /**
- * A forecast over one degree of the Alps, made from the invented week of `@av/sample` by the real batch. Its tiles, samples and profiles are
- * therefore exactly what the API serves for a real model, over real mountains, without a download. For tests of the new front end.
+ * One degree of the Alps as a small model, for tests of v2 without a download. The batch job calculates it from the week of `@av/sample`, so
+ * the API serves the same tiles, samples and profiles as for any other model.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,14 +32,14 @@ const KELVIN = 273.15;
 const GAS = 287.05;
 const GRAVITY = 9.80665;
 const CP = 1005;
-/** Hours before now that the run started, so the day so far is in it. */
-const STARTED = 9;
+/** Age of the run, h. */
+const AGE = 9;
 
 const assets = sampleAssets();
 const relief = reliefFrom(assets.heights);
 const weather = new Weather(terrainOf(relief), assets.valleys);
 const inside = (v: number, low: number, high: number): number => Math.max(low + 0.004, Math.min(high - 0.004, v));
-/** The sample ends at the region's border; beyond it the nearest place stands in. */
+/** The place, or the nearest one in the region of the sample. */
 const near = (lat: number, lon: number) =>
   xy(inside(lat, REGION.south, REGION.north), inside(lon, REGION.west, REGION.east));
 
@@ -54,7 +54,7 @@ interface Column {
   readonly v: number[];
   readonly omega: number[];
 }
-/** The levels of an hour, read at fixed pressures. Below the ground the lowest values go on, as weather services do it. */
+/** The air of an hour at the pressure levels. Below the ground the lowest values continue, as in the files of weather services. */
 function columnOf(hour: Hour): Column {
   const pressure = standard(hour.ground);
   const air = [
@@ -86,7 +86,7 @@ function columnOf(hour: Hour): Column {
   return out;
 }
 
-/** Heating that makes thermals climb as the sample says: the Deardorff velocity turned around. */
+/** Heat flux for the climb rate of the sample, W/m²: the inverse of the Deardorff velocity. */
 function heating({ lift, ground, temp, pressure }: Hour & { readonly pressure: number }): number {
   const depth = (lift.top ?? ground) - ground;
   const climb = lift.climb ?? 0;
@@ -96,7 +96,7 @@ function heating({ lift, ground, temp, pressure }: Hour & { readonly pressure: n
   return (speed ** 3 * (temp! + KELVIN) * density * CP) / (GRAVITY * depth);
 }
 
-/** An hour at one place, with its levels at the fixed pressures. */
+/** An hour at one place. */
 interface Sample {
   readonly air: Hour;
   readonly column: Column;
@@ -109,7 +109,6 @@ const humidity = ({ air, column }: Sample): number => {
   return (0.622 * e) / (column.pressure - 0.378 * e);
 };
 const sensible = ({ air, column }: Sample): number => heating({ ...air, pressure: column.pressure });
-/** What a model says at the ground, and what comes with it. */
 const SURFACE = {
   terrainM: ({ air }) => air.ground,
   surfacePressurePa: ({ column }) => column.pressure * 100,
@@ -119,7 +118,7 @@ const SURFACE = {
   latentHeatFluxWm2: sample => sensible(sample) * 0.4,
   precipitationMmPerHour: ({ air }) => air.rain ?? 0
 } satisfies Values;
-const BESIDE = {
+const AUXILIARY = {
   mslpPa: ({ sea }) => sea,
   u10mMps: ({ air }) => air.u!,
   v10mMps: ({ air }) => air.v!,
@@ -132,7 +131,7 @@ const BESIDE = {
   cloudHighPct: ({ air }) => 100 * (air.cover.high ?? 0),
   visibilityM: ({ air }) => Math.min(60_000, air.sight ?? 30_000)
 } satisfies Values;
-/** Every value at every place, one array for each. */
+/** An array for each field, with the values of all places. */
 const planesOf = <T extends Values>(values: T, samples: readonly Sample[]) =>
   Object.fromEntries(
     Object.entries(values).map(([name, read]) => [name, Float32Array.from(samples, read)])
@@ -155,11 +154,11 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
       const air = sampleHour(weather, { ...place, t, at, rough: false });
       return { air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
     });
-    const none = () => new Uint8Array(samples.length);
-    const holes = () => LEVELS.map(none);
+    const noGaps = () => new Uint8Array(samples.length);
+    const noGapsByLevel = () => LEVELS.map(noGaps);
     const levels = (read: (column: Column) => readonly number[]) =>
       LEVELS.map((_, k) => Float32Array.from(samples, ({ column }) => read(column)[k]!));
-    const field = (values: Float32Array): AuxField => ({ values, missing: none() });
+    const field = (values: Float32Array): AuxField => ({ values, missing: noGaps() });
     const window = { start: iso(hour - 1), end: iso(hour) };
     return {
       cycle,
@@ -173,7 +172,7 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
       hgtM: levels(({ z }) => z),
       tempK: levels(({ temp }) => temp),
       auxSurface: Object.fromEntries(
-        Object.entries(planesOf(BESIDE, samples)).map(([name, values]) => [name, field(values)])
+        Object.entries(planesOf(AUXILIARY, samples)).map(([name, values]) => [name, field(values)])
       ),
       auxLevels: {
         rhPercent: levels(({ rh }) => rh).map(field),
@@ -182,15 +181,15 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
         omegaPaS: levels(({ omega }) => omega).map(field)
       },
       missing: {
-        terrain: none(),
-        surfacePressure: none(),
-        temp2m: none(),
-        humidity2m: none(),
-        sensibleHeatFlux: none(),
-        latentHeatFlux: none(),
-        precipitation: none(),
-        hgt: holes(),
-        temp: holes()
+        terrain: noGaps(),
+        surfacePressure: noGaps(),
+        temp2m: noGaps(),
+        humidity2m: noGaps(),
+        sensibleHeatFlux: noGaps(),
+        latentHeatFlux: noGaps(),
+        precipitation: noGaps(),
+        hgt: noGapsByLevel(),
+        temp: noGapsByLevel()
       },
       intervals: {
         profileTime: iso(hour),
@@ -217,7 +216,7 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
   };
 }
 
-/** The real ground of the region, on the batch's fine grid. */
+/** The terrain of the region on the fine grid of the batch job. */
 async function domain(out: string) {
   const { fine: grid } = planWholeDomainGrid(ALPS_PRODUCT.grid, ALPS_PRODUCT.terrainSubdivisionFactor!);
   const mask = nativeSparseMask(denseFixtureMask(ALPS_PRODUCT, grid));
@@ -247,7 +246,7 @@ export async function prepareAlpsData() {
   const root = await mkdtemp(join(tmpdir(), 'av-alps-'));
   const out = join(root, 'output');
   const now = Date.now();
-  const cycleMs = (Math.floor(now / HOUR_MS) - STARTED) * HOUR_MS;
+  const cycleMs = (Math.floor(now / HOUR_MS) - AGE) * HOUR_MS;
   const clock = clockAt('Europe/Vienna', now);
   const manifestPath = await buildForecast({
     out,

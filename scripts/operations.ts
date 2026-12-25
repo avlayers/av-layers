@@ -626,7 +626,7 @@ export async function runOperation(command: string): Promise<void> {
   const pages = await verifyPagesProduction(cloud);
   const buildEnv = { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId };
   await pnpm(['--filter', '@av/preview', 'build'], buildEnv);
-  // v2 beside v1, or in front of it (docs/swap.md).
+  // Adds v2 (docs/swap.md).
   await pnpm(['fronts'], buildEnv);
   if (await superseded()) return;
   if (process.env.VITE_SATELLITE_TILES) {

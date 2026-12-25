@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       deploy:
-        description: The caller deploys what passes here
+        description: The caller deploys this commit
         type: boolean
         default: false
 permissions:
@@ -77,7 +77,7 @@ jobs:
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python -m unittest discover -s apps/batch/src/ridge -p 'test_*.py'
           wait $SMOKE_PID
-  # v2 by itself, then beside v1 in one built site and in front of it (docs/swap.md). It fails a pull request that breaks v2; a deploy ships v1 without it.
+  # Tests v2, then both web apps in one site before and after the swap. A deploy skips it: without v2 it still ships v1 (docs/swap.md).
   web:
     if: ${{ !inputs.deploy }}
     runs-on: *runner

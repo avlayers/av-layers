@@ -6,9 +6,10 @@ import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
+import { borrow, endBorrowing } from './borrowed.ts';
 import { PLACES } from './places.ts';
-import { borrowRoute, ROUTES } from './routes.ts';
-import { borrowPilotSettings, SETTINGS } from './settings.ts';
+import { ROUTES, routesNow } from './routes.ts';
+import { SETTINGS, settingsNow } from './settings.ts';
 import { fieldsIn, read, write, type Entry, type Store } from './storage.ts';
 import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
@@ -55,6 +56,7 @@ interface Device {
 }
 /** Reads all entries into the state. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
+  endBorrowing();
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));
   const formerText = ({ formerKey }: Entry): string | null => (formerKey === undefined ? null : read(store, formerKey));
@@ -63,7 +65,8 @@ export function restore(store: Store | null, { language, zone, now }: Device): v
   restorePosition(store, now);
 }
 /** Applies the settings and the route of a link without storing them. */
-export const borrowSettings = (change: () => void): void => borrowPilotSettings(() => borrowRoute(change));
+export const borrowSettings = (change: () => void): void =>
+  borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
 let isStopped = false;
 /** Writes the changes of this window. Returns false if user data could not be stored. */

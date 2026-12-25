@@ -3,6 +3,7 @@ import { windHeight, type WindHeight } from '@av/feed';
 import { LIMIT_RANGES, PILOT_IDS, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
 import { assign, OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
+import { ownValue } from './borrowed.ts';
 import { each, flag, oneOf, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
 
@@ -50,29 +51,15 @@ type Settings = Readonly<Record<string, unknown>>;
 const pilotNow = (): Settings => ({ pilot: S.pilot, limits: S.limits, ...pilotReader(S, S) });
 const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });
 
-/** Settings from a link are not stored. A setting is stored once the pilot changes it. */
-let borrowed: { readonly own: Settings; readonly link: Settings } | null = null;
-/** `change` applies the settings of a link. */
-export function borrowPilotSettings(change: () => void): void {
-  const now = (): Settings => ({ ...pilotNow(), ...mapNow() });
-  const own = now();
-  change();
-  borrowed = { own, link: now() };
-}
-const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-function ownSettings(settings: Settings): Settings {
-  if (!borrowed) return settings;
-  const { own, link } = borrowed;
-  return Object.fromEntries(
-    Object.entries(settings).map(([name, value]) => [name, isSame(value, link[name]) ? own[name] : value])
-  );
-}
+export const settingsNow = (): Settings => ({ ...pilotNow(), ...mapNow() });
+const textOf = (settings: Settings): string =>
+  JSON.stringify(Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, ownValue(name, value)])));
 
 export const SETTINGS: readonly Entry[] = [
   {
     key: 'wm.pilot.v1',
     isShared: true,
-    write: () => JSON.stringify(ownSettings(pilotNow())),
+    write: () => textOf(pilotNow()),
     read(text) {
       const fields = fieldsIn(text);
       S.pilot = oneOf(PILOT_IDS)(fields['pilot'], S.pilot);
@@ -82,7 +69,7 @@ export const SETTINGS: readonly Entry[] = [
   },
   {
     key: 'wm.map.v1',
-    write: () => JSON.stringify(ownSettings(mapNow())),
+    write: () => textOf(mapNow()),
     read(text) {
       const fields = fieldsIn(text);
       assign(S, lookReader(fields, S));

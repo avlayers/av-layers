@@ -1,4 +1,4 @@
-# Prettier lays out v2, its packages and its scripts. Everything else keeps its own layout.
+# Only v2, its packages and its scripts are formatted.
 /*
 !/apps
 /apps/*
@@ -29,7 +29,7 @@
 !/scripts/fixtures/alps-land.ts
 !/scripts/fixtures/alps-product.ts
 
-# Written by a script
+# Generated
 /packages/tokens/tokens.css
 *.json
 *.md

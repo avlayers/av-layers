@@ -12,11 +12,11 @@ interface SiteSection {
   readonly est?: readonly number[];
   /** Tiles: the launch's ParaglidingEarth site number, or 0. */
   readonly ref?: readonly number[];
-  /** Tiles: rows that are closed, or not for paragliders. Files built before it existed leave it out. */
+  /** Tiles: rows that are closed, or not for paragliders. Missing in older files. */
   readonly shut?: readonly number[];
   /** Index: row of the file's `regions`, or -1. */
   readonly rg?: readonly number[];
-  /** Metres above sea level, or 0 where unknown. Tiles built before they had it leave it out. */
+  /** Metres above sea level, or 0 where unknown. Missing in older tiles. */
   readonly alt?: readonly number[];
   /** Index: the English name where it differs, else ''. */
   readonly en?: readonly string[];

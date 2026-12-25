@@ -203,9 +203,7 @@ function serviceWorker(base: string | undefined): Plugin {
   };
 }
 
-/**
- * Writes `/sw.js` for the pages and hashed `files` in `dist`. `scripts/fronts.ts` calls it again when another front end answers at `/`.
- */
+/** Builds `/sw.js` with the pages and the hashed `files` in `dist`. `scripts/fronts.ts` builds it again if v2 is at `/`. */
 export async function buildWorker(config: Pick<ResolvedConfig, 'root' | 'mode' | 'envPrefix'>, dist: string, files: ReadonlySet<string>): Promise<void> {
   const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
   const precache = await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised));

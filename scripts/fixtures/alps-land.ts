@@ -1,6 +1,6 @@
 /**
- * The land under the Alpine test forecast: height tiles, map tiles and airspace for one degree of real mountains, made from the files of
- * `@av/sample`. A browser test answers the two public tile hosts and the airspace release with them, so the live map runs without the internet.
+ * Height tiles, map tiles, airspace and ridge tiles for the Alpine test forecast, from the files of `@av/sample`. Tests use them as the
+ * responses of the public tile hosts and of the airspace release.
  */
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
@@ -26,7 +26,7 @@ const DEEPEST = 10;
 const assets = sampleAssets();
 const relief = reliefFrom(assets.heights);
 
-/** Terrarium: red counts 256 metres, green single metres, blue parts of one. Around the region the ground runs out into a plain. */
+/** A tile in the Terrarium format: 256 × red + green + blue / 256 − 32,768 m. Outside of the region the ground is flat. */
 function heightTile(z: number, x: number, y: number): Buffer {
   const png = new PNG({ width: SIZE, height: SIZE });
   const step = WORLD / 2 ** z / SIZE;
@@ -93,7 +93,7 @@ const indexes = Object.entries(layers).map(
 const vectors = (tiles: Readonly<Record<string, unknown>>, extent: number): Answer =>
   answer('application/x-protobuf', fromGeojsonVt(tiles as never, { version: 2, extent }));
 
-/** The sample's airspace as a release of the site's own tiles (`scripts/airspace.ts`). */
+/** The airspace of the sample as a release of `scripts/airspace.ts`. */
 export const AIRSPACE_RELEASE = 'sample';
 const ZOOM = 7;
 const ZONE_EXTENT = 8192;
@@ -105,7 +105,7 @@ const zones = indexed(
   }),
   { maxZoom: ZOOM, indexMaxZoom: ZOOM, indexMaxPoints: 0, tolerance: 1, extent: ZONE_EXTENT, buffer: 64 }
 );
-/** Keys of the tiles around the region that hold any airspace. */
+/** Keys of the tiles with airspace in and around the region. */
 function zoneKeys(): readonly number[] {
   const across = 2 ** ZOOM;
   const [column, row] = ORIGIN.map(units => Math.floor(units / (WORLD / across))) as [number, number];
@@ -119,10 +119,10 @@ function airspaceAnswer(path: string): Answer | null {
   return area ? vectors({ area }, ZONE_EXTENT) : null;
 }
 
-/** The faces of this land, as if air rose by seven tenths of how steep the ground is. */
 const RIDGES = /\/v1\/terrain\/ridge\/[^/]+\/(?:manifest|10\/(\d+)\/(\d+))$/;
+/** Updraft per m/s of wind for a gradient of 1. */
 const RISE = 0.7;
-/** Units to each side for the slope. */
+/** Distance to both sides for the gradient, units. */
 const REACH = 1;
 function faceAt(x: number, y: number): Face {
   const height = (east: number, south: number): number => relief.at(x + east, y + south) ?? PLAIN;
@@ -143,7 +143,7 @@ function ridgeAnswer(column: string | undefined, row: string | undefined): Answe
   return answer('application/octet-stream', tile);
 }
 
-/** What a tile host would have said, or null for an address that is none of theirs. */
+/** The response to a request of tiles or airspace; null for any other address. */
 export function landAnswer(url: string): Answer | null {
   const ridge = RIDGES.exec(url);
   if (ridge) return ridgeAnswer(ridge[1], ridge[2]);

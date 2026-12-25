@@ -5,7 +5,7 @@
 //   `ne_10m_populated_places_simple` as GeoJSON
 //   terrain cache: launch terrain read earlier (site-terrain.ts), default output/site-terrain.json
 // Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile, the search
-// index index.json beside them, packages/client/src/site-version.ts and the tile bitmap of each front end.
+// index index.json beside them, packages/client/src/site-version.ts and the tile bitmap of each web app.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -48,7 +48,7 @@ export interface SiteSection {
   est?: number[];
   /** Tiles: the source's numeric id of the launch, or 0. */
   ref?: number[];
-  /** Tiles, always: rows that are closed, or not for paragliders, by their name or tags. */
+  /** Tiles: rows that are closed, or not for paragliders, by their name or tags. */
   shut?: number[];
   /** Index: row of `regions`, or -1. */
   rg?: number[];
@@ -80,9 +80,9 @@ const coarse = (value: number) => Math.abs(value * 100 - Math.round(value * 100)
 const delta = (values: number[]) => values.map((value, i) => value - (i ? values[i - 1]! : 0));
 const byLon = (a: { lon: number; lat: number; name: string }, b: { lon: number; lat: number; name: string }) => a.lon - b.lon || a.lat - b.lat || a.name.localeCompare(b.name);
 const tagText = (value: unknown) => typeof value === 'string' ? value : '';
-/** What Windows-1252 has at 0x80 to 0x9f. */
+/** Characters 0x80 to 0x9f of Windows-1252. */
 const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
-/** Undoes UTF-8 that was read as Windows-1252, once or more often: `EdelweiÃŸspitze`. Any other text is no UTF-8 and stays. */
+/** Repairs UTF-8 that was decoded as Windows-1252, once or several times: `EdelweiÃŸspitze`. Other text does not change. */
 export function repaired(text: string): string {
   const bytes = [...text].map(sign => CP1252.includes(sign) ? 0x80 + CP1252.indexOf(sign) : sign.codePointAt(0)!);
   if (!bytes.some(byte => byte > 0x7f) || bytes.some(byte => byte > 0xff)) return text;

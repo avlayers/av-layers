@@ -19,6 +19,7 @@ Element.prototype.getBoundingClientRect = function () {
 quietly();
 const phone = await openPhone();
 const { root } = phone;
+const { below: belowAtFirst } = mapStage()!.size;
 /** Waits until the pane is at rest. */
 const rested = (): Promise<void> =>
   eventually(() => {
@@ -26,7 +27,7 @@ const rested = (): Promise<void> =>
   });
 
 it('knows the height of the time bar at the first draw', () => {
-  expect(mapStage()!.size.below).toBe(BAR);
+  expect(belowAtFirst).toBe(BAR);
 });
 it('lists the same launches at every height of the pane', async () => {
   await phone.walk(['list:view', 'board']);

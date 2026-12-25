@@ -1,4 +1,4 @@
-/** `pnpm skies`: packs the example days of v1 and the rare cases into one file for the guide of `apps/web`. A test compares the file with its sources. */
+/** `pnpm skies`: packs the example days of `@av/windgram` and the rare cases into one file for the guide of `apps/web`. */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,9 +11,9 @@ import { SCENARIOS } from '../packages/windgram/src/fixtures/scenarios.js';
 
 export const SKIES = new URL('../apps/web/src/guide/skies/skies.json', import.meta.url);
 const HOUR_MS = 3_600_000;
-/** Place of the rare cases. */
+/** The place of the rare cases. */
 const PLACE = { lat: 47.2, lon: 11.4 };
-/** Shorter ones are only for the tests. */
+/** Shorter examples are for tests only. */
 const MIN_HOURS = 4;
 
 type Example = Omit<Sky, 'at' | 'hours'> & { readonly hours: readonly Hour[] };

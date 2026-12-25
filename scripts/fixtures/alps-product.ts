@@ -7,7 +7,7 @@ export const ALPS_LEVELS = [925, 900, 875, 850, 825, 800, 775, 750, 700, 650, 60
 const STEP = 0.0625;
 const SIDE = 25;
 const LAST = 66;
-/** One degree of the Alps as a model of its own: every layer the site's default model has, on a small grid. */
+/** A model of one degree of the Alps, with the layers of the default model. */
 export const ALPS_PRODUCT: ProductDefinition = {
   ...OFFLINE_PRODUCT,
   id: 'alps-sample-fixture-v1',

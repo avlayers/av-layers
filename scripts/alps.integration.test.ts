@@ -1,4 +1,4 @@
-/** The new front end's feed against the real API over the real batch's output: the same numbers as the old charts, the same on the map as in a week. */
+/** The feed of v2 with the real API and a build of the batch job: the same values as in the charts of v1, and the same on the map as in a week. */
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -27,9 +27,9 @@ import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
 
-/** From the Stubai valley to the Karwendel, inside the test forecast: it covers 47° to 48° north and 11° to 12° east. */
 const FILES = 'http://files.test';
 const ELFER = { lat: 47.0986, lon: 11.3243 };
+/** From the Stubai valley to the Karwendel. The test forecast covers 47° to 48° north and 11° to 12° east. */
 const middle = xy(47.25, 11.45);
 const VIEW: Box = [middle[0] - 300, middle[1] - 300, middle[0] + 300, middle[1] + 300];
 const CHOICE = { model: null };
@@ -51,7 +51,7 @@ const outside = async (url: string | URL | Request, init?: RequestInit): Promise
     ? new Response(new Uint8Array(file), { headers: { 'content-type': 'application/json' } })
     : new Response(null, { status: 404 });
 };
-/** Asks again and again, as a screen does, until the answer is there. */
+/** Repeats a request until it has an answer, as the screen does. */
 const settled = async <T>(ask: () => Reading<T>): Promise<Reading<T>> => {
   ask();
   return vi.waitFor(
@@ -68,12 +68,12 @@ const known = async <T>(ask: () => Reading<T>): Promise<T> => {
   expect(answer).toMatchObject({ state: 'ready' });
   return valueOf(answer)!;
 };
-/** Answers come in parts: hours of a week, squares of launches. */
-const whole = <T>(ask: () => Reading<T>, all: (value: T) => boolean): Promise<T> =>
+/** Repeats a request until the answer is complete. Hours and launches arrive in parts. */
+const whole = <T>(ask: () => Reading<T>, isComplete: (value: T) => boolean): Promise<T> =>
   vi.waitFor(
     () => {
       const value = valueOf(ask());
-      if (value === null || !all(value)) throw new Error('Still in parts');
+      if (value === null || !isComplete(value)) throw new Error('The answer is not complete');
       return value;
     },
     { timeout: 20_000, interval: 40 }
@@ -83,7 +83,7 @@ const weekAt = (place: LatLon): Promise<Week> =>
     () => feed.week(place, CHOICE),
     week => [9, 13, 15].every(hour => week.at(tomorrow(hour)))
   );
-/** An hour of tomorrow, well inside the forecast, epoch ms; and its noon. */
+/** An hour of the next day, epoch ms. */
 const tomorrow = (hour: number): number => feed.clock(ELFER).ms(24 + hour);
 const noon = (): number => tomorrow(13);
 const launches = (): Promise<readonly Spot[]> =>
@@ -113,7 +113,7 @@ afterAll(async () => {
 });
 
 describe('a week at one place', () => {
-  it('has exactly the numbers of the old charts', async () => {
+  it('has the values of the charts of v1', async () => {
     const api = new ApiClient({ baseUrl: origin });
     const [entry] = await api.catalog();
     const build = await api.latest(entry!.model);
@@ -121,53 +121,53 @@ describe('a week at one place', () => {
     const loaded = new Map<string, PointFrame>();
     const { frames } = await series.load('forecast', AbortSignal.timeout(20_000), {});
     for (const frame of frames) loaded.set(frame.id, frame);
-    const old = createPointForecast(build, ELFER, { timeZone: 'Europe/Vienna' })(
+    const v1 = createPointForecast(build, ELFER, { timeZone: 'Europe/Vienna' })(
       build.manifest.frames,
       loaded
     ) as unknown as Served;
     expect(frames.length).toBeGreaterThan(60);
-    old.hours.forEach((hour, i) => {
+    v1.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!;
-      const before = readServedHour(hour, 12, old.semantics.capeFactor);
+      const before = readServedHour(hour, 12, v1.semantics.capeFactor);
       const now = hourFrom({ now: frame, next: frame }, build, {
         at: Date.parse(hour.validAt),
         hour: 12,
         rough: false
       });
-      /* the old charts never drew how far one can see, nor the storms around */
+      /* the charts of v1 have no visibility and no storms nearby */
       expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual(before);
     });
     series.dispose();
   });
-  it('never calls an hour fine that the old site warns about', async () => {
+  it('has no call in limits for an hour with a warning in v1', async () => {
     const api = new ApiClient({ baseUrl: origin });
     const [entry] = await api.catalog();
     const build = await api.latest(entry!.model);
-    const greener: string[] = [];
-    let warned = 0;
+    const missed: string[] = [];
+    let warnings = 0;
     for (const spot of (await launches()).slice(0, 12)) {
       const series = api.pointSeries(build, spot, { terrain: false, visibility: true });
       const { frames } = await series.load('forecast', AbortSignal.timeout(20_000), {});
       for (const frame of frames) {
-        const old = assessHour(frame, build);
+        const { hazards, advisories } = assessHour(frame, build);
         const hour = hourFrom({ now: frame, next: frame }, build, {
           at: Date.parse(frame.validTime),
           hour: 12,
           rough: false
         })!;
         const { verdict } = call(facts(hour, spot), spot, PILOTS.xc);
-        const danger = old.hazards.some(({ id }) => id !== 'storm-ring' && id !== 'gusts');
-        const sign = danger || old.hazards.length > 0 || old.advisories.includes('unstable');
-        if (sign) warned++;
-        if (danger ? verdict !== 'no' : sign && verdict === 'ok')
-          greener.push(`${spot.name} ${frame.validTime}: ${verdict}, ${old.hazards.map(({ id }) => id).join()}`);
+        const isDanger = hazards.some(({ id }) => id !== 'storm-ring' && id !== 'gusts');
+        const isWarning = hazards.length > 0 || advisories.includes('unstable');
+        if (isWarning) warnings++;
+        if (isDanger ? verdict !== 'no' : isWarning && verdict === 'ok')
+          missed.push(`${spot.name} ${frame.validTime}: ${verdict}, ${hazards.map(({ id }) => id).join()}`);
       }
       series.dispose();
     }
-    expect(greener).toEqual([]);
-    expect(warned).toBeGreaterThan(20);
+    expect(missed).toEqual([]);
+    expect(warnings).toBeGreaterThan(20);
   });
-  it('covers the days the run reaches, and says who made it', async () => {
+  it('has the days of the run, with its model and its start', async () => {
     const week = await weekAt(ELFER);
     const hours = [9, 12, 15].map(hour => week.at(tomorrow(hour)));
     expect(hours.every(hour => hour && hour.levels.length > 6 && hour.temp !== null && hour.lift.climb !== null)).toBe(
@@ -178,7 +178,7 @@ describe('a week at one place', () => {
   });
 });
 
-it('reads a route cell by cell, with the values of a point forecast at the same place', async () => {
+it('has the values of a point forecast along a route', async () => {
   const [from, to] = [xy(47.08, 11.3), xy(47.4, 11.85)];
   const on = (share: number): Pos => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
   const places = [0.13, 0.36, 0.62, 0.87].map(on);
@@ -198,33 +198,34 @@ it('reads a route cell by cell, with the values of a point forecast at the same 
 });
 
 describe('the map', () => {
-  it('stands every launch of the catalogue on its real ground', async () => {
+  it('has the height of the terrain for every launch', async () => {
     const list = await launches();
     const elfer = list.find(({ name }) => /elfer/i.test(name));
     expect(elfer!.alt).toBeGreaterThan(1600);
     expect(elfer!.alt).toBeLessThan(2100);
   });
-  it('judges a launch as its own page does', async () => {
+  it('has the call of the launch page for nearly every launch', async () => {
     const list = await launches();
     const marks = await known(() => {
       const now = feed.hoursAt(list, noon(), CHOICE);
       return now.state === 'ready' && now.value.some(hour => !hour) ? ({ state: 'loading' } as const) : now;
     });
-    const apart: string[] = [];
+    const different: string[] = [];
     for (const [i, spot] of list.entries()) {
       const own = (await weekAt(spot)).at(noon())!;
-      const there = marks[i]!;
-      const say = (hour: Hour) => call(facts(hour, spot), spot, PILOTS.local).verdict;
+      const mark = marks[i]!;
+      const verdictOf = (hour: Hour) => call(facts(hour, spot), spot, PILOTS.local).verdict;
       const wind = (hour: Hour) => facts(hour, spot).wind!.speed;
-      expect(there.risks, spot.name).toEqual(own.risks);
-      expect(Math.abs(wind(there) - wind(own)), spot.name).toBeLessThan(1.5);
-      expect(Math.abs(there.gust! - own.gust!), spot.name).toBeLessThan(1.2);
-      expect(Math.abs(there.lift.climb! - own.lift.climb!), spot.name).toBeLessThan(0.7);
-      if (say(own) !== say(there)) apart.push(`${spot.name}: ${say(own)} and ${say(there)}`);
+      expect(mark.risks, spot.name).toEqual(own.risks);
+      expect(Math.abs(wind(mark) - wind(own)), spot.name).toBeLessThan(1.5);
+      expect(Math.abs(mark.gust! - own.gust!), spot.name).toBeLessThan(1.2);
+      expect(Math.abs(mark.lift.climb! - own.lift.climb!), spot.name).toBeLessThan(0.7);
+      const [onPage, onMap] = [verdictOf(own), verdictOf(mark)];
+      if (onPage !== onMap) different.push(`${spot.name}: ${onPage} and ${onMap}`);
     }
-    expect(apart.length, apart.join('; ')).toBeLessThanOrEqual(list.length / 8);
+    expect(different.length, different.join('; ')).toBeLessThanOrEqual(list.length / 8);
   });
-  it('colours every layer from the same forecast', async () => {
+  it('has the values of the launch page in its layers', async () => {
     const spot = (await launches())[0]!;
     const own = (await weekAt(spot)).at(noon())!;
     const value = async (id: FieldId) => (await known(() => feed.field(id, noon(), VIEW, CHOICE))).at(...spot.at);
@@ -237,7 +238,7 @@ describe('the map', () => {
       expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE)), id).toMatchObject({ state: 'ready' });
     expect(climbOf(0.4)).toBe(0);
   });
-  it('blows the same wind at every height', async () => {
+  it('has a wind at every height', async () => {
     const spot = (await launches())[0]!;
     const wind = async (height: Parameters<LiveFeed['wind']>[0]) =>
       (await known(() => feed.wind(height, noon(), VIEW, CHOICE))).at(...spot.at)!;
@@ -250,7 +251,7 @@ describe('the map', () => {
       expect(Math.hypot(u, v), height.kind).toBeLessThan(30);
     }
   });
-  it('finds lift where the wind meets a slope, and never more than the slope can give', async () => {
+  it('has ridge lift at slopes, in proportion to the wind', async () => {
     const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE));
     const wind = await known(() => feed.wind({ kind: 'launch' }, noon(), VIEW, CHOICE));
     const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
@@ -262,7 +263,7 @@ describe('the map', () => {
       expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, max));
     });
   });
-  it('draws airspace with its height', async () => {
+  it('has airspace with its limits', async () => {
     const zones = await known(() => feed.airspace(VIEW));
     expect(zones.length).toBeGreaterThan(0);
     for (const zone of zones) {
@@ -272,7 +273,7 @@ describe('the map', () => {
   });
 });
 
-it('leaves a named blank where no server has an answer', async () => {
+it('is blank, with the name of the gap, for data that no server has', async () => {
   const spot = (await launches())[0]!;
   for (const [gap, ask] of [
     ['landings', () => feed.landing(spot)],

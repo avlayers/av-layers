@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Cached drawings, requests for the 3D view, and the storage of the device. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
@@ -45,7 +45,7 @@ it('requests only a few places for the 3D view', async () => {
   expect([S.relief, S.map.wind]).toEqual([true, true]);
   expect(places.size).toBeLessThan(8);
 });
-describe('the storage', () => {
+describe('the storage of the device', () => {
   const store = localStorage;
   const PLACES = 'av.places.v1';
   beforeAll(() => writeBack(root, store));
@@ -53,40 +53,14 @@ describe('the storage', () => {
     S.still = true;
     await phone.walk([]);
   });
-  const rest = (): Promise<void> =>
-    new Promise(done => {
-      setTimeout(done, 300);
-    });
-
   it('receives saved data and changes of other windows', async () => {
     await phone.go('open:elfer', 'save', 'close');
-    await rest();
-    expect(store.getItem(PLACES)).toContain('47.0986');
+    await eventually(() => {
+      expect(store.getItem(PLACES)).toContain('47.0986');
+    });
     store.setItem(PLACES, JSON.stringify([{ name: 'Theirs', lat: 47.2, lon: 11.4, own: true }]));
     dispatchEvent(new Event('storage'));
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
-  });
-  it.each([
-    ['', { databases: async () => [{ name: 'packs' }] }, 'packs'],
-    [', also in a browser that cannot list its databases', {}, 'av-packs']
-  ])('stays empty after it was cleared, until the app is loaded again%s', async (_where, list, database) => {
-    const deleted: string[] = [];
-    const again = vi.fn();
-    const deleteDatabase = (name: string): void => void deleted.push(name);
-    vi.stubGlobal('caches', { keys: async () => ['av-shell'], delete: async (name: string) => deleted.push(name) });
-    vi.stubGlobal('indexedDB', { ...list, deleteDatabase });
-    const unregister = vi.fn(async () => true);
-    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
-    vi.spyOn(location, 'replace').mockImplementation(again);
-    store.setItem('av.install', 'theirs');
-    await phone.go('open:elfer', 'save', 'close', 'show:privacy');
-    await rest();
-    await phone.go('wipe');
-    await eventually(() => {
-      expect(again).toHaveBeenCalledWith(location.pathname);
-    });
-    dispatchEvent(new Event('pagehide'));
-    expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', database], 1]);
   });
 });

@@ -22,7 +22,7 @@ interface FixtureData {
   readonly frames: readonly { readonly id: string; readonly validTime: string }[];
   /** Epoch ms the fixture's cycle was generated from. */
   readonly now: number;
-  /** API entry in `apps/api/test` that knows the fixture's product; the offline fixture's by default. */
+  /** Entry point in `apps/api/test` with the product of the fixture; `fixture-worker.ts` by default. */
   readonly worker?: string;
   dispose(): Promise<void>;
 }

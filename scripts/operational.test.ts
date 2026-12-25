@@ -72,7 +72,7 @@ describe('declarative workflows', () => {
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    // Behind v1, v2 may fail a pull request and no deploy; in front it stops a deploy like the rest (docs/swap.md).
+    // With v1 in front a failure of v2 does not stop a deploy (docs/swap.md).
     expect(record(ci.web).if).toBe(FRONT === 'v1' ? '${{ !inputs.deploy }}' : undefined);
     expect(steps(ci.web).some(step => step.run === 'pnpm verify:web')).toBe(true);
     const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');

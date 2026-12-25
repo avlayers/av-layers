@@ -1,8 +1,8 @@
-/** CSS rules of both front ends ([DESIGN.md](apps/preview/DESIGN.md)); a `tokens.css` alone holds raw colours and the theme. */
+/** CSS rules of both web apps ([DESIGN.md](apps/preview/DESIGN.md)). Only a `tokens.css` has raw colours and the theme. */
 const COLOUR = /^(color|fill|stroke|outline(-color)?|box-shadow|text-shadow|caret-color|background(-color|-image)?|border(-(top|right|bottom|left))?(-color)?)$/;
 const COLOURS = { [`/${COLOUR.source}/`]: [/var\(/, /^url\(#/, /^(none|0|inherit)$/, /(^|\s)(transparent|currentcolor|Highlight)$/i] };
 const RADIUS = String.raw`(0|var\(--wm-radius-[a-z0-9]+\))`;
-/** v2 takes sizes, weights, corners, layers and tracking from packages/tokens. Numbers from 0 to 3 order the parts of one component. */
+/** Properties of v2 that need a token. Inside a component the z-index can be a number up to 3. */
 const TOKENS = {
   font: ['inherit'],
   'font-size': [/var\(--wm-(text|drawn)-/, 'inherit'],
@@ -11,7 +11,7 @@ const TOKENS = {
   'z-index': [/^var\(--wm-z-/, /^-?[0-3]$/],
   '/^border(-[a-z-]+)?-radius$/': [new RegExp(`^${RADIUS}( ${RADIUS})*$`), 'inherit']
 };
-/** Durations, and shadows with a blur. Rings have none. */
+/** Raw durations, and raw shadows with a blur. */
 const LITERALS = {
   '/^(transition|animation)(-duration|-delay)?$/': [/(^|[\s,(])[\d.]+m?s\b/],
   'box-shadow': [/(^|, )(inset )?\S+ \S+ [1-9]\S* /]

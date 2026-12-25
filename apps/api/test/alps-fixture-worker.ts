@@ -1,4 +1,4 @@
-// The API over the Alpine test forecast (scripts/fixtures/alps.ts). Production Wrangler main is unchanged.
+// The API with the Alpine test forecast (scripts/fixtures/alps.ts).
 import { ALPS_PRODUCT } from '../../../scripts/fixtures/alps-product';
 import { createApp } from '../src/index';
 

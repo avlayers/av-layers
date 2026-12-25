@@ -1,2 +1,2 @@
-/** Layout of the redesigned app and its packages. `.prettierignore` says which files those are. */
+/** For v2 and its packages. `.prettierignore` lists the files. */
 export default { printWidth: 120, singleQuote: true, trailingComma: 'none', arrowParens: 'avoid' };
