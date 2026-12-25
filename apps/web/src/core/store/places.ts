@@ -1,8 +1,8 @@
 /** Saved places, in the form both apps read. */
 import { bareSpot, type Spot } from '@av/pilot';
-import { readList, write, type Shelf } from './shelf.ts';
+import { S } from '../state.ts';
+import { fieldsOf, listIn, type Entry } from './shelf.ts';
 
-const KEY = 'av.places.v1';
 const LONGEST = 60;
 /** A place its pilot never named. The old app throws a place without a name away. */
 export const UNNAMED = 'My place';
@@ -13,24 +13,21 @@ interface Place {
   /** Bare ground the pilot picked, not a listed launch. */
   readonly own?: true;
 }
-/** Everything the phone had with a place, so what only the old app keeps there survives. */
-const before = new Map<string, object>();
-
-const isPlace = ({ name, lat, lon }: Partial<Record<keyof Place, unknown>>): boolean =>
-  typeof name === 'string' &&
-  typeof lat === 'number' &&
-  typeof lon === 'number' &&
-  Math.abs(lat) <= 85 &&
-  Math.abs(lon) <= 180;
+const isPlace = (value: unknown): value is Place => {
+  const { name, lat, lon } = fieldsOf(value);
+  const isNumber = typeof lat === 'number' && typeof lon === 'number';
+  return typeof name === 'string' && isNumber && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
+};
+const idOf = ({ lat, lon }: Pick<Place, 'lat' | 'lon'>): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 /** A saved place before its launch or its ground has loaded: the name and the position are enough to list it. */
-const standIn = ({ name, lat, lon, own }: Place): Spot =>
+const standIn = (place: Place): Spot =>
   bareSpot({
-    id: `${lat.toFixed(5)},${lon.toFixed(5)}`,
-    name,
+    id: idOf(place),
+    name: place.name,
     area: '',
-    lat,
-    lon,
-    kind: own === true ? 'pin' : 'launch'
+    lat: place.lat,
+    lon: place.lon,
+    kind: place.own === true ? 'pin' : 'launch'
   });
 const rounded = (degrees: number): number => Math.round(degrees * 1e5) / 1e5;
 const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
@@ -40,16 +37,27 @@ const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
   ...(kind === 'pin' ? { own: true } : {})
 });
 
-export const readPlaces = (shelf: Shelf | null): readonly Spot[] =>
-  readList(shelf, KEY)
-    .filter(isPlace)
-    .map(place => {
-      const spot = standIn(place as unknown as Place);
-      before.set(spot.id, place);
-      return spot;
+/** All the phone had with a place, and rows this app cannot read: both stay for the app that wrote them. */
+let before = new Map<string, Place>();
+let strange: readonly unknown[] = [];
+export const PLACES: Entry = {
+  key: 'av.places.v1',
+  isShared: true,
+  isPrecious: true,
+  write() {
+    const rows = S.saved.map(spot => ({ ...before.get(idOf(spot)), ...placeOf(spot) }));
+    return rows.length || before.size || strange.length ? JSON.stringify([...rows, ...strange]) : null;
+  },
+  read(text) {
+    const rows = listIn(text);
+    const places = rows.filter(isPlace);
+    strange = rows.filter(row => !isPlace(row));
+    before = new Map(places.map(place => [idOf(place), place]));
+    /* what is known of a place already stays */
+    const known = new Map(S.saved.map(spot => [idOf(spot), spot]));
+    S.saved = places.map(place => {
+      const spot = known.get(idOf(place)) ?? standIn(place);
+      return spot.name === place.name ? spot : { ...spot, name: place.name };
     });
-export function writePlaces(shelf: Shelf | null, spots: readonly Spot[]): void {
-  if (!spots.length && !readList(shelf, KEY).length) return;
-  write(shelf, KEY, JSON.stringify(spots.map(spot => ({ ...before.get(spot.id), ...placeOf(spot) }))));
-}
-export const forgetPlaces = (shelf: Shelf | null): void => write(shelf, KEY, null);
+  }
+};

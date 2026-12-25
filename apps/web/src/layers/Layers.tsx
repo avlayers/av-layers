@@ -3,11 +3,12 @@ import { Icon, Svg } from '@av/ui';
 import { forecastAt } from '../core/bars.ts';
 import { render } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { S, type Theme } from '../core/state.ts';
+import { OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { feed, isNow, middle, runAt, viewBox } from '../core/world.ts';
-import { fieldAt, layerReading, windReading } from '../map/fields.ts';
+import { middle, runAt } from '../core/world.ts';
+import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
+import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { fullHeight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
@@ -15,7 +16,7 @@ import { Drawn } from './Drawn.tsx';
 import { here, type Here } from './here.ts';
 import { Models } from './Models.tsx';
 import { sceneSvg, type SceneId } from './scenes/index.ts';
-import { stickerSvg, type OverId } from './stickers.ts';
+import { stickerSvg } from './stickers.ts';
 
 /* ---- one colour ---- */
 interface SceneProps {
@@ -69,51 +70,24 @@ slider('fade', {
 });
 
 /* ---- and anything on top ---- */
-interface Over {
-  readonly id: OverId;
-  readonly name: string;
-  readonly say: string;
-  /** Has nothing to show right now. */
-  readonly isBlank?: () => boolean;
-}
-const OVERS: readonly Over[] = [
-  { id: 'launches', name: 'Launches', say: 'Launches, checked against your limits' },
-  {
-    id: 'live',
-    name: 'Live',
-    say: 'Wind measured right now',
-    isBlank: () => isNow() && feed().stations(viewBox()).state === 'blank'
-  },
-  { id: 'wind', name: 'Wind', say: 'Wind at a height', isBlank: () => windReading().state === 'blank' },
-  { id: 'rain', name: 'Rain', say: 'Rain and storms', isBlank: () => fieldAt('rain', S.t).state === 'blank' },
-  { id: 'cloud', name: 'Cloud', say: 'Cloud', isBlank: () => fieldAt('cover', S.t).state === 'blank' },
-  { id: 'airspace', name: 'Airspace', say: 'Airspace' },
-  { id: 'meeting', name: 'Lift lines', say: 'Convergence: where two winds meet' },
-  { id: 'pressure', name: 'Pressure', say: 'Pressure lines' }
-];
 const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
   <em>{isBlank ? <Icon id="off" size={13} weight={3} /> : <Icon id="check" size={12} weight={4} />}</em>
 );
-function Sticker({
-  of: { id, name, say, isBlank = () => false },
-  now
-}: {
-  readonly of: Over;
-  readonly now: Here | null;
-}) {
+function Sticker({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
+  const { name, say } = OVERLAY_INFO[id];
   const isOn = S.map[id];
-  const blank = isBlank();
+  const isBlank = overlayLack(id)?.state === 'blank';
   return (
     <button
       role="switch"
       aria-checked={isOn}
-      aria-label={blank ? `${say}, no data right now` : say}
+      aria-label={isBlank ? `${say}, no data right now` : say}
       data-act={`over:${id}`}
-      data-blank={blank ? '' : undefined}
+      data-blank={isBlank ? '' : undefined}
     >
       <i>
         {now && <Svg of={stickerSvg(id, now.look)} />}
-        {(blank || isOn) && <Corner isBlank={blank} />}
+        {(isBlank || isOn) && <Corner isBlank={isBlank} />}
       </i>
       <span>{name}</span>
     </button>
@@ -121,13 +95,13 @@ function Sticker({
 }
 
 /* ---- the map itself ---- */
-const THEMES: readonly { readonly id: Theme; readonly color: string; readonly name: string }[] = [
-  { id: 'stone', color: '#dce3d6', name: 'Stone' },
-  { id: 'slate', color: '#2b3f55', name: 'Slate' },
-  { id: 'chart', color: '#f1e6c4', name: 'Chart' },
-  { id: 'classic', color: '#c3d69b', name: 'Classic' },
-  { id: 'sat', color: '#45563a', name: 'Satellite' }
-];
+const LOOKS: Readonly<Record<Theme, { readonly name: string; readonly color: string }>> = {
+  stone: { name: 'Stone', color: '#dce3d6' },
+  slate: { name: 'Slate', color: '#2b3f55' },
+  chart: { name: 'Chart', color: '#f1e6c4' },
+  classic: { name: 'Classic', color: '#c3d69b' },
+  sat: { name: 'Satellite', color: '#45563a' }
+};
 function ModelChip() {
   const run = runAt(forecastAt() ?? middle(), S.t);
   const words = run ? `${run.name}, ${run.gridKm} km` : 'none here';
@@ -139,13 +113,13 @@ function ModelChip() {
 }
 const Looks = () => (
   <div class="looks">
-    {THEMES.map(({ id, color, name }) => (
+    {THEMES.map(id => (
       <button
         key={id}
         aria-pressed={S.theme === id}
-        aria-label={`${name} map`}
+        aria-label={`${LOOKS[id].name} map`}
         data-act={`theme:${id}`}
-        style={{ '--c': color }}
+        style={{ '--c': LOOKS[id].color }}
       >
         <i />
       </button>
@@ -175,8 +149,8 @@ function Layers({ w }: { readonly w: number }) {
         {open === 'call' ? <span /> : <Fade />}
       </div>
       <div class="stickers">
-        {OVERS.map(over => (
-          <Sticker key={over.id} of={over} now={now} />
+        {OVERLAYS.map(id => (
+          <Sticker key={id} id={id} now={now} />
         ))}
       </div>
       <Drawn />

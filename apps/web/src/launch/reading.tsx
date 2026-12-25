@@ -7,7 +7,7 @@ import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { wholeHour } from '../core/time.ts';
 import { explain } from '../core/touch.ts';
-import { heightText, U } from '../core/world.ts';
+import { heightText, limitsNow, U } from '../core/world.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
@@ -18,7 +18,7 @@ export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: numb
   const format = U();
   const { wind, temp, rh } = probe(air, z);
   const thing = thingAt(air, z);
-  const verdict = wind ? windVerdict(S.limits, wind.speed) : 'ok';
+  const verdict = wind ? windVerdict(limitsNow(), wind.speed) : 'ok';
   return (
     <>
       <b>{heightText(z, spot)}</b>

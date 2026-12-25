@@ -123,6 +123,12 @@ export function judgeLine(
   if (!hasWind && launch?.verdict !== 'no') return { zone, said: WINDLESS };
   return { zone, said: glideCall(line, S.glide.spare, zone, launch) };
 }
+/** Something about that hour was not checked, or its forecast is only a rough one. */
+export function isSoft({ at, spot }: Start, t: number, hasAllZones: boolean): boolean {
+  if (!hasAllZones) return true;
+  if (spot) return look(spot, t).call.soft;
+  return !S.glide.still && (hourAt(latLon(at), t)?.rough ?? false);
+}
 export interface GlideNow {
   readonly start: Start;
   readonly map: GlideMap;
@@ -130,10 +136,10 @@ export interface GlideNow {
   readonly line: Glide | null;
   /** Airspace within reach, and the zone the line flies into. */
   readonly zones: readonly Airspace[];
+  readonly hasAllZones: boolean;
   readonly zone: Airspace | null;
   /** null where nothing is judged yet: nowhere to land, and no launch to ask. */
   readonly verdict: Verdict | null;
-  /** Something about the launch or the airspace could not be checked. */
   readonly soft: boolean;
   readonly sign: IconName | null;
   readonly why: string;
@@ -162,8 +168,8 @@ export function glideNow(): GlideNow | null {
   const launch = start.spot && look(start.spot, S.t).call;
   const flow = windOn(start, S.t) ?? null;
   const wind = flow && Math.hypot(...flow(0, 0, start.alt));
-  const soft = !hasAllZones || (launch?.soft ?? false);
-  const now = { start, map, goal, line, zones, zone: null, wind, soft };
+  const soft = isSoft(start, S.t, hasAllZones);
+  const now = { start, map, goal, line, zones, hasAllZones, zone: null, wind, soft };
   if (!flow && launch?.verdict !== 'no')
     return { ...now, verdict: 'unknown', sign: 'gust', why: 'The wind here is not known' };
   if (!goal && !launch) return { ...now, verdict: null, sign: null, why: '' };

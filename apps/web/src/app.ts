@@ -24,6 +24,7 @@ import { mourn, remember } from './shell/ghosts.ts';
 import { listen } from './shell/hands/index.ts';
 import { listenKeys } from './shell/keys.ts';
 import './shell/pages.ts';
+import './shell/wipe.ts';
 
 /* every part of the app is its own file, loaded on its first use; `warmUp` brings the rest in once the phone is idle */
 pane('launch', async () => (await import('./launch/Launch.tsx')).launchPane);

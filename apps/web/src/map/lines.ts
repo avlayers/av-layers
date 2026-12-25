@@ -5,7 +5,8 @@ import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
-import { chosen, feed, msOf, viewBox } from '../core/world.ts';
+import { feed, viewBox } from '../core/world.ts';
+import { linesReading } from './fields.ts';
 import { FONT } from './font.ts';
 
 type Screen = readonly [x: number, y: number];
@@ -54,7 +55,7 @@ export function drawAirspace(stage: Stage): void {
   });
 }
 
-const linesNow = (id: LineId) => valueOf(feed().lines(id, msOf(S.t), viewBox(), chosen()))?.lines ?? [];
+const linesNow = (id: LineId) => valueOf(linesReading(id))?.lines ?? [];
 /** Half a number on an isobar, and how far it keeps from the edges and the buttons, px. */
 const NUMBER = [18, 9] as const;
 const INSET = { left: 34, right: 60, top: 70, bottom: 60 };

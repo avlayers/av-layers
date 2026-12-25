@@ -14,8 +14,7 @@ import {
 } from '@av/pilot';
 import type { Fresh } from '@av/sky';
 import { by } from '@av/sky/math';
-import { S } from '../core/state.ts';
-import { clockNow, feed, isNow, nowT } from '../core/world.ts';
+import { clockNow, feed, isNow, limitsNow, nowT } from '../core/world.ts';
 
 const MINUTE_MS = 60_000;
 /** The clock of a station may run ahead by this much. Further ahead it says nothing about the age of a reading. */
@@ -33,7 +32,7 @@ export function ageText(minutes: number | null): string {
   const hours = minutes / 60;
   return hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} d`;
 }
-export const isOver = ({ speed, gust }: Observation): boolean => windVerdict(S.limits, speed ?? 0, gust) !== 'ok';
+export const isOver = ({ speed, gust }: Observation): boolean => windVerdict(limitsNow(), speed ?? 0, gust) !== 'ok';
 export const placeOf = ({ lat, lon }: Station): Pos => xy(lat, lon);
 
 /** A station beside a launch. */

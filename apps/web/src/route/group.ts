@@ -1,13 +1,13 @@
 /** Three wings that start together, on the hours of the bar: who is still out when it turns. */
 import { valueOf } from '@av/feed';
-import type { Flight, Verdict } from '@av/pilot';
+import { landingVerdict, type Flight, type Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { iconSvg } from '@av/ui';
 import { NO_BAR, wetOf, type Bar } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { msOf, U } from '../core/world.ts';
+import { limitsNow, msOf, U } from '../core/world.ts';
 import { chart, type Hours } from '../paint/chart.ts';
 import { dots } from '../paint/hills.ts';
 import { INK, SKY_LOW, text } from '../paint/text.ts';
@@ -52,7 +52,7 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
     return {
       bar: { ...NO_BAR, sky: Math.max(...airs.map(wetOf)) as Bar['sky'] },
       isBlind: wind === null || airs.includes(null),
-      isWindy: (wind ?? 0) > S.limits.land
+      isWindy: wind !== null && landingVerdict(limitsNow(), wind) !== 'ok'
     };
   });
 }

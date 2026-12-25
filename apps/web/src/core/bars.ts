@@ -1,15 +1,12 @@
 /** The hours of whatever is open: one launch, a glide, a route, an airspace, or every launch on the map. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
-import { call, facts, REASONS, type Call, type LatLon, type Reason, type Spot, type Verdict } from '@av/pilot';
+import { REASONS, type LatLon, type Reason, type Spot, type Verdict } from '@av/pilot';
 import { clamp, leastBy } from '@av/sky/math';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { isWide } from './size.ts';
 import { S, type Pane } from './state.ts';
 import { HOURS } from './time.ts';
-import { chosen, dayLooks, feed, middle, msOf, shutAt, viewBox, weekOf } from './world.ts';
-
-/** From this day on only the global model reaches. */
-export const OUTLOOK = 3;
+import { chosen, dayLooks, feed, feedVersion, judge, limitsKey, middle, msOf, viewBox, weekOf } from './world.ts';
 
 export const launchBars = (spot: Spot, day: number, choice: Choice = chosen()): Bars =>
   dayLooks(spot, day, choice).map(look => barOf(look.call, look.facts, spot.alt));
@@ -25,7 +22,7 @@ const STORMY = 0.3;
 const WET = 0.4;
 const CLOUDY = 0.5;
 function regionVerdict(on: number, maybe: number): Verdict {
-  if (on > 0 && (on >= ENOUGH || maybe === 0)) return 'ok';
+  if (on >= ENOUGH) return 'ok';
   return on + maybe > 0 ? 'care' : 'no';
 }
 function regionSky(share: (test: (bar: Bar) => boolean) => number): Bar['sky'] {
@@ -62,19 +59,18 @@ function together(all: readonly Judged[]): Bar {
   };
 }
 /** The last answer for the region with the days that were made of it. */
-let shared: { readonly of: unknown; readonly limits: unknown; readonly days: Map<number, Bars> } | null = null;
+let shared: { readonly of: unknown; readonly key: string; readonly days: Map<number, Bars> } | null = null;
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   return mapReading(feed().launchWeeks(viewBox(), choice), weeks => {
-    if (shared?.of !== weeks || shared.limits !== S.limits) shared = { of: weeks, limits: S.limits, days: new Map() };
+    const key = `${limitsKey()}|${feedVersion()}`;
+    if (shared?.of !== weeks || shared.key !== key) shared = { of: weeks, key, days: new Map() };
     const held = shared.days.get(day);
     if (held) return held;
-    const judge = ({ spot, week }: (typeof weeks)[number], hour: number): Judged => {
-      const air = week.at(msOf(day * 24 + hour));
-      const known = air ? facts(air, spot) : null;
-      const said: Call | null = known && call(known, spot, S.limits, { shut: shutAt(spot) });
-      return { bar: said ? barOf(said, known, spot.alt) : NO_BAR, reason: said?.reason ?? null };
+    const judgeAt = ({ spot, week }: (typeof weeks)[number], hour: number): Judged => {
+      const { call, facts } = judge(spot, week.at(msOf(day * 24 + hour)));
+      return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
-    const bars = HOURS.map(hour => together(weeks.map(one => judge(one, hour))));
+    const bars = HOURS.map(hour => together(weeks.map(one => judgeAt(one, hour))));
     shared.days.set(day, bars);
     return bars;
   });

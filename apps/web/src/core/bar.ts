@@ -39,16 +39,15 @@ export function heightOf(verdict: Verdict, known: Pick<Facts, 'climb' | 'top'> |
   const { climb = null, top = null } = known ?? {};
   return climb === null || top === null || climb < RULES.climbMin ? GLIDE_DOWN : tallFor(top - alt);
 }
-/** Rain that shows, mm/h, and cloud that does, a share of the sky. */
+/** Rain that shows, mm/h. */
 const WET = 0.3;
-const CLOSED = 0.5;
 /** Rain or a storm, out of whatever knows about them. */
 export function wetOf(air: Pick<Facts, 'storm' | 'rain'> | null): 0 | 2 | 3 {
   if ((air?.storm ?? 0) >= 2) return 3;
   return (air?.rain ?? 0) > WET ? 2 : 0;
 }
 export const skyOf = (known: Pick<Facts, 'storm' | 'rain' | 'deck'> | null): Bar['sky'] =>
-  wetOf(known) || ((known?.deck?.cover ?? 0) > CLOSED ? 1 : 0);
+  wetOf(known) || (known?.deck ? 1 : 0);
 /** The bar of one judged hour at a launch. */
 export function barOf({ verdict, soft, reason, waiting }: Call, known: Facts | null, alt: number): Bar {
   if (waiting) return SOON_BAR;
@@ -69,19 +68,21 @@ export function barsOf(reading: Reading<Bars>): Bars {
 }
 
 type Span = readonly [from: number, to: number];
-export const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
+const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
 const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
   longest(
     bars.map((bar, i) => [HOURS[i]!, bar] as const),
     verdict
   );
-/** "in limits 10 to 13": the words behind a day, for a long press and for screen readers. */
+/** A day in words: "in limits 10 to 13". */
 export function sayDay(bars: Bars): string {
+  if (bars.some(({ soon }) => soon)) return 'loading';
   const ok = longestOf(bars, 'ok');
   if (ok) return `in limits ${fromTo(ok)}`;
   const care = longestOf(bars, 'care');
-  if (care) return `care, ${fromTo(care)}`;
-  return bars.some(({ verdict }) => verdict === 'no') ? 'no' : 'not known';
+  if (care) return `care ${fromTo(care)}`;
+  if (bars.every(({ verdict }) => verdict === 'no')) return 'no all day';
+  return bars.some(({ verdict }) => verdict === 'no') ? 'no, as far as known' : 'not known';
 }
 /** The best hours of a day, and the bar they begin with. */
 export function bestOf(bars: Bars): { readonly from: number; readonly to: number; readonly bar: Bar } | null {

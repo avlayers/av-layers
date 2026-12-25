@@ -9,6 +9,7 @@ export {
   unserved,
   valueOf,
   whole,
+  worstLack,
   type Reading
 } from './reading.ts';
 export { BESIDE, covers, reaches, type Areas, type Extent, type KeptArea } from './areas.ts';

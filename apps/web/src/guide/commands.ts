@@ -1,4 +1,5 @@
 /** Turning the pages of the guide. */
+import { cover } from '../core/cover.ts';
 import { define } from '../core/run.ts';
 import { S, type GuidePage } from '../core/state.ts';
 import { THINGS } from './words.ts';
@@ -23,8 +24,7 @@ define({
   },
   /** From a picture straight to its page. */
   learn(topic) {
-    S.trail = S.full ? [...S.trail, S.full] : [];
-    S.full = 'guide';
+    cover('guide');
     S.guide = { page: 'sky', topic: isThing(topic) ? topic : null, probe: null };
   }
 });

@@ -5,6 +5,7 @@ import { squareAround } from '@av/pilot';
 import { clamp, leastBy } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
+import { cover, toMap } from '../core/cover.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
@@ -101,8 +102,7 @@ function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
 tool('frame', { tap() {}, hold() {}, over: drawFrame });
 define({
   frame() {
-    S.full = null;
-    S.trail = [];
+    toMap();
     S.pane = 'frame';
     S.page = null;
     S.site = null;
@@ -115,6 +115,6 @@ define({
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());
     S.pane = null;
-    S.full = 'offline';
+    cover('offline');
   }
 });

@@ -1,4 +1,4 @@
-/** Where the pilot stands. */
+/** Where the pilot stands, or stood when the phone last knew. */
 import { xy } from '@av/pilot';
 import { render, sorry } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -12,8 +12,8 @@ export function findMe(done: () => void): void {
     return;
   }
   geolocation.getCurrentPosition(
-    ({ coords }) => {
-      S.me = xy(coords.latitude, coords.longitude);
+    ({ coords, timestamp }) => {
+      S.me = { at: xy(coords.latitude, coords.longitude), ms: timestamp };
       done();
       render();
     },

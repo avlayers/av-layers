@@ -1,10 +1,11 @@
 /** The open route: where, when, and the whole flight from the side. */
 import { valueOf } from '@av/feed';
-import { ROUTE_REASONS } from '@av/pilot';
+import { latLon, ROUTE_REASONS } from '@av/pilot';
 import { S } from '../../core/state.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
-import { dayLabel, U } from '../../core/world.ts';
+import { dayLabel, runAt, U } from '../../core/world.ts';
 import { miniLine } from '../../map/mini.ts';
+import { capital } from '../../paint/text.ts';
 import { landsAt, reliefOf, routeNow, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsName } from '../limits.ts';
@@ -12,7 +13,6 @@ import { card, foot, FOOT_H, head, headHeight, inLight, inside, SHOT_W, type Sho
 
 const MAP_H = 214;
 const SIDE_H = 104;
-const capital = (words: string): string => words.replace(/^./, letter => letter.toUpperCase());
 /** null while the ground or the forecast loads. */
 export function routeShot(): Shot | null {
   const { points } = S.route;
@@ -34,6 +34,6 @@ export function routeShot(): Shot | null {
     head(words) +
     map +
     inside(side, 0, top + MAP_H, SHOT_W, SIDE_H) +
-    foot(under + 18, capital(`${limitsName()} limits`));
+    foot(under + 18, capital(`${limitsName()} limits`), runAt(latLon(points[0]!), S.t));
   return card(body, under + FOOT_H, `${title}. ${line}`);
 }

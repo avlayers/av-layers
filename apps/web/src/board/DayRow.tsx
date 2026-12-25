@@ -4,7 +4,7 @@ import { Mark, Svg } from '@av/ui';
 import { NO_BAR, type Bar } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { isNow, kindOf, landingAt, landingWind } from '../core/world.ts';
+import { isNow, kindOf, landingAt, landingWind, limitsNow } from '../core/world.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
 import { blankStrip, strip } from '../paint/strip.ts';
 import { Lift } from './Lift.tsx';
@@ -19,7 +19,7 @@ const LANDING_H = 14;
 function landingBar(spot: Spot, t: number): Bar {
   const wind = landingWind(spot, t);
   if (!wind) return NO_BAR;
-  const verdict = landingVerdict(S.limits, wind.speed);
+  const verdict = landingVerdict(limitsNow(), wind.speed);
   return { ...NO_BAR, verdict, height: verdict === 'no' ? 0 : 0.6 };
 }
 function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; readonly w: number }) {

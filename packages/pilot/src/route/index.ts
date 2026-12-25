@@ -41,7 +41,7 @@ export interface Flight {
   readonly minutes: number;
   readonly verdict: Verdict;
   readonly reason: RouteReason | null;
-  /** Something on the way could not be checked: airspace, or storms around it. */
+  /** Something on the way could not be checked, airspace or storms around it, or the forecast is only a rough one. */
   readonly soft: boolean;
   /** The stretch the verdict comes from. */
   readonly worst: Stretch | null;
@@ -92,8 +92,9 @@ function worstOf(stretches: readonly Stretch[]): Stretch | null {
     stretches.find(stretch => stretch.verdict === verdict && (!reason || stretch.reason === reason));
   return first('no') ?? first('unknown') ?? ORDER.map(reason => first('care', reason)).find(Boolean) ?? null;
 }
-/** Nobody checked for storms there. */
-const isUnchecked = ({ air }: Stretch): boolean => air !== null && stormCheck(air.hour).verdict === 'unknown';
+/** Nobody checked for storms there, or the forecast is only a rough one. */
+const isUnsure = ({ air }: Stretch): boolean =>
+  air !== null && (air.hour.rough || stormCheck(air.hour).verdict === 'unknown');
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
   const { speed, overGround, limits } = options;
@@ -158,7 +159,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     minutes: (t - start) * 60,
     verdict: worst?.verdict ?? 'ok',
     reason: worst?.reason ?? null,
-    soft: !options.hasAllZones || stretches.some(isUnchecked),
+    soft: !options.hasAllZones || stretches.some(isUnsure),
     worst
   };
 }

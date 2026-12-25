@@ -3,7 +3,7 @@ import { arrow, band, WHITE, type Kit, type Vec3 } from '@av/map/relief';
 import { windVerdict, type Blow, type Spot } from '@av/pilot';
 import { liftTone, RULES } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
-import { S } from '../../core/state.ts';
+import { limitsNow } from '../../core/world.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
 import { CALM, INK, shade, windInk, type HeightMark, type Things } from './shared.ts';
@@ -30,7 +30,7 @@ function windMark(at: Vec3, z: number, blow: Blow): HeightMark {
     at,
     z,
     speed: blow.speed,
-    verdict: windVerdict(S.limits, blow.speed),
+    verdict: windVerdict(limitsNow(), blow.speed),
     tip: [at[0] + east, at[1], at[2] - north]
   };
 }
@@ -49,7 +49,7 @@ export function mast({ flat, marks }: Things, kit: Kit, spot: Spot, t: number, {
     if (!blow) continue;
     const at = put(z);
     const long = zoom * (ARROW.least + ARROW.perKmh * Math.min(blow.speed * KMH, ARROW.most));
-    if (blow.speed > CALM) arrow(flat, at, vector(blow), long, windInk(windVerdict(S.limits, blow.speed)), back);
+    if (blow.speed > CALM) arrow(flat, at, vector(blow), long, windInk(windVerdict(limitsNow(), blow.speed)), back);
     marks.push(windMark(at, z, blow));
   }
   if (lifts) {
@@ -71,7 +71,7 @@ export function gale({ free, marks }: Things, { eye, axes }: Kit, spot: Spot, t:
   if (!wind) return;
   const { speed } = wind;
   const at: Vec3 = [eye[0] - Math.sin(yaw) * AHEAD, eye[1] - UNDER, eye[2] - Math.cos(yaw) * AHEAD];
-  const verdict = windVerdict(S.limits, speed, gust);
+  const verdict = windVerdict(limitsNow(), speed, gust);
   if (speed > CALM) {
     const [east, north] = vector({ ...wind, speed: 1 });
     const long = GALE.least + GALE.perKmh * Math.min(speed * KMH, GALE.most);

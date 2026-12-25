@@ -1,5 +1,5 @@
 /** What one hour of air means at one place: only numbers a pilot compares with a limit, and null for every one the forecast lacks. */
-import { jump, read, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
+import { jump, read, RULES, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type LatLon, type Pos } from './geo.ts';
@@ -55,9 +55,9 @@ export interface Facts {
   /** Average climb, and the height it ends at. */
   readonly climb: number | null;
   readonly top: number | null;
-  /** Base of cumulus, and the lowest closed layer. */
-  readonly base: number | null;
+  /** The lowest layer that closes the sky, and the lowest cloud over the place: that layer, or the base of the cumulus, m above the sea. */
   readonly deck: Deck | null;
+  readonly ceiling: number | null;
   readonly rain: number | null;
   readonly storm: Hour['storm'];
   readonly risks: Hour['risks'];
@@ -74,12 +74,10 @@ const LEE = kmh(20);
 const TWILIGHT_DEG = -6;
 export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
   !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
-/** A layer that covers more than this share of the sky closes it. */
-const CLOSED = 0.35;
-/** The lowest closed layer. */
+/** The lowest layer that closes the sky. */
 export const closedDeck = ({ decks }: Air): Deck | null =>
   leastBy(
-    decks.filter(({ cover }) => cover > CLOSED),
+    decks.filter(({ cover }) => cover > RULES.coverBroken),
     ({ lo }) => lo
   );
 
@@ -88,6 +86,7 @@ export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
 
 export function facts(hour: Hour, spot: Spot): Facts {
   const air = read(hour);
+  const deck = closedDeck(air);
   const wind = windAt(hour, spot.alt + 30);
   /* a coarse model can have its ground above a launch, and no air under it */
   const ground = Math.max(spot.alt, hour.ground);
@@ -105,8 +104,8 @@ export function facts(hour: Hour, spot: Spot): Facts {
     lee: open ? false : aloft && aloft.speed >= LEE && fitOf(aloft.from) === 0,
     climb: hour.lift.climb,
     top: air.lift?.top ?? null,
-    base: air.cumulus,
-    deck: closedDeck(air),
+    deck,
+    ceiling: deck && air.cumulus !== null ? Math.min(deck.lo, air.cumulus) : (deck?.lo ?? air.cumulus),
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,

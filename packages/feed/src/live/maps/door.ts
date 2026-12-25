@@ -61,6 +61,15 @@ const HEAVY = ['hours', 'wind', 'ridge', 'field', 'lift'];
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
+/** When the memory is full, answers nobody looks at make room for a new one. */
+async function withRoom<T>(asks: Asks, load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    if (!isFull(error) || !asks.clear(HEAVY)) throw error;
+    return load();
+  }
+}
 
 export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
   const fields = new FieldMapSource(source);
@@ -95,20 +104,13 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
       const shot = shotAt(whose ?? view.middle, ms, choice);
       return shot.state === 'ready' ? ready({ view, shot: shot.value }) : shot;
     },
-    /** The answer for a view. While it loads, the one for the view before it stands in. */
+    /** The answer for a view. Until it is here the one for a view beside it stands in. */
     ask<T>({ kind, about, view, load, drop, most, again }: Question<T>): Reading<T> {
       const options = { most, wait: WAIT, again, ...(drop ? { drop } : {}) };
-      /* when the memory is full, answers nobody looks at make room for this one */
-      const loadWithRoom = async (signal: AbortSignal): Promise<T | Reading<never>> => {
-        try {
-          return await load(signal);
-        } catch (error) {
-          if (!isFull(error) || !asks.clear(HEAVY)) throw error;
-          return load(signal);
-        }
-      };
-      const reading = asks.ask<T>(kind, `${about}|${view.key}`, loadWithRoom, options);
-      return reading.state === 'loading' ? (asks.like<T>(kind, `${about}|`) ?? reading) : reading;
+      const reading = asks.ask<T>(kind, `${about}|${view.key}`, signal => withRoom(asks, () => load(signal)), options);
+      if (reading.state === 'ready') return reading;
+      const beside = asks.like<T>(kind, `${about}|`);
+      return beside ? ready(beside.value, reading) : reading;
     },
     /** One layer of a view, or null when the run has none. */
     async layer(layer: LayerId, { shot, view }: Look, signal: AbortSignal): Promise<FieldMosaic | null> {

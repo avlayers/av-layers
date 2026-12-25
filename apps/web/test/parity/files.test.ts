@@ -5,6 +5,7 @@ import {
   distance,
   encodeLine,
   homeOf,
+  IMPERIAL,
   TASK_FORMATS,
   taskFile,
   waypoints,
@@ -109,6 +110,7 @@ describe('the phone', () => {
       own.delete(key);
     }
   };
+  const HOME = { language: 'de', zone: 'Europe/Berlin', now: 0 };
   beforeEach(() => {
     own.clear();
     reset();
@@ -117,7 +119,7 @@ describe('the phone', () => {
     const v1 = createSavedPlaces(shelf);
     v1.toggle({ name: 'Elfer', lat: 47.0986, lon: 11.3243 });
     v1.toggle({ name: '', lat: 47.05, lon: 11.3, own: true, wind: 21 });
-    restore(shelf, 'de', 0);
+    restore(shelf, HOME);
     expect(S.saved.map(({ name, kind }) => [name, kind])).toEqual([
       ['47.050°, 11.300°', 'pin'],
       ['Elfer', 'launch']
@@ -127,7 +129,8 @@ describe('the phone', () => {
     expect(createSavedPlaces(shelf).list.peek()).toEqual(list);
   });
   it('has the same view, units and route', () => {
-    restore(shelf, 'en-US', 0);
+    restore(shelf, HOME);
+    S.units = IMPERIAL;
     Object.assign(S.map, { x: xy(47.1, 11.3)[0], y: xy(47.1, 11.3)[1], k: 1.5 });
     S.route.points = [xy(47.1, 11.3), xy(47.2, 11.4)];
     keep(shelf);

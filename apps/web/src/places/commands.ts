@@ -18,7 +18,7 @@ const STATION_M = 1300;
 const STATION_UP_M = 260;
 
 const flyToMe = (): void => {
-  if (S.me) flyTo(S.me, Math.max(S.map.k, AT_ME));
+  if (S.me) flyTo(S.me.at, Math.max(S.map.k, AT_ME));
 };
 function save(spot: Spot): void {
   if (isSaved(spot)) {
@@ -96,7 +96,11 @@ define({
   },
   named: endNaming,
 
-  near: () => (S.me ? flyToMe() : findMe(flyToMe)),
+  /** To the last known position at once, and on to the one the phone finds now. */
+  near() {
+    flyToMe();
+    findMe(flyToMe);
+  },
   retry: () => feed().retry(),
   copy
 });

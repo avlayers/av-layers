@@ -108,6 +108,12 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
 export const sayCall = ({ verdict, reason, waiting }: Pick<Call, 'verdict' | 'reason' | 'waiting'>): string =>
   waiting ? 'Loading' : `${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
 
+/** The line under a verdict: what stands in the way, what nobody checked, or that all is fine. */
+export function sayWhy({ reason, soft }: Pick<Call, 'reason' | 'soft'>): string {
+  if (reason) return REASONS[reason].name;
+  return soft ? 'Only a rough forecast' : 'All checks pass';
+}
+
 /** The longest run of hours with one verdict, first and last hour. The earlier of two equal ones. */
 export function longest(
   hours: readonly (readonly [hour: number, call: Pick<Call, 'verdict'>])[],

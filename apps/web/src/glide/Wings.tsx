@@ -42,7 +42,6 @@ export const Wings = () => (
 );
 define({
   wing(id) {
-    S.wingId = id as WingId;
-    S.wing = { ...WINGS[id as WingId] };
+    if (Object.hasOwn(WINGS, id)) S.wing = { ...WINGS[id as WingId] };
   }
 });

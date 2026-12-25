@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 /** What the app keeps: drawings between two draws, answers of the feed, and what a pilot leaves on the phone. */
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { S } from '../src/core/state.ts';
-import { phone as shelfHere } from '../src/core/store/index.ts';
 import { connect } from '../src/core/world.ts';
 import { sky } from '../src/paint/sky/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
@@ -46,16 +45,46 @@ it('asks for the forecast of a few places in 3D, not for one under every streak 
   expect([S.relief, S.map.wind]).toEqual([true, true]);
   expect(places.size).toBeLessThan(8);
 });
-it('leaves nothing on the phone once it is cleared, and stays where it was', async () => {
-  const shelf = shelfHere()!;
-  writeBack(root, shelf);
-  await phone.walk([]);
-  S.still = true;
-  await phone.go('open:elfer', 'save', 'close', 'show:privacy');
-  dispatchEvent(new Event('pagehide'));
-  expect(shelf.getItem('av.places.v1')).toContain('47.0986');
-  const { x, y } = S.map;
-  await phone.go('wipe');
-  expect(shelf.getItem('av.places.v1')).toBeNull();
-  expect([S.saved, S.full, S.map.x, S.map.y]).toEqual([[], null, x, y]);
+describe('the phone', () => {
+  const shelf = localStorage;
+  const PLACES = 'av.places.v1';
+  beforeAll(() => writeBack(root, shelf));
+  beforeEach(async () => {
+    S.still = true;
+    await phone.walk([]);
+  });
+  const rest = (): Promise<void> =>
+    new Promise(done => {
+      setTimeout(done, 300);
+    });
+
+  it('hears what is saved here, and shows what another window has saved', async () => {
+    await phone.go('open:elfer', 'save', 'close');
+    await rest();
+    expect(shelf.getItem(PLACES)).toContain('47.0986');
+    shelf.setItem(PLACES, JSON.stringify([{ name: 'Theirs', lat: 47.2, lon: 11.4, own: true }]));
+    dispatchEvent(new Event('storage'));
+    await phone.settle();
+    expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
+  });
+  it('is empty once it is cleared, and stays so until the app starts anew', async () => {
+    const deleted: string[] = [];
+    const again = vi.fn();
+    vi.stubGlobal('caches', { keys: async () => ['av-shell'], delete: async (name: string) => deleted.push(name) });
+    vi.stubGlobal('indexedDB', {
+      databases: async () => [{ name: 'packs' }],
+      deleteDatabase: (name: string) => deleted.push(name)
+    });
+    vi.spyOn(location, 'replace').mockImplementation(again);
+    shelf.setItem('av.install', 'theirs');
+    await phone.go('open:elfer', 'save', 'close', 'show:privacy');
+    await rest();
+    await phone.go('wipe');
+    await vi.waitFor(() => {
+      expect(again).toHaveBeenCalledWith(location.pathname);
+    });
+    dispatchEvent(new Event('pagehide'));
+    expect([shelf.length, deleted]).toEqual([0, ['av-shell', 'packs']]);
+    vi.unstubAllGlobals();
+  });
 });

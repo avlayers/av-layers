@@ -4,6 +4,7 @@ import type { Place } from '../../hour.ts';
 import { INK } from '../../ink.ts';
 import { clamp, f, turn } from '../../math.ts';
 import { windAt, type Air, type Deck } from '../../read/index.ts';
+import { RULES } from '../../rules.ts';
 import type { Limits } from '../../strain.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
@@ -125,7 +126,7 @@ export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
     grey: Math.max(0, ...low.map(({ cover }) => cover)) > 0.8,
     low,
     inCloud:
-      low.some(({ cover, lo, hi }) => cover > 0.5 && place.launch > lo - 25 && place.launch < hi) ||
+      low.some(({ cover, lo, hi }) => cover > RULES.coverBroken && place.launch > lo - 25 && place.launch < hi) ||
       (air.fog !== null && place.launch < air.fog),
     wind: launchWindOf(air, place, frame)
   };

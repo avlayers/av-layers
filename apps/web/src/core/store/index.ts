@@ -1,107 +1,103 @@
-/** What the phone remembers. Places, the open route, the last view and the units live under the old app's names, so both apps show the same ones. */
+/**
+ * What the phone remembers. Places, the open route, the last view and the units have the old app's names, so both apps show the same ones.
+ * An entry is written when it changed in this window, and never over what another window has written meanwhile.
+ */
 import { zoomOf } from '@av/map';
-import { decodeLine, encodePoints, IMPERIAL, latLon, METRIC, xy, type Units } from '@av/pilot';
+import { latLon, xy } from '@av/pilot';
 import { scaleOfZoom } from '../link/index.ts';
-import { S, type SavedRoute } from '../state.ts';
-import { forgetPlaces, readPlaces, writePlaces } from './places.ts';
-import { fitting, isUnits, MAP_SETTINGS, SETTINGS } from './settings.ts';
-import { fieldsOf, read, readFields, readList, write, type Shelf } from './shelf.ts';
+import { S } from '../state.ts';
+import { PLACES } from './places.ts';
+import { lendRoute, ROUTES } from './routes.ts';
+import { lend as lendSettings, SETTINGS } from './settings.ts';
+import { fieldsIn, read, write, type Entry, type Shelf } from './shelf.ts';
+import { startAtHome, UNIT_ENTRIES, unitsAtHome } from './units.ts';
 
 export { UNNAMED } from './places.ts';
 export { phone, type Shelf } from './shelf.ts';
 
-/** Shared with the old app. */
-const ROUTE = 'av.route.v1';
-const VIEW = 'av.view.v1';
+const VIEW: Entry = {
+  key: 'av.view.v1',
+  write() {
+    const { lat, lon } = latLon([S.map.x, S.map.y]);
+    return JSON.stringify({ lat: lat.toFixed(4), lon: lon.toFixed(4), z: zoomOf(S.map.k).toFixed(2) });
+  },
+  read(text) {
+    const { lat, lon, z } = fieldsIn(text);
+    const [north, east, zoom] = [Number(lat), Number(lon), Number(z)];
+    if (lat === undefined || !(Math.abs(north) <= 85) || !(Math.abs(east) <= 180) || !Number.isFinite(zoom)) return;
+    [S.map.x, S.map.y] = xy(north, east);
+    S.map.k = scaleOfZoom(zoom);
+  }
+};
+const ENTRIES: readonly Entry[] = [...SETTINGS, ...UNIT_ENTRIES, PLACES, ...ROUTES, VIEW];
+
+/** What was on the phone when this window last looked, and what it would have written then. */
+interface Agreed {
+  readonly there: string | null;
+  readonly here: string | null;
+}
+const agreed = new Map<string, Agreed>();
+const isChanged = (entry: Entry): boolean => entry.write() !== agreed.get(entry.key)?.here;
+
+/** Where the pilot stood, as the old app kept it. It counts for a day, ms. */
 const FIX = 'av.fix.v1';
-const UNITS = 'av.units';
-const CLIMB = 'av.climbUnit';
-const WIND = 'av.windUnit';
-/** Only the new one has these. */
-const OWN = 'wm.settings.v1';
-const ROUTES = 'wm.routes.v1';
-const VISITS = 'wm.visits.v1';
-/** Where the pilot stood counts for a day, ms. */
 const FIX_LASTS_MS = 86_400_000;
-
-/** `own` is what this app kept itself: it knows more units than the old one. */
-export function unitsIn(shelf: Shelf | null, language: string, own?: unknown): Units {
-  if (isUnits(own)) return own;
-  const system = read(shelf, UNITS) ?? (/-US\b/.test(language) ? 'imperial' : 'metric');
-  const climb = read(shelf, CLIMB);
-  const wind = read(shelf, WIND);
-  return {
-    ...(system === 'imperial' ? IMPERIAL : METRIC),
-    ...(climb === 'ft/min' || climb === 'm/s' ? { climb } : {}),
-    ...(wind === 'mph' || wind === 'km/h' ? { wind } : {})
-  };
-}
-function writeUnits(shelf: Shelf | null, { height, climb, wind }: Units): void {
-  write(shelf, UNITS, height === 'ft' ? 'imperial' : 'metric');
-  write(shelf, CLIMB, climb === 'kt' ? null : climb);
-  write(shelf, WIND, wind === 'km/h' || wind === 'mph' ? wind : null);
-}
-
-function restoreView(shelf: Shelf | null): void {
-  const { lat, lon, z } = readFields(shelf, VIEW);
-  const [north, east, zoom] = [Number(lat), Number(lon), Number(z)];
-  if (lat === undefined || !(Math.abs(north) <= 85) || !(Math.abs(east) <= 180) || !Number.isFinite(zoom)) return;
-  [S.map.x, S.map.y] = xy(north, east);
-  S.map.k = scaleOfZoom(zoom);
-}
-function writeView(shelf: Shelf | null): void {
-  const { lat, lon } = latLon([S.map.x, S.map.y]);
-  write(shelf, VIEW, JSON.stringify({ lat: lat.toFixed(4), lon: lon.toFixed(4), z: zoomOf(S.map.k).toFixed(2) }));
-}
 function restoreFix(shelf: Shelf | null, now: number): void {
-  const { lat, lon, atMs } = readFields(shelf, FIX);
-  if (typeof lat === 'number' && typeof lon === 'number' && now - Number(atMs) < FIX_LASTS_MS) S.me = xy(lat, lon);
-}
-const readRoutes = (shelf: Shelf | null): readonly SavedRoute[] =>
-  readList(shelf, ROUTES).flatMap(({ id, name, route }) => {
-    const points = typeof route === 'string' ? decodeLine(route) : null;
-    return points && typeof id === 'string' && typeof name === 'string' ? [{ id, name, points }] : [];
-  });
-function writeRoutes(shelf: Shelf | null, routes: readonly SavedRoute[]): void {
-  if (!routes.length && read(shelf, ROUTES) === null) return;
-  const rows = routes.map(({ id, name, points }) => ({ id, name, route: encodePoints(points) }));
-  write(shelf, ROUTES, JSON.stringify(rows));
+  const { lat, lon, atMs } = fieldsIn(read(shelf, FIX));
+  if (typeof lat !== 'number' || typeof lon !== 'number' || typeof atMs !== 'number') return;
+  if (now - atMs < FIX_LASTS_MS) S.me = { at: xy(lat, lon), ms: atMs };
 }
 
-/** Brings back what the phone knows. Broken entries are left out, one by one. */
-export function restore(shelf: Shelf | null, language: string, now: number): void {
-  const { map, units, ...own } = readFields(shelf, OWN);
-  Object.assign(S, fitting(own, SETTINGS));
-  Object.assign(S.map, fitting(fieldsOf(map), MAP_SETTINGS));
-  S.units = unitsIn(shelf, language, units);
-  S.saved = readPlaces(shelf);
-  S.routes = readRoutes(shelf);
-  S.route.points = decodeLine(read(shelf, ROUTE) ?? '') ?? S.route.points;
-  restoreView(shelf);
+interface Home {
+  readonly language: string;
+  readonly zone: string;
+  readonly now: number;
+}
+/** Brings back what the phone knows. Whatever is broken is left out, value by value. */
+export function restore(shelf: Shelf | null, { language, zone, now }: Home): void {
+  startAtHome(unitsAtHome(language, zone));
+  const texts = ENTRIES.map(({ key }) => read(shelf, key));
+  ENTRIES.forEach((entry, i) => entry.read(texts[i]!));
+  ENTRIES.forEach((entry, i) => agreed.set(entry.key, { there: texts[i]!, here: entry.write() }));
   restoreFix(shelf, now);
 }
-/** Writes what changed. Cheap enough to call after every command. */
-export function keep(shelf: Shelf | null): void {
-  const { route, routes, saved, sent, units } = S;
-  /* the limits of a sent link are not the reader's own */
-  const own = { ...fitting(S, SETTINGS), units, ...sent?.own, map: fitting(S.map, MAP_SETTINGS) };
-  write(shelf, OWN, JSON.stringify(own));
-  writeUnits(shelf, units);
-  writePlaces(shelf, saved);
-  writeRoutes(shelf, routes);
-  write(shelf, ROUTE, route.points.length > 1 ? encodePoints(route.points) : null);
-  writeView(shelf);
+/** Shows what a link says for this visit. What the pilot had there stays his. */
+export const lend = (change: () => void): void => lendSettings(() => lendRoute(change));
+
+let isStopped = false;
+/** Writes what changed in this window. False when the phone did not keep something the pilot saved. */
+export function keep(shelf: Shelf | null): boolean {
+  if (isStopped) return true;
+  const changed = ENTRIES.filter(isChanged);
+  const isKept = changed.map(entry => {
+    const here = entry.write();
+    const isWritten = write(shelf, entry.key, here);
+    agreed.set(entry.key, { there: isWritten ? here : read(shelf, entry.key), here });
+    return isWritten || !entry.isPrecious;
+  });
+  return isKept.every(Boolean);
 }
+/** Takes over what another window, or the old app, has changed. True when there was something. What changed here as well stays as it is here. */
+export function catchUp(shelf: Shelf | null): boolean {
+  const fresh = ENTRIES.filter(entry => entry.isShared && !isChanged(entry)).flatMap(entry => {
+    const there = read(shelf, entry.key);
+    return there === agreed.get(entry.key)?.there ? [] : [{ entry, there }];
+  });
+  for (const { entry, there } of fresh) entry.read(there);
+  for (const { entry, there } of fresh) agreed.set(entry.key, { there, here: entry.write() });
+  return fresh.length > 0;
+}
+
 /** Has nobody looked at a map on this phone yet, in either app? */
-export const isNew = (shelf: Shelf | null): boolean => read(shelf, VIEW) === null;
+export const isNew = (shelf: Shelf | null): boolean => read(shelf, VIEW.key) === null;
+const VISITS = 'wm.visits.v1';
 /** Counts the visits and answers how many there were before: on the first ones the signs say their names. */
 export function visit(shelf: Shelf | null): number {
   const before = Number(read(shelf, VISITS)) || 0;
   write(shelf, VISITS, String(before + 1));
   return before;
 }
-/** Everything the app ever wrote on this phone. */
-export function wipe(shelf: Shelf | null): void {
-  forgetPlaces(shelf);
-  for (const key of [ROUTE, VIEW, FIX, UNITS, CLIMB, WIND, OWN, ROUTES, VISITS]) write(shelf, key, null);
-}
+/** Nothing is written any more until the page starts anew. */
+export const stopKeeping = (): void => {
+  isStopped = true;
+};

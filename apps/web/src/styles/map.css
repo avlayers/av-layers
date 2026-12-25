@@ -128,9 +128,15 @@
     inset: 9px;
     border-radius: 8px;
   }
-  .mark-pin[data-kind='me'] {
+  .mark-pin[data-kind='me'],
+  .mark-pin[data-kind='was'] {
     z-index: -1;
     pointer-events: none;
+  }
+  .mark-pin[data-kind='was'] > i {
+    inset: 14px;
+    background: var(--wm-ink-soft);
+    box-shadow: 0 0 0 3px var(--wm-on-strong);
   }
   .mark-pin[data-kind='me'] > i {
     inset: 14px;
@@ -155,6 +161,14 @@
     pointer-events: auto;
     touch-action: pan-y;
     box-shadow: var(--wm-shadow);
+  }
+  .key[data-wait] > .key-colours {
+    animation: wait 700ms infinite alternate ease-in-out;
+  }
+  @keyframes wait {
+    to {
+      opacity: 0.3;
+    }
   }
   .floats > .key {
     position: absolute;

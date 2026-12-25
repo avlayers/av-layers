@@ -7,7 +7,7 @@ import { S, type Pane } from '../core/state.ts';
 export interface Extra {
   readonly id: string;
   readonly at: Pos;
-  readonly kind: 'me' | 'landing' | 'place' | 'turn' | 'middle' | 'goal' | 'note' | 'station';
+  readonly kind: 'me' | 'was' | 'landing' | 'place' | 'turn' | 'middle' | 'goal' | 'note' | 'station';
   /** The sign inside, as SVG text or plain letters. */
   readonly art?: string;
   readonly text?: string;

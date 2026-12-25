@@ -3,8 +3,7 @@ import { windVerdict, type Blow } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { light } from '@av/tokens';
-import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
+import { limitsNow, U } from '../core/world.ts';
 import { INK, PAPER, SOFT, text } from './text.ts';
 
 const LETTER = 8.4;
@@ -16,7 +15,7 @@ const LOOKS = {
 } as const;
 /** `x` is the line it stands beside, on the right with side 1 and on the left with side −1. */
 export function windChip(x: number, y: number, side: 1 | -1, wind: Blow, gust: number | null = null): string {
-  const { fill, ink, soft, opacity } = LOOKS[windVerdict(S.limits, wind.speed, gust)];
+  const { fill, ink, soft, opacity } = LOOKS[windVerdict(limitsNow(), wind.speed, gust)];
   const format = U();
   const mean = format.wind(wind.speed);
   const more = gust === null ? '' : format.wind(gust);

@@ -126,12 +126,10 @@ export class Asks {
     return entry.reading as Reading<T>;
   }
 
-  /** The youngest answer whose question starts like this: something to show while the exact one loads. */
-  like<T>(name: string, start: string): Reading<T> | null {
-    const found = [...this.kindOf(name).entries].findLast(
-      ([key, { reading }]) => reading.state === 'ready' && key.startsWith(start)
-    );
-    return found ? (found[1].reading as Reading<T>) : null;
+  /** The youngest answer whose question starts like this: something to show until the exact one is here. */
+  like<T>(name: string, start: string): { readonly value: T } | null {
+    const found = this.held<T>(name).findLast(([key]) => key.startsWith(start));
+    return found ? { value: found[1] } : null;
   }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {

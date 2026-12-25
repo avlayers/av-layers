@@ -2,8 +2,8 @@
 import type { WindHeight } from '@av/feed';
 import { decodeLine, kmh, PILOTS, xy, type LatLon, type Limits, type PilotId, type Pos, type Wing } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import type { LaunchPage, LayerId, Theme } from '../state.ts';
-import { layerCalled, OVERLAYS, pageCalled, themeCalled, windStyleCalled } from './names.ts';
+import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
+import { layerCalled, OVERLAY_NAMES, pageCalled, themeCalled, windStyleCalled } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
 /** Zoom of a link that names a view but no zoom. */
@@ -14,7 +14,6 @@ const HIGHEST_WIND_M = 9000;
 const SPEEDS_KMH = [5, 80] as const;
 const MOST_LAT = 85;
 
-type Overlay = (typeof OVERLAYS)[keyof typeof OVERLAYS];
 interface LinkedRoute {
   readonly points: readonly Pos[];
   readonly start: number | null;
@@ -63,9 +62,12 @@ const placeOf = (text: string | null): LatLon | null => {
   if (lat === undefined || lon === undefined) return null;
   return Math.abs(lat) <= MOST_LAT && Math.abs(lon) <= 180 ? { lat, lon } : null;
 };
+/** Every link was made between these, epoch ms. */
+const FIRST_MS = Date.UTC(2020, 0);
+const LAST_MS = Date.UTC(2100, 0);
 const momentOf = (text: string | null): number | null => {
   const ms = Date.parse(text ?? '');
-  return Number.isFinite(ms) ? ms : null;
+  return ms >= FIRST_MS && ms < LAST_MS ? ms : null;
 };
 
 function cameraIn(query: URLSearchParams): Linked['camera'] {
@@ -119,11 +121,11 @@ function layerIn(query: URLSearchParams): LayerId | null {
   return layerCalled(query.get('layer'));
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
-  const overlays = Object.entries(OVERLAYS).filter(([name]) => /^[01]$/.test(query.get(name) ?? ''));
-  return {
-    ...Object.fromEntries(overlays.map(([name, id]) => [id, query.get(name) === '1'])),
-    ...windStyleCalled(query.get('wstyle'))
-  };
+  const overlays = OVERLAYS.flatMap(id => {
+    const flag = query.get(OVERLAY_NAMES[id]);
+    return flag === '0' || flag === '1' ? [[id, flag === '1']] : [];
+  });
+  return { ...Object.fromEntries(overlays), ...windStyleCalled(query.get('wstyle')) };
 }
 function heightIn(query: URLSearchParams): WindHeight | null {
   const text = query.get('wheight');
@@ -134,10 +136,9 @@ function heightIn(query: URLSearchParams): WindHeight | null {
   return { kind: query.get('ref') === 'msl' ? 'sea' : 'ground', metres };
 }
 function limitsIn(query: URLSearchParams): Limits | null {
-  const numbers = numbersOf(query.get('limits'), 5);
-  if (!numbers?.every(value => value > 0)) return null;
-  const [wind, gust, land, climb, gap] = numbers as [number, number, number, number, number];
-  return { wind: kmh(wind), gust: kmh(gust), land: kmh(land), climb, gap };
+  const [wind = 0, gust = 0, land = 0, climb = 0, gap = -1] = numbersOf(query.get('limits'), 5) ?? [];
+  const isSane = [wind, gust, land, climb].every(value => value > 0) && gap >= 0;
+  return isSane ? { wind: kmh(wind), gust: kmh(gust), land: kmh(land), climb, gap } : null;
 }
 function pilotIn(query: URLSearchParams): PilotId | null {
   const by = query.get('by') ?? '';

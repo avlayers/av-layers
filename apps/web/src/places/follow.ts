@@ -1,9 +1,9 @@
 /** Puts the app where a link points: the last step of a start, after the phone's own memory. What a link does not say stays as it was. */
 import { latLon, xy, type LatLon } from '@av/pilot';
 import type { Linked } from '../core/link/index.ts';
-import { act } from '../core/run.ts';
+import { act, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { showMoment } from '../core/world.ts';
+import { dayText, showMoment } from '../core/world.ts';
 import { want } from './open.ts';
 
 /** How close the map comes for a link that names a place but no view, pixels per unit. */
@@ -45,8 +45,8 @@ function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   S.map.k = CLOSE;
 }
 /** The page of a sent link judges with the limits of whoever sent it; the reader's own come back when he opens the map. */
-function followSender({ limits, pilot }: Linked, sent: number): void {
-  S.sent = { ms: sent, asSent: false, own: { pilot: S.pilot, limits: S.limits } };
+function followSender({ limits, pilot }: Linked, sent: number, over: number | null): void {
+  S.sent = { ms: sent, over, own: { pilot: S.pilot, limits: S.limits } };
   if (limits) S.limits = limits;
   if (pilot) S.pilot = pilot;
   S.full = 'guest';
@@ -57,9 +57,10 @@ export function follow(link: Linked): void {
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
   const at = link.at ?? route?.start ?? null;
-  if (at !== null) showMoment(at, place);
+  const over = at === null || showMoment(at, place) ? null : at;
   if (route) followRoute(route);
   else if (glide) followGlide(glide);
   else if (site) followPlace(site, link);
-  if (sent !== null && site) followSender(link, sent);
+  if (sent !== null && site) followSender(link, sent, over);
+  else if (over !== null) toast('history', `${dayText(over)} is over`);
 }

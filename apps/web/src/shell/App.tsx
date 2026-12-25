@@ -1,6 +1,7 @@
 /** The one screen everything happens on. Drawn again from the state after every change. */
 import { Icon, Toast } from '@av/ui';
 import { bring, later } from '../core/later.ts';
+import { calm } from '../core/motion.ts';
 import { render } from '../core/run.ts';
 import { isLow, isWide, paneWidth } from '../core/size.ts';
 import { isDark, S } from '../core/state.ts';
@@ -31,7 +32,7 @@ function Message() {
 /** An attribute that is there or not. */
 const mark = (is: boolean): '' | undefined => (is ? '' : undefined);
 export function App() {
-  const { words, hello, pane, full, still } = S;
+  const { words, hello, pane, full } = S;
   const isBig = isWide();
   return (
     <div
@@ -41,7 +42,7 @@ export function App() {
       data-low={mark(isLow())}
       data-words={mark(words)}
       data-hello={mark(hello && !pane && !full)}
-      data-still={mark(still)}
+      data-still={mark(calm())}
       style={{ '--side': `${paneWidth()}px` }}
     >
       <MapView />

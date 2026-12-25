@@ -2,12 +2,14 @@
 import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
+import { isHere } from '../../core/world.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
 import { ReliefButton, ReliefTools } from '../../parts/doors.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { Credit } from '../Credit.tsx';
+import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
 import { openTool, Side } from './Side.tsx';
 
@@ -15,7 +17,7 @@ import { openTool, Side } from './Side.tsx';
 const LAYERS_W = 300;
 const Tools = () => (
   <div class="wide-tools">
-    <Fab act="near" icon="near" label="Where I am" on={!!S.me} />
+    <Fab act="near" icon="near" label="Where I am" on={isHere()} />
     <Fab act="glide" icon="slope" label="Glide: how far from here" />
     <Fab act="route" icon="route" label="Draw a route" />
     <ReliefButton />
@@ -30,6 +32,7 @@ export function Wide() {
     <div class="wide" data-big={isGrown ? '' : undefined}>
       <Launches />
       <main>
+        <Signal />
         <Top />
         {S.pane === 'layers' && (
           <div class="wide-layers">

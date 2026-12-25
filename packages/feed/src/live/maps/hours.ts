@@ -14,9 +14,9 @@ import {
   PRECIP_STORM_SHIFT
 } from '@av/contracts/wind-data';
 import type { Box, LatLon } from '@av/pilot';
-import type { Hour, Level, Storm } from '@av/sky';
+import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Choice, Standing } from '../../feed.ts';
-import { blank, mapReading, type Reading } from '../../reading.ts';
+import { blank, lackOf, mapReading, type Reading } from '../../reading.ts';
 import { climbOf } from '../air.ts';
 import { createOnce } from '../once.ts';
 import type { RisksAt, Risky } from '../risks.ts';
@@ -57,7 +57,7 @@ export function windDown(
 }
 
 /** Everything the tiles say about a place. */
-interface Readers {
+export interface Readers {
   readonly ground: Reader;
   readonly ten: WindReader;
   readonly stack: readonly (readonly [height: number, wind: WindReader])[];
@@ -77,7 +77,12 @@ function cloudsOf(tier: number | null): Hour['lift']['clouds'] {
   if (tier < CLOUD_CUMULUS) return 'none';
   return tier === CLOUD_SPREADS ? 'spread' : 'cumulus';
 }
-function hourAt(read: Readers, { at, hour }: Shot, { lat, lon, alt, flat }: Standing): Hour | null {
+/** @internal */
+export function hourAt(
+  read: Readers,
+  { at, hour }: Pick<Shot, 'at' | 'hour'>,
+  { lat, lon, alt, flat }: Standing
+): Hour | null {
   const land = read.ground(lat, lon);
   const ten = read.ten(lat, lon);
   if (land === null || !ten) return null;
@@ -96,10 +101,13 @@ function hourAt(read: Readers, { at, hour }: Shot, { lat, lon, alt, flat }: Stan
   const base = lcl !== null && lcl > ground ? lcl : null;
   const clouds = cloudsOf(read.tier(lat, lon));
   const capped = top !== null && base !== null && clouds !== null && clouds !== 'none';
+  const lowCover = read.lowCover(lat, lon);
+  /* the tiles say how much low cloud there is, not where: more of it than cumulus make may hang around a launch */
+  const isHidden = base !== null && (lowCover ?? 0) > RULES.coverBroken;
   return {
     at,
     hour,
-    rough: under !== null && under.rough,
+    rough: isHidden || (under !== null && under.rough),
     ground,
     pressure: null,
     temp: null,
@@ -112,7 +120,7 @@ function hourAt(read: Readers, { at, hour }: Shot, { lat, lon, alt, flat }: Stan
     risks: null,
     cape: null,
     sight: null,
-    cover: { all: read.cover(lat, lon), low: read.lowCover(lat, lon), mid: null, high: null },
+    cover: { all: read.cover(lat, lon), low: lowCover, mid: null, high: null },
     bands: { low: ground + 2000, mid: ground + 6000 },
     lift: { top: capped ? Math.min(top, base) : top, climb: read.climb(lat, lon), base, cloudTop: null, clouds },
     levels
@@ -229,10 +237,11 @@ export function createHours(door: Door, risks: Risky) {
       most: 10,
       again: () => hoursIn(box, ms, choice, places, whose)
     });
+    /* what lies outside of a view that stands in for this one */
+    const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
     return mapReading(answer, held => {
       const at = once(held, checks.since, () => readerOf(held, shot, checks.of));
-      /* while the answer for another view stands in, what lies outside of that one is still on its way */
-      return held.key === view.key ? at : place => at(place) ?? undefined;
+      return held.key === view.key ? at : place => at(place) ?? beyond;
     });
   };
   return hoursIn;

@@ -1,13 +1,11 @@
 /** Buttons on the map that every pane offers: to the layers, and to the mountains from the side. That view itself comes with its first use. */
 import { Fab } from '@av/ui';
 import { bring, later } from '../core/later.ts';
-import { S } from '../core/state.ts';
+import { OVERLAYS, S } from '../core/state.ts';
 
 /** The map shows more than launches and rain. */
-const isBusy = (): boolean => {
-  const { layer, wind, airspace, cloud, pressure, meeting, live } = S.map;
-  return layer !== 'call' || wind || airspace || cloud || pressure || meeting || live;
-};
+const isBusy = (): boolean =>
+  S.map.layer !== 'call' || OVERLAYS.some(id => S.map[id] && id !== 'launches' && id !== 'rain');
 export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers' || isBusy()} word="Layers" />
 );

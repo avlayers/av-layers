@@ -10,14 +10,14 @@ import {
   type Pos,
   type Spot,
   type Units,
-  type Wing,
-  type WingId
+  type Wing
 } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
 /** Pages of a launch, in the order of their names. */
-export type LaunchPage = 'sky' | 'why' | 'sound' | 'models' | 'runs' | 'live' | 'info';
+export const LAUNCH_PAGES = ['sky', 'why', 'sound', 'models', 'runs', 'live', 'info'] as const;
+export type LaunchPage = (typeof LAUNCH_PAGES)[number];
 export type RoutePage = 'legs' | 'group' | 'wave' | 'send' | 'saved';
 /** Pages that cover everything. */
 export type FullPage =
@@ -37,14 +37,19 @@ export type FullPage =
   | 'install';
 export type GuidePage = 'sky' | 'days' | 'map' | 'nums' | 'trust' | 'hands';
 export type LayerId = 'call' | 'speed' | FieldId;
-export type Theme = 'stone' | 'slate' | 'chart' | 'classic' | 'sat';
+/** Looks of the map, in the order one key turns through them. */
+export const THEMES = ['stone', 'slate', 'chart', 'classic', 'sat'] as const;
+export type Theme = (typeof THEMES)[number];
+/** What lies on top of the map, in the order of its buttons. */
+export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
+export type Overlay = (typeof OVERLAYS)[number];
 
 /** A place somebody asked for that is not on the screen yet. */
 interface Wanted extends LatLon {
   readonly name?: string;
 }
 
-interface MapState {
+interface MapState extends Record<Overlay, boolean> {
   /** Middle of the map in world units, and screen pixels per unit. */
   x: number;
   y: number;
@@ -53,7 +58,6 @@ interface MapState {
   /** The colours are hidden, and how strong they are. */
   bare: boolean;
   fade: number;
-  wind: boolean;
   height: WindHeight;
   /** How wind is drawn: moving lines, barbs or arrows on top, numbers. */
   flow: boolean;
@@ -61,13 +65,6 @@ interface MapState {
   mark: 'barb' | 'arrow';
   numbers: boolean;
   peaks: boolean;
-  launches: boolean;
-  live: boolean;
-  airspace: boolean;
-  rain: boolean;
-  cloud: boolean;
-  meeting: boolean;
-  pressure: boolean;
 }
 
 /** A glide the pilot is looking at. */
@@ -129,10 +126,10 @@ export interface State {
   /** The open page, and the pages behind it. */
   full: FullPage | null;
   trail: readonly FullPage[];
-  /** A link somebody sent: when, epoch ms, whether it shows the day it was sent for, and whose limits come back when the map opens. */
+  /** A link somebody sent: when, the moment it was meant for if that day is over, epoch ms, and whose limits come back when the map opens. */
   sent: {
     readonly ms: number;
-    readonly asSent: boolean;
+    readonly over: number | null;
     readonly own: { readonly pilot: PilotId; readonly limits: Limits };
   } | null;
   guide: {
@@ -170,7 +167,6 @@ export interface State {
   pilot: PilotId;
   limits: Limits;
   wing: Wing;
-  wingId: WingId;
   units: Units;
   words: boolean;
   keysOff: boolean;
@@ -179,7 +175,8 @@ export interface State {
   /** null: the best forecast for the place. */
   model: string | null;
   saved: readonly Spot[];
-  me: Pos | null;
+  /** Where the pilot stood, and when the phone measured it, epoch ms. */
+  me: { readonly at: Pos; readonly ms: number } | null;
   map: MapState;
 }
 
@@ -228,7 +225,6 @@ const initial = (): State => ({
   pilot: 'local',
   limits: { ...PILOTS.local },
   wing: { ...WINGS.std },
-  wingId: 'std',
   units: METRIC,
   words: false,
   keysOff: false,

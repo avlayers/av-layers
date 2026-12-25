@@ -18,18 +18,21 @@ export function read(shelf: Shelf | null, key: string): string | null {
     return null;
   }
 }
-/** null takes the entry away. */
-export function write(shelf: Shelf | null, key: string, value: string | null): void {
+/** null takes the entry away. False when the phone did not keep it. */
+export function write(shelf: Shelf | null, key: string, value: string | null): boolean {
+  if (!shelf) return value === null;
   try {
-    if (value === null) shelf?.removeItem(key);
-    else if (shelf?.getItem(key) !== value) shelf?.setItem(key, value);
+    if (value === null) shelf.removeItem(key);
+    else shelf.setItem(key, value);
+    return true;
   } catch {
-    /* full or blocked: the next visit starts without it */
+    return false;
   }
 }
 
 type Fields = Readonly<Record<string, unknown>>;
-export const fieldsOf = (value: unknown): Fields => (value && typeof value === 'object' ? (value as Fields) : {});
+export const fieldsOf = (value: unknown): Fields =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : {};
 function parsed(text: string | null): unknown {
   try {
     return JSON.parse(text ?? 'null');
@@ -37,9 +40,22 @@ function parsed(text: string | null): unknown {
     return null;
   }
 }
-/** An entry that should be an object, or a list of them. Anything else counts as empty. */
-export const readFields = (shelf: Shelf | null, key: string): Fields => fieldsOf(parsed(read(shelf, key)));
-export const readList = (shelf: Shelf | null, key: string): readonly Fields[] => {
-  const list = parsed(read(shelf, key));
-  return Array.isArray(list) ? list.map(fieldsOf) : [];
+/** A text that should be an object, or a list. Anything else counts as empty. */
+export const fieldsIn = (text: string | null): Fields => fieldsOf(parsed(text));
+export const listIn = (text: string | null): readonly unknown[] => {
+  const list = parsed(text);
+  return Array.isArray(list) ? list : [];
 };
+
+/** One entry of the phone's memory, and the part of the state it holds. */
+export interface Entry {
+  readonly key: string;
+  /** The text for the state as it is now; null for nothing to keep. */
+  write(): string | null;
+  /** Takes over what the phone has, value by value: what is missing or makes no sense stays as it is. */
+  read(text: string | null): void;
+  /** Belongs to the pilot and not to this window: another window, or the old app, may change it meanwhile. */
+  readonly isShared?: true;
+  /** Kept on purpose, so the pilot has to hear of it when the phone does not keep it. */
+  readonly isPrecious?: true;
+}

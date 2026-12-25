@@ -1,5 +1,14 @@
 /** Values and wind over the view, kept between frames. */
-import { mapReading, valueOf, type Field, type FieldId, type Reading, type WindField } from '@av/feed';
+import {
+  mapReading,
+  valueOf,
+  type Field,
+  type FieldId,
+  type LineId,
+  type Lines,
+  type Reading,
+  type WindField
+} from '@av/feed';
 import { mix } from '@av/sky/math';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
@@ -46,6 +55,7 @@ export const layerAt = (id: Colour, t: number): Reading<Field> =>
 /** Why a layer shows nothing, if it does. */
 export const layerReading = (id: Colour): Reading<unknown> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);
+export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, msOf(S.t), viewBox(), chosen());
 
 /** Shares of an hour that count as the hour itself. */
 const BARELY = 0.02;

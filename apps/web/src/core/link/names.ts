@@ -1,6 +1,6 @@
 /** What the old app's links call things, beside the names of the new app. The first of several is the one that is written. */
 import type { FieldId } from '@av/feed';
-import type { LaunchPage, LayerId, Theme } from '../state.ts';
+import { LAUNCH_PAGES, THEMES, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
 
 type Names<T> = readonly (readonly [old: string, name: T])[];
 const LAYERS: Names<FieldId> = [
@@ -26,9 +26,6 @@ const PAGES: Names<LaunchPage> = [
   ['sounding', 'sound'],
   ['models', 'models']
 ];
-const OWN_PAGES: ReadonlySet<string> = new Set<LaunchPage>(['sky', 'why', 'sound', 'models', 'runs', 'live', 'info']);
-/** The old app has these under the same names. */
-const THEMES: ReadonlySet<string> = new Set<Theme>(['slate', 'stone', 'chart', 'classic']);
 
 const newName = <T>(names: Names<T>, text: string | null): T | null => names.find(([old]) => old === text)?.[1] ?? null;
 const oldName = <T>(names: Names<T>, name: T): string | null => names.find(([, own]) => own === name)?.[0] ?? null;
@@ -39,10 +36,10 @@ export const layerCalled = (text: string | null): LayerId | null =>
   text !== null && OWN_LAYERS.has(text) ? (text as LayerId) : newName(LAYERS, text);
 export const callLayer = (layer: LayerId): string => oldName<LayerId>(LAYERS, layer) ?? layer;
 export const pageCalled = (own: string | null, old: string | null): LaunchPage | null =>
-  own !== null && OWN_PAGES.has(own) ? (own as LaunchPage) : newName(PAGES, old);
+  LAUNCH_PAGES.find(page => page === own) ?? newName(PAGES, old);
 export const callPage = (page: LaunchPage): string | null => oldName(PAGES, page);
-export const themeCalled = (text: string | null): Theme | null =>
-  text !== null && THEMES.has(text) ? (text as Theme) : null;
+/** The old app has the same looks under the same names. */
+export const themeCalled = (text: string | null): Theme | null => THEMES.find(theme => theme === text) ?? null;
 
 /** How wind is drawn: moving lines, barbs, or both. */
 interface WindStyle {
@@ -58,12 +55,14 @@ export const windStyleCalled = (text: string | null): WindStyle | null => WIND_S
 export const callWindStyle = ({ flow, marks }: WindStyle): string | undefined =>
   Object.keys(WIND_STYLES).find(name => WIND_STYLES[name]!.flow === flow && WIND_STYLES[name]!.marks === marks);
 
-/** What can lie over the colours of the map. */
-export const OVERLAYS = {
-  airspace: 'airspace',
+/** What lies on top of the map. The old app has no launches or live wind to switch off. */
+export const OVERLAY_NAMES: Readonly<Record<Overlay, string>> = {
+  launches: 'launches',
+  live: 'live',
+  wind: 'wind',
   rain: 'rain',
-  clouds: 'cloud',
-  isobars: 'pressure',
-  convlines: 'meeting',
-  wind: 'wind'
-} as const;
+  cloud: 'clouds',
+  airspace: 'airspace',
+  meeting: 'convlines',
+  pressure: 'isobars'
+};

@@ -100,28 +100,30 @@ function drawStreaks(stage: Stage, c: CanvasRenderingContext2D, rain: Field): vo
     c.stroke(streaks[kind]);
   }
 }
-/** Levels of the storm layer: rain behind a storm, and the storm itself. */
-const PASSED = 2;
-const STORM = 3;
+/** Levels of the storm layer: lightning out of a dry sky, a thunderstorm, and one with lightning of its own. */
+const DRY = 1;
+const STORM = 2;
+const FLASHING = 3;
 function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): void {
   const { puff, bolt } = signs();
   for (const { x, y, one, two } of scatter(stage, STORMS)) {
     const level = storm.at(x, y) ?? 0;
-    if (level < PASSED || one > 0.9) continue;
+    if (level < DRY || one > 0.9) continue;
     const size = 0.72 + 0.3 * two;
     drawAt(c, ...stage.at(x, y), size, size, () => {
-      c.lineWidth = 1.4;
-      c.fillStyle = level >= STORM ? '#4a5768' : '#7c8b9c';
-      c.strokeStyle = '#26313f';
-      c.fill(puff);
-      c.stroke(puff);
-      if (level < STORM) return;
+      if (level >= STORM) {
+        c.lineWidth = 1.4;
+        c.fillStyle = level >= FLASHING ? '#4a5768' : '#7c8b9c';
+        c.strokeStyle = '#26313f';
+        c.fill(puff);
+        c.stroke(puff);
+      }
       c.translate(-1, 6);
       c.scale(1.5, 1.5);
       c.lineWidth = 1.6;
       c.strokeStyle = light.ink;
       c.stroke(bolt);
-      c.fillStyle = '#ffd54a';
+      c.fillStyle = level >= STORM ? '#ffd54a' : light.paper;
       c.fill(bolt);
     });
   }

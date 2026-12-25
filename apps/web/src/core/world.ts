@@ -36,6 +36,7 @@ import {
   type Facts,
   type Format,
   type LatLon,
+  type Limits,
   type Pos,
   type Spot
 } from '@av/pilot';
@@ -99,17 +100,21 @@ interface Meant {
   readonly zone: string;
 }
 let meant: Meant | null = null;
-/** Goes to a moment at a place. Before the time zones are here the hour is only as good as the clock of the phone. */
-export function showMoment(ms: number, place: LatLon): void {
+/**
+ * Goes to a moment at a place. Before the time zones are here the hour is only as good as the clock of the phone. False when that day is over:
+ * nobody forecasts it any more, so the screen stays with now.
+ */
+export function showMoment(ms: number, place: LatLon): boolean {
   const there = feed().clock(place);
+  if (there.t(ms) < 0) return false;
   S.t = shownHour(there, ms);
   meant = { ms, place, t: S.t, zone: there.zone };
+  return true;
 }
 /** Puts the hour right once the place turned out to lie in another time zone, unless the pilot has gone to another one. */
 function correctHour(): boolean {
   if (meant?.t !== S.t || feed().clock(meant.place).zone === meant.zone) return false;
-  showMoment(meant.ms, meant.place);
-  return true;
+  return showMoment(meant.ms, meant.place);
 }
 /** Midnight, or the open place lies in another time zone: the screen keeps the moment it shows. A day that is over makes way for today. */
 function keepMoment(before: Clock, after: Clock): void {
@@ -125,8 +130,23 @@ export const nowT = (): number => clockNow().now;
 /** An hour on the screen as the moment the feed knows it by, epoch ms. */
 export const msOf = (t: number): number => clockNow().ms(t);
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
+/** `Thu 13` */
+export function dayText(ms: number): string {
+  const { short, number } = dayLabel(dayOf(clockNow().t(ms)));
+  return `${short} ${number}`;
+}
+/** When something was: the hour, with its day unless that is today. */
+export function momentText(ms: number): string {
+  const t = clockNow().t(ms);
+  const hour = U().clock(hourOf(t));
+  return dayOf(t) === dayOf(nowT()) ? hour : `${dayLabel(dayOf(t)).short} ${hour}`;
+}
 /** Today, at the hour on the screen or within an hour of it. */
 export const isNow = (): boolean => dayOf(S.t) === dayOf(nowT()) && Math.abs(S.t - nowT()) < 0.9;
+
+/** A position older than this is where the pilot was, ms. */
+const OLD_FIX_MS = 10 * 60_000;
+export const isHere = (): boolean => S.me !== null && Date.now() - S.me.ms < OLD_FIX_MS;
 
 /* ---- one place ---- */
 export const chosen = (): Choice => ({ model: S.model });
@@ -179,10 +199,17 @@ export interface Look {
 const NOTHING: Look = { call: NO_CALL, facts: null };
 const COMING: Look = { call: WAITING, facts: null };
 export const kindOf = ({ verdict, waiting }: Call): MarkKind => (waiting ? 'wait' : verdict);
-/** The limits of the pilot as a part of a key. */
+/** The limits of the pilot, for numbers as he reads them. */
+let mine: { readonly of: Limits; readonly now: Limits } | null = null;
+export function limitsNow(): Limits {
+  const { steps } = U();
+  if (mine?.of !== S.limits || mine.now.steps !== steps) mine = { of: S.limits, now: { ...S.limits, steps } };
+  return mine.now;
+}
+/** The same as a part of a key. */
 export const limitsKey = (): string => {
-  const { wind, gust, land, climb, gap } = S.limits;
-  return `${wind},${gust},${land},${climb},${gap}`;
+  const { wind, gust, land, climb, gap, steps } = limitsNow();
+  return [wind, gust, land, climb, gap, steps?.wind, steps?.climb].join();
 };
 
 const MOST_LOOKS = 6000;
@@ -210,7 +237,7 @@ export function look(spot: Spot, t: number, choice: Choice = chosen()): Look {
   const air = facts(hour, spot);
   const landing = landingWind(spot, t, choice);
   const beside = { shut: shutAt(spot), ...(landing === undefined ? {} : { landing: landing?.speed ?? null }) };
-  const made: Look = { facts: air, call: call(air, spot, S.limits, beside) };
+  const made: Look = { facts: air, call: call(air, spot, limitsNow(), beside) };
   if (looks.size > MOST_LOOKS) looks.clear();
   looks.set(key, made);
   return made;
@@ -224,7 +251,7 @@ export function judge(spot: Spot, hour: Hour | null | undefined): Look {
   const held = calls.get(key);
   if (held) return held;
   const air = facts(hour, spot);
-  const made: Look = { facts: air, call: call(air, spot, S.limits, { shut: shutAt(spot) }) };
+  const made: Look = { facts: air, call: call(air, spot, limitsNow(), { shut: shutAt(spot) }) };
   judged.set(hour, calls.set(key, made));
   return made;
 }

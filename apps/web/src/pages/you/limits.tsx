@@ -7,6 +7,8 @@ import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { forget, U } from '../../core/world.ts';
 
+/** In a metre. */
+const FEET = 3.28084;
 const KINDS: readonly { readonly id: PilotId; readonly icon: IconName; readonly name: string }[] = [
   { id: 'student', icon: 'learn', name: 'Student' },
   { id: 'tandem', icon: 'tandem', name: 'Tandem' },
@@ -17,14 +19,17 @@ interface Limit {
   readonly key: Exclude<keyof Limits, 'steps'>;
   readonly icon: IconName;
   readonly name: string;
-  /** One tap, and how far it goes, in SI units. */
-  readonly step: number;
+  /** One tap, a round number in the pilot's own unit, and how far it goes; all in SI units. */
+  readonly step: () => number;
   readonly least: number;
   readonly most: number;
   readonly say: (value: number) => readonly [words: string, unit: string];
 }
 const wind = (value: number): readonly [string, string] => [U().wind(value), U().units.wind];
-const WIND = { step: kmh(1), least: kmh(5), most: kmh(40), say: wind };
+const windStep = (): number => (U().units.wind === 'm/s' ? 0.5 : U().steps.wind);
+const climbStep = (): number => (U().units.climb === 'm/s' ? 0.1 : 2 * U().steps.climb);
+const gapStep = (): number => (U().units.height === 'm' ? 50 : 100 / FEET);
+const WIND = { step: windStep, least: kmh(5), most: kmh(40), say: wind };
 const LIMITS: readonly Limit[] = [
   { ...WIND, key: 'wind', icon: 'sock', name: 'Most wind at launch' },
   { ...WIND, key: 'gust', icon: 'gust', name: 'Strongest gusts', least: kmh(8), most: kmh(50) },
@@ -32,7 +37,7 @@ const LIMITS: readonly Limit[] = [
     key: 'climb',
     icon: 'lift',
     name: 'Strongest climbs',
-    step: 0.1,
+    step: climbStep,
     least: 0.5,
     most: 6,
     say: value => [U().climb(value), U().units.climb]
@@ -42,7 +47,7 @@ const LIMITS: readonly Limit[] = [
     key: 'gap',
     icon: 'cloud',
     name: 'Cloud at least this far above launch',
-    step: 50,
+    step: gapStep,
     least: 0,
     most: 600,
     say: value => [`+${U().up(value)}`, U().units.height]
@@ -84,7 +89,8 @@ define({
     const [name, by] = text.split(',');
     const limit = LIMITS.find(({ key }) => key === name);
     if (!limit) return;
-    const { key, step, least, most } = limit;
+    const { key, least, most } = limit;
+    const step = limit.step();
     const steps = Math.round(S.limits[key] / step) + Number(by);
     setLimits({ ...S.limits, [key]: clamp(steps * step, least, most) });
   }

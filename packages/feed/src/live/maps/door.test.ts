@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WindDataCache, type ApiClient } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
 import type { Box } from '@av/pilot';
-import { blank, ready, type Reading } from '../../reading.ts';
+import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 import { Asks } from '../asks.ts';
 import type { Runs } from '../runs.ts';
 import { viewOf } from '../view.ts';
@@ -25,15 +25,15 @@ function openDoor() {
     },
     source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
   });
-  const ask = (about: string, load: () => Promise<string>, drop?: () => void): Reading<string> =>
+  const ask = (about: string, load: () => Promise<string>, drop?: () => void, box = BOX): Reading<string> =>
     door.ask({
       kind: 'wind',
       about,
-      view: viewOf(BOX),
+      view: viewOf(box),
       load,
       ...(drop ? { drop } : {}),
       most: 10,
-      again: () => ask(about, load, drop)
+      again: () => ask(about, load, drop, box)
     });
   return ask;
 }
@@ -62,4 +62,17 @@ it('says so when all that fills the memory is on the screen', async () => {
   ask('noon', load);
   await vi.advanceTimersByTimeAsync(200);
   expect(ask('noon', load)).toEqual(blank('failed'));
+});
+it('shows the view beside the one that is asked for, and says that this one is still missing', async () => {
+  const ask = openDoor();
+  const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
+  const look = (view: Box, load: () => Promise<string>): Reading<string> => ask('noon', load, undefined, view);
+  look(at(195_000), async () => 'west');
+  await vi.advanceTimersByTimeAsync(200);
+  const broken = async (): Promise<string> => {
+    throw new Error('503');
+  };
+  expect(look(at(197_000), broken)).toEqual(ready('west', LOADING));
+  await vi.advanceTimersByTimeAsync(200);
+  expect(look(at(197_000), broken)).toEqual(ready('west', blank('failed')));
 });

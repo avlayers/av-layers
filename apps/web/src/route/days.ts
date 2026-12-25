@@ -6,7 +6,7 @@
 import { LOADING, ready, type Reading } from '@av/feed';
 import { ROUTE_REASONS } from '@av/pilot';
 import { NO_BAR, NO_BARS, tallFor, wetOf, type Bar, type Bars } from '../core/bar.ts';
-import { OUTLOOK, ownHours } from '../core/bars.ts';
+import { ownHours } from '../core/bars.ts';
 import { render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
@@ -21,7 +21,7 @@ function barFrom(start: number): Bar {
   const room = rooms.reduce((sum, one) => sum + one, 0) / rooms.length;
   return {
     verdict,
-    soft: flown.soft || dayOf(start) >= OUTLOOK,
+    soft: flown.soft,
     height: verdict === 'no' ? 0 : tallFor(room),
     sky: wetOf(stretches[0]!.air?.hour ?? null),
     sign: reason && verdict !== 'ok' ? ROUTE_REASONS[reason].icon : null,

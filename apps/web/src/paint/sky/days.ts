@@ -2,8 +2,8 @@
 import type { Spot } from '@av/pilot';
 import { paintDay, type Day, type Frame, type Place } from '@av/sky';
 import { f } from '@av/sky/math';
-import { DAYS, FIRST_HOUR, HOURS, LAST_HOUR } from '../../core/time.ts';
-import { landingWind } from '../../core/world.ts';
+import { DAYS, FIRST_HOUR, HOURS, LAST_HOUR, noonOf } from '../../core/time.ts';
+import { hourAt, landingWind } from '../../core/world.ts';
 import { dayOf, placeOf, skyLimits } from '../place.ts';
 import { SKY_LOW } from '../text.ts';
 import { dayWidth, type Camera } from './camera.ts';
@@ -64,10 +64,10 @@ function night({ h }: Paper, { night: wide, isWeek }: Camera, left: number): str
   const moon = `<circle cx="${f(left - wide / 2)}" cy="26" r="6" fill="#f3e6b3"/>`;
   return `<rect x="${f(left - wide)}" width="${f(wide + 0.3)}" height="${h}" fill="#1b3049" fill-opacity="${isWeek ? 0.86 : 1}"/>${wide > MOON_NIGHT ? moon : ''}`;
 }
-/** From the fourth day on the week is an outlook, and paler from day to day. */
-const OUTLOOK = 3;
+/** A day that is only a rough idea is paler, and more so the further ahead it lies. */
+const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough ?? false;
 function haze({ h }: Paper, day: number, left: number, right: number): string {
-  const pale = 0.1 + 0.05 * (day - OUTLOOK);
+  const pale = 0.05 * (day - 1);
   return `<rect x="${f(left)}" width="${f(right - left)}" height="${h}" fill="${SKY_LOW}" fill-opacity="${pale.toFixed(2)}"/>`;
 }
 /** `isStill`: the camera rests, so what is painted now can be kept. */
@@ -84,7 +84,7 @@ export function days(paper: Paper, camera: Camera, id: string, isStill: boolean)
     return (
       (i > 0 ? night(paper, camera, left) : '') +
       weatherOf(spot, day, frame, isStill) +
-      (isWeek && day >= OUTLOOK ? haze(paper, day, left, right) : '')
+      (isWeek && isRough(spot, day) ? haze(paper, day, left, right) : '')
     );
   }).join('');
 }

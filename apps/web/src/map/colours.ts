@@ -5,6 +5,7 @@
 import { valueOf, type Field } from '@av/feed';
 import { paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import { shownT } from '../core/clockwork.ts';
+import { S } from '../core/state.ts';
 import { heightKey, layerAt, stamp } from './fields.ts';
 import { LAYERS, shownLayer, toned, type Colour } from './layers.ts';
 
@@ -18,6 +19,8 @@ const BLENDS = 24;
 const RAIN_ALPHA = 190;
 
 interface Sampled {
+  /** Layer, height and forecast. Only the hour and the view may be older than the ones asked for. */
+  readonly kind: string;
   readonly key: string;
   readonly grid: ValueGrid;
 }
@@ -62,16 +65,18 @@ export const drawnColours = (): Drawn | null => (shownLayer() ? drawn : null);
 function sample(stage: Stage, id: Colour, hour: number, share: number): void {
   const { k } = stage.view;
   const step = 2 ** Math.round(Math.log2(GAP / k));
-  const keyOf = (at: number) => [id, id === 'speed' ? heightKey() : '', at, stamp(), step].join('|');
+  const kind = [id, id === 'speed' ? heightKey() : '', S.model].join('|');
+  const keyOf = (at: number) => [kind, at, stamp(), step].join('|');
+  if (from?.kind !== kind) from = null;
   const field = valueOf(layerAt(id, hour));
   if (field && !(from?.key === keyOf(hour) && covers(from.grid, stage.bounds()))) {
-    from = { key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
+    from = { kind, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
     to = null;
   }
   if (!from || !share) return;
   if (to?.key === keyOf(hour + 1) && liesOn(to.grid, from.grid)) return;
   const next = valueOf(layerAt(id, hour + 1));
-  to = next && { key: keyOf(hour + 1), grid: sampleLike(tonedAt(id, next), from.grid) };
+  to = next && { kind, key: keyOf(hour + 1), grid: sampleLike(tonedAt(id, next), from.grid) };
 }
 function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
   const { scale: scaleOf, below } = LAYERS[id];
@@ -100,9 +105,12 @@ export function drawColours(stage: Stage, id: Colour): void {
     drawn = null;
     return;
   }
-  /* while an hour loads the colours of the one before stay */
+  /* while an hour loads the colours of the one before stay, and the key says that it loads */
   sample(stage, id, hour, share);
-  if (!from) return;
+  if (!from) {
+    drawn = null;
+    return;
+  }
   drawn = paint(id, from, share && to ? to.grid : null, share);
   const { picture, x, y, w, h } = drawn;
   const { k } = stage.view;

@@ -10,6 +10,7 @@ export interface Moment {
   /** 0 where nothing rises. */
   readonly climb: number;
   readonly top: number;
+  /** The lowest cloud. */
   readonly base: number | null;
   readonly storm: Storm;
 }
@@ -55,7 +56,7 @@ export function momentOf(spot: Spot, t: number): Moment {
     gust: blend(known, ({ gust }) => gust),
     climb: blend(known, ({ climb }) => climb) ?? 0,
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
-    base: blend(known, ({ base }) => base),
+    base: blend(known, ({ ceiling }) => ceiling),
     storm: known.nearest?.storm ?? 0
   };
 }

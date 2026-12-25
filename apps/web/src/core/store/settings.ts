@@ -1,74 +1,84 @@
-/**
- * Settings that are kept, and what each may be. What an older or a newer version of the app left behind, or something broken, counts as
- * not there, so no entry can keep the app from starting.
- */
-import { PILOTS, WINGS, type Units } from '@av/pilot';
+/** Settings: those of the pilot, which every window shares, and what the map of this window shows. */
+import type { WindHeight } from '@av/feed';
+import { kmh, PILOTS, type Limits, type PilotId, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
-import type { State } from '../state.ts';
-import { fieldsOf } from './shelf.ts';
+import { OVERLAYS, S, THEMES, type State } from '../state.ts';
+import { each, flag, oneOf, within, type Reader } from './fits.ts';
+import { fieldsIn, fieldsOf, type Entry } from './shelf.ts';
 
-type Fits = (value: unknown) => boolean;
-type Table = Readonly<Record<string, Fits>>;
-const flag: Fits = value => typeof value === 'boolean';
-const oneOf =
-  (...known: readonly string[]): Fits =>
-  value =>
-    typeof value === 'string' && known.includes(value);
-const number =
-  (least: number, most: number): Fits =>
-  value =>
-    typeof value === 'number' && value >= least && value <= most;
-const all =
-  (parts: Table): Fits =>
-  value =>
-    Object.entries(parts).every(([key, fits]) => fits(fieldsOf(value)[key]));
-/** The same numbers as in an example, none of them wild. */
-const numbersLike = (example: object): Fits =>
-  all(Object.fromEntries(Object.keys(example).map(key => [key, number(0, 10_000)])));
-const height: Fits = value => {
-  const { kind, metres } = fieldsOf(value);
-  if (kind === 'launch' || kind === 'top') return true;
-  return (kind === 'sea' || kind === 'ground') && number(1, 9000)(metres);
-};
-
-export const SETTINGS = {
-  pilot: oneOf(...Object.keys(PILOTS)),
-  limits: numbersLike(PILOTS.local),
-  wing: numbersLike(WINGS.std),
-  wingId: oneOf(...Object.keys(WINGS)),
-  theme: oneOf('stone', 'slate', 'chart', 'classic', 'sat'),
-  model: value => value === null || typeof value === 'string',
-  words: flag,
-  keysOff: flag,
-  above: flag
-} satisfies Partial<Record<keyof State, Fits>>;
-export const MAP_SETTINGS = {
-  layer: value => typeof value === 'string' && isLayer(value),
-  fade: number(0, 1),
-  mark: oneOf('barb', 'arrow'),
-  height,
-  wind: flag,
-  flow: flag,
-  marks: flag,
-  numbers: flag,
-  peaks: flag,
-  launches: flag,
-  live: flag,
-  airspace: flag,
-  rain: flag,
-  cloud: flag,
-  meeting: flag,
-  pressure: flag
-} satisfies Partial<Record<keyof State['map'], Fits>>;
-const isUnitSet = all({
-  height: oneOf('m', 'ft'),
-  distance: oneOf('km', 'mi'),
-  wind: oneOf('km/h', 'mph', 'kt', 'm/s'),
-  climb: oneOf('m/s', 'ft/min', 'kt'),
-  temp: oneOf('°C', '°F')
+const speed = within(0, kmh(200));
+const limits = each<Omit<Limits, 'steps'>>({
+  wind: speed,
+  gust: speed,
+  land: speed,
+  climb: within(0, 20),
+  gap: within(0, 3000)
 });
-export const isUnits = (value: unknown): value is Units => isUnitSet(value);
+const wing = each<Wing>({ ratio: within(1, 60), speed: within(kmh(10), kmh(200)), sink: within(0, 10) });
+const height: Reader<WindHeight> = (value, now) => {
+  const { kind, metres } = fieldsOf(value);
+  if (kind === 'launch' || kind === 'top') return { kind };
+  const isHeight = kind === 'sea' || kind === 'ground';
+  return isHeight ? { kind, metres: within(1, 9000)(metres, 'metres' in now ? now.metres : 1500) } : now;
+};
+const flags = <K extends string>(names: readonly K[]) =>
+  Object.fromEntries(names.map(name => [name, flag])) as Record<K, Reader<boolean>>;
 
-/** The entries of `from` that fit the table. */
-export const fitting = (from: object, table: Table): object =>
-  Object.fromEntries(Object.entries(from).filter(([key, value]) => Object.hasOwn(table, key) && table[key]!(value)));
+const pilotReader = each<Pick<State, 'wing' | 'words' | 'keysOff'>>({ wing, words: flag, keysOff: flag });
+const lookReader = each<Pick<State, 'theme' | 'model' | 'above'>>({
+  theme: oneOf(THEMES),
+  model: (value, now) => (value === null || typeof value === 'string' ? value : now),
+  above: flag
+});
+type Map = State['map'];
+const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'bare'>>({
+  layer: (value, now) => (typeof value === 'string' && isLayer(value) ? value : now),
+  fade: within(0, 1),
+  height,
+  mark: oneOf(['barb', 'arrow']),
+  ...flags(['flow', 'marks', 'numbers', 'peaks', ...OVERLAYS])
+});
+
+type Settings = Readonly<Record<string, unknown>>;
+const pilotNow = (): Settings => ({ pilot: S.pilot, limits: S.limits, ...pilotReader(S, S) });
+const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });
+
+/** What a link put in the place of the pilot's own settings. The phone keeps his until he changes one himself. */
+let lent: { readonly his: Settings; readonly link: Settings } | null = null;
+export function lend(change: () => void): void {
+  const now = (): Settings => ({ ...pilotNow(), ...mapNow() });
+  const his = now();
+  change();
+  lent = { his, link: now() };
+}
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+function own(settings: Settings): Settings {
+  if (!lent) return settings;
+  const { his, link } = lent;
+  return Object.fromEntries(
+    Object.entries(settings).map(([name, value]) => [name, isSame(value, link[name]) ? his[name] : value])
+  );
+}
+
+export const SETTINGS: readonly Entry[] = [
+  {
+    key: 'wm.pilot.v1',
+    isShared: true,
+    write: () => JSON.stringify(own(pilotNow())),
+    read(text) {
+      const fields = fieldsIn(text);
+      S.pilot = oneOf(Object.keys(PILOTS) as PilotId[])(fields['pilot'], S.pilot);
+      S.limits = limits(fields['limits'], PILOTS[S.pilot]);
+      Object.assign(S, pilotReader(fields, S));
+    }
+  },
+  {
+    key: 'wm.map.v1',
+    write: () => JSON.stringify(own(mapNow())),
+    read(text) {
+      const fields = fieldsIn(text);
+      Object.assign(S, lookReader(fields, S));
+      Object.assign(S.map, mapReader(fields, S.map));
+    }
+  }
+];

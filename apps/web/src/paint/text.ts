@@ -17,6 +17,8 @@ export const TIME = 'var(--wm-time)';
 /** What a day of hours leaves free on the left for numbers and on the right for the thumb, the same in every drawing. */
 export const GUTTER = 44;
 export const EDGE = 8;
+/** With a capital letter in front. */
+export const capital = (words: string): string => words.replace(/^./, letter => letter.toUpperCase());
 /** Height of the small picture of an hour. */
 export const PICTURE_H = 132;
 export const text = (

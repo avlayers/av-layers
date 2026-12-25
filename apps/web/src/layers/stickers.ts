@@ -1,12 +1,12 @@
-/** Eight stickers for what lies on top of the map. Every one is 48 by 48. */
+/** Stickers for what lies on top of the map. Every one is 48 by 48. */
 import { shapes, streamer } from '@av/sky';
 import { f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { markSvg } from '@av/ui';
+import type { Overlay } from '../core/state.ts';
 import type { Look } from '../core/world.ts';
 import { DEEP, edged } from './scenes/pieces.ts';
 
-export type OverId = 'launches' | 'live' | 'wind' | 'rain' | 'cloud' | 'airspace' | 'meeting' | 'pressure';
 const plain = (color: string): string => `<rect width="48" height="48" fill="${color}"/>`;
 const MEADOW = plain('#dde6da');
 const MEETING = '#c0427f';
@@ -16,7 +16,7 @@ function windArt({ facts }: Look): string {
   const turn = wind && wind.speed > 0.6 ? wind.from + 90 : 90;
   return `<g transform="rotate(${f(turn)} 24 24)"><path d="M2 14q11 -6 22 0t22 0M-2 25q12 6 26 0t24 0M4 36q10 -6 20 0t20 0" fill="none" stroke="${DEEP}" stroke-width="3" stroke-linecap="round"/></g>`;
 }
-const STICKERS: Readonly<Record<OverId, (look: Look) => string>> = {
+const STICKERS: Readonly<Record<Overlay, (look: Look) => string>> = {
   launches: () =>
     `${MEADOW}<path d="M-2 36c13-9 22-2 52-13" stroke="#fff" stroke-width="5" fill="none"/><g transform="translate(6 7)">${markSvg('ok', 21)}</g><g transform="translate(26 21)">${markSvg('care', 18)}</g>`,
   live: () =>
@@ -34,5 +34,5 @@ const STICKERS: Readonly<Record<OverId, (look: Look) => string>> = {
   pressure: () =>
     `${plain('#e9edf1')}<path d="M-2 15C10 6 20 8 28 15s14 6 24 0M-2 28c12-9 22-7 30 0s14 6 24 0M-2 41c12-9 22-7 30 0s14 6 24 0" fill="none" stroke="#33475c" stroke-width="2.400"/>`
 };
-export const stickerSvg = (id: OverId, look: Look): string =>
+export const stickerSvg = (id: Overlay, look: Look): string =>
   `<svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true">${STICKERS[id](look)}</svg>`;

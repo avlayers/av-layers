@@ -9,9 +9,8 @@ import { msOf } from '../../core/world.ts';
 
 /** A lid higher than this has nothing to do with the valley, m. */
 const LOW_LID = 3600;
-/** A layer thinner than this is not drawn; from this on it hides the base of the heaps. Shares of the sky. */
+/** A layer thinner than this is not drawn, a share of the sky. */
 const THIN = 0.06;
-const HIDES = 0.35;
 /** Freezing heights over the mountains do not show, m. */
 const FREEZES = 3500;
 /** Rain that wets the ground, mm/h. */
@@ -35,7 +34,7 @@ function lidOf({ lids }: Air): Moment['lid'] {
 function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
   const { lift, heap, freeze } = air;
   const lifts = lift !== null && lift.climb >= RULES.climbMin && !isStormy(air);
-  const showsBase = heap !== null && (deck?.cover ?? 0) <= HIDES;
+  const showsBase = heap !== null && (deck?.cover ?? 0) <= RULES.coverBroken;
   return [lifts ? 1 : 0, showsBase ? 0.8 : 0, freeze !== null && freeze < FREEZES ? 0.85 : 0];
 }
 

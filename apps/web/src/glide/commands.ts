@@ -1,6 +1,7 @@
 /** Opening a glide and leaving it, and what it stands on. */
 import { isBare, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
+import { toMap } from '../core/cover.ts';
 import { act, define, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -43,6 +44,7 @@ function open(): void {
   S.week = false;
   S.tall = false;
   S.map.layer = 'call';
+  toMap();
   frameReach();
 }
 

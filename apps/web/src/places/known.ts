@@ -1,5 +1,5 @@
 /** Which place an id or a position means. */
-import { valueOf } from '@av/feed';
+import { mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
 import { distance, squareAround, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
@@ -30,11 +30,13 @@ export function launchNear([x, y]: Pos): Spot | null {
   return nearest && away(nearest) < FINGER_PX / S.map.k ? nearest : null;
 }
 
-/** Launches are looked up in a box this far around a position, units, and count as standing there this close, m. */
-const AROUND = 4;
-const SAME_M = 80;
-/** The launch that stands at a place. undefined while the launches there are on their way. */
-export function launchAt(at: Pos): Spot | null | undefined {
-  const launches = valueOf(feed().launches(squareAround(at, AROUND)));
-  return launches ? (launches.find(spot => distance(spot.at, at) < SAME_M) ?? null) : undefined;
+/** Launches are looked up in a box this far around a position, units, and are the same place this close to it, m: links round to one. */
+const AROUND = 1;
+const SAME_M = 2;
+/** The launch at exactly this place. null once it is certain that there is none; another one a few steps away works in other winds. */
+export function launchAt(at: Pos): Reading<Spot | null> {
+  const around = feed().launches(squareAround(at, AROUND));
+  const away = (spot: Spot): number => distance(spot.at, at);
+  const nearest = leastBy(valueOf(around) ?? [], away);
+  return nearest && away(nearest) < SAME_M ? ready(nearest) : mapReading(whole(around), () => null);
 }

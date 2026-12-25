@@ -3,8 +3,7 @@ import { windVerdict, type Verdict } from '@av/pilot';
 import { shapes, sock } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { light } from '@av/tokens';
-import { S } from '../../core/state.ts';
-import { heightText, U } from '../../core/world.ts';
+import { heightText, limitsNow, U } from '../../core/world.ts';
 import { DEEP, edged, GROUND, HILL, NONE, UNKNOWN, type Draw } from './pieces.ts';
 
 const WIND_INK: Readonly<Partial<Record<Verdict, string>>> = { no: light.no, care: '#c77700' };
@@ -13,7 +12,7 @@ const GUSTS = [9, 17, 25] as const;
 export const speedScene: Draw = ({ facts }) => {
   const wind = facts?.aloft ?? null;
   const speed = wind?.speed ?? 0;
-  const ink = WIND_INK[windVerdict(S.limits, speed)] ?? DEEP;
+  const ink = WIND_INK[windVerdict(limitsNow(), speed)] ?? DEEP;
   const long = 14 + 26 * clamp(speed / 12.5);
   const lines = GUSTS.map((y, i) =>
     edged(`M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.500`, ink, 2.4)
@@ -28,7 +27,7 @@ export const gustScene: Draw = ({ facts }) => {
 };
 /** The base of the cloud over the hill, dashed. */
 export const baseScene: Draw = ({ facts }, spot) => {
-  const base = facts?.deck?.lo ?? facts?.base ?? null;
+  const base = facts?.ceiling ?? null;
   const line = (y: number, strength: number): string =>
     `<path d="M4 ${f(y + 1.5)}h52" stroke="${DEEP}" stroke-width="1.500" stroke-dasharray="2 3" stroke-linecap="round" stroke-opacity="${strength}"/>`;
   if (base === null) return { art: HILL + line(20, 0.3), number: NONE };
@@ -55,7 +54,7 @@ const HEAPS = [
 export const coverScene: Draw = ({ facts }) => {
   const cover = facts?.hour.cover.all ?? null;
   const count = cover ? Math.max(1, Math.round(cover * HEAPS.length)) : 0;
-  const grey = (facts?.deck?.cover ?? 0) > 0.5;
+  const grey = !!facts?.deck;
   const sun = '<circle cx="46" cy="11" r="6" fill="#ffd54a" stroke="#fff" stroke-width="1.500"/>';
   const clouds = HEAPS.slice(0, count).map(({ x, y, wide }, i) =>
     shapes.cloud(x, y, wide, wide * 0.4, { grey, seed: i })

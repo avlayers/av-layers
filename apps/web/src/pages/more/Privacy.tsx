@@ -1,18 +1,32 @@
 /** What the app knows of you, and how to make it forget. */
-import { valueOf } from '@av/feed';
+import { useState } from 'preact/hooks';
 import { Button, Icon } from '@av/ui';
-import { define, toast } from '../../core/run.ts';
-import { reset, S } from '../../core/state.ts';
-import { phone, unitsIn, wipe } from '../../core/store/index.ts';
-import { feed, forget } from '../../core/world.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { CONTACT } from './contact.ts';
 
 const LINES = [
-  'No cookies and no ad tracking. Your location, launches, limits and routes are saved on this phone.',
+  'No cookies and no ad tracking. Your launches, limits and routes stay on this phone.',
+  'A forecast is asked for by its place: our server gets the position you look at, to about ten metres. OpenFreeMap and Mapterhorn, who serve the map, see which part of it you open.',
   'Visits are counted with Cloudflare Web Analytics.',
   CONTACT
 ];
+/** Two taps: launches, routes and saved areas do not come back. */
+function Clear() {
+  const [isSure, ask] = useState(false);
+  if (!isSure)
+    return (
+      <button class="button" data-wide type="button" onClick={() => ask(true)}>
+        <Icon id="trash" size={22} weight={2} />
+        Clear this phone
+      </button>
+    );
+  return (
+    <Button act="wipe" label="Clear launches, limits, routes and saved areas" tone="strong" wide>
+      <Icon id="trash" size={22} weight={2} />
+      Clear everything, for good
+    </Button>
+  );
+}
 export const Privacy = () => (
   <>
     <PageHead title="" />
@@ -20,23 +34,7 @@ export const Privacy = () => (
       {LINES.map(line => (
         <p key={line}>{line}</p>
       ))}
-      <Button act="wipe" label="Clear everything on this phone" wide>
-        <Icon id="trash" size={22} weight={2} />
-        Clear this phone
-      </Button>
+      <Clear />
     </div>
   </>
 );
-define({
-  /** As on a first visit, on the same part of the map at the same hour. */
-  wipe() {
-    const areas = valueOf(feed().areas());
-    for (const { id } of areas?.list ?? []) areas!.drop(id);
-    wipe(phone());
-    const { x, y, k } = S.map;
-    reset({ t: S.t, units: unitsIn(null, navigator.language) });
-    Object.assign(S.map, { x, y, k });
-    forget();
-    toast('trash');
-  }
-});

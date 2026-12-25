@@ -1,16 +1,17 @@
 /** The card every shared picture is laid on: a coloured head with the call in words, the drawings, and a foot that says where it comes from. */
+import type { Run } from '@av/feed';
 import type { Verdict } from '@av/pilot';
 import { light } from '@av/tokens';
 import { escapeText, markSvg } from '@av/ui';
 import { S } from '../../core/state.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
-import { dayLabel, feed, U } from '../../core/world.ts';
+import { clockNow, dayLabel, feed, U } from '../../core/world.ts';
 import { text } from '../../paint/text.ts';
 
 export const SHOT_W = 362;
 /** Free left and right of a strip or a line of words, px. */
 export const INSET = 10;
-export const FOOT_H = 26;
+export const FOOT_H = 44;
 export interface Shot {
   readonly svg: string;
   readonly h: number;
@@ -100,10 +101,18 @@ export function head(words: HeadWords): string {
 }
 
 /* ---- the foot and the paper ---- */
-export function foot(y: number, words: string): string {
+const FOOT_LINE = 18;
+/** What it was judged by, and which forecast it is: a picture is often looked at days later. */
+export function foot(y: number, words: string, run: Run | null): string {
   const style = { size: 13, weight: 620 };
-  const from = feed().invented ? 'Sample, windmark.app' : 'windmark.app';
-  return text(INSET, y, words, style) + text(SHOT_W - INSET, y, from, { ...style, align: 'end' });
+  const right = { ...style, align: 'end' } as const;
+  const from = run ? `${run.name} forecast of ${stamp(clockNow().t(run.cycle))}` : '';
+  return (
+    text(INSET, y, words, style) +
+    (feed().invented ? text(SHOT_W - INSET, y, 'Sample', right) : '') +
+    text(INSET, y + FOOT_LINE, from, style) +
+    text(SHOT_W - INSET, y + FOOT_LINE, 'windmark.app', right)
+  );
 }
 export function card(body: string, h: number, words: string): Shot {
   const svg =

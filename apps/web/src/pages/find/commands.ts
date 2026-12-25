@@ -2,6 +2,7 @@
 import { valueOf, type Found } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
+import { toMap } from '../../core/cover.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { feed } from '../../core/world.ts';
@@ -42,22 +43,22 @@ define({
   },
   'find-near'() {
     S.query = '';
-    if (!S.me) findMe(() => {});
+    findMe(() => {});
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);
-    S.full = null;
+    toMap();
     want({ lat, lon }, name);
     flyTo(at, Math.max(S.map.k, CLOSE.launch));
   },
   'go-spot'(text) {
     const { lat, lon, at } = goalIn(text);
-    S.full = null;
+    toMap();
     want({ lat, lon });
     flyTo(at, CLOSE.spot);
   },
   'go-town'(text) {
-    S.full = null;
+    toMap();
     S.pane = 'board';
     S.board = 'view';
     flyTo(goalIn(text).at, CLOSE.town);
@@ -65,7 +66,7 @@ define({
   'go-summit'(text) {
     const { at, name } = goalIn(text);
     const top = highestNear(at);
-    S.full = null;
+    toMap();
     want(latLon(top), name);
     flyTo(top, CLOSE.summit);
   }

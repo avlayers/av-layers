@@ -4,6 +4,7 @@ import { S } from './state.ts';
 const running = new Map<string, object>();
 const out = (u: number): number => 1 - (1 - u) ** 3;
 const asked = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Nothing moves by itself: the page says so to its styles as `data-still`. */
 export const calm = (): boolean => S.still || asked() || typeof requestAnimationFrame !== 'function';
 
 export function animate(

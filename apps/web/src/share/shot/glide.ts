@@ -1,6 +1,7 @@
 /** The open glide from the side. */
+import { latLon } from '@av/pilot';
 import { S } from '../../core/state.ts';
-import { U } from '../../core/world.ts';
+import { runAt, U } from '../../core/world.ts';
 import { glideNow } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
 import { card, foot, FOOT_H, head, headHeight, inLight, inside, SHOT_W, stamp, type Shot } from './card.ts';
@@ -21,7 +22,10 @@ export function glideShot(): Shot | null {
   const side = inLight(() => glideProfile(line, land, SHOT_W, SIDE_H));
   const under = top + SIDE_H;
   const { ratio, speed } = S.wing;
+  const run = runAt(latLon(start.at), S.t);
   const body =
-    head(words) + inside(side, 0, top, SHOT_W, SIDE_H) + foot(under + 18, `${ratio}:1, ${wind(speed)} ${units.wind}`);
+    head(words) +
+    inside(side, 0, top, SHOT_W, SIDE_H) +
+    foot(under + 18, `${ratio}:1, ${wind(speed)} ${units.wind}`, run);
   return card(body, under + FOOT_H, `${title}. ${where}`);
 }

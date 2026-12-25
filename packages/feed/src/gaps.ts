@@ -7,7 +7,8 @@ export const GAPS = {
   'launch-weeks':
     'The bar of all launches in view, for now it speaks for the one in the middle, and the arrow beside a day that turned (a small file of every launch per run)',
   lifts: 'Lift stations near a launch (OpenStreetMap has them; the build does not keep them)',
-  landings: 'Landing fields and the wind there (`scripts/sites.ts` keeps launches only)',
+  landings:
+    'Landing fields (`scripts/sites.ts` keeps launches only). The marks of the map then need the wind there too',
   'live-wind': 'Live wind where the Stations project has no agreement (Holfuy in Europe)',
   'launch-gust': 'Gusts at launch height (served 10 m above the model ground)',
   summits: 'Summits and small villages in search (the index holds launches and the towns near them)',

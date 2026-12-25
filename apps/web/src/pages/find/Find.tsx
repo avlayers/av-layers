@@ -2,7 +2,7 @@
 import { latLon } from '@av/pilot';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
 import { S } from '../../core/state.ts';
-import { feed } from '../../core/world.ts';
+import { feed, isHere } from '../../core/world.ts';
 import { goTo } from './commands.ts';
 import { placeIn } from './coords.ts';
 import { Results } from './Results.tsx';
@@ -20,7 +20,7 @@ const Field = () => (
       spellcheck={false}
       enterKeyHint="search"
     />
-    <IconButton act="find-near" icon="near" label="Near me" pressed={!!S.me} />
+    <IconButton act="find-near" icon="near" label="Near me" pressed={isHere()} />
   </header>
 );
 const NoneFound = () => (
@@ -42,7 +42,7 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
 );
 function Search() {
   const { query, me, map } = S;
-  const found = feed().find(query, latLon(me ?? [map.x, map.y]));
+  const found = feed().find(query, latLon(me?.at ?? [map.x, map.y]));
   const hasSummits = feed().finds.includes('summit');
   return (
     <>

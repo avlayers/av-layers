@@ -91,7 +91,8 @@
   }
   .stickers {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     gap: 2px;
   }
   .stickers button {

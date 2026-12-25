@@ -58,8 +58,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.base,
     unit: () => U().units.height,
     step: v => U().height(v),
-    at: ({ facts }, spot) =>
-      facts && known(facts.deck?.lo ?? facts.base ?? -1, v => (v < 0 ? '–' : heightText(v, spot)))
+    at: ({ facts }, spot) => facts && (facts.ceiling === null ? '–' : heightText(facts.ceiling, spot))
   },
   stars: {
     short: 'Stars',

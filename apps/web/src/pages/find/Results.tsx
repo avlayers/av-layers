@@ -22,7 +22,7 @@ function launchOf({ place: { lat, lon } }: Found): Spot | null {
 }
 function farAway({ place }: Found): string {
   const { me, map } = S;
-  return U().distance(distance(me ?? [map.x, map.y], xy(place.lat, place.lon)));
+  return U().distance(distance(me?.at ?? [map.x, map.y], xy(place.lat, place.lon)));
 }
 
 /** How strong the climbs are, or why it is not on. */

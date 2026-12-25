@@ -88,6 +88,21 @@ describe('a link', () => {
       polar: { wing: { ratio: 8, speed: 10, sink: 0 }, extra: 40, spare: 100 }
     });
   });
+  it('keeps a glide from a turnpoint', () => {
+    const points = [xy(47.1, 11.3), xy(47.2, 11.4), xy(47.3, 11.5)];
+    const glide = { ...S.glide, from: { kind: 'turn', index: 1 }, goal: xy(47.25, 11.45) } as const;
+    expect(there({ pane: 'glide', route: { ...S.route, points }, glide }).glide!.from).toEqual({
+      lat: 47.2,
+      lon: 11.4
+    });
+  });
+  it('keeps every overlay, on or off', () => {
+    const map = { cloud: true, pressure: true, meeting: true, airspace: true, rain: false, launches: false };
+    expect(there({}, map).map).toMatchObject(map);
+  });
+  it('keeps limits without any room under the cloud', () => {
+    expect(readLink('?limits=22,30,18,3.5,0').limits?.gap).toBe(0);
+  });
   it('keeps a route with its start and speed', () => {
     const points = [xy(47.1451, 11.3078), xy(47.0608, 11.247), xy(47.1451, 11.3078)];
     const link = there({ pane: 'route', route: { ...S.route, points, speed: kmh(27), overGround: true } });
@@ -117,6 +132,7 @@ describe('a broken link', () => {
       '?layer=<script>',
       '?limits=1,2',
       '?t=yesterday',
+      '?t=%2B275760-09-13',
       '?page=__proto__',
       '?wheight=-5',
       '?by=constructor'
@@ -135,8 +151,8 @@ describe('a broken link', () => {
       extra: 2000,
       spare: 1000
     });
-    expect(
-      [shownHour(clock, Date.UTC(2020, 0, 1)), shownHour(clock, Date.UTC(2030, 0, 1))].map(t => t >= -24 && t < 7 * 24)
-    ).toEqual([true, true]);
+    expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(shownHour(clock, ms) / 24))).toEqual([
+      0, 6
+    ]);
   });
 });

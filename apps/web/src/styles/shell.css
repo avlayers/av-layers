@@ -349,6 +349,7 @@
     flex-direction: column;
     padding-top: env(safe-area-inset-top);
     background: var(--wm-paper);
+    animation: page-in 240ms var(--wm-motion-ease);
   }
   .page:focus {
     outline: none;
@@ -380,23 +381,30 @@
 
   .signal {
     position: absolute;
-    top: max(16px, env(safe-area-inset-top));
+    top: max(10px, env(safe-area-inset-top));
     left: 50%;
     z-index: var(--wm-z-buttons);
+    transform: translateX(-50%);
+  }
+  .signal > button {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 32px;
-    padding: 0 13px 0 10px;
-    border-radius: 17px;
-    background: var(--wm-strap);
+    min-width: 44px;
+    height: 44px;
+    /* the sign itself is lower than what a finger needs */
+    border: solid transparent;
+    border-width: 6px 0;
+    padding: 0 11px;
+    border-radius: 22px;
+    background: var(--wm-strap) padding-box;
     color: var(--wm-on-strong);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
-    transform: translateX(-50%);
+    white-space: nowrap;
   }
-  .signal[data-late] {
-    background: var(--wm-care);
+  .signal[data-late] > button {
+    background-color: var(--wm-care);
     color: var(--wm-on-care);
   }
 
@@ -418,11 +426,11 @@
     box-shadow: var(--wm-shadow);
   }
 
-  .app:not([data-still]) .page {
-    animation: page-in 240ms var(--wm-motion-ease);
-  }
-  .app:not([data-still]) .story > .over {
+  .story > .over {
     animation: fade-in 200ms ease-out;
+  }
+  .app[data-still] :is(.page, .over, .key-colours, .loading > i) {
+    animation: none;
   }
   @keyframes page-in {
     from {
@@ -433,12 +441,6 @@
   @keyframes fade-in {
     from {
       opacity: 0;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .app .page,
-    .app .story > .over {
-      animation: none;
     }
   }
 }

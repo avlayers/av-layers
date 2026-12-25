@@ -2,13 +2,11 @@
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { act, define } from '../core/run.ts';
-import { S, type LayerId, type Theme } from '../core/state.ts';
+import { S, THEMES, type LayerId, type Overlay, type Theme } from '../core/state.ts';
 import { feed, isNow, middle } from '../core/world.ts';
 import { MAIN, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
-import type { OverId } from './stickers.ts';
 
-const THEMES: readonly Theme[] = ['stone', 'slate', 'chart', 'classic', 'sat'];
 /** The one `by` places on in a ring. */
 const next = <T>(ring: readonly T[], from: T, by: number): T =>
   ring[(ring.indexOf(from) + by + ring.length) % ring.length]!;
@@ -51,7 +49,7 @@ define({
   'last-layer': () => show(S.map.layer === 'call' ? before : 'call'),
   over(id) {
     const { map } = S;
-    const key = id as OverId;
+    const key = id as Overlay;
     map[key] = !map[key];
     if (key === 'airspace' && !map.airspace && S.pane === 'zone') act('close');
     /* a measurement only exists for now */

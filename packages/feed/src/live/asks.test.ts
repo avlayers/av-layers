@@ -65,7 +65,7 @@ describe('questions to the outside', () => {
     asks.ask('field', 'run|14|a', async () => 'a');
     asks.ask('field', 'run|14|b', async () => 'b');
     await settle();
-    expect(asks.like('field', 'run|14|')).toEqual(ready('b'));
+    expect(asks.like('field', 'run|14|')).toEqual({ value: 'b' });
     expect(asks.like('field', 'run|15|')).toBeNull();
   });
   it('take turns where a kind has only so many', async () => {

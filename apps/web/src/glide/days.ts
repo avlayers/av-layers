@@ -7,7 +7,7 @@ import { launchBars, ownHours } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
 import { look, weekOf } from '../core/world.ts';
-import { glideGoal, glideNow, judgeLine, reasonOf, windOn, type GlideNow, type Judged } from './model.ts';
+import { glideGoal, glideNow, isSoft, judgeLine, reasonOf, windOn, type GlideNow, type Judged } from './model.ts';
 import { glideStart } from './start.ts';
 
 /** Arriving with this much makes a full hill, m. */
@@ -20,7 +20,7 @@ function signOf(said: Judged['said']): Pick<Bar, 'sign' | 'name'> {
   return { sign: icon, name };
 }
 /** The same line in the wind of another hour, through the airspace it meets there. */
-function barAt({ start, map, line, zones, soft }: GlideNow, t: number): Bar {
+function barAt({ start, map, line, zones, hasAllZones }: GlideNow, t: number): Bar {
   const launch = start.spot && look(start.spot, t);
   const call = launch?.call ?? null;
   const wind = windOn(start, t);
@@ -31,7 +31,7 @@ function barAt({ start, map, line, zones, soft }: GlideNow, t: number): Bar {
   if (verdict === 'unknown') return NO_BAR;
   return {
     verdict,
-    soft: soft || (call !== null && call.soft),
+    soft: isSoft(start, t, hasAllZones),
     height: verdict === 'no' || !flown ? 0 : heightOf(flown.arrive),
     sky: skyOf(launch && launch.facts),
     ...signOf(said)

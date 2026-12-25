@@ -1,4 +1,5 @@
 /** The key on the map: name, colours, numbers. Swipe it for the next layer, tap it for all of them. */
+import { lackOf } from '@av/feed';
 import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -39,10 +40,12 @@ export function Key() {
   if (!id) return null;
   const { name, short, unit } = LAYERS[id];
   const cells = cellsOf(id);
-  const isBlank = layerReading(id).state === 'blank';
+  const lack = lackOf(layerReading(id));
+  const isBlank = lack?.state === 'blank';
   return (
     <button
       class="key"
+      data-wait={lack?.state === 'loading' ? '' : undefined}
       data-slide="key"
       data-act="layers"
       aria-label={`${name}, ${unit()}${isBlank ? ', no data' : ''}. Tap for all layers, swipe for the next`}

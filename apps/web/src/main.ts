@@ -5,7 +5,7 @@ import { firstHour, firstPlace } from './core/first.ts';
 import { readLink } from './core/link/index.ts';
 import { act, isCommand, render } from './core/run.ts';
 import { S } from './core/state.ts';
-import { isNew, phone, restore, visit } from './core/store/index.ts';
+import { isNew, lend, phone, restore, visit } from './core/store/index.ts';
 import { connect, feed } from './core/world.ts';
 import { follow } from './places/follow.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
@@ -28,7 +28,8 @@ const zoned = live.then(real => real.zoned);
 const root = document.querySelector<HTMLElement>('#app')!;
 const shelf = phone();
 reloadOnDeploy();
-restore(shelf, navigator.language, Date.now());
+const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
+restore(shelf, { language: navigator.language, zone, now: Date.now() });
 const link = readLink(location.search);
 const hasPlace = !!(link.camera || link.site || link.route || link.glide);
 const isFirstLook = isNew(shelf) && !hasPlace;
@@ -40,7 +41,7 @@ start({
       firstPlace();
       S.t = firstHour(true);
     }
-    follow(link);
+    lend(() => follow(link));
   },
   ground: async look => (await insist(async () => (await import('./map/land.ts')).land))(look)
 });

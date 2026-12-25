@@ -1,10 +1,9 @@
 /** A phone: buttons over the map, one pane, the bar of time. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { Fab, Icon, Loading } from '@av/ui';
-import { forecastAt } from '../core/bars.ts';
+import { Fab } from '@av/ui';
 import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { clockNow, feed, runAt, U, weekOf } from '../core/world.ts';
+import { feed, isHere } from '../core/world.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
@@ -13,29 +12,8 @@ import { paneView } from '../parts/panes.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { WeekRows } from '../timebar/WeekRows.tsx';
 import { Credit } from './Credit.tsx';
+import { Signal } from './Signal.tsx';
 import { YouButton } from './YouButton.tsx';
-
-/** Loading, no signal, or a late forecast: what is wrong, and from when the numbers on the screen are. */
-function Signal() {
-  const at = forecastAt();
-  if (!at || weekOf(at).state === 'loading') return <Loading label="Loading the forecast" />;
-  const run = runAt(at, S.t);
-  const hour = run && U().clock(clockNow().t(run.cycle));
-  if (!feed().online)
-    return (
-      <div class="signal" role="status" aria-label="No signal. This is the forecast on your phone">
-        <Icon id="off" size={18} weight={2.4} />
-        {hour}
-      </div>
-    );
-  if (!run?.late) return null;
-  return (
-    <div class="signal" role="status" data-late aria-label="The newer forecast is late. This is the one before">
-      <Icon id="clock" size={18} weight={2.5} />
-      {hour}
-    </div>
-  );
-}
 
 const Corners = () => (
   <>
@@ -55,7 +33,7 @@ const Tools = () => (
       <Fab act="board" icon="star" label="My launches" word="Mine" />
     </div>
     <div>
-      <Fab act="near" icon="near" label="Where I am" on={!!S.me} word="Me" />
+      <Fab act="near" icon="near" label="Where I am" on={isHere()} word="Me" />
       <Fab act="glide" icon="slope" label="Glide: how far from here" word="Glide" />
       <Fab act="route" icon="route" label="Draw a route" word="Route" />
       <ReliefTools />

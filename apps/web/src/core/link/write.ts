@@ -2,8 +2,9 @@
 import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
-import type { LaunchPage, State } from '../state.ts';
-import { callLayer, callPage, callWindStyle } from './names.ts';
+import { isWide } from '../size.ts';
+import { OVERLAYS, type LaunchPage, type Overlay, type State } from '../state.ts';
+import { callLayer, callPage, callWindStyle, OVERLAY_NAMES } from './names.ts';
 
 /** Names and values in the order they are written. What is undefined is left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
@@ -12,18 +13,21 @@ const moment = (clock: Clock, t: number): string => new Date(clock.ms(t)).toISOS
 const speed = (metresPerSecond: number): string => String(Math.round(toKmh(metresPerSecond)));
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
+/** Shown on a first visit, so a link has to say when they are off. */
+const USUAL: ReadonlySet<Overlay> = new Set<Overlay>(['launches', 'rain']);
 function mapParts({ map, model }: State): Parts {
+  const overlays = OVERLAYS.filter(id => map[id] !== USUAL.has(id));
   return {
     model: model ?? 'auto',
     layer: map.layer === 'call' ? undefined : callLayer(map.layer),
-    airspace: flag(map.airspace)
+    ...Object.fromEntries(overlays.map(id => [OVERLAY_NAMES[id], map[id] ? '1' : '0']))
   };
 }
 function windParts({ map }: State): Parts {
   if (!map.wind) return {};
   const { height } = map;
   const style = callWindStyle(map);
-  const shown = { wind: '1', wstyle: style === 'trails' ? undefined : style };
+  const shown = { wstyle: style === 'trails' ? undefined : style };
   if ('metres' in height)
     return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
   return { ...shown, wheight: height.kind === 'top' ? 'lift' : 'surface' };
@@ -37,9 +41,14 @@ function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
     route: encodePoints(route.points)
   };
 }
-function glideParts({ pane, glide, site, wing }: State): Parts | null {
-  if (pane !== 'glide') return null;
-  const from = glide.from.kind === 'spot' ? latLon(glide.from.at) : site;
+function glideStart({ glide: { from }, site, route }: State): LatLon | null {
+  if (from.kind === 'site') return site;
+  const at = from.kind === 'spot' ? from.at : route.points[from.index];
+  return at ? latLon(at) : null;
+}
+function glideParts(state: State): Parts | null {
+  const { pane, glide, wing } = state;
+  const from = pane === 'glide' ? glideStart(state) : null;
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
@@ -49,8 +58,9 @@ function glideParts({ pane, glide, site, wing }: State): Parts | null {
     }
   );
 }
+/** A big screen shows a launch beside every pane that is not about something else. */
 function placeParts({ pane, page, site, tall }: State): Parts {
-  if (pane !== 'launch' || !site) return {};
+  if (!site || (pane !== 'launch' && !isWide())) return {};
   return {
     view: page ? (callPage(page as LaunchPage) ?? undefined) : undefined,
     page: page ?? undefined,
