@@ -45,7 +45,7 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
   const air = valueOf(airOf(points));
   const midnight = dayOf(S.t) * 24;
   return HOURS.map(hour => {
-    const at = (place: (typeof points)[number]) => air?.near(place)?.at(fullHour(midnight + hour)) ?? null;
+    const at = (place: (typeof points)[number]) => air?.at(place, fullHour(midnight + hour)) ?? null;
     const airs = stretches.map(({ middle }) => at(middle));
     const { u = null, v = null } = at(points.at(-1)!) ?? {};
     const wind = u === null || v === null ? null : Math.hypot(u, v);

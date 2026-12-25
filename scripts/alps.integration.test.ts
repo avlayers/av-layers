@@ -6,7 +6,19 @@ import { startFixtureWorker } from '~tests/scripts-wrangler.js';
 import { ApiClient, assessHour, type PointFrame } from '@av/client';
 import { valueOf, type FieldId, type Reading, type Week } from '@av/feed';
 import { createLiveFeed, type LiveFeed } from '@av/feed/live';
-import { call, facts, isBare, PILOTS, roomOver, xy, type Box, type LatLon, type Spot } from '@av/pilot';
+import {
+  call,
+  facts,
+  isBare,
+  latLon,
+  PILOTS,
+  roomOver,
+  xy,
+  type Box,
+  type LatLon,
+  type Pos,
+  type Spot
+} from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
 import { heightsOf } from '../packages/feed/src/live/ground.ts';
@@ -164,6 +176,25 @@ describe('a week at one place', () => {
     expect(week.run(noon())).toMatchObject({ model: 'gfs', cycle: Date.parse(data.frames[0]!.validTime) - 3_600_000 });
     expect(week.run(tomorrow(8 * 24))).toBeNull();
   });
+});
+
+it('reads a route cell by cell, with the values of a point forecast at the same place', async () => {
+  const [from, to] = [xy(47.08, 11.3), xy(47.4, 11.85)];
+  const on = (share: number): Pos => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+  const places = [0.13, 0.36, 0.62, 0.87].map(on);
+  const { at } = await whole(
+    () => feed.along([from, to], CHOICE, noon()),
+    along => places.every(place => along.at(place, noon())?.rough === false)
+  );
+  for (const place of places) {
+    const own = (await weekAt(latLon(place))).at(noon())!;
+    const cell = at(place, noon())!;
+    expect(cell.risks).toEqual(own.risks);
+    expect(Math.abs(cell.rain! - own.rain!)).toBeLessThan(0.3);
+    expect(Math.abs(cell.lift.climb! - own.lift.climb!)).toBeLessThan(0.7);
+    expect(Math.abs((cell.lift.top ?? 0) - (own.lift.top ?? 0))).toBeLessThan(400);
+  }
+  expect(at(places[0]!, tomorrow(24 + 13))?.rough).toBe(true);
 });
 
 describe('the map', () => {

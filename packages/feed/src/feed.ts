@@ -104,10 +104,10 @@ export interface Lines {
   readonly lines: readonly { readonly value: number | null; readonly points: readonly Pos[] }[];
 }
 
-/** Forecasts along a line, close enough together for the models over it. */
+/** Forecast along a route. */
 export interface Along {
-  /** The nearest one to a place on the line. */
-  near(at: Pos): Week | null;
+  /** The air at a point of the route, or null without a forecast. `rough` where the weather of that very grid cell is not loaded. */
+  at(place: Pos, ms: number): Hour | null;
 }
 /** Air along a straight line, cut open from the ground up. */
 export interface AirColumn {
@@ -139,7 +139,8 @@ export interface Feed {
   runs(place: LatLon): Reading<readonly Run[]>;
   /** `first` is the moment that loads before all others. */
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
-  along(points: readonly Pos[], choice: Choice): Reading<Along>;
+  /** `first` is the moment in view. */
+  along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
   /** One moment along a straight line. Only grids of 3.5 km or finer can hold a mountain wave. */
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
 

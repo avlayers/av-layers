@@ -3,7 +3,8 @@ import type { Feed } from '../feed.ts';
 import { insist } from '../insist.ts';
 import { LOADING, unserved } from '../reading.ts';
 import type { AirspaceOver } from './airspace/index.ts';
-import { airAlong } from './along.ts';
+import { createAlong } from './along/index.ts';
+import { createPacks } from './along/packs.ts';
 import { Asks } from './asks.ts';
 import { Clocks } from './clocks.ts';
 import { cutBetween } from './cut.ts';
@@ -76,6 +77,7 @@ export function createLiveFeed({
   const relief = createGround(asks, ground, readHeights, fetchFile);
   const series = createSeries(api, asks, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
+  const along = createAlong({ weeks, runs, packs: createPacks(api, asks), clockOf });
   const places = createPlaces({ asks, base: files, fetchImpl: fetchFile, relief });
 
   /* the first draw needs none of this: all that reads map tiles, and the time zones of the world */
@@ -109,7 +111,7 @@ export function createLiveFeed({
     clock: clockOf,
     runs: runs.over,
     week: weeks.week,
-    along: (points, choice) => airAlong(weeks, runs, points, choice),
+    along,
     cut: (from, to, ms, choice) => cutBetween({ asks, runs, maps, server: server.door }, from, to, ms, choice),
 
     launches: places.launches,

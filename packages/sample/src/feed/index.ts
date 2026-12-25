@@ -91,11 +91,11 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     week: (place, choice) => outside.shut(place) ?? ready(weeks.at(place, choice)),
     along(points, choice) {
       const way = points.map(latLon);
-      const near = (at: Pos) => {
-        const place = latLon(onGrid(at));
-        return isInside(place) ? weeks.at(place, choice) : null;
+      const at = (point: Pos, ms: number) => {
+        const place = latLon(onGrid(point));
+        return isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
       };
-      return outside.shut(way.find(place => !isInside(place)) ?? way[0]) ?? ready({ near });
+      return outside.shut(way.find(place => !isInside(place)) ?? way[0]) ?? ready({ at });
     },
     cut(from, to, ms, choice) {
       const t = clock.t(ms);

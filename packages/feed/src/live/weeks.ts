@@ -14,7 +14,11 @@ import { MOST_SERIES, type Series, type SeriesOf } from './series.ts';
 type Parts = ReadonlyMap<LiveRun, Reading<Series>>;
 interface Held {
   readonly parts: Parts;
-  readonly week: Reading<Week>;
+  readonly week: Reading<LiveWeek>;
+}
+/** A week that also gives access to the build behind an hour. */
+export interface LiveWeek extends Week {
+  run(ms: number): LiveRun | null;
 }
 type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Clock) => Hour | null;
 
@@ -58,7 +62,7 @@ function findHour({ parts, lack, clock, hourOf }: Sources, ms: number): Answer |
   }
   return lack?.state === 'loading' ? undefined : null;
 }
-function weekOf(sources: Sources): Week {
+function weekOf(sources: Sources): LiveWeek {
   const found = new Map<number, Answer | null | undefined>();
   const find = (ms: number): Answer | null | undefined => {
     if (!found.has(ms)) found.set(ms, findHour(sources, ms));
@@ -76,7 +80,7 @@ function weekOf(sources: Sources): Week {
     }
   };
 }
-function readingOf(sources: Sources): Reading<Week> {
+function readingOf(sources: Sources): Reading<LiveWeek> {
   const answers = [...sources.parts.values()];
   const lacks = [...answers.map(lackOf), sources.lack];
   if (answers.some(({ state }) => state === 'ready')) return ready(weekOf(sources), worstLack(lacks));
@@ -110,14 +114,14 @@ export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLo
     weeks.set(key, made);
     return ready(made);
   }
-  const week = (place: LatLon, choice: Choice, first?: number): Reading<Week> => {
+  const week = (place: LatLon, choice: Choice, first?: number): Reading<LiveWeek> => {
     const held = weekAt(place, choice, first);
     return held.state === 'ready' ? held.value.week : held;
   };
   return {
     week,
     /** The week once nothing of it is on its way any more. */
-    whole(place: LatLon, choice: Choice): Reading<Week> {
+    whole(place: LatLon, choice: Choice): Reading<LiveWeek> {
       const held = week(place, choice);
       return lackOf(held)?.state === 'loading' ? LOADING : held;
     }

@@ -19,7 +19,7 @@ import { launchAt } from '../places/known.ts';
 const MARGIN = 60;
 const GRID = 90;
 export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().relief(boxOf(points, MARGIN), GRID);
-export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen());
+export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen(), fullHour(S.t));
 /** What a line waits for before it can be flown. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
 /** Airspace around a line. */
@@ -49,7 +49,7 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   const launch = launchCall(points[0]!, start);
   if (!relief || !air || launch === undefined) return null;
   const airAt = (at: Pos, t: number): RouteAir | null => {
-    const hour = air.near(at)?.at(fullHour(t));
+    const hour = air.at(at, fullHour(t));
     const ground = relief.at(...at);
     return hour && ground !== null ? { ...airOver(hour, latLon(at)), ground } : null;
   };

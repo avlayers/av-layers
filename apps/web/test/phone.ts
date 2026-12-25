@@ -40,11 +40,8 @@ export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => 
   return changed(feed, {
     week: (place, ...how) => mapReading(feed.week(place, ...how), week => again(week, place)),
     along: (...how) =>
-      mapReading(feed.along(...how), ({ near }) => ({
-        near(at) {
-          const week = near(at);
-          return week && again(week, latLon(at));
-        }
+      mapReading(feed.along(...how), ({ at }) => ({
+        at: (place, ms) => change(at(place, ms), feed.clock(latLon(place)).t(ms)) ?? null
       }))
   });
 }

@@ -139,10 +139,23 @@ export function capeFactor({ manifest }: PinnedBuild): number {
   return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
 }
 
-/** The model's own ground, m above the sea; null where it leaves the place out. */
-const groundIn = (frame: PointFrame, build: PinnedBuild): number | null =>
+/** Model terrain, m above sea level; null outside the coverage of the model. */
+export const groundIn = (frame: PointFrame, build: PinnedBuild): number | null =>
   frame.profile?.modelTerrainM ?? pointMapLift(frame, build).terrainM;
-/** null where the model leaves the place out. */
+/** Weather that needs no profile. */
+interface Surface extends Pick<Hour, 'rain' | 'storm' | 'risks' | 'lift'> {
+  readonly cover: Pick<Hour['cover'], 'all' | 'low'>;
+}
+export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number): Surface {
+  const read = readerOf(frames, build);
+  return {
+    rain: read('precip-rate'),
+    ...checksIn(frames, build),
+    cover: { all: share(read('cloud-cover-total')), low: share(read('cloud-cover-low')) },
+    lift: liftFrom(frames.now, build, ground, read)
+  };
+}
+/** null outside the coverage of the model. */
 export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour | null {
   const { now } = frames;
   const { profile } = now;
@@ -152,8 +165,10 @@ export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour |
   const levels = profile?.status === 'valid' ? profile.levels : [];
   const pressure = profile?.surfacePressureHpa ?? null;
   const cape = read('cape-jkg');
+  const surface = surfaceFrom(frames, build, ground);
   return {
     ...when,
+    ...surface,
     ground,
     pressure,
     temp: read('sfc-temp-c'),
@@ -161,18 +176,14 @@ export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour |
     u: read('wind-10m-u'),
     v: read('wind-10m-v'),
     gust: read('wind-gust-10m'),
-    rain: read('precip-rate'),
-    ...checksIn(frames, build),
     cape: cape === null ? null : cape * capeFactor(build),
     sight: read('visibility'),
     cover: {
-      all: share(read('cloud-cover-total')),
-      low: share(read('cloud-cover-low')),
+      ...surface.cover,
       mid: share(read('cloud-cover-mid')),
       high: share(read('cloud-cover-high'))
     },
     bands: bandsFrom(build, ground, pressure, levels),
-    lift: liftFrom(now, build, ground, read),
     levels: levelsFrom(levels, ground)
   };
 }

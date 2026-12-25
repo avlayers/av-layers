@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
-import type { Pos } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
 import { clockAt } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, valueOf } from '../reading.ts';
-import { airAlong } from './along.ts';
 import { Asks } from './asks.ts';
 import { momentIn } from './frames.ts';
 import { createRuns } from './runs/index.ts';
@@ -24,8 +22,7 @@ function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
   const runs = createRuns(api, asks, now);
   const series = createSeries(api, asks, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
-  const along = (line: readonly Pos[], choice = BEST) => airAlong(weeks, runs, line, choice);
-  return { asks, runs, series, weeks, along };
+  return { asks, runs, series, weeks };
 }
 const modelRow = (model: string, metres: number) => ({
   model,
@@ -77,20 +74,6 @@ describe('a week', () => {
     await vi.waitFor(() => {
       expect(weeks.week(PLACE, { model: 'gfs', before: 4 })).toMatchObject({ state: 'blank', gap: 'archive' });
     });
-  });
-  it('has the same answer for a place along a line', async () => {
-    const parts = weeksOver(api);
-    const line: readonly Pos[] = [
-      [195_800, 130_000],
-      [195_900, 130_000]
-    ];
-    const air = await vi.waitFor(() => {
-      const value = valueOf(parts.along(line));
-      expect(value).not.toBeNull();
-      return value!;
-    });
-    expect(air.near([195_850, 130_000])?.at(ms(14))?.gust).toBe(6);
-    expect(parts.along(line.slice(0, 1))).toEqual(blank('outside'));
   });
   it('is the same as long as nothing changed, and new at midnight and in another time zone', async () => {
     let there = VIENNA;
@@ -282,16 +265,6 @@ describe('a week that is still coming', () => {
     await vi.waitFor(() => {
       expect(valueOf(runs.chain(PLACE, { model: 'arome-gone' }))?.map(({ id }) => id)).toEqual(['gfs']);
     });
-  });
-  it('holds a line of a route back until every hour is there', async () => {
-    const line: readonly Pos[] = [
-      [195_800, 130_000],
-      [195_802, 130_000]
-    ];
-    parts.along(line);
-    const first = await load(0);
-    first.some([frameOf(noon)]);
-    expect(parts.along(line).state).toBe('loading');
   });
   it('moves to a newer run once that is loaded, and stays with the old one where it is not', async () => {
     const { runs } = parts;
