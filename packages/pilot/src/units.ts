@@ -24,9 +24,12 @@ const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / 
 /** With commas between thousands in every language. Unlimited airspace has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
-/** With its sign. The minus has the width of the plus. */
-export const signed = (value: number, format: (value: number) => string): string =>
-  `${value < 0 ? '−' : '+'}${format(Math.abs(value))}`;
+/** With its sign, unless it is rounded to zero. The minus has the width of the plus. */
+export function signed(value: number, format: (value: number) => string): string {
+  const text = format(Math.abs(value));
+  if (!/[1-9]/.test(text)) return text;
+  return (value < 0 ? '−' : '+') + text;
+}
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
 export function formatter(units: Units) {

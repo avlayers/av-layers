@@ -12,21 +12,29 @@ interface Unit {
   readonly name: string;
   readonly choice: readonly string[];
 }
-const WIND: Unit = { key: 'wind', icon: 'gust', name: 'Wind', choice: ['km/h', 'mph', 'kt', 'm/s'] };
+const WIND: Unit = { key: 'wind', icon: 'wind', name: 'Wind', choice: ['km/h', 'mph', 'kt', 'm/s'] };
 const HEIGHT: Unit = { key: 'height', icon: 'top', name: 'Heights', choice: ['m', 'ft'] };
 const OTHERS: readonly Unit[] = [
   { key: 'climb', icon: 'lift', name: 'Climb rate', choice: ['m/s', 'ft/min', 'kt'] },
   { key: 'distance', icon: 'ruler', name: 'Distance', choice: ['km', 'mi'] },
   { key: 'temp', icon: 'thermo', name: 'Temperature', choice: ['°C', '°F'] }
 ];
-const Row = ({ icon, children }: { readonly icon?: IconName; readonly children: ComponentChildren }) => (
+interface RowProps {
+  readonly icon?: IconName;
+  readonly name: string;
+  readonly children: ComponentChildren;
+}
+const Row = ({ icon, name, children }: RowProps) => (
   <div class="setting">
     {icon ? <Icon id={icon} /> : <span />}
-    {children}
+    <div>
+      {children}
+      {S.words && <small aria-hidden="true">{name}</small>}
+    </div>
   </div>
 );
 const UnitRow = ({ of: { key, icon, name, choice } }: { readonly of: Unit }) => (
-  <Row icon={icon}>
+  <Row icon={icon} name={name}>
     <Segments
       act={`unit:${key},`}
       label={name}
@@ -37,7 +45,7 @@ const UnitRow = ({ of: { key, icon, name, choice } }: { readonly of: Unit }) => 
 );
 const sign = (icon: IconName) => <Icon id={icon} />;
 const HeightsFrom = () => (
-  <Row>
+  <Row name="Heights above the sea, or above launch">
     <Segments
       act="heights:"
       label="Heights above"
@@ -50,7 +58,7 @@ const HeightsFrom = () => (
   </Row>
 );
 const Shade = () => (
-  <Row icon="half">
+  <Row icon="half" name="Light or dark">
     <Segments
       act="shade:"
       label="Light or dark"

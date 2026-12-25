@@ -35,7 +35,7 @@ function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, label } = windText(now);
   return (
     <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={label}>
-      <Face icon="gust" value={value} unit={format().units.wind} />
+      <Face icon="wind" value={value} unit={format().units.wind} />
     </button>
   );
 }
@@ -89,7 +89,7 @@ function Glide({ w }: { readonly w: number }) {
   const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} text={callText(now, glideReason(now))}>
+      <Head {...judged(now)} title={name} text={callText(now, glideReason(now))} why={glideReason(now)}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />

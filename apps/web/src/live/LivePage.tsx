@@ -12,7 +12,7 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { debriefChart, meanDifference, readingsOn, type TimedReading } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
-import { ageText, freshOf, isOver, minutesOld, nearest, REACH, type Near } from './stations.ts';
+import { ageText, freshOf, minutesOld, nearest, REACH, warningsOf, type Near } from './stations.ts';
 
 const NoStation = () => (
   <div class="no-station" role="img" aria-label={`No station within ${format().distance(REACH)}`}>
@@ -29,10 +29,11 @@ function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly f
         –<small />
       </>
     );
+  const { verdict, gust } = warningsOf(seen);
   return (
     <>
-      {wind(seen.speed)}
-      <small>{seen.gust === null ? '' : wind(seen.gust)}</small>
+      <span data-verdict={verdict}>{wind(seen.speed)}</span>
+      <small data-verdict={gust}>{seen.gust === null ? '' : wind(seen.gust)}</small>
     </>
   );
 }
@@ -45,7 +46,7 @@ function Difference({ off }: { readonly off: number }) {
   if (much < ACCURATE)
     return (
       <span class="difference" role="img" aria-label="As forecast">
-        <Icon id="check" bold />
+        <b>=</b>
       </span>
     );
   const [icon, way] = off > 0 ? (['up', 'stronger'] as const) : (['down', 'weaker'] as const);
@@ -81,13 +82,12 @@ function Best({ near, past, off }: BestProps) {
   const { clock, distance, rise } = format();
   const seen = past ? measuredThen(past) : now;
   const fresh = past ? 'live' : freshOf(near);
-  const isShown = seen !== null && seen.speed !== null && fresh !== 'stale';
   const when = past ? clock(hourOf(S.t)) : ageText(minutesOld(now));
   const height = up !== null && Math.abs(up) > LEVEL ? `  ${signed(up, rise)}` : '';
   return (
     <div class="live-now">
       <Svg of={streamerSvg(seen ?? now, seen ? fresh : 'stale', BIG)} />
-      <output data-verdict={isShown && isOver(seen) ? 'no' : undefined}>
+      <output>
         <Speeds seen={seen} fresh={fresh} />
       </output>
       <div>

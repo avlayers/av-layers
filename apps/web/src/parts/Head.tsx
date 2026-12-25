@@ -5,6 +5,7 @@ import { rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
+import { S } from '../core/state.ts';
 
 interface HeadProps {
   /** Sets the colour: `plain` without a verdict, `plan` for lines the pilot draws. */
@@ -15,6 +16,8 @@ interface HeadProps {
   /** In place of the title: a field or buttons. */
   readonly tools?: ComponentChildren;
   readonly sub?: string | undefined;
+  /** The reason of the verdict. It takes the place of `sub` while labels are shown. */
+  readonly why?: string;
   /** The verdict in words, if the mark does not say all of it. */
   readonly text?: string | undefined;
   /** Command of the title, and its label if the title does not say what it is. */
@@ -27,11 +30,12 @@ interface HeadProps {
 }
 
 /** Colour, sign and words of a verdict. */
-export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'text'> => ({
+export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'text' | 'why'> => ({
   tone: markOf(call),
   soft: call.soft,
   sign: isWarning(call.verdict) && call.reason ? REASONS[call.reason].icon : null,
-  text: callText(call)
+  text: callText(call),
+  why: call.reason ? REASONS[call.reason].name : ''
 });
 
 /** Letters of the longest word. The stylesheet chooses the size of a name by it and by the length of the whole. */
@@ -41,7 +45,8 @@ const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).ma
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
 
 export function Head({ tone, soft = false, title, tools, climb, sign, children, ...rest }: HeadProps) {
-  const { sub, act, name = title } = rest;
+  const { act, name = title } = rest;
+  const sub = (S.words && rest.why) || rest.sub;
   const kind = tone === 'plain' || tone === 'plan' ? null : tone;
   const verdictLabel = kind && (rest.text ?? MARKS[kind]);
   const inside = (

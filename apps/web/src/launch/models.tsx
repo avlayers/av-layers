@@ -30,7 +30,7 @@ interface ModelRow {
 const PATTERNS = 5;
 const lineStyle = ({ isUsed }: ModelRow, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
 
-/** The value of each model beside the time line, with its grid size. */
+/** The value of each model beside the time line, with its grid size. Those without room on one side are on the other. */
 function numbers(
   told: readonly ModelRow[],
   w: number,
@@ -39,17 +39,20 @@ function numbers(
   verdictOf: (assessment: Assessment) => Verdict = () => 'ok'
 ): string {
   const { i, x: line, side } = nowOn(w);
-  let x = line;
+  /* where the next one starts on the right and on the left of the line */
+  const next = { [1]: line, [-1]: line };
+  const sides = side > 0 ? ([1, -1] as const) : ([-1, 1] as const);
   return told
     .map(({ run, assessments }) => {
       const assessment = assessments[i]!;
       const text = textOf(assessment);
       const style = { tag: String(run.gridKm), verdict: verdictOf(assessment) };
-      const wide = pillWidth(text, style);
-      const isOut = side > 0 && x + wide > w - EDGE;
-      const art = isOut ? '' : pill(x, y, side, text, style);
-      x += side * (wide + 3);
-      return art;
+      const wide = pillWidth(text, style) + 6;
+      const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
+      if (!free) return '';
+      const x = next[free];
+      next[free] = x + free * (wide - 3);
+      return pill(x, y, free, text, style);
     })
     .join('');
 }
@@ -111,7 +114,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
       return known.length ? pick(...known) : null;
     });
   const draw = (hours: Hours): string =>
-    rowIcon('sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
+    rowIcon(hasGusts ? 'gust' : 'sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
     told.map((one, n) => path('model-line', hourLine(speeds[n]!, hours, y), lineStyle(one, n))).join('');

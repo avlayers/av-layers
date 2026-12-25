@@ -33,7 +33,7 @@ const LIMITS: readonly Limit[] = [
   {
     key: 'gap',
     icon: 'cloud',
-    name: 'Cloud base at least this far above launch',
+    name: 'Cloud base above launch',
     turn: 'height',
     display: value => [`+${format().up(value)}`, format().units.height]
   }
@@ -58,7 +58,9 @@ export const LimitSteppers = () => (
     {LIMITS.map(({ key, icon, name, display }) => {
       const [value, unit] = display(S.limits[key]);
       const sign = <Icon id={icon} />;
-      return <Stepper key={key} act={`limit:${key},`} icon={sign} label={name} value={value} unit={unit} />;
+      return (
+        <Stepper key={key} act={`limit:${key},`} icon={sign} label={name} value={value} unit={unit} isNamed={S.words} />
+      );
     })}
   </>
 );

@@ -112,24 +112,28 @@ export function Segments<T extends string>({
   );
 }
 
+interface StepperProps extends Act {
+  readonly icon: ComponentChildren;
+  readonly value: string;
+  readonly unit?: string;
+  /** Shows the label below the value. */
+  readonly isNamed?: boolean;
+}
 /** A number with buttons for less and more. `act` is a command up to its step: `limit:wind,`. */
-export function Stepper({
-  act,
-  icon,
-  label,
-  value,
-  unit
-}: Act & { readonly icon: ComponentChildren; readonly value: string; readonly unit?: string }) {
+export function Stepper({ act, icon, label, value, unit, isNamed = false }: StepperProps) {
   return (
     <div class="stepper" data-hold={label}>
       {icon}
       <button data-act={`${act}-1`} aria-label={`Less: ${label}`}>
         <Icon id="minus" bold />
       </button>
-      <output>
-        {value}
-        {unit && <small>{unit}</small>}
-      </output>
+      <div>
+        <output>
+          {value}
+          {unit && <small>{unit}</small>}
+        </output>
+        {isNamed && <span aria-hidden="true">{label}</span>}
+      </div>
       <button data-act={`${act}1`} aria-label={`More: ${label}`}>
         <Icon id="plus" bold />
       </button>

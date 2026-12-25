@@ -1,5 +1,5 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { callText, checkOf, isWarning, limitsOver, type Call, type CheckId, type Spot } from '@av/pilot';
+import { callText, checkOf, isWarning, limitsOver, signed, type Call, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
@@ -40,7 +40,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
     words('on-zone', x + 27, y + 16.5, text, { size: 'md' });
   return group('zone-chip tap', art, {
     act: `zone:${zone.id}`,
-    hold: `${zone.name}, from the ground to ${format().altitude(room[1])}`
+    hold: `${zone.name}, from the ground to ${format().altitude(room[1])} above the sea`
   });
 }
 
@@ -91,7 +91,12 @@ export function pictureArt(spot: Spot, t: number, assessment: Assessment, style:
   const air = airOf(spot, t);
   const place = placeOf(spot);
   const art = spot.flat
-    ? paintField(air, place, { ...frame, rung: format().up, tow: assessment.call.verdict !== 'no', wing: wing(1.9) })
+    ? paintField(air, place, {
+        ...frame,
+        rung: up => signed(up, format().up),
+        tow: assessment.call.verdict !== 'no',
+        wing: wing(1.9)
+      })
     : paintNow(air, place, frame);
   return bare ? art : art + closedAirspace(spot, w, h);
 }

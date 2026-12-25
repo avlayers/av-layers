@@ -3,7 +3,7 @@ import type { Observation, Spot } from '@av/pilot';
 import { shapes, streamer, type Fresh } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
-import { ageText, freshOf, isOver, minutesOld, stationAt } from './stations.ts';
+import { ageText, freshOf, isOver, minutesOld, stationAt, warningsOf } from './stations.ts';
 
 /** The strongest wind and gust with room for their full length, m/s. Without a value the gust is left out. */
 interface Room {
@@ -44,14 +44,13 @@ export function liveTag(spot: Spot, w: number, h: number): string {
   const mean = wind(now.speed);
   const gust = now.gust === null ? '' : wind(now.gust);
   const age = ageText(minutesOld(now));
-  const over = isOver(now);
   const speedWide = shapes.widthOf(mean, 'base') + (gust ? 3 + shapes.widthOf(gust, 'xs') : 0);
   const wide = 38 + speedWide + 6 + shapes.widthOf(age, 'xs') + 9;
   const [x, y] = [w - wide - 8, h - 30];
-  const look = { size: 'base', verdict: over ? 'no' : null } as const;
+  const look = { size: 'base', ...warningsOf(now) } as const;
   const art =
     rect('live-tag', { x, y, width: wide, height: 23, round: 11.5 }) +
-    streamer(x + 15, y + 11.5, sideways(held(now, { wind: 1.95 })), freshOf(near), { over, size: 0.92 }) +
+    streamer(x + 15, y + 11.5, sideways(held(now, { wind: 1.95 })), freshOf(near), { over: isOver(now), size: 0.92 }) +
     words('live-speed', x + 38, y + 16.5, mean, look, gust) +
     words('label', x + 38 + speedWide + 6, y + 16.5, age, { size: 'xs' });
   return group('', art);

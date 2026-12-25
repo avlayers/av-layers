@@ -24,7 +24,7 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   const edge = isOnGround ? top : bottom;
   const is = { zone: zone.kind };
   const text = zoneWords(zone, room, isOnGround, z => heightText(z, spot));
-  const reach = isOnGround ? `from the ground to ${altitude(high)}` : `from ${altitude(low)}`;
+  const reach = `${isOnGround ? `from the ground to ${altitude(high)}` : `from ${altitude(low)}`} above the sea`;
   const wide = shapes.widthOf(text, 'sm') + 14;
   const chip = isOnGround ? Math.min(edge + 5, bottom - 26) : edge - 25;
   const isOpen = isOnGround && high >= hi;

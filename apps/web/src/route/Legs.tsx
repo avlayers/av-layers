@@ -42,7 +42,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         <small>{metres}</small>
       </b>
       <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
-        <Icon id="gust" size="sm" />
+        <Icon id="wind" size="sm" />
         {push === null ? '?' : signed(push, wind)}
       </span>
       <span data-lift={liftStep(climb ?? 0)}>

@@ -2,7 +2,7 @@
 /** Measured wind: age, limits, and past days. */
 import { afterEach, expect, it } from 'vitest';
 import { ready } from '@av/feed';
-import { kmh, type Observation } from '@av/pilot';
+import { kmh, PILOTS, type Observation } from '@av/pilot';
 import { clockNow, nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
@@ -40,6 +40,20 @@ it('is red over the limits of the pilot', () => {
   };
   expect(over({ wind: kmh(20), gust: kmh(30) })).toEqual([true, true, true]);
   expect(over({ wind: kmh(35), gust: kmh(45) })).toEqual([false, false, true]);
+});
+it('marks the value that is over the limit', async () => {
+  const marks = async (speed: number, gust: number): Promise<readonly (string | null)[]> => {
+    connect(changed(feed, { observed: () => ready([reading({ at: clockNow().ms(NOON - 24), speed, gust })]) }));
+    await phone.walk(['open:elfer', 'page:live']);
+    S.t = NOON - 24;
+    await phone.settle();
+    return [...root.querySelectorAll('.live-now output > *')].map(value => value.getAttribute('data-verdict'));
+  };
+  const { wind, gust } = PILOTS.local;
+  expect(await marks(wind - kmh(5), gust - kmh(5))).toEqual([null, null]);
+  expect(await marks(wind - kmh(5), gust + kmh(3))).toEqual([null, 'care']);
+  expect(await marks(wind + kmh(3), gust - kmh(1))).toEqual(['care', null]);
+  expect(await marks(wind - kmh(5), gust * 2)).toEqual([null, 'no']);
 });
 it('shows the readings of a past day, or a dash without any', async () => {
   const yesterday = NOON - 24;

@@ -27,12 +27,19 @@ function Why({ assessment: { call, facts } }: { readonly assessment: Assessment 
   if (verdict === 'ok' && facts?.climb) return <Chevrons climb={facts.climb} />;
   return isWarning(verdict) && reason ? <Icon id={REASONS[reason].icon} /> : null;
 }
+/** Many launches have the same name, so it comes with the region. */
+const Name = ({ item: { name, area } }: { readonly item: Found }) => (
+  <b>
+    {name}
+    {area && <small>{area}</small>}
+  </b>
+);
 function LaunchLine({ item, assessment }: { readonly item: Found; readonly assessment: Assessment | null }) {
   const call = assessment?.call ?? WAITING;
   return (
     <button class="line" data-act={goTo('launch', item.place, item.name)}>
       <Mark kind={markOf(call)} soft={call.soft} />
-      <b>{item.name}</b>
+      <Name item={item} />
       <span>
         {assessment && <Why assessment={assessment} />}
         {format().distance(awayOf(item))}
@@ -43,7 +50,7 @@ function LaunchLine({ item, assessment }: { readonly item: Found; readonly asses
 const PlaceLine = ({ item }: { readonly item: Found }) => (
   <button class="line" data-act={goTo(item.kind, item.place, item.name)}>
     <Icon id={ICONS[item.kind]} size="lg" />
-    <b>{item.name}</b>
+    <Name item={item} />
     <span>{format().distance(awayOf(item))}</span>
   </button>
 );

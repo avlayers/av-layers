@@ -20,7 +20,7 @@ const Calls = () => (
     <Line sign={<Call kind="no" />} of={CALLS.no} />
     <Line sign={<Call kind="ok" isSoft />} of={CALLS.soft} />
     <Line sign={<Call kind="unknown" />} of={CALLS.unknown} />
-    <Line sign={<Blank icon="gust" label="Not available" />} of={BLANK} />
+    <Line sign={<Blank icon="wind" label="Not available" />} of={BLANK} />
   </>
 );
 const HILL =

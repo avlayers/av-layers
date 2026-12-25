@@ -24,6 +24,7 @@
     touch-action: none;
   }
   .dials {
+    container-type: inline-size;
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: var(--wm-space-xs);
@@ -98,6 +99,15 @@
   .dial[aria-checked='true'] i {
     color: inherit;
     opacity: 0.8;
+  }
+  /* six in a row on the narrowest phones */
+  @container (width < 350px) {
+    .dial i {
+      gap: 0;
+    }
+    .dial:not([role='switch']) small {
+      display: none;
+    }
   }
   .wings {
     display: grid;

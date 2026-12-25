@@ -5,6 +5,7 @@ import {
   closeness,
   distance,
   freshness,
+  isWarning,
   windVerdict,
   xy,
   type Observation,
@@ -34,7 +35,19 @@ export function ageText(minutes: number | null): string {
   const hours = minutes / 60;
   return hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} d`;
 }
-export const isOver = ({ speed, gust }: Observation): boolean => windVerdict(limitsNow(), speed ?? 0, gust) !== 'ok';
+/** The warnings for a measured wind and for its gusts, for the data of their numbers. */
+export function warningsOf({ speed, gust }: Observation) {
+  const limits = limitsNow();
+  const warning = (...wind: readonly [speed: number, gust?: number | null]): 'care' | 'no' | null => {
+    const verdict = windVerdict(limits, ...wind);
+    return isWarning(verdict) ? verdict : null;
+  };
+  return { verdict: warning(speed ?? 0), gust: warning(0, gust) };
+}
+export function isOver(seen: Observation): boolean {
+  const { verdict, gust } = warningsOf(seen);
+  return verdict !== null || gust !== null;
+}
 export const placeOf = ({ lat, lon }: Station): Pos => xy(lat, lon);
 
 export interface Near extends Seen {

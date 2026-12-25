@@ -22,7 +22,7 @@ function SpeedButton() {
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>
       {value}
-      <Icon id={overGround ? 'route' : 'gust'} size="sm" />
+      <Icon id={overGround ? 'route' : 'wind'} size="sm" />
     </button>
   );
 }

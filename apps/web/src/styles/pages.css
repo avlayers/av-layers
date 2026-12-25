@@ -149,6 +149,14 @@
   .setting > :first-child {
     justify-self: center;
   }
+  .setting small {
+    display: block;
+    padding: var(--wm-space-2xs) 0 var(--wm-space-sm);
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-text);
+    text-align: center;
+  }
   .setting-gap {
     height: 12px;
   }

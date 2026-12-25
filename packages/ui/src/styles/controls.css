@@ -136,8 +136,17 @@
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
   }
-  .stepper output {
+  .stepper > div {
+    display: grid;
+    gap: var(--wm-space-2xs);
     text-align: center;
+  }
+  .stepper > div > span {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-text);
+  }
+  .stepper output {
     font-size: var(--wm-text-2xl);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking);

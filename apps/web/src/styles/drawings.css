@@ -596,8 +596,18 @@
     stroke: var(--wm-paper);
     stroke-width: 3.4;
   }
-  .station-number[data-verdict] {
+  :is(.station-number, .live-speed)[data-verdict] {
     fill: var(--verdict-text);
+  }
+  /* the gusts have their own warning */
+  :is(.station-number, .live-speed) > tspan {
+    fill: var(--wm-ink);
+  }
+  :is(.station-number, .live-speed)[data-gust='care'] > tspan {
+    fill: var(--wm-care-text);
+  }
+  :is(.station-number, .live-speed)[data-gust='no'] > tspan {
+    fill: var(--wm-no-text);
   }
   .live-tag {
     fill: var(--wm-paper);
@@ -605,9 +615,6 @@
   }
   .live-speed {
     font-weight: var(--wm-weight-heavy);
-  }
-  .live-speed[data-verdict] {
-    fill: var(--verdict-text);
   }
 
   /* ---- pictures of the layers and overlays ---- */

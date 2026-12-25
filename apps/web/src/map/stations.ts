@@ -9,7 +9,7 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { ageText, freshOf, isOver, minutesOld, placeOf } from '../live/stations.ts';
+import { ageText, freshOf, isOver, minutesOld, placeOf, warningsOf } from '../live/stations.ts';
 import type { Extra } from './tools.ts';
 
 /** Stations this close to each other are shown as one, and stations this close to a launch at its mark, px. */
@@ -37,7 +37,7 @@ function downwind(from: number | null): Point {
 function numbersArt({ now }: Seen, [x, y]: Point): string {
   const { wind } = format();
   const gust = now.gust === null ? '' : wind(now.gust);
-  const look = { size: 'sm', anchor: 'middle', verdict: isOver(now) ? 'no' : null } as const;
+  const look = { size: 'sm', anchor: 'middle', ...warningsOf(now) } as const;
   return words('station-number', x, y + 5, wind(now.speed!), look, gust);
 }
 function nameOf(seen: Seen): string {

@@ -52,7 +52,8 @@ describe('numbers in the units of the pilot', () => {
       '-40°'
     ]);
     expect([metric.warmer(1.25), metric.warmer(4.4), imperial.warmer(1)]).toEqual(['+1.3°', '+4°', '+1.8°']);
-    expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '+0']);
+    expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '0']);
+    expect([signed(0.2, metric.wind), signed(-0.1, metric.wind)]).toEqual(['+1', '0']);
   });
   it('round long visibilities more', () => {
     expect([800, 7400, 38_000].map(metric.sight)).toEqual(['0.8', '7', '40']);

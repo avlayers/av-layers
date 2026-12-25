@@ -343,7 +343,7 @@ export const NOT_FORECAST: readonly (readonly [IconName, ...Entry])[] = [
   ['lee', 'Rotor and lee turbulence.', "There's only one simple rule: strong wind over the back is a no."],
   ['flag', 'How strong the valley wind really gets.'],
   ['storm', 'Gusts from a single storm.'],
-  ['gust', 'Dust devils, cables and other pilots.']
+  ['wind', 'Dust devils, cables and other pilots.']
 ];
 
 /* ---- controls ---- */

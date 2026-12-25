@@ -183,13 +183,16 @@
   }
   .place dd {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--wm-space-md);
+    align-content: center;
+    gap: 0 var(--wm-space-md);
     min-height: 34px;
     margin-right: var(--wm-space-lg);
     border-bottom: 1px solid var(--wm-line);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
+    white-space: nowrap;
   }
   .place dd small {
     color: var(--wm-ink-soft);

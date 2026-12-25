@@ -16,7 +16,7 @@ const FLAT_TICKS = [100, 300, 500, 1000, 2000] as const;
 const ABOVE_LAUNCH = [-1, 1, 2, 3] as const;
 const plain = (number: string): string => number.replace(',', '');
 function ticksOf({ spot, scale: { lo, hi, flat } }: Paper): readonly Tick[] {
-  if (flat) return FLAT_TICKS.map(up => ({ z: spot.alt + up, text: plain(format().up(up)) }));
+  if (flat) return FLAT_TICKS.map(up => ({ z: spot.alt + up, text: plain(signed(up, format().up)) }));
   if (!S.above)
     return format()
       .ticks(lo + 60, hi)
@@ -49,9 +49,8 @@ export function launchLine({ spot, scale, w, y }: Paper, from: number, hasNumber
   return path('launch-line', `M${from} ${f(at)}H${w}`) + number;
 }
 /** A tap on the scale switches between heights above launch and above the sea. */
-export const axisButton = ({ h }: Paper, width: number): string =>
-  rect(
-    'touch tap',
-    { width, height: h },
-    { act: 'above', hold: S.above ? 'Heights above launch' : 'Heights above the sea' }
-  );
+export function axisButton({ h, scale }: Paper, width: number): string {
+  const area = { width, height: h };
+  if (scale.flat) return rect('touch', area, { hold: 'Heights above the field' });
+  return rect('touch tap', area, { act: 'above', hold: S.above ? 'Heights above launch' : 'Heights above the sea' });
+}

@@ -1,7 +1,7 @@
 /** The head of an open place: the call, the name, and the buttons. */
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
-import { REASONS, type Pos, type Spot } from '@av/pilot';
+import type { Pos, Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { zonesOver } from '../core/airspace.ts';
 import { assessNow } from '../core/assessment.ts';
@@ -58,17 +58,10 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
   const { call, facts } = assessNow(spot);
-  const { verdict, reason } = call;
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
-      <Head
-        {...judged(call)}
-        title={name}
-        sub={S.words && reason ? REASONS[reason].name : undefined}
-        climb={verdict === 'ok' ? (facts?.climb ?? null) : null}
-        act={command}
-      >
+      <Head {...judged(call)} title={name} climb={call.verdict === 'ok' ? (facts?.climb ?? null) : null} act={command}>
         {children}
       </Head>
       <Zones over={spot.at} />

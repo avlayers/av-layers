@@ -18,6 +18,7 @@ import { momentOf } from '../src/paint/moment.ts';
 import { checksOf } from './checks.ts';
 import { finger } from './hand.ts';
 import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
+import { SCREENS } from './screens.ts';
 
 quietly();
 const phone = await openPhone();
@@ -170,6 +171,19 @@ describe('a launch', () => {
   });
 });
 
+it('gives every height at a tow field above the field', async () => {
+  for (const page of ['', 'page:sky', 'page:why', 'week']) {
+    await phone.walk([...SCREENS['tow field']!.slice(0, 1), ...(page ? [page] : [])]);
+    const heights = [...root.querySelectorAll('svg :is(.number, .axis-number, .on-zone, .on-plate)')].flatMap(
+      ({ textContent }) => /[+−]?[\d,]{3,}$/.exec(textContent) ?? []
+    );
+    expect(heights.length, page).toBeGreaterThan(1);
+    expect(
+      heights.filter(text => !text.startsWith('+')),
+      page
+    ).toEqual([]);
+  }
+});
 describe('measured wind', () => {
   it('comes from stations up to 15 km away', async () => {
     await phone.walk(['open:elfer']);

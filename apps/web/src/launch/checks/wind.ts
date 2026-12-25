@@ -84,7 +84,7 @@ export function aboveRow(day: Day): Row {
   return {
     high,
     ...(spot.flat
-      ? { icon: 'gust', name: 'Wind above' }
+      ? { icon: 'aloft', name: 'Wind above' }
       : { icon: 'lee', name: 'Wind above, or over the ridge from behind' }),
     ids: ABOVE,
     value: verdict === 'ok' ? PASSED : (warningOf(day, ABOVE) ?? known),
