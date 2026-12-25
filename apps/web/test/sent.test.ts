@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { frame } from '../src/core/size.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { kmh, latLon, PILOTS } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
+import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { glideShot } from '../src/share/shot/glide.ts';

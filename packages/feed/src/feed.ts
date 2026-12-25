@@ -2,9 +2,9 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
-import { DAY_MS } from '@av/sky/math';
 import type { AirZone, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { DAY_MS } from '@av/sky/math';
 import type { Areas } from './areas.ts';
 import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';

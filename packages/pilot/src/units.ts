@@ -1,6 +1,6 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
-import { FOOT, KMH, KNOTS } from '@av/sky/math';
 import { isCalm } from '@av/sky';
+import { FOOT, KMH, KNOTS } from '@av/sky/math';
 import { pointName } from './geo.ts';
 import type { Steps } from './limits.ts';
 

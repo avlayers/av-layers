@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
-import { MAIN_COLOURS } from '../src/map/layers.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
@@ -16,6 +15,7 @@ import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { textReader } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
+import { MAIN_COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
 import { drawClouds } from '../src/map/weather.ts';

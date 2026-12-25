@@ -1,7 +1,6 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
-import { flownSteps } from '@av/pilot';
 import { valueOf } from '@av/feed';
-import type { Pos, Spot } from '@av/pilot';
+import { flownSteps, type Pos, type Spot } from '@av/pilot';
 import { landingAt } from '../core/forecast.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { S } from '../core/state.ts';

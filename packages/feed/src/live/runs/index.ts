@@ -1,10 +1,10 @@
 /** The forecasts for a place, and the run of each. The finest grid comes first. */
-import { HOUR_MS } from '@av/sky/math';
 import { rankCatalogModels, type ApiClient } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
+import { HOUR_MS } from '@av/sky/math';
 import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';

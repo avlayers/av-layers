@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { EDGES, hill, hour as fairHour } from '../../test/make.ts';
+import { EXAMPLES } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
 import {
   paintColumn,
@@ -11,8 +13,6 @@ import {
   streamer,
   type Hour
 } from '../index.ts';
-import { EDGES, hill, hour as fairHour } from '../../test/make.ts';
-import { EXAMPLES } from '../../test/skies.ts';
 
 const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;

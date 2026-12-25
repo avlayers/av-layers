@@ -1,7 +1,7 @@
 /** Everything the pictures of the sky can show, each with an example. */
-import { Text } from '../parts.tsx';
 import { WORDS } from '@av/sky';
 import { Example } from '../Example.tsx';
+import { Text } from '../parts.tsx';
 import { SKY_TOPICS, type SkyTopic } from '../words.ts';
 
 function TopicCard({ of: [topic, sky, view] }: { readonly of: SkyTopic }) {

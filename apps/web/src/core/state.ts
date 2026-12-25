@@ -1,5 +1,4 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import { MINUTE_MS } from '@av/sky/math';
 import { LOWEST_WIND, type FieldId, type WindHeight } from '@av/feed';
 import {
   kmh,
@@ -15,6 +14,7 @@ import {
   type ValueRange,
   type Wing
 } from '@av/pilot';
+import { MINUTE_MS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';

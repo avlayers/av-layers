@@ -1,7 +1,7 @@
 /** Updates the time every minute, when the app becomes visible, and when the device is online again. */
-import { MINUTE_MS } from '@av/sky/math';
 import { hasMissingParts } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
+import { MINUTE_MS } from '@av/sky/math';
 import { tick } from '../core/clock.ts';
 import { render } from '../core/frames.ts';
 import { act } from '../core/run.ts';

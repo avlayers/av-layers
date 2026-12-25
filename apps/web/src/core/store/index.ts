@@ -2,9 +2,9 @@
  * Settings and saved data in the local storage. Places, the open route, the last view and the units have the keys and the formats of v1, so
  * both versions share them. An entry is written only if it changed in this window, so windows do not overwrite each other.
  */
-import { DAY_MS } from '@av/sky/math';
 import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
+import { DAY_MS } from '@av/sky/math';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow, endBorrowing } from './borrowed.ts';

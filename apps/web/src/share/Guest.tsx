@@ -1,5 +1,4 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
-import { PLACE_SCALE } from '../places/open.ts';
 import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
@@ -11,6 +10,7 @@ import { S } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
+import { PLACE_SCALE } from '../places/open.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';

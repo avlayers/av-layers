@@ -1,6 +1,6 @@
 /** Wind as moving streaks, at the height selected on the map. */
-import { FINE, line, type FrameContext, type World } from '@av/map/relief';
 import { LOWEST_WIND } from '@av/feed';
+import { FINE, line, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { objects3d } from '@av/tokens';

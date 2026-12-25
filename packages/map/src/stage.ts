@@ -105,9 +105,9 @@ export class Stage {
   private readonly paint: (stage: Stage) => void;
   private readonly handlers: MapHandlers;
 
-  constructor(view: View, hands: MapHandlers, paint: (stage: Stage) => void) {
+  constructor(view: View, handlers: MapHandlers, paint: (stage: Stage) => void) {
     this.view = view;
-    this.handlers = hands;
+    this.handlers = handlers;
     this.paint = paint;
     this.el = Object.assign(document.createElement('div'), { className: 'map-stage' });
     this.el.dataset['map'] = '';
@@ -131,11 +131,11 @@ export class Stage {
           this.zoom(by, ...middle);
         },
         zoom: (by, at) => this.zoom(by, ...(at ?? [])),
-        tap: at => hands.tap(at),
-        pressMark: mark => hands.pressMark(mark),
+        tap: at => handlers.tap(at),
+        pressMark: mark => handlers.pressMark(mark),
         doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),
-        longPress: at => hands.longPress(at),
-        startDrag: (mark, at) => hands.startDrag?.(mark, at) ?? null,
+        longPress: at => handlers.longPress(at),
+        startDrag: (mark, at) => handlers.startDrag?.(mark, at) ?? null,
         release: velocity => this.release(velocity)
       },
       { marks: '[data-mark]' }

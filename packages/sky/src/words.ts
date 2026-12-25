@@ -3,8 +3,8 @@
  * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated.
  */
 import type { Kind } from './day/index.ts';
-import type { ThermalCloud } from './read/index.ts';
 import { KNOTS } from './math.ts';
+import type { ThermalCloud } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';

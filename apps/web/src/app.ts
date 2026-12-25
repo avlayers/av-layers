@@ -15,7 +15,7 @@ import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
 import { blockedBy } from './map/blocked.ts';
 import { keepFrame } from './map/camera.ts';
-import { syncMap, setGround } from './map/MapView.tsx';
+import { setGround, syncMap } from './map/MapView.tsx';
 import { setBlocked } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
 import { warmUp } from './parts/panes.ts';

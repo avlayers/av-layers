@@ -91,9 +91,9 @@ export class Gestures<T> {
   /** A tap that waits for a second one. */
   private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout> }) | null = null;
 
-  constructor(el: HTMLElement, hands: GestureHandlers<T>, options: GestureOptions = {}) {
+  constructor(el: HTMLElement, handlers: GestureHandlers<T>, options: GestureOptions = {}) {
     this.el = el;
-    this.handlers = hands;
+    this.handlers = handlers;
     this.options = options;
     el.addEventListener('pointerdown', event => this.down(event));
     el.addEventListener('pointermove', event => this.move(event));
@@ -103,7 +103,7 @@ export class Gestures<T> {
     /* a mark that has the keyboard focus */
     el.addEventListener('click', event => {
       const mark = event.detail ? null : this.closest(event, options.marks);
-      if (mark) hands.pressMark?.(mark);
+      if (mark) handlers.pressMark?.(mark);
     });
   }
   private closest(event: Event, selector: string | undefined): HTMLElement | null {

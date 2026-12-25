@@ -1,6 +1,6 @@
 /** The area in which the values of a grid reach a level, as a smooth SVG path. Marching squares, joined into loops. */
-import { through, type Pt } from './shapes/index.ts';
 import { clamp } from './math.ts';
+import { through, type Pt } from './shapes/index.ts';
 
 /** The value outside of the grid and for unknown cells: far below every level. */
 const NOTHING = -1e6;

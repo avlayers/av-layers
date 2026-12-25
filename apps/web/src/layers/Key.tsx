@@ -1,6 +1,6 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
-import { compact } from '@av/pilot';
 import { lackOf } from '@av/feed';
+import { compact } from '@av/pilot';
 import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
 import { S } from '../core/state.ts';

@@ -1,6 +1,6 @@
 /** Areas that are saved for offline use: the terrain, the forecast and the airspace of an area, or along a route, for a few days. */
-import { DAY_MS } from '@av/sky/math';
 import type { Box, Pos } from '@av/pilot';
+import { DAY_MS } from '@av/sky/math';
 
 export type Extent = { readonly box: Box } | { readonly line: readonly Pos[] };
 export interface SavedArea {

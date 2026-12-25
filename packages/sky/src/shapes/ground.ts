@@ -1,7 +1,7 @@
 /** The ground, fog, smoke, flag, windsock and launch. */
 import { clamp, f, KMH, seededRandom } from '../math.ts';
-import { circle, gradient, path, placed, type Data } from '../svg.ts';
 import type { Side } from '../slope.ts';
+import { circle, gradient, path, placed, type Data } from '../svg.ts';
 import type { Pt } from './line.ts';
 
 /** The ground below a line from the left to the right edge of a sheet. */

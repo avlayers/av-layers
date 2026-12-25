@@ -10,7 +10,7 @@ import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { debriefChart, usualDifference, readingsOn, type TimedReading } from './debrief.ts';
+import { debriefChart, readingsOn, usualDifference, type TimedReading } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
 import { ageText, freshOf, minutesOld, nearest, REACH, warningsOf, type Near } from './stations.ts';
 

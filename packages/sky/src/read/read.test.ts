@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Feature } from '../day/index.ts';
-import type { Hour } from '../hour.ts';
-import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
 import { airWith, EDGES, hour } from '../../test/make.ts';
 import { readServed } from '../../test/served.ts';
 import { EXAMPLES, raw } from '../../test/skies.ts';
+import type { Feature } from '../day/index.ts';
+import type { Hour } from '../hour.ts';
+import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
 
 type Day = ReturnType<typeof readDay>;
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);

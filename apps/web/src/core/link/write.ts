@@ -1,8 +1,8 @@
 /** Writes the link to the current view. */
-import { HOUR_MS } from '@av/sky/math';
 import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
+import { HOUR_MS } from '@av/sky/math';
 import { isWide } from '../size.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';

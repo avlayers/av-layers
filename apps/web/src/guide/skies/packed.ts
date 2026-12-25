@@ -1,6 +1,6 @@
 /** The compact file format of the example skies: rows of integers. `scripts/skies.ts` writes it, the guide reads it. */
-import { HOUR_MS } from '@av/sky/math';
 import type { Hour, Level } from '@av/sky';
+import { HOUR_MS } from '@av/sky/math';
 
 /** The columns of a row, with the factor applied before rounding. */
 type Scales = Readonly<Record<string, number>>;

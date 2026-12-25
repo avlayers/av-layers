@@ -1,6 +1,5 @@
 /** Satellite pictures and their credits. The tile server (apps/tiles) announces their size and lists the providers by area. */
-import type { Photo } from '@av/map';
-import { zoomOf } from '@av/map';
+import { zoomOf, type Photo } from '@av/map';
 import { latLon } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
 import { render } from '../core/frames.ts';

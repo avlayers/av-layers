@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
+import type { Risks } from '@av/sky';
 import {
   STAR_CHECK_BOUNDARY_INCOMPLETE,
   STAR_CHECK_GUSTS,
@@ -11,7 +12,6 @@ import {
   starReasonCode,
   type StarFactor
 } from '@av/soaring';
-import type { Risks } from '@av/sky';
 import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
 import { bandsFrom, climbOf, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';

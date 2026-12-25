@@ -1,8 +1,8 @@
 /** The frames of a run for a moment. */
-import { HOUR_MS } from '@av/sky/math';
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
+import { HOUR_MS } from '@av/sky/math';
 
 interface Frame {
   readonly id: string;

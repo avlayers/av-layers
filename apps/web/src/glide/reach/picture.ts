@@ -1,7 +1,7 @@
 /** The reach as a picture: a darker blue is more height above the ground. */
-import { FOOT } from '@av/sky/math';
 import type { GlideMap, Units } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
+import { FOOT } from '@av/sky/math';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { edgeOf, shapeOf, valueAt, type Shape } from './shape.ts';

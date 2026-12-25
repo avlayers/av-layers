@@ -1,6 +1,6 @@
 /** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
-import { HOUR_MS } from '@av/sky/math';
 import { callText, landingVerdict, REASONS, type Spot } from '@av/pilot';
+import { HOUR_MS } from '@av/sky/math';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
