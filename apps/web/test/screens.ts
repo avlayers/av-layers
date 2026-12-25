@@ -1,3 +1,7 @@
+import { xy } from '@av/pilot';
+
+/** A launch off a winch, too far out for the first view. */
+export const TOW_FIELD = `here:${xy(47.9651, 11.7713).join()}`;
 /** How to get to every screen from the map. */
 export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   map: [],
@@ -12,7 +16,8 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   place: ['open:elfer', 'page:info'],
   above: ['open:elfer', 'page:sky', 'above'],
   week: ['open:elfer', 'week'],
-  'tow field': ['open:aying', 'page:why'],
+  'tow field': [TOW_FIELD, 'page:why'],
+  'tow field by height': [TOW_FIELD, 'page:sky'],
   anywhere: ['here:196000,129000'],
   'where no forecast is': ['here:196000,131000'],
   'my launches': ['board'],

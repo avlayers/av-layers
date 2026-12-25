@@ -5,8 +5,9 @@ import { launchBars } from '../core/bars.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { dayLabel, look, U, type Look } from '../core/world.ts';
+import { awaited, dayLabel, look, U, type Look } from '../core/world.ts';
 import { picture } from '../paint/picture.ts';
+import { Nothing } from '../parts/Nothing.tsx';
 import { limitsName } from '../share/limits.ts';
 import { saysOf } from '../share/shot/launch.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
@@ -44,6 +45,14 @@ const PICTURE = { wide: 640, narrow: 330, h: 236 };
 export function Brief() {
   const spot = S.site;
   if (!spot) return <Back size={26} />;
+  const wait = awaited(spot, true);
+  if (wait)
+    return (
+      <div class="brief">
+        <Back size={26} />
+        <Nothing of={wait} />
+      </div>
+    );
   const now = look(spot, S.t);
   const w = isWide() ? PICTURE.wide : PICTURE.narrow;
   return (

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { writeLink } from '../core/link/index.ts';
-import { act, define, toast } from '../core/run.ts';
+import { act, define, sorry, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { clockNow, feedVersion } from '../core/world.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -58,38 +58,36 @@ export function Share() {
 
 /* ---- ways out of the phone ---- */
 const linkOut = (): string => `${location.origin}${location.pathname}${writeLink(S, clockNow(), Date.now())}`;
-/** The pilot closed the phone's own sheet. */
-const isCancelled = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
+/** Opens the phone's own sheet. false when it does not open; a pilot who closes it has seen it. */
+const offer = (data: ShareData): Promise<boolean> =>
+  navigator.share(data).then(
+    () => true,
+    (error: unknown) => error instanceof Error && error.name === 'AbortError'
+  );
 /** How long the browser gets to save a file, ms. */
 const SAVED_MS = 10_000;
-function save(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+function save(file: File): void {
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);
 }
 define({
   async send() {
     const url = linkOut();
-    if (!navigator.share) {
-      act(`copy:${url}`);
-      return;
-    }
-    const text = (await shotNow())?.words ?? 'Windmark';
-    await navigator.share({ title: 'Windmark', text, url }).catch((error: unknown) => {
-      if (!isCancelled(error)) act(`copy:${url}`);
-    });
+    const isOffered = 'share' in navigator;
+    const text = isOffered ? (await shotNow())?.words : null;
+    if (!isOffered || !(await offer({ title: 'Windmark', text: text ?? 'Windmark', url }))) act(`copy:${url}`);
   },
   'send-link': () => act(`copy:${linkOut()}`),
   async 'send-picture'() {
     const shot = await shotNow();
-    if (!shot) return;
-    const blob = await pngOf(shot);
-    const file = new File([blob], 'windmark.png', { type: 'image/png' });
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file] }).catch(() => {});
+    if (!shot) {
+      sorry('camera');
       return;
     }
-    save(blob, file.name);
+    const file = new File([await pngOf(shot)], 'windmark.png', { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
+    save(file);
     toast('camera');
   }
 });

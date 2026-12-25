@@ -4,7 +4,7 @@ import { Button, Icon, Svg } from '@av/ui';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { dayLabel, feed, nowT, U } from '../core/world.ts';
+import { awaited, dayLabel, feed, nowT, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -34,6 +34,8 @@ function Picture({
   readonly isOld: boolean;
   readonly isFaded: boolean;
 }) {
+  const wait = awaited(spot, true);
+  if (wait) return <Nothing of={wait} />;
   return (
     <div class="shot" data-faded={isFaded ? '' : undefined}>
       <Svg of={launchShot(spot, S.t, isOld).svg} data-look="light" />

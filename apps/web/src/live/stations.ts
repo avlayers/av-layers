@@ -18,8 +18,13 @@ import { S } from '../core/state.ts';
 import { clockNow, feed, isNow, nowT } from '../core/world.ts';
 
 const MINUTE_MS = 60_000;
-export const minutesOld = ({ at }: Observation): number | null =>
-  at === null ? null : Math.max(0, (clockNow().ms(nowT()) - at) / MINUTE_MS);
+/** The clock of a station may run ahead by this much. Further ahead it says nothing about the age of a reading. */
+const AHEAD_MIN = 10;
+/** Age of a reading; null when nobody knows it. */
+export function minutesOld({ at }: Observation): number | null {
+  const minutes = at === null ? NaN : (clockNow().ms(nowT()) - at) / MINUTE_MS;
+  return minutes >= -AHEAD_MIN ? Math.max(0, minutes) : null;
+}
 export const freshOf = ({ station, now }: Seen): Fresh => freshness(station.kind, minutesOld(now));
 /** 4′, 2 h, 3 d. */
 export function ageText(minutes: number | null): string {

@@ -11,6 +11,7 @@ import { connect, look } from '../src/core/world.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
 import { changed, NOON, openPhone, quietly, sampleFeed } from './phone.ts';
+import { TOW_FIELD } from './screens.ts';
 
 quietly();
 const phone = await openPhone();
@@ -45,6 +46,23 @@ it('judges a glide with nowhere to land by its launch, and from anywhere else no
   await phone.settle();
   expect([tone(), hoursOf('main', 0)]).toEqual(['plain', mapBars(0)]);
   connect(feed);
+});
+it('starts a glide from the bare map as high as one leaves the launch in its middle', async () => {
+  const startsAt = async (opens: string): Promise<number> => {
+    await phone.walk([]);
+    S.still = true;
+    await phone.go(opens);
+    const { id, at } = S.site!;
+    const [x, y] = at;
+    await phone.go('close');
+    /* close, so the edge of the sample map stays out of the way */
+    Object.assign(S.map, { x, y, k: 7 });
+    await phone.settle();
+    await phone.go('glide');
+    expect(S.site?.id).toBe(id);
+    return S.glide.extra;
+  };
+  expect([await startsAt('open:seegrube'), await startsAt(TOW_FIELD)]).toEqual([10, 400]);
 });
 it('judges nothing that stands on unknown ground', async () => {
   const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };

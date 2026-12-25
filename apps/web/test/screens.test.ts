@@ -13,6 +13,8 @@ it('has the right screen open', async () => {
   expect([S.pane, S.page, S.route.points.length]).toEqual(['route', 'wave', 4]);
   await phone.walk(SCREENS['on launch in 3D']!);
   expect([S.relief, S.stand, S.site?.id]).toEqual([true, true, 'elfer']);
+  await phone.walk(SCREENS['tow field']!);
+  expect([S.site?.id, S.site?.flat]).toEqual(['aying', true]);
 });
 
 describe.each(Object.entries(SCREENS))('%s', (_name, acts) => {

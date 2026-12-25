@@ -1,14 +1,14 @@
 /** The page for the driver: one job, where and when. */
 import { useEffect, useState } from 'preact/hooks';
 import { valueOf } from '@av/feed';
-import { boxAround, distance, latLon, type Pos } from '@av/pilot';
+import { boxAround, distance, latLon, lengthOf, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { wetOf } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, HOURS } from '../core/time.ts';
-import { feed, landingAt, U, weekOf } from '../core/world.ts';
+import { feed, feedVersion, landingAt, U, weekOf } from '../core/world.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameAround } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -28,20 +28,21 @@ function nameOf(at: Pos): string {
   if (field && distance(field.at, at) < FIELD_M) return field.name;
   return valueOf(feed().spot(latLon(at)))?.name || nameAround(at);
 }
-/** Where a route ends and when it gets there, once it has been flown. */
+/** Where a route ends, and when: until it can be flown in its own air, at its average speed. */
 function useRouteEnd(): End | null {
   const [lands, set] = useState<number | null>(null);
-  const { points } = S.route;
+  const { points, speed } = S.route;
   const isRoute = S.pane === 'route' && points.length > 1;
   const { t } = S;
+  const version = feedVersion();
   useEffect(() => {
     if (!isRoute) return;
     void import('../route/flight.ts').then(({ landsAt, routeNow }) => {
       const flown = routeNow();
       set(flown && landsAt(flown));
     });
-  }, [isRoute, t]);
-  return isRoute ? { at: points.at(-1)!, t: lands ?? t + SHORT_FLIGHT } : null;
+  }, [isRoute, t, version]);
+  return isRoute ? { at: points.at(-1)!, t: lands ?? t + lengthOf(points) / speed / 3600 } : null;
 }
 /** Where a flight from the open launch ends: on its landing, else where it began. */
 function launchEnd(): End | null {
@@ -56,14 +57,16 @@ interface Note {
 /** Weather from this long before the landing matters, and up to this long after it may end the flight, h. */
 const BEFORE = 3;
 const AFTER = 1.5;
-/** Rain or a storm at the landing, in the words of somebody who does not fly. */
+/** Rain or a storm at the landing, in the words of somebody who does not fly; null where the forecast leaves that open. */
 function weatherNote({ at, t }: End): Note | null {
   const week = valueOf(weekOf(latLon(at)));
   const midnight = dayOf(t) * 24;
-  const hours = HOURS.map(hour => ({ hour, air: week?.at(midnight + hour) ?? null }));
-  if (hours.every(({ air }) => air === null)) return null;
-  const wet = hours.find(({ hour, air }) => midnight + hour >= t - BEFORE && wetOf(air) > 0);
-  if (!wet) return { icon: 'sun', words: 'Dry all day' };
+  const hours = HOURS.filter(hour => midnight + hour >= t - BEFORE).map(hour => ({
+    hour,
+    air: week?.at(midnight + hour) ?? null
+  }));
+  const wet = hours.find(({ air }) => wetOf(air) > 0);
+  if (!wet) return hours.every(({ air }) => air && air.rain !== null) ? { icon: 'sun', words: 'Dry all day' } : null;
   const isStorm = wetOf(wet.air) === 3;
   const from = U().clock(wet.hour);
   const mayEndIt = midnight + wet.hour < t + AFTER;

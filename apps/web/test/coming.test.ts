@@ -1,13 +1,19 @@
 // @vitest-environment happy-dom
 /** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
-import { afterEach, describe, expect, it } from 'vitest';
-import { clockAt, LOADING, mapReading, ready, unserved, type Clock, type Feed } from '@av/feed';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { blank, clockAt, LOADING, mapReading, ready, unserved, type Clock, type Feed } from '@av/feed';
+import { lengthOf } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { hoursOf, mapBars } from '../src/core/bars.ts';
+import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { connect, dayLabel, nowT, tick } from '../src/core/world.ts';
+import { hourOf } from '../src/core/time.ts';
+import { connect, dayLabel, nowT, tick, U } from '../src/core/world.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { airOf } from '../src/paint/place.ts';
+import { follow } from '../src/places/follow.ts';
+import { landsAt, routeNow } from '../src/route/flight.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
@@ -24,6 +30,8 @@ const partly =
   (place, choice) =>
     mapReading(feed.week(place, choice), week => ({ ...week, at: t => (has(t) ? week.at(t) : undefined) }));
 const waits = (): boolean => root.querySelector('.picture-wait') !== null;
+/** An hour of the day as the driver reads it, to ten minutes. */
+const clockTens = (t: number): string => U().clock(Math.round(hourOf(t) * 6) / 6);
 const labels = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin[data-mark^="pin:"]')].map(mark => mark.getAttribute('aria-label'));
 
@@ -61,6 +69,56 @@ describe('while a forecast is on its way', () => {
     await phone.walk([]);
     expect(mapBars(0).state).toBe('blank');
   });
+  it('a route waits, and has a blank bar where nobody forecasts the air along it', async () => {
+    const barOver = async (along: Feed['along']): Promise<string> => {
+      change({ along });
+      await phone.walk(['route', 'route-load:stubai']);
+      return hoursOf('main', 0).state;
+    };
+    expect(await barOver(() => LOADING)).toBe('loading');
+    expect(await barOver(() => blank('outside'))).toBe('blank');
+  });
+  it('the picture to share comes when the forecast does', async () => {
+    change({ week: () => LOADING });
+    await phone.walk(['open:elfer', 'show:share']);
+    const picture = (): Element | null => root.querySelector('.shot svg');
+    expect(picture()).toBeNull();
+    connect(feed);
+    await phone.settle();
+    await vi.waitFor(() => {
+      expect(picture()).not.toBeNull();
+    });
+  });
+  it.each([
+    { page: 'a sent link', open: () => follow(readLink('?site=47.09860,11.32430&sent=2026-08-12T18:00Z')) },
+    { page: 'the briefing', open: () => phone.go('open:elfer', 'show:brief') }
+  ])('$page waits too, and calls nothing "not known"', async ({ open }) => {
+    change({ week: () => LOADING });
+    await phone.walk([]);
+    await open();
+    await phone.settle();
+    expect([waits(), root.textContent.includes('Not known')]).toEqual([true, false]);
+    connect(feed);
+    await phone.settle();
+    expect(waits()).toBe(false);
+  });
+  it('the driver gets a time from the length of the route, then the one it is flown in', async () => {
+    const time = (): string | null | undefined => root.querySelector('.driver-when b')?.textContent;
+    change({ along: () => LOADING });
+    await phone.walk(['route', 'route-load:stubai']);
+    /* slow enough for the wind to make a difference */
+    S.route.speed = 3;
+    await phone.go('show:driver');
+    const { points, speed } = S.route;
+    const byLength = NOON + lengthOf(points) / speed / 3600;
+    expect(time()).toBe(clockTens(byLength));
+    connect(feed);
+    await phone.settle();
+    await vi.waitFor(() => {
+      expect(time()).toBe(clockTens(landsAt(routeNow()!)));
+    });
+    expect(time()).not.toBe(clockTens(byLength));
+  });
   it.each(Object.entries(SCREENS))('%s stands without it', async (_name, acts) => {
     change({
       week: () => LOADING,
@@ -75,6 +133,17 @@ describe('while a forecast is on its way', () => {
 });
 
 describe('an hour nobody has', () => {
+  it('is never called dry', async () => {
+    const note = (): string | null | undefined => root.querySelector('p.driver-note')?.textContent;
+    await phone.walk(['open:elfer', 'show:driver']);
+    expect(note()).toBe('Dry all day');
+    const noRain = (hour: Hour | null | undefined) => hour && { ...hour, rain: null };
+    change({
+      week: (place, choice) => mapReading(feed.week(place, choice), week => ({ ...week, at: t => noRain(week.at(t)) }))
+    });
+    await phone.walk(['open:elfer', 'show:driver']);
+    expect(note()).toBeUndefined();
+  });
   it('still has its own light, and no check is ticked', async () => {
     change({
       week: (place, choice) => mapReading(feed.week(place, choice), week => ({ ...week, at: () => null }))
