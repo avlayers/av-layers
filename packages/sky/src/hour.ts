@@ -55,6 +55,8 @@ export interface Hour {
   readonly storm: Storm | null;
   readonly risks: Risks | null;
   readonly cape: number | null;
+  /** Soaring rating of the forecast, 0 to 4 stars. */
+  readonly stars: number | null;
   /** How far you can see, m. Only some models have it. */
   readonly sight: number | null;
   /** Sky covered, 0–1: all of it, and by height band. */

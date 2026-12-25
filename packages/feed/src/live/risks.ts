@@ -1,5 +1,5 @@
 /** The checks a forecast makes itself: storms around a place, air that can grow into them, wind above. One column of air does not show them. */
-import { assessHour, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
+import { assessHour, type FrameSample, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
 import type { Hour, Risks } from '@av/sky';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import type { Pair } from './frames.ts';
@@ -33,6 +33,12 @@ function risksOf({
     wind: has('wind-low', 'wind-aloft') ? 2 : strong,
     lowCloud
   };
+}
+/** The rating of a frame. A hazard leaves no stars. */
+export function starsIn({ layers }: Pick<FrameSample, 'layers'>): number | null {
+  const rating = layers['star-rating'];
+  if (rating?.status === 'hazard') return 0;
+  return rating?.status === 'valid' ? rating.value : null;
 }
 /** Storms and showers stand for the time up to the next frame; strong wind, low cloud and what may grow for the nearest one. */
 export function checksIn(

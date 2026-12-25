@@ -148,6 +148,7 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
     storm: stormOf(h),
     risks: null,
     cape: isNum(s.capeJkg) ? s.capeJkg * capeFactor : null,
+    stars: null,
     sight: num(s.visibilityM),
     cover: {
       all: share(s.cloudCoverTotalPercent),

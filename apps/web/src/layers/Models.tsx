@@ -11,7 +11,7 @@ export function Models({ w }: { readonly w: number }) {
   const at = forecastAt() ?? middle();
   const runs = feed().runs(at);
   if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" />;
-  const used = S.model ?? runAt(at, noonOf(day))?.model;
+  const used = runAt(at, noonOf(day))?.model ?? S.model;
   return (
     <div class="rows">
       {runs.value.map(({ model, name, gridKm }) => (

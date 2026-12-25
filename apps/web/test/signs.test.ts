@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-/** The sign over the map: nothing that is missing, late or old goes without one. */
+/** The status chip over the map covers offline, missing, substitute and outdated data. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading, type Run } from '@av/feed';
 import { frame } from '../src/core/size.ts';
+import { S } from '../src/core/state.ts';
 import { connect } from '../src/core/world.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
@@ -33,43 +34,55 @@ const runIs = (own: Partial<Run>, rest?: Reading<never>): Partial<Feed> => ({
   }
 });
 
-describe('the sign over the map', () => {
-  it('is not there while all is well', async () => {
+describe('the status chip', () => {
+  it('is hidden while everything is loaded', async () => {
     await phone.walk(['over:airspace', 'layer:climb']);
     expect([sign(), isLoading()]).toEqual([null, false]);
   });
-  it('names whatever is switched on and did not come', async () => {
+  it('names overlays that failed', async () => {
     await phone.walk(['over:airspace', 'over:cloud']);
     await change({ airspace: () => blank('failed'), ...layersAre(['storm', 'cover'], blank('failed')) });
-    expect(sign()).toBe('Not on the map: rain, cloud, airspace. Try again');
+    expect(sign()).toBe('Missing on the map: rain, cloud, airspace. Try again');
     await phone.go('over:cloud');
-    expect(sign()).toBe('Not on the map: rain, airspace. Try again');
+    expect(sign()).toBe('Missing on the map: rain, airspace. Try again');
   });
-  it('shows that a layer is on its way, on the map and in the key', async () => {
+  it('shows progress on the map and in the key while a layer loads', async () => {
     await phone.walk(['layer:climb']);
     await change(layersAre(['climb'], LOADING));
     expect([isLoading(), root.querySelector('.key')?.hasAttribute('data-wait')]).toEqual([true, true]);
   });
-  it('says from when the forecast is, with the day unless it is from today', async () => {
+  it('gives the time of the run, with the day unless it is today', async () => {
     await phone.walk([]);
     const YESTERDAY = Date.UTC(2026, 7, 12, 12);
     await change({ ...runIs({ late: true, cycle: YESTERDAY }) });
     expect(root.querySelector('.signal')?.textContent).toBe('Wed 14:00');
-    expect(sign()).toBe('The next forecast is late. This one is from Wed 14:00. Try again');
+    expect(sign()).toBe('The next run is late. Forecast from Wed 14:00. Try again');
     await change({ ...runIs({ cycle: Date.UTC(2026, 7, 13, 6) }), online: false });
-    expect(sign()).toBe('No signal. This forecast is from 08:00. Try again');
+    expect(sign()).toBe('Offline. Forecast from 08:00. Try again');
   });
-  it('names the forecast that stands in for a finer one', async () => {
+  it('names the model that replaces the selected one, and a tap returns to the best model', async () => {
+    await phone.walk([]);
+    S.model = 'arome';
+    await change(runIs({ name: 'GFS', model: 'gfs' }));
+    expect([root.querySelector('.signal')?.textContent, sign()]).toEqual([
+      'GFS',
+      'The selected model is not available here. Showing GFS. Use the best model'
+    ]);
+    root.querySelector<HTMLElement>('.signal button')!.click();
+    await phone.settle();
+    expect([S.model, sign()]).toEqual([null, null]);
+  });
+  it('names the model that replaces one that failed', async () => {
     await phone.walk([]);
     await change(runIs({ name: 'GFS' }, blank('failed')));
     expect(root.querySelector('.signal')?.textContent).toBe('GFS');
     await change({ week: () => blank('failed') });
-    expect(sign()).toBe('The forecast did not load. Try again');
+    expect(sign()).toBe('The forecast failed to load. Try again');
   });
 });
 it('is the same on a big screen', async () => {
   Object.assign(frame, { w: 1400, h: 900 });
   await phone.walk(['over:airspace']);
   await change({ airspace: () => blank('failed') });
-  expect([root.querySelector('.wide') !== null, sign()]).toEqual([true, 'Not on the map: airspace. Try again']);
+  expect([root.querySelector('.wide') !== null, sign()]).toEqual([true, 'Missing on the map: airspace. Try again']);
 });

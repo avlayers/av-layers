@@ -3,7 +3,7 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import type { Linked } from '../core/link/index.ts';
 import { act, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { dayText, showMoment } from '../core/world.ts';
+import { missedText, showMoment } from '../core/world.ts';
 import { want } from './open.ts';
 
 /** How close the map comes for a link that names a place but no view, pixels per unit. */
@@ -46,9 +46,9 @@ function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   S.tall = tall && page !== null;
   if (!camera) comeTo(site);
 }
-/** The page of a sent link judges with the limits of whoever sent it; the reader's own come back when he opens the map. */
-function followSender({ limits, pilot }: Linked, sent: number, over: number | null): void {
-  S.sent = { ms: sent, over, own: { pilot: S.pilot, limits: S.limits } };
+/** A shared page uses the limits of its sender. Those of the reader return when the map opens. */
+function followSender({ limits, pilot }: Linked, sent: number, missed: number | null): void {
+  S.sent = { ms: sent, missed, own: { pilot: S.pilot, limits: S.limits } };
   if (limits) S.limits = limits;
   if (pilot) S.pilot = pilot;
   S.full = 'guest';
@@ -59,13 +59,10 @@ export function follow(link: Linked): void {
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
   const at = link.at ?? route?.start ?? null;
-  const over = at === null || showMoment(at, place) ? null : at;
+  const missed = at === null || showMoment(at, place) ? null : at;
   if (route) followRoute(route);
   else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
-  if (sent !== null && site) followSender(link, sent, over);
-  else if (over !== null) {
-    const words = `${dayText(over)} is over`;
-    tell('history', words, { text: words });
-  }
+  if (sent !== null && site) followSender(link, sent, missed);
+  else if (missed !== null) tell('history', missedText(missed), { text: missedText(missed) });
 }

@@ -44,12 +44,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     if (weather.climb(x, y, t) < 0.25) return 0;
     return weather.top(x, y, t) - 210 + 0.3 * clamp(weather.ground(x, y) - 900, 0, 1500);
   },
-  stars(weather, x, y, t) {
-    const climb = weather.climb(x, y, t);
-    if (weather.storm(x, y, t) >= 2 || climb < 0.3) return 0;
-    const room = clamp((weather.top(x, y, t) - weather.ground(x, y)) / 2300);
-    return (Math.min(1, climb / 3.4) * 0.6 + room * 0.4) * 4.7;
-  },
+  stars: (weather, x, y, t) => weather.stars(x, y, t),
   ridge(weather, x, y, t) {
     const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(MOST.wind);
     return isGale ? 0 : Math.max(0, upslope(weather, x, y, OVER_SLOPE, t) * SOARS);

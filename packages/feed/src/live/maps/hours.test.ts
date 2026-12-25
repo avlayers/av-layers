@@ -61,7 +61,7 @@ describe('an hour out of the tiles', () => {
         rain: 0.2,
         storm: 1
       },
-      ...{ risks: null, cape: null, sight: null, cover: { all: 0.4, low: 0.3, mid: null, high: null } },
+      ...{ risks: null, cape: null, stars: null, sight: null, cover: { all: 0.4, low: 0.3, mid: null, high: null } },
       bands: { low: 3500, mid: 7500 },
       lift: { top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' },
       levels: [level(1600, 6), level(1750, 7.5), level(2000, 10)]

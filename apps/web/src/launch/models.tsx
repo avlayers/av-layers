@@ -157,7 +157,7 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   const runs = feed().runs(spot);
   if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" size="tile" />;
   const day = dayOf(S.t);
-  const used = S.model ?? runAt(spot, noonOf(day))?.model;
+  const used = runAt(spot, noonOf(day))?.model ?? S.model;
   const all = runs.value.map((run): Told => {
     const looks = dayLooks(spot, day, { model: run.model });
     return { run, looks, isUsed: run.model === used, isKnown: looks.some(({ facts }) => facts) };

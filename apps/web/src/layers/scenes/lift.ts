@@ -2,7 +2,6 @@
 import { liftTone, rises } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { light } from '@av/tokens';
-import { starsOf } from '../../core/stars.ts';
 import { heightText, U } from '../../core/world.ts';
 import { wing } from '../../paint/wing.ts';
 import { DEEP, edged, GROUND, HILL, LIFT, NONE, QUIET, SINK, type Draw } from './pieces.ts';
@@ -40,8 +39,8 @@ function star(x: number, isLit: boolean): string {
   const look = isLit ? `fill="#ffd54a" stroke="${DEEP}"` : 'fill="#fff" fill-opacity="0.55" stroke="#9fb2c6"';
   return `<path d="M${points.join('L')}Z" ${look} stroke-width="1" stroke-linejoin="round"/>`;
 }
-export const starsScene: Draw = (look, spot) => {
-  const count = starsOf(look, spot);
+export const starsScene: Draw = ({ facts }) => {
+  const count = Math.round(facts?.hour.stars ?? 0);
   return { art: HILL + FOUR.map(i => star(9.5 + i * 13.6, i < count)).join(''), number: '' };
 };
 /** Wind up a ridge: the stronger it blows, the bolder. */

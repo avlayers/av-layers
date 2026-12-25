@@ -6,7 +6,7 @@ import { DAYS, weekDays } from '../core/time.ts';
 import { dayLabel, kindOf } from '../core/world.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
 import { Lift } from './Lift.tsx';
-import { barsFor, type Row } from './rows.ts';
+import type { Row } from './rows.ts';
 
 const HIGH = 27;
 const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6, thick: 2, line: 1.2 };
@@ -49,12 +49,12 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
     </div>
   );
 }
-interface WeekRowProps extends Omit<Row, 'bars'> {
+interface WeekRowProps extends Row {
   readonly w: number;
   readonly open: number;
-  readonly isMine: boolean;
+  readonly bars: SevenDaysProps['bars'];
 }
-export function WeekRow({ spot, look, w, open, isMine }: WeekRowProps) {
+export function WeekRow({ spot, look, w, open, bars }: WeekRowProps) {
   const { id, name } = spot;
   const { call } = look;
   return (
@@ -64,14 +64,7 @@ export function WeekRow({ spot, look, w, open, isMine }: WeekRowProps) {
         <b>{name}</b>
         <Lift look={look} size={17} />
       </button>
-      <SevenDays
-        id={id}
-        name={name}
-        w={w}
-        open={open}
-        bars={day => barsFor(spot, day, isMine)}
-        act={day => `cell:${id},${day}`}
-      />
+      <SevenDays id={id} name={name} w={w} open={open} bars={bars} act={day => `cell:${id},${day}`} />
     </div>
   );
 }

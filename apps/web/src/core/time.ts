@@ -16,9 +16,11 @@ export const dayOf = (t: number): number => Math.floor(t / 24);
 export const noonOf = (day: number): number => day * 24 + 13;
 export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => Math.max(FIRST_HOUR, Math.min(LAST_HOUR, hour));
-/** The hour that stands for a moment on the bar of time. */
+/** The full hour whose forecast frame is nearest. Frames lie on full UTC hours, so at half past it is the hour before. */
+export const nearestHour = (t: number): number => Math.ceil(t - 0.5);
+/** The hour on the time bar for a moment, limited to daytime. */
 export function shownHour(clock: Clock, ms: number): number {
-  const t = clock.t(ms);
+  const t = nearestHour(clock.t(ms));
   return clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
 }
 /** The hour a moment between two belongs to. */

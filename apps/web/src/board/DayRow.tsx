@@ -1,7 +1,7 @@
 /** A launch in the list of a day: its hours in one strip, and under it the wind at its landing when the pilot asks for that. */
 import { landingVerdict, REASONS, sayCall, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
-import { NO_BAR, type Bar } from '../core/bar.ts';
+import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
 import { hoursThere, isNow, kindOf, landingAt, landingWindAt, limitsNow, msOf } from '../core/world.ts';
@@ -45,6 +45,8 @@ function shareOf(spot: Spot, day: number): number | null {
   return share >= 0 && share <= 1 ? share : null;
 }
 interface DayRowProps extends Row {
+  /** null: nobody has its hours. */
+  readonly bars: Bars | null;
   readonly w: number;
   readonly day: number;
   /** Speaks for all rows below it where nobody knows their hours. */

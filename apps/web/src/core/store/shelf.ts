@@ -50,6 +50,8 @@ export const listIn = (text: string | null): readonly unknown[] => {
 /** One entry of the phone's memory, and the part of the state it holds. */
 export interface Entry {
   readonly key: string;
+  /** Former key, read while the entry does not exist under its own. */
+  readonly formerKey?: string;
   /** The text for the state as it is now; null for nothing to keep. */
   write(): string | null;
   /** Takes over what the phone has, value by value: what is missing or makes no sense stays as it is. */

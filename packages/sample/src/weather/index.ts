@@ -123,6 +123,13 @@ export class Weather implements Terrain {
     const isShower = day === -1 && hour > 14.5 && hour < 19;
     return isShower ? Math.max(0, wet - 0.5) * 9 : 0;
   }
+  /** Soaring rating, 0 to 4.7 stars. */
+  stars(x: number, y: number, t: number): number {
+    const climb = this.climb(x, y, t);
+    if (this.storm(x, y, t) >= 2 || climb < 0.3) return 0;
+    const room = clamp((this.top(x, y, t) - this.ground(x, y)) / 2300);
+    return (Math.min(1, climb / 3.4) * 0.6 + room * 0.4) * 4.7;
+  }
   /** Energy for storms, J/kg. */
   cape(x: number, y: number, t: number): number {
     const spent = this.storm(x, y, t) >= 2 ? 0.35 : 1;

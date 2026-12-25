@@ -6,7 +6,7 @@ import type { Hour, Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { sideOf, type Pair } from './frames.ts';
-import { checksIn } from './risks.ts';
+import { checksIn, starsIn } from './risks.ts';
 
 /** Best updraft of the Lenschow profile for each m/s of thermal velocity. */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
@@ -177,6 +177,7 @@ export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour |
     v: read('wind-10m-v'),
     gust: read('wind-gust-10m'),
     cape: cape === null ? null : cape * capeFactor(build),
+    stars: starsIn(now),
     sight: read('visibility'),
     cover: {
       ...surface.cover,

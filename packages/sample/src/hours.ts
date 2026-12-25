@@ -163,6 +163,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
       lowCloud: false
     },
     cape,
+    stars: weather.stars(x, y, t),
     /* at the ground, not inside the cloud on launch */
     sight: 1000 * (deck && deck.cover > 0.35 ? Math.max(sight, 9) : sight),
     cover: { all: Math.max(low, day.high * 0.8), low, mid: null, high: day.high },

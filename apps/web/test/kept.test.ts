@@ -75,6 +75,8 @@ describe('the phone', () => {
       databases: async () => [{ name: 'packs' }],
       deleteDatabase: (name: string) => deleted.push(name)
     });
+    const unregister = vi.fn(async () => true);
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
     vi.spyOn(location, 'replace').mockImplementation(again);
     shelf.setItem('av.install', 'theirs');
     await phone.go('open:elfer', 'save', 'close', 'show:privacy');
@@ -84,7 +86,7 @@ describe('the phone', () => {
       expect(again).toHaveBeenCalledWith(location.pathname);
     });
     dispatchEvent(new Event('pagehide'));
-    expect([shelf.length, deleted]).toEqual([0, ['av-shell', 'packs']]);
+    expect([shelf.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', 'packs'], 1]);
     vi.unstubAllGlobals();
   });
 });

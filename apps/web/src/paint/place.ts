@@ -68,6 +68,7 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
   storm: null,
   risks: null,
   cape: null,
+  stars: null,
   sight: null,
   cover: { all: null, low: null, mid: null, high: null },
   bands: { low: 2400, mid: 6000 },

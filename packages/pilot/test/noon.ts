@@ -76,6 +76,7 @@ export function noon({
     storm: 0,
     risks: QUIET,
     cape: 0,
+    stars: 3,
     sight: 40_000,
     cover: { all: 0, low: 0, mid: 0, high: 0 },
     bands: { low: 3400, mid: 7000 },

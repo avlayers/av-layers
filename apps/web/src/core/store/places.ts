@@ -42,6 +42,7 @@ let before = new Map<string, Place>();
 let strange: readonly unknown[] = [];
 export const PLACES: Entry = {
   key: 'av.places.v1',
+  formerKey: 'preview-favorite-sites',
   isShared: true,
   isPrecious: true,
   write() {

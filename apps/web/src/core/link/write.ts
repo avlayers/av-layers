@@ -9,7 +9,10 @@ import { callLayer, callPage, callWindStyle, OVERLAY_NAMES } from './names.ts';
 /** Names and values in the order they are written. What is undefined is left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
 const near = ({ lat, lon }: LatLon): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-const moment = (clock: Clock, t: number): string => new Date(clock.ms(t)).toISOString().replace('.000Z', 'Z');
+const HOUR_MS = 3_600_000;
+/** Time of the forecast frame an hour is read from: the nearest full UTC hour, the later one at half past. */
+const moment = (clock: Clock, t: number): string =>
+  new Date(Math.round(clock.ms(t) / HOUR_MS) * HOUR_MS).toISOString().replace('.000Z', 'Z');
 const speed = (metresPerSecond: number): string => String(Math.round(toKmh(metresPerSecond)));
 const short = (value: number): string => String(Math.round(value * 100) / 100);
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);

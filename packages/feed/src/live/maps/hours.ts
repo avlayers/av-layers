@@ -130,6 +130,7 @@ export function hourAt(
     storm: read.storm(lat, lon) as Storm | null,
     risks: null,
     cape: null,
+    stars: null,
     sight: null,
     cover: { all: read.cover(lat, lon), low: lowCover, mid: null, high: null },
     bands: { low: ground + 2000, mid: ground + 6000 },
@@ -138,9 +139,12 @@ export function hourAt(
   };
 }
 
-/** What the tiles do not hold comes from the checks; nothing where nobody checked. */
-const withChecks = (hour: Hour, checked: Checked | null): Hour =>
-  checked ? { ...hour, risks: checked.risks, sight: checked.sight, cover: { ...hour.cover, mid: checked.mid } } : hour;
+/** Adds what tiles do not contain. */
+function withChecks(hour: Hour, checked: Checked | null): Hour {
+  if (!checked) return hour;
+  const { mid, ...own } = checked;
+  return { ...hour, ...own, cover: { ...hour.cover, mid } };
+}
 
 /** The tiles of a view as they were loaded, and the view's own key. */
 interface Loaded {

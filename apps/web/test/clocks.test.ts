@@ -3,7 +3,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { clockAt, ready, unserved, type Clock, type Feed } from '@av/feed';
 import type { Spot } from '@av/pilot';
-import { rows } from '../src/board/rows.ts';
+import { barsFor } from '../src/board/rows.ts';
 import { launchBars } from '../src/core/bars.ts';
 import { S } from '../src/core/state.ts';
 import { connect, look } from '../src/core/world.ts';
@@ -45,10 +45,10 @@ it('says the same about a day in the list as on the page', async () => {
   const site = await across('Europe/London');
   S.saved = [site];
   await phone.go('board', 'list:mine');
-  const [row] = rows(true, 1);
+  const listed = barsFor(site, 1, true);
   expect(root.querySelector('.board-hours s')).not.toBeNull();
   await phone.go('open:elfer');
-  expect(row!.bars).toEqual(launchBars(S.site!, 1));
+  expect(listed).toEqual(launchBars(S.site!, 1));
 });
 it('means the same date everywhere', async () => {
   /* eleven at night there, the day before */
@@ -56,9 +56,9 @@ it('means the same date everywhere', async () => {
   S.saved = [site];
   S.t = 24 + 13;
   await phone.go('board', 'list:mine');
-  const [row] = rows(true, 1);
+  const listed = barsFor(site, 1, true);
   /* the line stands at the moment on the screen: ten at night in Vienna */
   expect(root.querySelector('.board-hours s')).toBeNull();
   await phone.go('open:elfer');
-  expect(row!.bars).toEqual(launchBars(S.site!, 0));
+  expect(listed).toEqual(launchBars(S.site!, 0));
 });

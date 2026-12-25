@@ -6,12 +6,12 @@ import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Asks } from '../asks.ts';
 import { cellOf } from '../cells.ts';
-import { checksIn } from '../risks.ts';
+import { checksIn, starsIn } from '../risks.ts';
 import type { Runs } from '../runs/index.ts';
 import { isLeftOut } from '../runs/reach.ts';
 import type { Shot } from './door.ts';
 
-export interface Checked extends Pick<Hour, 'risks' | 'sight'> {
+export interface Checked extends Pick<Hour, 'risks' | 'sight' | 'stars'> {
   /** Share of the sky, 0 to 1. */
   readonly mid: number | null;
 }
@@ -45,6 +45,7 @@ function checkedIn({ run: { build }, moment }: Shot, frames: readonly FrameSampl
   return {
     risks: checksIn({ now, next }, build).risks,
     sight: read('visibility'),
+    stars: starsIn(now),
     mid: mid === null ? null : mid / 100
   };
 }

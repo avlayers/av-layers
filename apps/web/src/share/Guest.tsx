@@ -3,7 +3,7 @@ import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { awaited, dayText, feed, momentText, U } from '../core/world.ts';
+import { awaited, feed, missedText, momentText, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -11,12 +11,11 @@ import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsName } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
 
-/** When it was sent, or that the day it was sent for is over. */
-function Note({ of: { ms, over } }: { readonly of: NonNullable<typeof S.sent> }) {
+function Note({ of: { ms, missed } }: { readonly of: NonNullable<typeof S.sent> }) {
   return (
     <p class="driver-note">
-      <Icon id={over === null ? 'message' : 'history'} size={21} weight={2.1} />
-      {over === null ? `Sent to you: ${momentText(ms)}` : `${dayText(over)} is over. This is today`}
+      <Icon id={missed === null ? 'message' : 'history'} size={21} weight={2.1} />
+      {missed === null ? `Sent ${momentText(ms)}` : `${missedText(missed)}. Showing today`}
     </p>
   );
 }

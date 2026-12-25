@@ -145,10 +145,10 @@ export interface State {
   /** The open page, and the pages behind it. */
   full: FullPage | null;
   trail: readonly FullPage[];
-  /** A link somebody sent: when, the moment it was meant for if that day is over, epoch ms, and whose limits come back when the map opens. */
+  /** A shared link: when it was sent, epoch ms, its moment if that day cannot be shown, and the reader's own limits. */
   sent: {
     readonly ms: number;
-    readonly over: number | null;
+    readonly missed: number | null;
     readonly own: { readonly pilot: PilotId; readonly limits: Limits };
   } | null;
   guide: {

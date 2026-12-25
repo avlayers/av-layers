@@ -57,7 +57,8 @@ interface Home {
 export function restore(shelf: Shelf | null, { language, zone, now }: Home): void {
   startAtHome(unitsAtHome(language, zone));
   const texts = ENTRIES.map(({ key }) => read(shelf, key));
-  ENTRIES.forEach((entry, i) => entry.read(texts[i]!));
+  const formerText = ({ formerKey }: Entry): string | null => (formerKey === undefined ? null : read(shelf, formerKey));
+  ENTRIES.forEach((entry, i) => entry.read(texts[i] ?? formerText(entry)));
   ENTRIES.forEach((entry, i) => agreed.set(entry.key, { there: texts[i]!, here: entry.write() }));
   restoreFix(shelf, now);
 }

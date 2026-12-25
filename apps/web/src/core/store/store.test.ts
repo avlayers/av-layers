@@ -85,6 +85,20 @@ describe('what the phone remembers', () => {
     keep(shelf);
     expect(json(PLACES)).toEqual([{ name: UNNAMED, lat: 47, lon: 11, own: true }]);
   });
+  it('reads the favourites of early versions until there is a list under the present key', () => {
+    const favourites = JSON.stringify([{ name: 'Home hill', lat: 45, lon: 6 }]);
+    const { shelf, json, written } = phoneWith({ 'preview-favorite-sites': favourites });
+    open(shelf);
+    keep(shelf);
+    expect([S.saved.map(({ name }) => name), written]).toEqual([['Home hill'], []]);
+    S.saved = [pin('New one'), ...S.saved];
+    keep(shelf);
+    expect(json(PLACES)).toMatchObject([{ name: 'New one' }, { name: 'Home hill' }]);
+    S.saved = [];
+    keep(shelf);
+    open(shelf);
+    expect(S.saved).toEqual([]);
+  });
   it('counts visits, and knows a phone nobody has used', () => {
     const { shelf } = phoneWith();
     expect([isNew(shelf), visit(shelf), visit(shelf)]).toEqual([true, 0, 1]);

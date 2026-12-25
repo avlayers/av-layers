@@ -95,7 +95,7 @@ describe('a saved place', () => {
     expect([S.saved[1]!.sectors, S.saved[2]!.sectors]).toEqual([twin.sectors, expect.not.arrayContaining([undefined])]);
   });
 });
-it('a link to a day that is over shows now, and says so', async () => {
+it('a link to a day that cannot be shown opens today, and says why', async () => {
   await phone.walk([]);
   S.t = Math.floor(nowT());
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z`));
@@ -103,5 +103,9 @@ it('a link to a day that is over shows now, and says so', async () => {
   expect([S.t, phone.said.map(({ text }) => text)]).toEqual([Math.floor(nowT()), ['Mon 10 is over']]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z&sent=2026-08-09T18:00Z&by=student`));
   await phone.settle();
-  expect(root.querySelector('.guest .driver-note')?.textContent).toBe('Mon 10 is over. This is today');
+  expect(root.querySelector('.guest .driver-note')?.textContent).toBe('Mon 10 is over. Showing today');
+  await phone.walk([]);
+  follow(readLink(`${linkTo(elfer)}&t=2026-08-20T10:00Z`));
+  await phone.settle();
+  expect([S.t, phone.said.map(({ text }) => text)]).toEqual([13, ['Thu 20 is not in the forecast yet']]);
 });

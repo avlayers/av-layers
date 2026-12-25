@@ -65,6 +65,7 @@ export function openHour(packed: PackedHour, midnight: number): Hour {
     ground,
     storm,
     risks: null,
+    stars: null,
     pressure: null,
     ...open(air, AIR),
     cover: open(cover, COVER),

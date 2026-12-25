@@ -1,4 +1,4 @@
-/** One sign over the map for what is wrong with it: no signal, something that did not come, or an old forecast. */
+/** Status chip over the map: offline, failed requests, a substitute model, or an outdated run. */
 import { lackOf, type Reading, type Run } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
@@ -9,29 +9,35 @@ import { layerReading } from '../map/fields.ts';
 import { shownLayer } from '../map/layers.ts';
 import { missingOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
-/** What is wrong with the forecast: the sign, what the numbers on the screen come from instead, and both in words. */
-interface Trouble {
+interface Status {
   readonly icon: IconName;
+  /** Source of the data on screen: a model, or the time of its run. */
   readonly from: string;
-  readonly say: string;
+  readonly label: string;
+  /** Command and its name; retries by default. */
+  readonly act?: string;
+  readonly action?: string;
 }
-function troubleWith(lack: Reading<never> | null, run: Run | null): Trouble | null {
+function statusOf(lack: Reading<never> | null, run: Run | null): Status | null {
   const made = run ? momentText(run.cycle) : '';
+  const name = run?.name ?? '';
   if (!feed().online)
-    return { icon: 'nosignal', from: made, say: made ? `No signal. This forecast is from ${made}` : 'No signal' };
-  if (lack?.state === 'blank') {
-    if (lack.why === 'outside') return { icon: 'globe', from: '', say: 'No forecast here' };
-    const name = run?.name ?? '';
+    return { icon: 'nosignal', from: made, label: made ? `Offline. Forecast from ${made}` : 'Offline' };
+  if (lack?.state === 'blank' && lack.why === 'outside')
+    return { icon: 'globe', from: '', label: 'No forecast for this area' };
+  if (lack?.state === 'blank')
     return {
       icon: 'off',
       from: name,
-      say: name ? `Not all of it loaded. This is ${name}` : 'The forecast did not load'
+      label: name ? `Some data failed to load. Showing ${name}` : 'The forecast failed to load'
     };
+  if (S.model && run && run.model !== S.model) {
+    const label = `The selected model is not available here. Showing ${name}`;
+    return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Use the best model' };
   }
-  return run?.late ? { icon: 'clock', from: made, say: `The next forecast is late. This one is from ${made}` } : null;
+  return run?.late ? { icon: 'clock', from: made, label: `The next run is late. Forecast from ${made}` } : null;
 }
 const isWaiting = (lack: Reading<never> | null): boolean => lack?.state === 'loading';
-/** Something on the map is still on its way. */
 function isMapLoading(): boolean {
   const layer = shownLayer();
   return (
@@ -43,16 +49,16 @@ function isMapLoading(): boolean {
 export function Signal() {
   const at = forecastAt();
   const lack = at && lackOf(weekOf(at));
-  const trouble = troubleWith(lack, at && runAt(at, S.t));
+  const status = statusOf(lack, at && runAt(at, S.t));
   const missing = missingOverlays().map(id => OVERLAY_INFO[id]);
-  const lost = missing.length ? `Not on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
-  const { icon = 'off', from = '', say = '' } = trouble ?? {};
+  const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
+  const { icon = 'off', from = '', label = '', act = 'retry', action = 'Try again' } = status ?? {};
   return (
     <>
       {(!at || isWaiting(lack) || isMapLoading()) && <Loading label="Loading the forecast" />}
-      {(trouble || lost) && (
+      {(status || lost) && (
         <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
-          <button data-act="retry" aria-label={[say, lost, 'Try again'].filter(Boolean).join('. ')}>
+          <button data-act={act} aria-label={[label, lost, action].filter(Boolean).join('. ')}>
             <Icon id={icon} size={18} weight={2.4} />
             {from}
             {missing.map(overlay => (

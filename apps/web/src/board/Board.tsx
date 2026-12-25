@@ -1,15 +1,17 @@
 /** My launches, or every launch on the map: best first, one strip of hours each. By day when the week is open. */
 import { Fab, Icon } from '@av/ui';
+import { SOON_BARS } from '../core/bar.ts';
 import { openPane } from '../core/cover.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { LayersButton } from '../parts/doors.tsx';
+import { useLoadedRows } from '../parts/loadedRows.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { DayRow } from './DayRow.tsx';
-import { rows } from './rows.ts';
+import { barsFor, rows } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
 const Names = ({ isMine }: { readonly isMine: boolean }) => (
@@ -37,19 +39,23 @@ const Empty = () => (
     <Icon id="plus" size={22} weight={2.6} />
   </button>
 );
+/** Least height of a row, px. */
+const ROW_H = 52;
 function Board({ w }: { readonly w: number }) {
   const isMine = S.board === 'mine';
   const day = dayOf(S.t);
-  const list = rows(isMine, day);
+  const list = rows(isMine);
+  const { isLoaded, onScroll } = useLoadedRows(ROW_H);
+  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(list[i]!.spot, one, isMine) : SOON_BARS);
   return (
     <>
       <Names isMine={isMine} />
-      <div class="board-list" data-list data-scroll>
-        {list.map(({ spot, look, bars }, i) =>
+      <div class="board-list" data-list data-scroll onScroll={onScroll}>
+        {list.map(({ spot, look }, i) =>
           S.week ? (
-            <WeekRow key={spot.id} spot={spot} look={look} w={w} open={day} isMine={isMine} />
+            <WeekRow key={spot.id} spot={spot} look={look} w={w} open={day} bars={one => barsAt(i, one)} />
           ) : (
-            <DayRow key={spot.id} spot={spot} look={look} bars={bars} w={w} day={day} isFirst={i === 0} />
+            <DayRow key={spot.id} spot={spot} look={look} bars={barsAt(i, day)} w={w} day={day} isFirst={i === 0} />
           )
         )}
         {!list.length && <Empty />}

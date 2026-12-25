@@ -48,7 +48,7 @@ import type { MarkKind } from '@av/ui';
 import { render } from './frames.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
-import { dayOf, heldToDay, hourOf, HOURS, shownHour } from './time.ts';
+import { dayOf, DAYS, heldToDay, hourOf, HOURS, nearestHour, shownHour } from './time.ts';
 
 let door: Feed | null = null;
 let leave = (): void => {};
@@ -105,12 +105,13 @@ interface Meant {
 }
 let meant: Meant | null = null;
 /**
- * Goes to a moment at a place. Before the time zones are here the hour is only as good as the clock of the phone. False when that day is over:
- * nobody forecasts it any more, so the screen stays with now.
+ * Shows a moment at a place. Until time zones are loaded the hour follows the clock of the device. Returns false and changes nothing when the
+ * day is over or not on the time bar yet.
  */
 export function showMoment(ms: number, place: LatLon): boolean {
   const there = feed().clock(place);
-  if (there.t(ms) < 0) return false;
+  const day = dayOf(there.t(ms));
+  if (day < 0 || day >= DAYS) return false;
   S.t = shownHour(there, ms);
   meant = { ms, place, t: S.t, zone: there.zone };
   return true;
@@ -139,6 +140,9 @@ export function dayText(ms: number): string {
   const { short, number } = dayLabel(dayOf(clockNow().t(ms)));
   return `${short} ${number}`;
 }
+/** Why the day of a moment cannot be shown. */
+export const missedText = (ms: number): string =>
+  `${dayText(ms)} ${clockNow().t(ms) < 0 ? 'is over' : 'is not in the forecast yet'}`;
 /** When something was: the hour, with its day unless that is today. */
 export function momentText(ms: number): string {
   const t = clockNow().t(ms);
@@ -158,7 +162,7 @@ export const chosen = (): Choice => ({ model: S.model });
 export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> =>
   feed().week(place, choice, msOf(S.t));
 /** The moment of the full hour next to `t`: a forecast has nothing in between. */
-export const fullHour = (t: number): number => msOf(Math.round(t));
+export const fullHour = (t: number): number => msOf(nearestHour(t));
 /** The full hours of a day on the screen by the clock of a place: far away they come at other moments. */
 export function hoursThere(place: LatLon, day: number): readonly number[] {
   const there = feed().clock(place);
@@ -282,6 +286,11 @@ export function judge(spot: Spot, hour: Hour | null | undefined): Look {
 export function lookNow(spot: Spot): Look {
   const own = look(spot, S.t);
   return own.call.waiting ? judge(spot, launchHour(spot, S.t)) : own;
+}
+/** Calls for a list of places at the hour on screen, from map data: point forecasts load only for the open launch, or where there is no map. */
+export function listLooks(spots: readonly Spot[]): readonly Look[] {
+  const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
+  return spots.map((spot, i) => (hours === null || spot.id === S.site?.id ? lookNow(spot) : judge(spot, hours?.[i])));
 }
 /** Every hour of a day that a strip shows. */
 export const dayLooks = (spot: Spot, day: number, choice: Choice = chosen()): readonly Look[] =>
