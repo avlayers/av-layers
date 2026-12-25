@@ -6,8 +6,8 @@ import { createChecks } from './checks.ts';
 import { fieldAt } from './fields.ts';
 import { createHours } from './hours.ts';
 import { linesAt } from './lines.ts';
-import { createFaces } from './ridge/faces.ts';
 import { ridgeAt } from './ridge/index.ts';
+import { createSlopes } from './ridge/slopes.ts';
 import { createMapSource, type MapSourceOptions } from './source.ts';
 import { windAtHeight } from './winds.ts';
 
@@ -18,11 +18,11 @@ interface MapOptions extends MapSourceOptions {
 export function createMaps({ fetchFile, ...options }: MapOptions) {
   const maps = createMapSource(options);
   const { api, requests, runs, source } = options;
-  const facesOver = createFaces({ requests, base: source.baseUrl, fetchImpl: fetchFile });
+  const slopesOver = createSlopes({ requests, base: source.baseUrl, fetchImpl: fetchFile });
   return {
     frameAt: (place: LatLon, ms: number, choice: Choice) => maps.frameAt(place, ms, choice),
     field: (id: FieldId, ms: number, box: Box, choice: Choice): Reading<Field> =>
-      id === 'ridge' ? ridgeAt(maps, facesOver, ms, box, choice) : fieldAt(maps, id, ms, box, choice),
+      id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, box, choice),
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(maps, height, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),

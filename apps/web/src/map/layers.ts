@@ -80,7 +80,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: false,
     scale: () => scales.ridge,
     unit: () => format().units.climb,
-    step: v => format().climb(v)
+    step: v => format().climb(v),
+    format: v => (v > 0 ? format().climb(v) : '–')
   },
   vertical: {
     short: 'Up, down',

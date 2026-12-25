@@ -1,23 +1,29 @@
-/** Ridge lift is the same on both maps, checked with the test tile of the batch. */
+/** Ridge lift is the same in both apps, on the test tile of the batch job. */
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { STABLE_NONE, STABLE_STRONG } from '@av/contracts/wind-data';
-import { RELEASE } from '../../../../packages/feed/src/live/maps/ridge/faces.ts';
-import { climbOn } from '../../../../packages/feed/src/live/maps/ridge/index.ts';
-import { readTile } from '../../../../packages/feed/src/live/maps/ridge/tile.ts';
+import { towards } from '@av/sky/math';
+import { climbAt } from '../../../../packages/feed/src/live/maps/ridge/index.ts';
+import { RELEASE, slopesOf } from '../../../../packages/feed/src/live/maps/ridge/slopes.ts';
+import { readTile, SIDE, WIDE } from '../../../../packages/feed/src/live/maps/ridge/tile.ts';
 import { RIDGE_BUILD } from '../../../preview/src/features/ridge/ridge-release';
 import { renderRidgeTile } from '../../../preview/src/features/ridge/ridge-render';
-import { LATTICE, RidgeState } from '../../../preview/src/features/ridge/ridge-rules';
+import { CLIMB_COLOURS, LATTICE, RidgeState } from '../../../preview/src/features/ridge/ridge-rules';
 import { decodeRidgeTile } from '../../../preview/src/features/ridge/ridge-tile';
 
+type Wind = readonly [east: number, north: number];
 const files = new URL('../../../batch/src/ridge/', import.meta.url);
 const { x, y } = JSON.parse(readFileSync(new URL('golden.json', files), 'utf8')) as { x: number; y: number };
 const bytes = new Uint8Array(readFileSync(new URL('golden.ridge', files)));
-const [before, now] = [await decodeRidgeTile(bytes, { x, y }), await readTile(bytes, x, y)];
+/* the same tile everywhere, so the wind comes over hills */
+const [v1, v2] = [await decodeRidgeTile(bytes, { x, y }), await readTile(bytes, x, y)];
+const slopes = slopesOf(() => v2);
 
 const RAMP = new Uint8Array(1024).fill(255);
-/** The climb rate that v1 draws at a pixel in uniform wind, m/s: 0 without lift, null where it is hatched. */
-function climbBefore(column: number, row: number, [u, v]: readonly [number, number], stable: number): number | null {
+/** The greatest climb rate on the scale of v1, m/s. */
+const TOP = 5;
+/** The state and the climb rate of every pixel in v1, in uniform wind. */
+function drawnByV1([u, v]: Wind, stable: number) {
   const everywhere = (value: number) => new Float32Array(LATTICE ** 2).fill(value);
   const wind = {
     u: everywhere(u),
@@ -26,35 +32,44 @@ function climbBefore(column: number, row: number, [u, v]: readonly [number, numb
     stable: new Uint8Array(LATTICE ** 2).fill(stable),
     night: new Uint8Array(LATTICE ** 2)
   };
-  const [state, sample] = [new Uint8Array(1), { index: 0, mps: null as number | null }];
-  const image = { width: 1, height: 1, data: new Uint8ClampedArray(1), sample };
-  renderRidgeTile(10, x, y, () => before, wind, RAMP, 5, state, { image, drawX: -column, drawY: -row });
-  if (state[0] === RidgeState.Climb) return sample.mps;
-  return state[0] === RidgeState.Clear ? 0 : null;
+  const states = new Uint8Array(SIDE ** 2);
+  const pixels = renderRidgeTile(10, x, y, () => v1, wind, RAMP, TOP, states);
+  return (i: number) => ({ state: states[i], climb: (pixels[i]! / CLIMB_COLOURS) * TOP });
 }
-const PIXELS = Array.from({ length: 160 }, (_, i) => [(i * 197) % 512, (i * 331) % 512] as const);
-const WINDS = [0, 45, 90, 135, 180, 225, 270, 315].map(degrees => {
-  const turn = (degrees * Math.PI) / 180;
-  return [4 * Math.sin(turn), 4 * Math.cos(turn)] as const;
-});
+const inV2 = (i: number, wind: Wind, stability: number): number | null => {
+  const [column, row] = [i % SIDE, Math.floor(i / SIDE)];
+  const at = [(x + (column + 0.5) / SIDE) * WIDE, (y + (row + 0.5) / SIDE) * WIDE] as const;
+  return climbAt(slopes, ...at, { wind, gust: 5, stability });
+};
+const PIXELS = Array.from({ length: 6000 }, (_, i) => (i * 43) % SIDE ** 2);
+const DIRECTIONS = [0, 45, 80, 100, 135, 170, 180, 225, 250, 270, 290, 315];
 
 it('reads the same files', () => {
   expect(RELEASE).toBe(RIDGE_BUILD);
 });
-it('has the same climb rate at every slope that no hill upwind shelters', () => {
-  let count = 0;
-  for (const wind of WINDS)
-    for (const [column, row] of PIXELS) {
-      const climb = climbOn(now(column, row), { wind, gust: 5, stability: STABLE_NONE });
-      expect(climb, `${column}, ${row} in ${wind.join()}`).toBeCloseTo(climbBefore(column, row, wind, STABLE_NONE)!, 5);
-      if (climb) count++;
+it.each([4, 6, 8])('has the same lift, and none where v1 has a lee, at %s m/s', speed => {
+  const count = { climb: 0, lee: 0 };
+  const wrong: string[] = [];
+  for (const degrees of DIRECTIONS) {
+    const wind = towards(degrees, speed);
+    const pixel = drawnByV1(wind, STABLE_NONE);
+    for (const i of PIXELS) {
+      const { state, climb } = pixel(i);
+      const own = inV2(i, wind, STABLE_NONE);
+      const isSame = state === RidgeState.Climb ? Math.abs((own ?? 0) - climb) < TOP / 200 : !own;
+      if (!isSame) wrong.push(`pixel ${i} in a wind to ${degrees}°: ${own} instead of ${climb}, state ${state}`);
+      if (state === RidgeState.Climb) count.climb++;
+      if (state === RidgeState.Lee) count.lee++;
     }
-  expect(count).toBeGreaterThan(0);
+  }
+  expect(wrong).toEqual([]);
+  expect(count.climb).toBeGreaterThan(100);
+  if (speed > 5) expect(count.lee).toBeGreaterThan(100);
 });
 it('has no lift where v1 has none because of stable air', () => {
-  const [wind] = WINDS;
-  for (const [column, row] of PIXELS) {
-    const said = climbBefore(column, row, wind!, STABLE_STRONG);
-    if (said === null) expect(climbOn(now(column, row), { wind: wind!, gust: 5, stability: STABLE_STRONG })).toBe(0);
-  }
+  const wind = towards(90, 4);
+  const pixel = drawnByV1(wind, STABLE_STRONG);
+  const stable = PIXELS.filter(i => pixel(i).state === RidgeState.Stable);
+  expect(stable.length).toBeGreaterThan(100);
+  expect(stable.filter(i => inV2(i, wind, STABLE_STRONG))).toEqual([]);
 });

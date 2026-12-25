@@ -1,4 +1,4 @@
-/** Ridge lift: the same values as in v1, without its hatching. Method and validation: docs/research/ridge-lift.md. */
+/** Ridge lift by the rules of v1, without its hatching and its finer tiles. Method and validation: docs/research/ridge-lift.md. */
 import {
   STABLE_MASK,
   STABLE_NONE,
@@ -7,7 +7,8 @@ import {
   STABLE_STRONG,
   STABLE_UNKNOWN
 } from '@av/contracts/wind-data';
-import { HARD_LIMITS, isDark, latLon, type Box } from '@av/pilot';
+import { HARD_LIMITS, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
+import { clamp } from '@av/sky/math';
 import type { Choice, Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import { nativeGrid } from '../../cells.ts';
@@ -15,16 +16,18 @@ import type { Hold } from '../retained.ts';
 import type { MapSource, MapView } from '../source.ts';
 import { bits, NOTHING, numbers } from '../tiles.ts';
 import { between, LAUNCH_AGL, windReader, type Wind } from '../winds.ts';
-import type { FaceAt } from './faces.ts';
+import { FACE, LEE_WIND, shelterAt, UPWIND_M } from './shelter.ts';
+import { pixelMetres, PIXELS, type Slopes, type SlopesOver } from './slopes.ts';
 import type { Face } from './tile.ts';
 
 /** The slopes are calculated for the wind 50 m above the ground, interpolated on a logarithmic scale between 10 m and 100 m. */
 const AT_50M = Math.log(5) / Math.log(10);
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
-/** Updraft per m/s of wind. Below the first value it is noise. Above the second one the flow separates and the lift is not known. */
-const MIN_SLOPE = 0.18;
-const MAX_SLOPE = 0.85;
+/** Updraft per m/s of wind above which the flow separates and the lift is not known. */
+const CLIFF = 0.85;
+/** The updraft at a face is the mean over this distance along the wind, m. */
+const MEAN_M = 50;
 /** Sink rate in straight flight close to the least sink, m/s. */
 const SINK = 1;
 /** Up to these winds stable air flows around a hill instead of over it, m/s. */
@@ -42,15 +45,41 @@ interface SlopeAir {
   /** The stability class of the API (`STABLE_…`). */
   readonly stability: number;
 }
-/** Climb rate of a glider at a slope, m/s: 0 if there is no lift, null if it is not known. @internal */
-export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number | null {
+const updraft = ({ east, north }: Face, wind: Wind): number => wind[0] * east + wind[1] * north;
+const isCliff = ({ east, north }: Face): boolean => Math.hypot(east, north) > CLIFF;
+/** The mean updraft with the next pixel upwind on the same face. In light wind it counts less. */
+function meanUpdraft(slopes: Slopes, x: number, y: number, wind: Wind, own: number): number {
+  const speed = Math.hypot(...wind);
+  const main = Math.max(...wind.map(Math.abs));
+  const [across, down] = [-Math.round(wind[0] / main), Math.round(wind[1] / main)];
+  const beside = slopes.at(x + across / PIXELS, y + down / PIXELS);
+  if (!beside || beside === 'flat' || isCliff(beside)) return own;
+  const before = updraft(beside, wind);
+  if (before <= FACE * speed) return own;
+  const distance = (pixelMetres(y) * (down * wind[1] - across * wind[0])) / speed;
+  const change = 0.5 * Math.min(1, MEAN_M / distance) * (before - own);
+  const max = own * (1 - LEE_WIND / speed);
+  return own + clamp(change, -max, max);
+}
+/** Climb rate of a glider at a place, m/s: 0 if there is no lift, null if it is not known. @internal */
+export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stability }: SlopeAir): number | null {
+  const face = slopes.at(x, y);
+  if (!face) return null;
+  if (face === 'flat') return 0;
   const speed = Math.hypot(...wind);
   if (face.relief < MIN_RELIEF || speed >= HARD_LIMITS.wind) return 0;
   if (gust === null) return null;
   if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability]!) return 0;
-  if (Math.hypot(face.east, face.north) > MAX_SLOPE) return null;
-  const rise = wind[0] * face.east + wind[1] * face.north;
-  return rise <= MIN_SLOPE * speed ? 0 : Math.max(0, rise * Math.exp(-face.steep) - SINK);
+  const own = updraft(face, wind);
+  /* the mean is less than twice as much */
+  if (2 * own <= SINK) return 0;
+  const shelter = shelterAt(slopes, x, y, wind);
+  if (shelter === 'lee') return 0;
+  if (shelter === 'unknown' || isCliff(face)) return null;
+  const isFace = own > FACE * speed;
+  if (!isFace && shelter !== 'face') return 0;
+  const mean = isFace && shelter === 'face' ? meanUpdraft(slopes, x, y, wind, own) : own;
+  return Math.max(0, mean * Math.exp(-face.steep) - SINK);
 }
 
 type AirAt = (lat: number, lon: number) => SlopeAir | null;
@@ -73,33 +102,45 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
   };
 }
 
-export function ridgeAt(
-  maps: MapSource,
-  facesOver: (box: Box) => Reading<FaceAt>,
-  ms: number,
-  box: Box,
-  choice: Choice
-): Reading<Field> {
+/** A box, and the ground upwind of it that can shelter its slopes. */
+function withUpwind([x0, y0, x1, y1]: Box, air: AirAt): Box {
+  const more = { west: 0, north: 0, east: 0, south: 0 };
+  const reach = UPWIND_M / metresPerUnit((y0 + y1) / 2);
+  for (const down of [0, 0.5, 1])
+    for (const right of [0, 0.5, 1]) {
+      const { lat, lon } = latLon([x0 + (x1 - x0) * right, y0 + (y1 - y0) * down]);
+      const wind = air(lat, lon)?.wind;
+      if (!wind || Math.hypot(...wind) < LEE_WIND) continue;
+      more[wind[0] > 0 ? 'west' : 'east'] = reach;
+      more[wind[1] > 0 ? 'south' : 'north'] = reach;
+    }
+  return [x0 - more.west, y0 - more.north, x1 + more.east, y1 + more.south];
+}
+
+export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box: Box, choice: Choice): Reading<Field> {
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const { frame, view } = seen.value;
-  const faces = facesOver(box);
+  const inView = slopesOver(box);
   const air = maps.read<AirAt>({
     kind: 'ridge',
     key: frame.name,
     view,
     load: (signal, hold) => loadAir(maps, seen.value, signal, hold),
     max: 6,
-    repeat: () => ridgeAt(maps, facesOver, ms, box, choice)
+    repeat: () => ridgeAt(maps, slopesOver, ms, box, choice)
   });
-  if (faces.state !== 'ready' || air.state !== 'ready') return missing(faces, air)!;
+  if (inView.state !== 'ready' || air.state !== 'ready') return missing(inView, air)!;
+  const upwind = slopesOver(withUpwind(box, air.value));
+  if (upwind.state === 'loading') return upwind;
+  /* a view with too many tiles upwind has gaps at that side */
+  const slopes = upwind.state === 'ready' ? upwind : inView;
   const isNight = isDark(view.middle, frame.at);
   const at: Field['at'] = (x, y) => {
-    const face = faces.value(x, y);
-    if (isNight || face === 'flat') return 0;
+    if (isNight || slopes.value.at(x, y) === 'flat') return 0;
     const { lat, lon } = latLon([x, y]);
-    const meets = face && air.value(lat, lon);
-    return face && meets ? climbOn(face, meets) : null;
+    const meets = air.value(lat, lon);
+    return meets && climbAt(slopes.value, x, y, meets);
   };
-  return ready({ at }, worstLack([lackOf(faces), lackOf(air)]));
+  return ready({ at }, worstLack([lackOf(slopes), lackOf(air)]));
 }

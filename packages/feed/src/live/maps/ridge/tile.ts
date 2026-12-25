@@ -4,6 +4,8 @@ import { latLon, WORLD } from '@av/pilot';
 export const ZOOM = 10;
 /** Number of tiles around the world. */
 export const ACROSS = 2 ** ZOOM;
+/** Side of a tile in world units. */
+export const WIDE = WORLD / ACROSS;
 /** Pixels per side of a tile, and of its two coarser planes. */
 export const SIDE = 512;
 const RELIEF_SIDE = 128;
@@ -22,8 +24,12 @@ export interface Face {
   /** Share of steep terrain around the place, 0 to 1. */
   readonly steep: number;
 }
-/** The slopes of one tile. */
-export type Tile = (column: number, row: number) => Face;
+/** One tile, by pixel. */
+export interface Tile {
+  faceAt(column: number, row: number): Face;
+  /** Rise of the ground per metre in a direction, the mean of 2 × 2 pixels. `east` and `north` are the parts of the direction. */
+  slopeAt(column: number, row: number, east: number, north: number): number;
+}
 
 const isMarked = (bytes: Uint8Array, mark: string, zoom: number): boolean =>
   String.fromCharCode(...bytes.subarray(0, mark.length)) === mark && zoom === ZOOM;
@@ -60,15 +66,23 @@ export async function readTile(bytes: Uint8Array<ArrayBuffer>, x: number, y: num
   const north = new Int8Array(planeOf(raw, square, SIDE).buffer);
   const relief = planeOf(raw, 2 * square, RELIEF_SIDE);
   const steep = planeOf(raw, 2 * square + RELIEF_SIDE ** 2, STEEP_SIDE);
-  return (column, row) => {
-    const at = row * SIDE + column;
-    const height = relief[(row >> 2) * RELIEF_SIDE + (column >> 2)]! * fine;
-    return {
-      east: east[at]! * step,
-      north: north[at]! * step,
-      relief: height <= knee ? height : knee + ((height - knee) / fine) * coarse,
-      steep: steep[(row >> 4) * STEEP_SIDE + (column >> 4)]! / 255
-    };
+  const sum = (plane: Int8Array, at: number): number =>
+    plane[at]! + plane[at + 1]! + plane[at + SIDE]! + plane[at + SIDE + 1]!;
+  return {
+    faceAt(column, row) {
+      const at = row * SIDE + column;
+      const height = relief[(row >> 2) * RELIEF_SIDE + (column >> 2)]! * fine;
+      return {
+        east: east[at]! * step,
+        north: north[at]! * step,
+        relief: height <= knee ? height : knee + ((height - knee) / fine) * coarse,
+        steep: steep[(row >> 4) * STEEP_SIDE + (column >> 4)]! / 255
+      };
+    },
+    slopeAt(column, row, toEast, toNorth) {
+      const at = row * SIDE + column;
+      return ((sum(east, at) * toEast + sum(north, at) * toNorth) * step) / 4;
+    }
   };
 }
 

@@ -137,7 +137,7 @@ export const LAYER: Readonly<Partial<Record<LayerId, Entry>>> = {
     'For comparing places. The verdict of a launch counts.'
   ],
   ridge: [
-    'Lift on slopes that face the wind. Without colour where the wind is too strong to fly.',
+    'Lift on slopes that face the wind. Without colour behind hills, and where the wind is too strong to fly.',
     'Wind 50 m above the terrain, minus 1 m/s sink rate. Verified at one site only.'
   ],
   vertical: ['Warm colours are rising air, brown is sinking air.', 'Thermals and the flow over the terrain.'],
