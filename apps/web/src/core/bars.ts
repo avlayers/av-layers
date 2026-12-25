@@ -23,17 +23,13 @@ export const localBars = (spot: Spot, day: number): Bars =>
     spot
   );
 
-/** The launch nearest to the centre of the map. It is kept while the map moves, or every launch on the way would load. */
-let near: { readonly of: unknown; readonly x: number; readonly y: number; readonly spot: Spot | null } | null = null;
+let near: Spot | null = null;
+/** The launch nearest to the centre of the map. It stays the same while the map moves, or every launch on the way would load. */
 function nearest(): Spot | null {
   const { x, y } = S.map;
-  if (near?.spot && isMapMoving()) return near.spot;
-  const launches = valueOf(feed().launches(viewBox())) ?? [];
-  if (near?.of !== launches || near.x !== x || near.y !== y) {
-    const spot = minBy(launches, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
-    near = { of: launches, x, y, spot };
-  }
-  return near.spot;
+  if (!near || !isMapMoving())
+    near = minBy(valueOf(feed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  return near;
 }
 /** The launch that stands for the view: in the wide layout the open one, else the nearest to the centre of the map. */
 const mainLaunch = (): Spot | null => (isWide() ? S.site : nearest());

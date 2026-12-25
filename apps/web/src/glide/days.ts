@@ -1,6 +1,7 @@
 /** The hours of a glide on the time bar: the same path in the wind of every hour. The height at the goal is the height of the bar. */
 import { LOADING, ready, type Reading } from '@av/feed';
-import { glideInWind, latLon, type GlideMap } from '@av/pilot';
+import { glideInWind, latLon } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { clamp, mix } from '@av/sky/math';
 import { barFrom, GLIDE_DOWN, skyIn, SOON_BAR, type Bar, type Bars } from '../core/bar.ts';
 import { launchBars, provideBars } from '../core/bars.ts';
@@ -23,19 +24,15 @@ function barAt(now: GlideNow, t: number): Bar {
   const said = goal ? judgeLine(flown, now, wind !== null, call).call : call;
   return barFrom(said, flown ? heightOf(flown.arrivalHeight) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
 }
-/** The reach is a new object after every change of the start, the wing, the hour or the forecast. */
-const made = new WeakMap<GlideMap, Map<string, Bars>>();
+const days = new Cache<string, Bars>(14);
 function barsOn(day: number): Reading<Bars> {
   const now = glideNow();
   if (!now) return LOADING;
   const { goal, map, start } = now;
   /* without a goal the hours are those of the launch */
   if (!goal && start.spot) return ready(launchBars(start.spot, day));
-  const own = made.get(map) ?? new Map<string, Bars>();
-  made.set(map, own);
-  const key = [day, goal?.join(), limitsKey()].join('|');
-  const bars = own.get(key) ?? HOURS.map(hour => barAt(now, day * 24 + hour));
-  own.set(key, bars);
-  return ready(bars);
+  /* the reach is a new object after every change of the start, the wing, the hour or the forecast */
+  const make = (): Bars => HOURS.map(hour => barAt(now, day * 24 + hour));
+  return ready(days.of([day, goal?.join(), limitsKey()].join('|'), make, [map]));
 }
 provideBars('glide', barsOn, () => glideStart() !== null);

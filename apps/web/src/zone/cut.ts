@@ -1,6 +1,7 @@
 /** A cut through the airspace over a place: the ground along a line, and the parts of the line in each zone. */
 import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
-import { boxAround, isUnder, limitsOver, step, type Box, type Pos } from '@av/pilot';
+import { boxAround, isUnder, limitsOver, step, type Box, type Pos, type Relief } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { by } from '@av/sky/math';
 import { dataVersion, feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
@@ -25,7 +26,7 @@ export interface Cut {
   /** Lowest first. */
   readonly zones: readonly Crossed[];
 }
-const boxOf = (at: Pos): Box => boxAround(at, HALF * AROUND);
+const areaAround = (at: Pos): Box => boxAround(at, HALF * AROUND);
 /** Where the ground is not known, its last height continues. */
 type Unknown = Omit<Along, 'ground'> & { readonly ground: number | null };
 function groundAlong(line: readonly Unknown[]): readonly Along[] {
@@ -35,31 +36,31 @@ function groundAlong(line: readonly Unknown[]): readonly Along[] {
     return { metres, at, ground: last };
   });
 }
-let held: { readonly key: string; readonly cut: Cut } | null = null;
+const cuts = new Cache<string, Cut>(4);
 export function cutNow(): Reading<Cut> {
   const { zone } = S;
   if (!zone) return LOADING;
   const { at, azimuth } = zone;
-  const relief = whole(feed().relief(boxOf(at), GRID));
-  const airspace = whole(feed().airspace(boxOf(at)));
+  const relief = whole(feed().relief(areaAround(at), GRID));
+  const airspace = whole(feed().airspace(areaAround(at)));
   if (relief.state !== 'ready') return relief;
   if (airspace.state !== 'ready') return airspace;
-  const key = [...at, azimuth, dataVersion()].join();
-  if (held?.key === key) return ready(held.cut);
+  const make = (): Cut => cutThrough(at, azimuth, relief.value, airspace.value);
+  return ready(cuts.of([...at, azimuth, dataVersion()].join(), make));
+}
+function cutThrough(at: Pos, azimuth: number, relief: Relief, airspace: readonly Airspace[]): Cut {
   const line = Array.from({ length: PIECES + 1 }, (_, i) => {
     const metres = -HALF + (2 * HALF * i) / PIECES;
     const place = step(at, azimuth, metres);
-    return { metres, at: place, ground: relief.value.at(...place) };
+    return { metres, at: place, ground: relief.at(...place) };
   });
   const points = groundAlong(line);
   const floorOf = ({ zone: one, pieces }: Crossed): number => limitsOver(one, middleOf(pieces[0]!).ground)[0];
-  const zones = airspace.value
+  const zones = airspace
     .map((one): Crossed => ({ zone: one, pieces: piecesIn(one, points) }))
     .filter(({ pieces }) => pieces.length > 0)
     .sort(by(floorOf));
-  const cut = { points, middle: points[PIECES / 2]!, zones };
-  held = { key, cut };
-  return ready(cut);
+  return { points, middle: points[PIECES / 2]!, zones };
 }
 /** The selected zone, or else the lowest one over the place. */
 export function zoneIn({ zones }: Cut): Crossed | null {

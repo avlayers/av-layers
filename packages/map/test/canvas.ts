@@ -70,9 +70,12 @@ const nothing = (): void => {};
 /** Width of a letter, px. The exact value does not matter. */
 const LETTER = 7;
 
+/** The first ink is dropped beyond this number of points, because the canvas of the wind trails is never cleared. */
+const MAX_POINTS = 40_000;
 /** `ink` is emptied when the canvas is cleared. */
 export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRenderingContext2D; readonly ink: Ink[] } {
   const ink: Ink[] = [];
+  let size = 0;
   const saved: { readonly matrix: Matrix; readonly style: Style }[] = [];
   let matrix = UNCHANGED;
   let style: Style = { globalAlpha: 1, canvas };
@@ -82,6 +85,8 @@ export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRen
     const { lineWidth, globalAlpha } = style;
     const own = { kind, color, width: Number(lineWidth), opacity: Number(globalAlpha) };
     ink.push({ ...own, points: points.map(at => applied(matrix, at)), ...more });
+    size += points.length;
+    while (size > MAX_POINTS) size -= ink.shift()!.points.length;
   };
   const change = (by: Matrix): void => {
     matrix = product(matrix, by);
@@ -100,6 +105,7 @@ export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRen
     rotate: (by: number) => change([Math.cos(by), Math.sin(by), -Math.sin(by), Math.cos(by), 0, 0]),
     clearRect() {
       ink.length = 0;
+      size = 0;
     },
     beginPath() {
       path = new RecordedPath();

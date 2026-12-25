@@ -81,17 +81,12 @@ export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noon
 
 export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? missing(spot, t));
 
-/** Days of the current week of a place. A new week empties it. */
-let days: { readonly week: unknown; readonly read: Map<string, Day> } = { week: null, read: new Map() };
+const days = new Cache<string, Day>(20);
 export function airOfDay(spot: Spot, day: number): Day {
-  const week = valueOf(weekOf(spot));
-  if (days.week !== week) days = { week, read: new Map() };
-  const key = [spot.id, day].join('|');
-  const held = days.read.get(key);
-  if (held) return held;
-  const made = readDay(HOURS.map(hour => hourAt(spot, day * 24 + hour) ?? missing(spot, day * 24 + hour)));
-  days.read.set(key, made);
-  return made;
+  const hourOn = (t: number): Hour => hourAt(spot, t) ?? missing(spot, t);
+  return days.of(`${spot.id}|${day}`, () => readDay(HOURS.map(hour => hourOn(day * 24 + hour))), [
+    valueOf(weekOf(spot))
+  ]);
 }
 
 /** Wind at any height over a place beside the pilot's limits. */

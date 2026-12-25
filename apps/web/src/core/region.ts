@@ -1,6 +1,7 @@
 /** All launches in view as one bar per hour: the share that is flyable, the lift, the weather, and the main reason against it. */
 import { mapReading, type Choice, type Reading } from '@av/feed';
 import { REASONS, type Reason, type Verdict } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { clamp } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
@@ -59,20 +60,14 @@ function regionBar(all: readonly LaunchBar[]): Bar {
   };
 }
 
-/** The days calculated from the last answer of the feed. */
-let cached: { readonly of: unknown; readonly key: string; readonly days: Map<number, Bars> } | null = null;
+const days = new Cache<number, Bars>(14);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   return mapReading(feed().launchWeeks(viewBox(), choice), weeks => {
-    const key = `${limitsKey()}|${dataVersion()}`;
-    if (cached?.of !== weeks || cached.key !== key) cached = { of: weeks, key, days: new Map() };
-    const known = cached.days.get(day);
-    if (known) return known;
     const launchBar = ({ spot, week }: (typeof weeks)[number], hour: number): LaunchBar => {
       const { call, facts } = assessHour(spot, week.at(msOf(day * 24 + hour)));
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
-    const bars = HOURS.map(hour => regionBar(weeks.map(one => launchBar(one, hour))));
-    cached.days.set(day, bars);
-    return bars;
+    const make = (): Bars => HOURS.map(hour => regionBar(weeks.map(one => launchBar(one, hour))));
+    return days.of(day, make, [weeks, limitsKey(), dataVersion()]);
   });
 }

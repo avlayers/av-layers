@@ -1,6 +1,7 @@
 /** The start of a glide, and the landing fields around it. */
 import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
 import { boxAround, distance, isBare, latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { landingAt } from '../core/forecast.ts';
@@ -29,16 +30,13 @@ export function glideGround(): Reading<unknown> | null {
   const at = startAt();
   return at && reliefAround(at);
 }
-let last: { readonly at: Pos; readonly relief: Relief; readonly slope: Spot | null } | null = null;
-/** The slope at a place as a launch. Cached, because one draw needs it many times. */
+const slopes = new Cache<string, Spot>(4);
+/** The slope at a place as a launch. */
 function slopeAt(at: Pos): Spot | null {
   const relief = valueOf(reliefAround(at));
   if (!relief) return null;
-  if (last?.at !== at || last.relief !== relief) {
-    const place = { ...latLon(at), id: `slope ${at.join()}`, name: '', area: '', kind: 'pin' } as const;
-    last = { at, relief, slope: spotOn(relief, place) };
-  }
-  return last.slope;
+  const place = { ...latLon(at), id: `slope ${at.join()}`, name: '', area: '', kind: 'pin' } as const;
+  return slopes.of(place.id, () => spotOn(relief, place), [relief]);
 }
 /** The open place, a listed launch, or else the slope. Null while loading. */
 function placeUnder(at: Pos): Spot | null {

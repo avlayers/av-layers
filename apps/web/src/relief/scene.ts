@@ -1,5 +1,6 @@
 /** The scene of the 3D view for the current state: weather, land and objects. */
 import type { ReliefScene, World } from '@av/map/relief';
+import { Cache } from '@av/sky/cache';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { drawnColours } from '../map/colours.ts';
@@ -10,18 +11,16 @@ import { sourcesAt, weatherFrom, type Weather } from './weather/index.ts';
 
 /** The weather changes in steps of 5 minutes while the time moves. */
 const STEPS_PER_HOUR = 12;
-let held: { readonly from: readonly unknown[]; readonly weather: Weather } | null = null;
-/** The weather of a moment, cached until the time or the forecast changes. */
+const weathers = new Cache<string, Weather>(1);
+/** The weather of a moment. */
 function weatherNow(world: World, t: number): Weather {
   const { pane, site, map } = S;
   const sources = sourcesAt(world, t);
   /* a launch and a route have lines on the slopes for the top of the lift, cloud base and freezing level */
   const hasLines = pane === 'route' || (pane === 'launch' && site !== null);
   const isShown = map.cloud || map.rain || pane !== null;
-  const from = [world, t, hasLines, isShown, S.theme, ...Object.values(sources)];
-  if (!held || from.some((one, i) => one !== held!.from[i]))
-    held = { from, weather: weatherFrom(world, t, sources, { hasLines, isShown }) };
-  return held.weather;
+  const inputs = [world, t, hasLines, isShown, S.theme, ...Object.values(sources)];
+  return weathers.of('now', () => weatherFrom(world, t, sources, { hasLines, isShown }), inputs);
 }
 interface View {
   /** Direction of the camera, radians. */

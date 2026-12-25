@@ -1,5 +1,6 @@
 /** The reach as a picture: a darker blue is more height above the ground. */
 import type { GlideMap, Units } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { edgeOf, shapeOf, valueAt, type Shape } from './shape.ts';
@@ -51,18 +52,18 @@ function paint(blues: Int8Array, { colors }: Scale, { inside, outside }: Look): 
   return canvas;
 }
 interface ReachPicture {
-  readonly unit: HeightUnit;
   readonly picture: HTMLCanvasElement;
   /** Without the veil, for the 3D view. */
   readonly bare: HTMLCanvasElement;
   /** In units of cells. */
   readonly edge: Path2D;
 }
-const pictures = new WeakMap<GlideMap, ReachPicture>();
+const pictures = new Cache<HeightUnit, ReachPicture>(2);
 export function pictureOf(map: GlideMap): ReachPicture {
   const unit = S.units.height;
-  const cached = pictures.get(map);
-  if (cached?.unit === unit) return cached;
+  return pictures.of(unit, () => paintReach(map, unit), [map]);
+}
+function paintReach(map: GlideMap, unit: HeightUnit): ReachPicture {
   const shape = shapeOf(map);
   const edge = new Path2D();
   for (const [from, to] of edgeOf(shape)) {
@@ -71,12 +72,9 @@ export function pictureOf(map: GlideMap): ReachPicture {
   }
   const blues = stepsIn(shape, unit);
   const { opacity, opacity3d, veil } = drawn.reach;
-  const made = {
-    unit,
+  return {
     picture: paint(blues, SCALES[unit], { inside: opacity, outside: veil.opacity }),
     bare: paint(blues, SCALES[unit], { inside: opacity3d, outside: 0 }),
     edge
   };
-  pictures.set(map, made);
-  return made;
 }
