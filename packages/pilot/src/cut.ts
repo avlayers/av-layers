@@ -1,6 +1,6 @@
 /** A cut through the ground, from below the landing over the launch to the ridge behind: what a picture of a launch stands on. */
 import type { Spot } from './facts.ts';
-import { bearing, distance, step, type Pos } from './geo.ts';
+import { bearing, distance, type Pos } from './geo.ts';
 import { along, footOf, type Relief } from './relief.ts';
 
 type Profile = readonly (readonly [metres: number, height: number])[];
@@ -40,7 +40,8 @@ function meet(line: [number, number][], end: number, height: number): Profile {
 /** `landing` is where the cut runs to; without one it follows the slope to its foot. null while the ground is not known. */
 export function groundCut(relief: Relief, spot: Spot, landing: Pos | null): Cut | null {
   const faces = spot.faces ?? 180;
-  const foot = landing ?? footOf(relief, spot.at, faces)?.at ?? step(spot.at, 270, 2500);
+  const foot = landing ?? footOf(relief, spot.at, faces)?.at;
+  if (!foot) return null;
   const reach = Math.max(500, distance(foot, spot.at));
   const out = along(relief, spot.at, bearing(spot.at, foot), 0, reach * 1.22, FRONT);
   const up = along(relief, spot.at, faces + 180, 0, 3200, 60);

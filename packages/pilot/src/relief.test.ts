@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groundCut } from './cut.ts';
+import type { Fit } from './facts.ts';
 import { metresPerUnit, xy } from './geo.ts';
 import { along, footOf, gridRelief, range, slope, type Relief } from './relief.ts';
 import { facing, spotOn } from './spot.ts';
@@ -78,8 +79,27 @@ describe('a place on it', () => {
       ].map(closed)
     ).toEqual([true, true, true, false, false, false]);
   });
-  it('waits while the ground is unknown', () => {
-    expect(spotOn({ at: () => null }, place)).toBeNull();
+  it('takes a list as it is: hardly possible winds, or all of them', () => {
+    const listed = (...sectors: Fit[]) => spotOn(ridge, { ...place, sectors })!;
+    expect(listed(0, 0, 1, 0, 0, 0, 0, 0)).toMatchObject({ guessed: false, faces: expect.closeTo(90) as number });
+    expect(listed(2, 2, 2, 2, 2, 2, 2, 2)).toMatchObject({ guessed: false, faces: null, flat: false });
+    /* nobody could launch in any wind: the list is empty, and the ground says more */
+    expect(listed(0, 0, 0, 0, 0, 0, 0, 0)).toMatchObject({ guessed: true, faces: expect.closeTo(180) as number });
+  });
+  it('is a field where it is gentle, there and around', () => {
+    /* rises to the north, with a step in it 500 m away */
+    const isField = (grade: number, step: number) => {
+      const north = (y: number): number => (at[1] - y) * m;
+      const ground: Relief = { at: (_x, y) => 500 + north(y) * grade + (north(y) > 500 ? step : 0) };
+      return spotOn(ground, { ...place, kind: 'pin' })!.flat;
+    };
+    expect([isField(0.06, 0), isField(0.08, 0)]).toEqual([true, false]);
+    expect([isField(0, 120), isField(0, 140), isField(0, -140)]).toEqual([true, false, false]);
+  });
+  it('waits while the ground is unknown, there or around it', () => {
+    const near: Relief = { at: (x, y) => (Math.hypot(x - at[0], y - at[1]) * m < 350 ? 500 : null) };
+    expect([spotOn({ at: () => null }, place), spotOn(near, place)]).toEqual([null, null]);
+    expect(groundCut(near, spotOn(flat, place)!, null)).toBeNull();
   });
   it('has no direction when the winds cancel out', () => {
     expect(facing([2, 0, 0, 0, 2, 0, 0, 0])).toBeNull();
