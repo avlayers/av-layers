@@ -89,9 +89,13 @@ describe('wind above launch', () => {
     expect(say(windFrom(2400, 45, 52))).toBe('no aloft');
   });
   it('is the strongest one up to 750 m above it', () => {
-    const jet = noon();
-    const levels = jet.levels.map(level => (level.z === 2100 ? { ...level, ...blow(45, 55) } : level));
-    expect(say({ ...jet, levels })).toBe('no aloft');
+    const jet = (height: number): string => {
+      const calm = noon();
+      const levels = calm.levels.map(level => (level.z === height ? { ...level, ...blow(45, 55) } : level));
+      return say({ ...calm, levels });
+    };
+    /* launch is at 1,780 m, and the wind at 2,530 m is still that of 2,450 m */
+    expect([jet(2100), jet(2800)]).toEqual(['no aloft', 'ok']);
   });
   it('from behind is reported also if the ground of the model is above the launch', () => {
     const high = windFrom(1900, 225, 40, noon({ ground: 1600 }));

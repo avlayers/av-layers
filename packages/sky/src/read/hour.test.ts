@@ -67,6 +67,18 @@ describe('cumulus and layers', () => {
   });
 });
 
+describe('low cloud of the forecast', () => {
+  const FOG: Partial<Hour> = { lift: NO_LIFT, cover: { ...COVER, all: 1, low: 1 }, temp: 15, dew: 15 };
+  it('is placed if it is the fog, or a layer', () => {
+    const fog = read(hour(7, { ...FOG, levels: airWith([[600, 750]]) }));
+    expect([fog.fog, fog.unplaced]).toEqual([expect.closeTo(750, -2), []]);
+    expect(read(hour(7, { ...FOG, dew: 5, levels: airWith([[1500, 1900]]) })).unplaced).toEqual([]);
+  });
+  it('has no height if no level shows it', () => {
+    expect(read(hour(7, { ...FOG, dew: 5, levels: airWith([]) })).unplaced).toEqual([{ band: 'low', cover: 1 }]);
+  });
+});
+
 describe('other parts of the air', () => {
   const veil = (cover: Partial<Hour['cover']>, levels = airWith([], 5000)) =>
     read(hour(12, { lift: NO_LIFT, cover: { all: null, low: null, mid: null, high: null, ...cover }, levels }))

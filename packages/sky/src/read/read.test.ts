@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Feature } from '../day/index.ts';
+import type { Hour } from '../hour.ts';
 import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
-import { EDGES, hour } from '../../test/make.ts';
+import { airWith, EDGES, hour } from '../../test/make.ts';
 import { readServed } from '../../test/served.ts';
 import { EXAMPLES, raw } from '../../test/skies.ts';
 
@@ -113,6 +114,26 @@ it('a probe returns what is drawn at its position', () => {
   expect(above.climb).toBeNull();
   expect(above.kinds).not.toContain('lift');
   expect(probe(read(EDGES['no-levels'][1][5]), 3000).temp).toBeNull();
+});
+const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
+const TOWER = { top: 2300, climb: 1.8, base: 2300, cloudTop: 9000, clouds: 'cumulus' } as const;
+/** Closed cloud from 1,500 to 1,900 m. */
+const CLOSED: Partial<Hour> = {
+  lift: NO_LIFT,
+  cover: { all: 1, low: 1, mid: 0, high: 0 },
+  levels: airWith([[1500, 1900]])
+};
+it('a probe names the cloud at its height, and none below or above it', () => {
+  const layer = read(hour(12, CLOSED));
+  expect([1300, 1700, 2200].map(z => probe(layer, z).kinds.includes('deck'))).toEqual([false, true, false]);
+  const stormy = read(hour(16, { storm: 2, lift: TOWER }));
+  expect([1500, 3000].map(z => probe(stormy, z).kinds[0])).toEqual(['lift', 'storm']);
+});
+it('a storm starts at its cloud, at the rain, or at an assumed height', () => {
+  const lowest = (more: Partial<Hour>) => ofKind(readDay([hour(16, { storm: 2, ...more })]), 'storm')[0]!.lo[0];
+  expect(lowest({ lift: TOWER })).toBe(2300);
+  expect(lowest({ ...CLOSED, rain: 2 })).toBeCloseTo(1500, -2);
+  expect(lowest({ lift: NO_LIFT })).toBe(2100);
 });
 it('every topic has a name and an explanation', () => {
   const days = [...EXAMPLES.map(({ hours }) => hours), ...Object.values(EDGES).map(([, hours]) => hours)];

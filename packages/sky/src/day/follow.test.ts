@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hour } from '../../test/make.ts';
 import { read, type Band } from '../read/index.ts';
-import { follow, type Follow } from './follow.ts';
+import { follow } from './follow.ts';
 
 type Seen = Readonly<Record<number, readonly Band[]>>;
 const band = (lo: number, hi: number, value = 1): Band => ({ lo, hi, value });
