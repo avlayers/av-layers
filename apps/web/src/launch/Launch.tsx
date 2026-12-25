@@ -2,9 +2,9 @@
  * One place, told in three depths. Low: this hour as a picture. Middle: one page of the day. Full screen: every page in one long scroll, with
  * the page names as places to jump to. The pane decides how deep (parts/pane), this file says what is on it.
  */
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
-import { useLayoutEffect } from 'preact/hooks';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, S } from '../core/state.ts';
@@ -40,13 +40,23 @@ interface StoryProps {
   readonly pages: readonly PageView[];
   readonly open: PageView;
 }
-/** At the middle stop the open page lies over the day. On the full screen all pages follow each other, starting at the open one. */
-function Story({ spot, w, pages: [sky, ...others], open }: StoryProps) {
+/**
+ * At the middle stop the open page lies over the day. On the full screen all pages follow each other and the view starts at the open one;
+ * the pages below it are added one per frame, so the pane keeps up with the finger.
+ */
+function Story({ spot, w, pages, open }: StoryProps) {
+  const [sky, ...others] = pages;
   const deep = isDeep();
+  const [added, setAdded] = useState(0);
+  const count = Math.max(added, pages.indexOf(open));
   useLayoutEffect(() => {
     if (deep) showPage(open.id);
-  }, [deep]);
-  const shown = deep ? others : others.filter(page => page === open);
+    else setAdded(0);
+  }, [deep, added]);
+  useEffect(() => {
+    if (deep && added < others.length) setAdded(count + 1);
+  }, [deep, added]);
+  const shown = deep ? others.slice(0, count) : others.filter(page => page === open);
   return (
     <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
       <Page of={sky!} spot={spot} w={w} />

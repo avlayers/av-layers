@@ -59,10 +59,11 @@ export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindA
 
 /* ---- everything within reach ---- */
 let isDragged = false;
-/** While a finger drags the start a coarser map has to do. */
 export const setDragged = (is: boolean): void => {
   isDragged = is;
 };
+/** A finger moves the start or the hour: a coarser map keeps up with it. */
+const isRough = (): boolean => isDragged || S.scrub;
 const MOST_MAPS = 30;
 const maps = new Map<string, GlideMap>();
 /** null while the ground is not known yet. */
@@ -72,13 +73,14 @@ export function reachNow(): GlideMap | null {
   const { at, alt } = start;
   const { ratio, speed, sink } = S.wing;
   const { spare } = S.glide;
-  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, spare, isDragged];
+  const rough = isRough();
+  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, spare, rough];
   const key = [...way, ratio, speed.toFixed(2), sink, S.model, feedVersion()].join();
   const held = maps.get(key);
   if (held) return held;
   const relief = valueOf(reliefAround(at));
   const wind = windOn(start, S.t) ?? still;
-  const made = relief && glideMap(relief, at, alt, S.wing, wind, spare, isDragged);
+  const made = relief && glideMap(relief, at, alt, S.wing, wind, spare, rough);
   if (!made) return null;
   if (maps.size > MOST_MAPS) maps.delete(maps.keys().next().value!);
   maps.set(key, made);

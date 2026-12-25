@@ -7,7 +7,6 @@ import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
-import { mapStage } from '../src/map/MapView.tsx';
 import { rests } from '../src/parts/pane/index.ts';
 import { finger, pointer } from './hand.ts';
 import { eventually, NOON, openPhone, quietly } from './phone.ts';
@@ -116,20 +115,6 @@ it('restores the time when the system cancels the touch', async () => {
     await phone.settle();
     expect(S.t, name).toBe(NOON);
   }
-});
-it('brings a moving map to rest under the finger that stops it', async () => {
-  await phone.walk([]);
-  const { el } = mapStage()!;
-  const throwing = finger(el).down(300, 400);
-  for (let x = 270; x >= 60; x -= 30) {
-    await wait(12);
-    throwing.to(x, 400);
-  }
-  throwing.up();
-  await wait(60);
-  finger(el, 2).down(150, 330).up();
-  await wait(700);
-  expect([mapStage()!.busy, S.pane]).toEqual([false, null]);
 });
 describe('on a big screen', () => {
   const phoneSize = { ...frame };

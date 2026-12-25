@@ -10,7 +10,18 @@ import { act } from '../../core/run.ts';
 import { frame, isLow, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
-import { barHeight, dayHeight, goal, launchStops, paneBody, scrollIfTall, setBody, stops, unrolls } from './stops.ts';
+import {
+  barHeight,
+  dayHeight,
+  goal,
+  launchStops,
+  measureBar,
+  paneBody,
+  scrollIfTall,
+  setBody,
+  stops,
+  unrolls
+} from './stops.ts';
 
 /** A pane that was thrown swings a little; one that opens by itself does not. */
 const bouncy = new Spring(0);
@@ -133,6 +144,7 @@ function zoomTo(week: boolean): void {
 }
 /** After every draw: go where the state says, unless a finger holds the pane or a point on the map, which must not move under it. */
 export function settle(): void {
+  measureBar();
   const week = S.week && S.pane === 'launch';
   if (week !== wasWeek) zoomTo(week);
   if (isWide()) {

@@ -68,8 +68,9 @@ it('covers nothing under a pane without a bar of time', async () => {
   expect(barHeight()).toBe(0);
 });
 it('writes the time at a turnpoint where no other mark lies', async () => {
-  await phone.walk(['route', 'route-load:stubai']);
+  await phone.walk(['route']);
   S.still = true;
+  await phone.go('route-load:stubai');
   S.map.k = 1;
   const [x, y] = [S.map.x, S.map.y];
   S.route.points = [

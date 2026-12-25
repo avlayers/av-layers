@@ -35,11 +35,13 @@ function safeTop(): number {
   probe.remove();
   return notch;
 }
-/** Some panes have no bar of time under them. */
-export function barHeight(): number {
-  if (paneView(S.pane)?.timeless) return 0;
-  return body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? BAR;
+let bar = BAR;
+/** Measures the time bar. Once per draw, because reading a size while the pane moves forces a layout in every frame. */
+export function measureBar(): void {
+  bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
 }
+/** Some panes have no time bar under them. */
+export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 /** The most a pane can cover. */
 export function fullHeight(): number {
   const above = isLow() ? 0 : safeTop() + (isShort() ? 8 : 14);

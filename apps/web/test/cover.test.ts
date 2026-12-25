@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { S } from '../src/core/state.ts';
 import { mapStage } from '../src/map/MapView.tsx';
-import { covered } from '../src/parts/pane/index.ts';
+import { covered, rests } from '../src/parts/pane/index.ts';
 import { finger } from './hand.ts';
 import { eventually, openPhone, quietly } from './phone.ts';
 
@@ -19,15 +19,11 @@ Element.prototype.getBoundingClientRect = function () {
 quietly();
 const phone = await openPhone();
 const { root } = phone;
-/** Waits until the pane rests. */
-const rested = (): Promise<void> => {
-  let last = NaN;
-  return eventually(() => {
-    const before = last;
-    [last] = covered();
-    expect(last).toBe(before);
+/** Waits until the pane is where it rests. */
+const rested = (): Promise<void> =>
+  eventually(() => {
+    expect(covered()[0]).toBe(Math.round(rests()[0]));
   });
-};
 
 it('knows at the first draw what the bar of time covers', () => {
   expect(mapStage()!.size.below).toBe(BAR);
@@ -63,7 +59,12 @@ it('keeps the ground still under a finger that draws a route', async () => {
 it('opens the full screen at the page that was open', async () => {
   const offsets = new Map(['sky', 'why', 'sound', 'models'].map((id, i) => [id, i * 700]));
   Object.defineProperties(HTMLElement.prototype, {
-    offsetTop: { configurable: true, get: function (this: HTMLElement) { return offsets.get(this.dataset['section'] ?? '') ?? 0; } },
+    offsetTop: {
+      configurable: true,
+      get: function (this: HTMLElement) {
+        return offsets.get(this.dataset['section'] ?? '') ?? 0;
+      }
+    },
     scrollHeight: { configurable: true, get: () => 5000 }
   });
   await phone.walk(['open:elfer', 'page:sound']);
