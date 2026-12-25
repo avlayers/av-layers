@@ -28,12 +28,18 @@ let seen: Seen | null = null;
 let frame = 0;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
+/** Trails move at most this often, so they flow no faster on a screen that draws more frames, ms. */
+const STEP_MS = 12;
+let stepped = 0;
 /** Moves the trails; stops by itself when nobody wants them. */
-function tick(c: CanvasRenderingContext2D): void {
+function tick(c: CanvasRenderingContext2D, now: number): void {
   frame = 0;
   if (!isWanted() || !flow || calm()) return;
-  if (!document.hidden && !S.full) flow.step(c);
-  frame = requestAnimationFrame(() => tick(c));
+  if (!S.full && now - stepped > STEP_MS) {
+    stepped = now;
+    flow.step(c);
+  }
+  frame = requestAnimationFrame(next => tick(c, next));
 }
 function stop(): void {
   cancelAnimationFrame(frame);
@@ -97,5 +103,5 @@ export function drawFlow(stage: Stage, isDark: boolean): void {
     if (calm()) flow.still(stage.sheet('flow'));
   }
   seen = now;
-  if (!calm() && !frame) frame = requestAnimationFrame(() => tick(stage.sheet('flow')));
+  if (!calm() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
 }

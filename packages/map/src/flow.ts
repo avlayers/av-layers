@@ -1,6 +1,6 @@
 /**
- * Flowing wind lines on a canvas of their own. Knows nothing about maps: the host hands over wind on a small grid
- * in screen pixels and calls `step` once a frame. Old trails fade by themselves, so a frame only draws new line ends.
+ * Flowing wind lines on a canvas of their own. Knows nothing about maps: the host hands over wind on a small grid in screen pixels and
+ * calls `step` once a frame. Old trails fade by themselves, so a frame only draws new line ends.
  */
 import { clamp } from '@av/sky/math';
 
@@ -9,147 +9,139 @@ interface WindGrid {
   readonly nx: number;
   readonly ny: number;
   readonly gap: number;
-  /** m/s to the right and down on screen, NaN where there is no wind to show (outside, below ground). */
+  /** m/s to the right and down on the screen; NaN where there is no wind to show. */
   readonly u: Float32Array;
   readonly v: Float32Array;
 }
-interface Ctx {
-  // the few canvas calls used, so this can be tested without a browser
-  globalCompositeOperation: string;
-  globalAlpha: number;
-  fillStyle: unknown;
-  strokeStyle: unknown;
-  lineWidth: number;
-  lineCap: string;
-  fillRect(x: number, y: number, w: number, h: number): void;
-  clearRect(x: number, y: number, w: number, h: number): void;
-  beginPath(): void;
-  moveTo(x: number, y: number): void;
-  lineTo(x: number, y: number): void;
-  stroke(): void;
-}
+/** What a flow draws with, few enough to be written down by a test. */
+export type FlowPen = Pick<
+  CanvasRenderingContext2D,
+  | 'globalCompositeOperation'
+  | 'globalAlpha'
+  | 'fillStyle'
+  | 'strokeStyle'
+  | 'lineWidth'
+  | 'lineCap'
+  | 'fillRect'
+  | 'clearRect'
+  | 'beginPath'
+  | 'moveTo'
+  | 'lineTo'
+  | 'stroke'
+>;
 interface FlowLook {
   readonly line: string;
   readonly edge: string;
   readonly width: number;
 }
 
-/** Wind at a pixel, straight between grid points. */
-function windIn(g: WindGrid, x: number, y: number, out: [number, number]): boolean {
-  const a = x / g.gap;
-  const b = y / g.gap;
-  const i = Math.floor(a);
-  const j = Math.floor(b);
-  if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return false;
-  const p = a - i;
-  const q = b - j;
-  const k = j * g.nx + i;
-  const w = [(1 - p) * (1 - q), p * (1 - q), (1 - p) * q, p * q];
-  const n = [k, k + 1, k + g.nx, k + g.nx + 1];
-  let u = 0;
-  let v = 0;
-  for (let m = 0; m < 4; m++) {
-    u += g.u[n[m]] * w[m];
-    v += g.v[n[m]] * w[m];
-  }
-  if (Number.isNaN(u)) return false;
-  out[0] = u;
-  out[1] = v;
-  return true;
+type Wind = readonly [right: number, down: number];
+/** Wind at a pixel, straight between the four samples around it; null outside of the grid and beside a sample without wind. */
+function windIn({ nx, ny, gap, u, v }: WindGrid, x: number, y: number): Wind | null {
+  const [column, row] = [Math.floor(x / gap), Math.floor(y / gap)];
+  if (column < 0 || row < 0 || column >= nx - 1 || row >= ny - 1) return null;
+  const [p, q] = [x / gap - column, y / gap - row];
+  const k = row * nx + column;
+  const at = (grid: Float32Array): number =>
+    grid[k]! * (1 - p) * (1 - q) + grid[k + 1]! * p * (1 - q) + grid[k + nx]! * (1 - p) * q + grid[k + nx + 1]! * p * q;
+  const right = at(u);
+  return Number.isNaN(right) ? null : [right, at(v)];
 }
 
+/** One line for so many square pixels, within limits. */
+const AREA = 780;
+const COUNT = { least: 60, most: 1800 };
+/** Frames a line lives: at least, and up to so many more. */
+const LIFE = { least: 34, more: 60 };
+/** What is left of the trails after a frame. */
+const FADE = 0.94;
+/** Pixels a line moves in a frame: light wind still moves, strong wind does not race off the screen, and calm air stands. */
+const PACE = { least: 0.5, perMetre: 0.14 };
+const CALM = 0.4;
+/** The pale edge around a line, px. */
+const EDGE = 1.6;
+/** Frames in a picture that stands still. */
+const STILL_FRAMES = 46;
+
+interface Mote {
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+}
 export class Flow {
-  private parts = new Float32Array(0); // x, y, age, life
-  private grid: WindGrid | null = null;
-  private seed = 1;
-  private readonly hit: [number, number] = [0, 0];
   private readonly w: number;
   private readonly h: number;
   private readonly look: FlowLook;
-  constructor(w: number, h: number, look: FlowLook, density = 1) {
+  private readonly motes: readonly Mote[];
+  private grid: WindGrid | null = null;
+  private seed = 1;
+  constructor(w: number, h: number, look: FlowLook) {
     this.w = w;
     this.h = h;
     this.look = look;
-    const n = Math.round(clamp((w * h) / 780, 60, 1800) * density);
-    this.parts = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      this.born(i);
-      this.parts[i * 4 + 2] = this.rand() * 60;
-    }
+    const count = Math.round(clamp((w * h) / AREA, COUNT.least, COUNT.most));
+    this.motes = Array.from({ length: count }, () => ({ ...this.born(), age: this.random() * LIFE.more }));
   }
   setGrid(grid: WindGrid): void {
     this.grid = grid;
   }
-  get count(): number {
-    return this.parts.length / 4;
-  }
-  private rand(): number {
+  /** Always the same numbers in the same order, so a picture that stands still never changes. */
+  private random(): number {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
   }
-  private born(i: number): void {
-    const p = this.parts;
-    const k = i * 4;
-    p[k] = this.rand() * this.w;
-    p[k + 1] = this.rand() * this.h;
-    p[k + 2] = 0;
-    p[k + 3] = 34 + this.rand() * 60;
+  private born(): Mote {
+    const [x, y] = [this.random() * this.w, this.random() * this.h];
+    return { x, y, age: 0, life: LIFE.least + this.random() * LIFE.more };
   }
-  /** Move the map under the trails: particles stay where the air is. */
+  /** The map moved under the trails: they stay with the air they are in. */
   shift(dx: number, dy: number): void {
-    const p = this.parts;
-    for (let k = 0; k < p.length; k += 4) {
-      p[k] += dx;
-      p[k + 1] += dy;
+    for (const mote of this.motes) {
+      mote.x += dx;
+      mote.y += dy;
     }
   }
-  /** One frame. `speed` is pixels a frame for 1 m/s. */
-  step(c: Ctx, speed = 0.14, fade = 0.94): void {
-    const g = this.grid;
-    const p = this.parts;
+  /** Moves a line on, and draws the way it went. */
+  private carry(c: FlowPen, grid: WindGrid, mote: Mote): void {
+    const { x, y } = mote;
+    const wind = mote.age++ > mote.life ? null : windIn(grid, x, y);
+    if (!wind) {
+      Object.assign(mote, this.born());
+      return;
+    }
+    const speed = Math.hypot(...wind);
+    if (speed < CALM) return;
+    const pace = (PACE.least + speed * PACE.perMetre) / speed;
+    mote.x += wind[0] * pace;
+    mote.y += wind[1] * pace;
+    c.moveTo(x, y);
+    c.lineTo(mote.x, mote.y);
+  }
+  step(c: FlowPen): void {
+    const { grid, look } = this;
     c.globalCompositeOperation = 'destination-in';
     c.globalAlpha = 1;
-    c.fillStyle = `rgba(0,0,0,${fade})`;
+    c.fillStyle = `rgba(0,0,0,${FADE})`;
     c.fillRect(0, 0, this.w, this.h);
     c.globalCompositeOperation = 'source-over';
-    if (!g) return;
-    const seg: number[] = [];
-    for (let i = 0; i < p.length / 4; i++) {
-      const k = i * 4;
-      const x = p[k];
-      const y = p[k + 1];
-      if (p[k + 2]++ > p[k + 3] || !windIn(g, x, y, this.hit)) {
-        this.born(i);
-        continue;
-      }
-      /* light wind still moves, strong wind does not race off the screen */
-      const ms = Math.hypot(this.hit[0], this.hit[1]);
-      const pace = ms < 0.4 ? 0 : (0.5 + ms * speed) / ms;
-      const nx = x + this.hit[0] * pace;
-      const ny = y + this.hit[1] * pace;
-      if (pace) seg.push(x, y, nx, ny);
-      p[k] = nx;
-      p[k + 1] = ny;
-    }
+    if (!grid) return;
     c.lineCap = 'round';
     c.beginPath();
-    for (let i = 0; i < seg.length; i += 4) {
-      c.moveTo(seg[i], seg[i + 1]);
-      c.lineTo(seg[i + 2], seg[i + 3]);
-    }
-    /* the pale edge goes under what is there already, so that a trail is one clean line and not a string of beads */
+    for (const mote of this.motes) this.carry(c, grid, mote);
+    /* the edge goes under what is there already, so that a trail is one clean line and not a string of beads */
     c.globalCompositeOperation = 'destination-over';
-    c.strokeStyle = this.look.edge;
-    c.lineWidth = this.look.width + 1.6;
+    c.strokeStyle = look.edge;
+    c.lineWidth = look.width + EDGE;
     c.stroke();
     c.globalCompositeOperation = 'source-over';
-    c.strokeStyle = this.look.line;
-    c.lineWidth = this.look.width;
+    c.strokeStyle = look.line;
+    c.lineWidth = look.width;
     c.stroke();
   }
-  /** A still picture of the flow, for people who ask for less motion, and for printing. */
-  still(c: Ctx, frames = 46): void {
+  /** The flow in one picture, for people who ask for less motion. */
+  still(c: FlowPen): void {
     c.clearRect(0, 0, this.w, this.h);
-    for (let i = 0; i < frames; i++) this.step(c);
+    for (let i = 0; i < STILL_FRAMES; i++) this.step(c);
   }
 }
