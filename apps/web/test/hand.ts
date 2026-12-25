@@ -8,10 +8,11 @@ export function pointer(
 ): void {
   on.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, clientY, bubbles: true, ...init }));
 }
-/** One finger on an element, with the click that a browser sends after it. */
+/** One finger on an element, with the click that a browser sends after it. If the element is removed, what is below it gets the events. */
 export function finger(on: Element, pointerId = 1) {
   let at: readonly [x: number, y: number] = [0, 0];
-  const send = (type: string): void => pointer(on, type, ...at, { pointerId });
+  const below = on.parentElement!;
+  const send = (type: string): void => pointer(on.isConnected ? on : below, type, ...at, { pointerId });
   const hand = {
     down(x: number, y: number) {
       at = [x, y];

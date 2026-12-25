@@ -1,3 +1,4 @@
+import { beforeDraw } from '../src/core/run.ts';
 // @vitest-environment happy-dom
 /** Slow connections, and an app that stays open for hours. */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -52,20 +53,21 @@ describe('while a forecast is loading', () => {
     expect(labels().every(label => label?.endsWith(', Loading'))).toBe(true);
     expect(launchesInView().map(({ spot }) => spot.id)).toEqual(before);
   });
-  it('the view is requested once per draw, for any number of launches', async () => {
-    let asked = 0;
+  it('a draw requests the view, not every launch', async () => {
     await phone.walk([]);
+    const requests: number[] = [];
+    beforeDraw(() => requests.push(0));
     change({
       launchHours() {
-        asked++;
+        requests.push((requests.pop() ?? 0) + 1);
         return LOADING;
       }
     });
     await phone.settle();
-    const draws = asked;
-    expect(draws).toBeLessThan(launchesInView().length / 2);
-    await phone.settle();
-    expect(asked).toBeGreaterThan(draws);
+    expect(launchesInView().length).toBeGreaterThan(5);
+    expect(requests.length).toBeGreaterThan(1);
+    /* again if the map moves in the same frame */
+    expect(Math.max(...requests)).toBeLessThanOrEqual(2);
   });
   it('an open launch is assessed from map data', async () => {
     change({ week: () => LOADING });
