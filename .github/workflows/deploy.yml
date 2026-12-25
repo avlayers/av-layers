@@ -34,6 +34,7 @@ jobs:
       deployed: ${{ steps.release.outputs.deployed }}
       mcp_failed: ${{ steps.release.outputs.mcp_failed }}
       mcp_deployed: ${{ steps.release.outputs.mcp_deployed }}
+      v2_missing: ${{ steps.release.outputs.v2_missing }}
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET_ENV: ${{ inputs.environment || 'production' }}
@@ -67,9 +68,9 @@ jobs:
           SATELLITE_SEASONAL_KEY: ${{ secrets.SATELLITE_SEASONAL_KEY }}
         run: pnpm operations deploy
   # One open issue per fault: opened (assigned to the pusher) on the first failed deploy, or the first green one serving
-  # stale airspace (an older release than the newest, or past 21 days) or with a failed MCP Worker deploy; commented on
-  # while it lasts; closed by the next green deploy without it. Green means released and serving: a run that skipped its
-  # release closes nothing. GitHub notifies the assignee and repository watchers.
+  # stale airspace (an older release than the newest, or past 21 days), without v2 (docs/swap.md) or with a failed MCP
+  # Worker deploy; commented on while it lasts; closed by the next green deploy without it. Green means released and
+  # serving: a run that skipped its release closes nothing. GitHub notifies the assignee and repository watchers.
   alert:
     needs: [verify, deploy]
     if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}
@@ -84,10 +85,11 @@ jobs:
       AIRSPACE_STALE: ${{ needs.deploy.outputs.airspace_stale }}
       MCP_FAILED: ${{ needs.deploy.outputs.mcp_failed }}
       MCP_DEPLOYED: ${{ needs.deploy.outputs.mcp_deployed }}
+      V2_MISSING: ${{ needs.deploy.outputs.v2_missing }}
       ACTOR: ${{ github.actor }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - name: Open, update or close the deploy-failure and stale-airspace issues
+      - name: Open, update or close the deploy issues
         run: |
           issues=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" || echo '[]')
           # track <title> <fault: message, or empty> <cleared: true when this run proves the fault gone>
@@ -109,6 +111,8 @@ jobs:
           stale=; [ "$SUCCEEDED" = true ] && [ -n "$AIRSPACE_STALE" ] && stale="Deploy of \`$GITHUB_SHA\` serves airspace $AIRSPACE_STALE: $RUN_URL"
           track 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED"
           track 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED"
+          v2=; [ "$SUCCEEDED" = true ] && [ "$V2_MISSING" = true ] && v2="Deploy of \`$GITHUB_SHA\` has no v2, its build failed: $RUN_URL"
+          track 'fix(web): deploy without v2' "$v2" "$SUCCEEDED"
           mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` may have left the MCP Worker on an unchecked, earlier or no version ($MCP_FAILED): $RUN_URL"
           # Closes only when the MCP Worker itself deployed, not on a run that skipped it.
           mcpok=false; [ "$SUCCEEDED" = true ] && [ "$MCP_DEPLOYED" = true ] && mcpok=true

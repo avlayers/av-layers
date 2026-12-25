@@ -12,7 +12,8 @@ import { CALM, HALO, shade, windShade, type HeightMark, type SceneObjects } from
 const MAST = shade(objects3d.mast);
 
 /** Height of a launch on the ground as it is drawn, m. */
-export const footOf = ({ world }: Pick<FrameContext, 'world'>, spot: Spot): number => Math.max(spot.alt, world.land(...spot.at));
+export const footOf = ({ world }: Pick<FrameContext, 'world'>, spot: Spot): number =>
+  Math.max(spot.alt, world.land(...spot.at));
 
 /** Least height of the mast, and its height above the lift, m. */
 const MIN = 1200;
@@ -37,7 +38,13 @@ function windMark(at: Vec3, z: number, wind: Wind): HeightMark {
     tip: [at[0] + east, at[1], at[2] - north]
   };
 }
-export function mast({ flat, marks }: SceneObjects, context: FrameContext, spot: Spot, t: number, { air }: Weather): void {
+export function mast(
+  { flat, marks }: SceneObjects,
+  context: FrameContext,
+  spot: Spot,
+  t: number,
+  { air }: Weather
+): void {
   const { world, axes, zoom } = context;
   const back = axes.z;
   const { climb, top: liftTop, base } = momentOf(spot, t);
@@ -69,7 +76,13 @@ const AHEAD = 0.42;
 const UNDER = 0.085;
 const LAUNCH_ARROW = { min: 0.08, perKmh: 0.0022, max: 50 };
 /** The wind at launch as one arrow ahead of the camera. */
-export function launchWind({ free, marks }: SceneObjects, { eye, axes }: FrameContext, spot: Spot, t: number, yaw: number): void {
+export function launchWind(
+  { free, marks }: SceneObjects,
+  { eye, axes }: FrameContext,
+  spot: Spot,
+  t: number,
+  yaw: number
+): void {
   const { wind, gust } = momentOf(spot, t);
   if (!wind) return;
   const { speed } = wind;

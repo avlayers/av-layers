@@ -98,12 +98,12 @@ const WET: Readonly<Record<'freezing-rain' | 'sleet' | 'snow', readonly Knot[]>>
 const falling = (kind: keyof typeof WET, rate: number) => (h: number) =>
   hour(h, { knots: WET[kind], rain: rate, cover: { all: 1, low: 1, mid: 1, high: 0.4 }, lift: NONE });
 
-/** name → [its purpose, its hours] */
+/** Rare cases: id → name and hours. The guide shows those of four hours or more. */
 export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>> = {
-  'freezing-rain': ['Rain that freezes on the ground under a warm layer', hours(6, 20, falling('freezing-rain', 1.2))],
-  sleet: ['Snow that does not quite melt', hours(6, 20, falling('sleet', 0.9))],
+  'freezing-rain': ['Freezing rain', hours(6, 20, falling('freezing-rain', 1.2))],
+  sleet: ['Sleet', hours(6, 20, falling('sleet', 0.9))],
   'snow-showers': [
-    'Snow to the ground from broken cloud',
+    'Snow showers',
     hours(6, 20, h =>
       h % 3
         ? hour(h, {
@@ -119,7 +119,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   'dry-lightning': [
-    'Lightning whose rain dries up on the way down',
+    'Dry lightning',
     hours(6, 20, h =>
       hour(h, {
         ground: 1500,
@@ -136,7 +136,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   haze: [
-    'Milky air below an inversion',
+    'Haze',
     hours(6, 20, h =>
       hour(h, {
         sight: 3500 + 300 * Math.abs(h - 13),
@@ -152,7 +152,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   'high-cloud': [
-    'Thin high cloud above everything the levels reach',
+    'High cloud',
     hours(6, 20, h =>
       hour(h, {
         cover: { all: 0.8, low: 0.05, mid: 0, high: Math.min(0.9, (h - 5) / 9) },
@@ -161,7 +161,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   'high-pressure': [
-    'Air pressed down by a high',
+    'High pressure',
     hours(6, 20, h =>
       hour(h, {
         knots: [
@@ -177,7 +177,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   outflow: [
-    'Cold air thrown out by a storm',
+    'Storm outflow',
     hours(6, 20, h => {
       const hit = h >= 16;
       const storm = h >= 15 && h <= 17;
@@ -211,7 +211,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     })
   ],
   'far-ahead': [
-    'The outlook: one value for three hours',
+    'Outlook',
     hours(
       6,
       21,
@@ -224,9 +224,9 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
       3
     )
   ],
-  'no-levels': ['Surface values only', hours(6, 20, h => hour(h, { levels: [] }))],
+  'no-levels': ['No upper-air data', hours(6, 20, h => hour(h, { levels: [] }))],
   'levels-from-noon': [
-    'The upper air is missing in the morning',
+    'Upper-air data from noon',
     hours(6, 20, h =>
       h < 12
         ? hour(h, { levels: [], lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null } })
@@ -234,17 +234,17 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   'no-cloud-data': [
-    'Nobody says anything about cloud',
+    'No cloud data',
     hours(6, 20, h => hour(h, { cover: { all: null, low: null, mid: null, high: null } }))
   ],
   'no-wind': [
-    'Wind is missing',
+    'No wind data',
     hours(6, 20, h =>
       hour(h, { u: null, v: null, gust: null, levels: column(600, FAIR).map(l => ({ ...l, u: null, v: null })) })
     )
   ],
   'above-the-paper': [
-    'Lift higher than the drawing',
+    'Lift above the picture',
     hours(6, 20, h =>
       hour(h, {
         lift: { top: 7800, climb: 4.8, base: null, cloudTop: null, clouds: 'none' },
@@ -257,7 +257,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   storming: [
-    'Wind over every limit at every height',
+    'Storm-force wind',
     hours(6, 20, h =>
       hour(h, {
         u: 15,

@@ -2,7 +2,16 @@
 import { clamp, mix, smoothstep } from '@av/sky/math';
 import { DEG, type Pose } from './camera.ts';
 import type { Corners } from './flat.ts';
-import { perspective, viewMatrix, createGl, multiply, type GlContext, type Mat4, type Program, type Vec3 } from './gl.ts';
+import {
+  perspective,
+  viewMatrix,
+  createGl,
+  multiply,
+  type GlContext,
+  type Mat4,
+  type Program,
+  type Vec3
+} from './gl.ts';
 import { lightingOf, scaled, type Lighting } from './lighting.ts';
 import type { Moment, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
@@ -128,7 +137,10 @@ export class Painter {
     const mood = lightingOf(scene.moment);
     const { gl } = this.chip;
     const shared: Shared = {
-      camera: multiply(perspective(pose.tan, w / h, pose.isFromLaunch ? 0.02 : 0.05, 130), viewMatrix(pose.axes, pose.eye)),
+      camera: multiply(
+        perspective(pose.tan, w / h, pose.isFromLaunch ? 0.02 : 0.05, 130),
+        viewMatrix(pose.axes, pose.eye)
+      ),
       eye: pose.eye,
       air: mood.air,
       far: visibilityOf(scene.moment, pose)

@@ -73,7 +73,13 @@ function eyeBehind(world: World, [x, y, z]: Vec3, { z: back }: Axes, far: number
   const lowest = world.toPoint(east, south, world.land(east, south) + room)[1];
   return [eye[0], Math.max(eye[1], lowest), eye[2]];
 }
-export function poseOf(world: World, orbit: Orbit, gaze: Gaze, stand: ReliefScene['launchView'], rider: Chase | null): Pose {
+export function poseOf(
+  world: World,
+  orbit: Orbit,
+  gaze: Gaze,
+  stand: ReliefScene['launchView'],
+  rider: Chase | null
+): Pose {
   if (rider) {
     const own = axes(-rider.heading, 0.3);
     const eye = eyeBehind(world, world.toPoint(...rider.at), own, rider.distance, CHASE_CLEARANCE);
@@ -101,7 +107,10 @@ export function flatOrbit(world: World, at: Pos, k: number, height: number, now:
 }
 
 /* ---- input ---- */
-export const zoomed = (orbit: Orbit, by: number): Orbit => ({ ...orbit, d: clamp(orbit.d / by, MIN_DISTANCE, MAX_DISTANCE) });
+export const zoomed = (orbit: Orbit, by: number): Orbit => ({
+  ...orbit,
+  d: clamp(orbit.d / by, MIN_DISTANCE, MAX_DISTANCE)
+});
 export const turned = (orbit: Orbit, dx: number, dy: number): Orbit => ({
   ...orbit,
   yaw: orbit.yaw - dx * 0.006,

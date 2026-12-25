@@ -11,9 +11,16 @@ export interface FlightPoint {
   readonly z: number;
   readonly ground: number;
 }
-export function flight({ flat }: SceneObjects, { world, axes, zoom }: FrameContext, path: readonly FlightPoint[]): void {
+export function flight(
+  { flat }: SceneObjects,
+  { world, axes, zoom }: FrameContext,
+  path: readonly FlightPoint[]
+): void {
   const thick = zoom * 0.0045;
-  const points = path.map(({ at, z, ground }) => ({ air: world.toPoint(...at, z), foot: world.toPoint(...at, ground) }));
+  const points = path.map(({ at, z, ground }) => ({
+    air: world.toPoint(...at, z),
+    foot: world.toPoint(...at, ground)
+  }));
   /* the line is drawn over the area, and its halo below the whole line */
   const halo: Corners = [];
   const line: Corners = [];

@@ -52,7 +52,12 @@ function peaks(sheet: LabelSheet): void {
     const [x, y] = point;
     const half = text.length * LETTER.peak + 4;
     const isIn = y >= 22 && y <= context.h - 40;
-    if (!isIn || !room.free([x - half, y - 26, x + half, y - 6]) || context.isHidden(context.world.toPoint(...at, z + 20))) continue;
+    if (
+      !isIn ||
+      !room.free([x - half, y - 26, x + half, y - 6]) ||
+      context.isHidden(context.world.toPoint(...at, z + 20))
+    )
+      continue;
     room.take([x - half, y - 26, x + half, y - 4]);
     const content = (
       <>

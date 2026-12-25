@@ -1,129 +1,148 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assetsOf, joinFronts } from './fronts.js';
 
+const V1 = {
+  'index.html': 'v1 <script src="/assets/index-a1.js">',
+  'launches.html': 'launches <script src="/assets/l-b2.js">',
+  'sw.js': 'worker of v1',
+  _redirects: '/launches/ /launches 301\n',
+  'manifest.webmanifest': '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}',
+  'assets/index-a1.js': 'import("./m-c3.js")',
+  'assets/m-c3.js': '',
+  'assets/l-b2.js': 'import"./l-d4.js"',
+  'assets/l-d4.js': ''
+};
+const V2 = {
+  'index.html':
+    'v2 <link rel="manifest" href="/manifest.webmanifest"><meta name="v1" content="/v1/"><script src="/assets/w-e5.js"><link href="/assets/index-f6.css">',
+  'assets/w-e5.js': 'import("./w-g7.js");new Worker("/assets/maplibre-gl-worker-h8.js");fetch("/assets/skies-i9.json")',
+  'assets/w-g7.js': '',
+  'assets/index-f6.css': '',
+  'assets/maplibre-gl-worker-h8.js': '',
+  'assets/skies-i9.json': '',
+  'assets/w-e5.js.map': ''
+};
+
 let root: string;
 let site: string;
 let web: string;
-const put = async (file: string, text: string): Promise<void> => {
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, text);
-};
-const read = (...path: string[]): Promise<string> => readFile(join(site, ...path), 'utf8');
+async function put(folder: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, name)), { recursive: true });
+    await writeFile(join(folder, name), text);
+  }
+}
+const read = (name: string): Promise<string> => readFile(join(site, name), 'utf8');
+const readAll = (names: readonly string[]): Promise<string[]> => Promise.all(names.map(read));
+const isThere = (name: string): Promise<boolean> =>
+  access(join(site, name)).then(
+    () => true,
+    () => false
+  );
+
+const buildWorker = vi.fn(async (_files: ReadonlySet<string>) => {});
+const combine = (front: 'v1' | 'v2', buildWeb: () => Promise<unknown> = async () => {}): Promise<boolean> =>
+  joinFronts({ buildWeb, buildWorker, front, site, web });
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'av-fronts-'));
   site = join(root, 'site');
   web = join(root, 'web');
-  await put(join(site, 'index.html'), 'v1 <script src="/assets/index-a1.js">');
-  await put(join(site, 'launches.html'), 'launches <script src="/assets/l-b2.js">');
-  await put(join(site, 'sw.js'), 'worker of v1');
-  await put(join(site, 'assets/index-a1.js'), 'import("./m-c3.js")');
-  await put(join(site, 'assets/m-c3.js'), '');
-  await put(join(site, 'assets/l-b2.js'), 'import"./l-d4.js"');
-  await put(join(site, 'assets/l-d4.js'), '');
-  await put(
-    join(site, 'manifest.webmanifest'),
-    '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}'
-  );
-  await put(
-    join(web, 'index.html'),
-    'v2 <link rel="manifest" href="/manifest.webmanifest"><meta name="v1" content="/v1/"><script src="/assets/w-e5.js"><link href="/assets/index-f6.css">'
-  );
-  await put(
-    join(web, 'assets/w-e5.js'),
-    'import("./w-g7.js");new Worker("/assets/maplibre-gl-worker-h8.js");fetch("/assets/skies-i9.json")'
-  );
-  for (const name of ['w-g7.js', 'index-f6.css', 'maplibre-gl-worker-h8.js', 'skies-i9.json', 'w-e5.js.map'])
-    await put(join(web, 'assets', name), name);
+  await put(site, V1);
+  await put(web, V2);
+  buildWorker.mockClear();
 });
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
-});
-const buildWeb = async (): Promise<void> => {};
-const buildWorker = vi.fn(async (_files: ReadonlySet<string>) => {});
+afterEach(() => rm(root, { recursive: true, force: true }));
 
-describe('two front ends in one site', () => {
-  it('leaves v1 exactly as it is and puts v2 beside it', async () => {
-    const before = await Promise.all(
-      ['index.html', 'launches.html', 'sw.js', 'assets/index-a1.js'].map(file => read(file))
-    );
-    await joinFronts({ buildWeb, buildWorker, front: 'v1', site, web });
-    expect(
-      await Promise.all(['index.html', 'launches.html', 'sw.js', 'assets/index-a1.js'].map(file => read(file)))
-    ).toEqual(before);
-    expect(await read('v2', 'index.html')).toMatch(/^v2/);
-    expect(await read('assets', 'w-g7.js')).toBe('w-g7.js');
+it('finds every file that a page can load', async () => {
+  expect([...(await assetsOf(site, 'index.html'))].sort()).toEqual(['assets/index-a1.js', 'assets/m-c3.js']);
+});
+
+describe('v1 in front', () => {
+  const { _redirects, ...files } = V1;
+  const names = Object.keys(files);
+
+  it('changes no file of v1 and adds v2', async () => {
+    expect(await combine('v1')).toBe(true);
+    expect(await readAll(names)).toEqual(Object.values(files));
+    expect(await read('v2/index.html')).toMatch(/^v2/);
+    expect(await isThere('assets/w-g7.js')).toBe(true);
     expect(buildWorker).not.toHaveBeenCalled();
   });
-  it('swaps them, with a worker for what is in front', async () => {
-    await joinFronts({ buildWeb, buildWorker, front: 'v2', site, web });
-    expect([await read('index.html'), await read('v1', 'index.html')].map(text => text.slice(0, 2))).toEqual([
-      'v2',
-      'v1'
-    ]);
-    expect([...buildWorker.mock.lastCall![0]].sort()).toEqual(
-      ['index-f6.css', 'l-b2.js', 'l-d4.js', 'maplibre-gl-worker-h8.js', 'skies-i9.json', 'w-e5.js', 'w-g7.js'].map(
-        name => `assets/${name}`
-      )
-    );
+  it('redirects /v1/ to the front page', async () => {
+    await combine('v1');
+    expect(await read('_redirects')).toBe(`${_redirects}/v1/ / 302\n`);
   });
-  it('makes v2 an app of its own beside v1, at an address that outlives the swap', async () => {
-    const manifest = await read('manifest.webmanifest');
-    for (const [front, v1] of [
-      ['v1', '/'],
-      ['v2', '/v1/']
-    ] as const) {
-      await joinFronts({ buildWeb, buildWorker, front, site, web });
-      expect(await read('v2', 'index.html')).toContain(
-        `<link rel="manifest" href="/v2/manifest.webmanifest"><meta name="v1" content="${v1}">`
-      );
-      expect(JSON.parse(await read('v2', 'manifest.webmanifest'))).toMatchObject({
-        id: '/v2/',
-        start_url: '/v2/',
-        scope: '/v2/',
-        display: 'standalone'
-      });
-      expect(await read('manifest.webmanifest')).toBe(manifest);
-    }
-    expect(await read('index.html')).toContain('href="/manifest.webmanifest"');
-  });
-  it('ships v1 alone whatever goes wrong with v2, and sends /v2/ to it', async () => {
-    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const join1 = (build: () => Promise<void>): Promise<boolean> =>
-      joinFronts({ buildWeb: build, buildWorker, front: 'v1', site, web });
-    const breaks: readonly (readonly [says: string, build: () => Promise<void>])[] = [
+  it('deploys v1 alone when v2 fails, and redirects /v2/', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures: readonly (readonly [message: string, build: () => Promise<unknown>])[] = [
       ['budget', () => Promise.reject(new Error('budget'))],
-      ['no name="v1"', () => put(join(web, 'index.html'), 'href="/manifest.webmanifest"')],
+      ['no name="v1"', () => put(web, { 'index.html': 'href="/manifest.webmanifest"' })],
       ['index.html', () => rm(join(web, 'index.html'))],
       ['assets', () => rm(join(web, 'assets'), { recursive: true })]
     ];
-    for (const [says, build] of breaks) {
-      expect(await join1(build)).toBe(false);
-      expect(said.mock.lastCall![0]).toContain(says);
-      expect(await readdir(join(site, 'v2'))).toEqual(['index.html']);
-      expect(await read('v2', 'index.html')).toContain('url=/"');
-      expect(await read('index.html')).toMatch(/^v1/);
+    for (const [message, build] of failures) {
+      await put(site, V1);
+      expect(await combine('v1', build)).toBe(false);
+      expect(warn.mock.lastCall![0]).toContain(message);
+      expect(await isThere('v2')).toBe(false);
+      expect(await read('_redirects')).toBe(`${_redirects}/v1/ / 302\n/v2/ / 302\n`);
+      expect(await readAll(names)).toEqual(Object.values(files));
     }
   });
-  it("stops when the one in front does not build, or a file of one would replace the other's", async () => {
-    await expect(
-      joinFronts({
-        buildWeb: async () => {
-          throw new Error('budget');
-        },
-        buildWorker,
-        front: 'v2',
-        site,
-        web
-      })
-    ).rejects.toThrow('budget');
-    await put(join(web, 'assets/m-c3.js'), 'other');
-    await expect(joinFronts({ buildWeb, buildWorker, front: 'v2', site, web })).rejects.toThrow('m-c3.js');
-    expect(await read('index.html')).toMatch(/^v1/);
+});
+
+describe('v2 in front', () => {
+  it('swaps the pages and builds the service worker for the new front page', async () => {
+    expect(await combine('v2')).toBe(true);
+    expect(await read('index.html')).toMatch(/^v2/);
+    expect(await read('v1/index.html')).toBe(V1['index.html']);
+    expect(await read('_redirects')).toBe(V1._redirects);
+    expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([
+      'assets/index-f6.css',
+      'assets/l-b2.js',
+      'assets/l-d4.js',
+      'assets/maplibre-gl-worker-h8.js',
+      'assets/skies-i9.json',
+      'assets/w-e5.js',
+      'assets/w-g7.js'
+    ]);
   });
-  it('finds everything a page can load', async () => {
-    expect([...(await assetsOf(site, 'index.html'))].sort()).toEqual(['assets/index-a1.js', 'assets/m-c3.js']);
+  it('fails when v2 fails, and leaves v1 in place', async () => {
+    await expect(combine('v2', () => Promise.reject(new Error('budget')))).rejects.toThrow('budget');
+    expect(await read('index.html')).toBe(V1['index.html']);
   });
+  it('fails when both have an asset with the same name and different content', async () => {
+    await put(web, { 'assets/m-c3.js': 'other' });
+    await expect(combine('v2')).rejects.toThrow('m-c3.js');
+    expect(await read('index.html')).toBe(V1['index.html']);
+  });
+  it('fails on a site that is swapped already', async () => {
+    await combine('v2');
+    await expect(combine('v2')).rejects.toThrow('build it again');
+    expect(await read('v1/index.html')).toBe(V1['index.html']);
+  });
+});
+
+it('gives /v2/ its own manifest, before and after the swap', async () => {
+  for (const [front, v1] of [
+    ['v1', '/'],
+    ['v2', '/v1/']
+  ] as const) {
+    await combine(front);
+    expect(await read('v2/index.html')).toContain(
+      `<link rel="manifest" href="/v2/manifest.webmanifest"><meta name="v1" content="${v1}">`
+    );
+    expect(JSON.parse(await read('v2/manifest.webmanifest'))).toMatchObject({
+      id: '/v2/',
+      start_url: '/v2/',
+      scope: '/v2/',
+      display: 'standalone'
+    });
+    expect(await read('manifest.webmanifest')).toBe(V1['manifest.webmanifest']);
+  }
+  expect(await read('index.html')).toContain('href="/manifest.webmanifest"');
 });

@@ -73,23 +73,6 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
 ];
 
 /* ---- days ---- */
-export const RARE: Readonly<Record<string, string>> = {
-  'freezing-rain': 'Freezing rain',
-  sleet: 'Sleet',
-  'snow-showers': 'Snow showers',
-  'dry-lightning': 'Dry lightning',
-  haze: 'Haze',
-  'high-cloud': 'High cloud',
-  'high-pressure': 'High pressure',
-  outflow: 'Storm outflow',
-  'far-ahead': 'Outlook',
-  'no-levels': 'No upper-air data',
-  'levels-from-noon': 'Upper-air data from noon',
-  'no-cloud-data': 'No cloud data',
-  'no-wind': 'No wind data',
-  'above-the-paper': 'Lift above the picture',
-  storming: 'Storm-force wind'
-};
 /** Height of the picture for days with high clouds, m above the ground. */
 export const TALL: Readonly<Record<string, number>> = {
   'mountain-wave': 6200,

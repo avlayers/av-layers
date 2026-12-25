@@ -92,6 +92,7 @@ describe('declarative workflows', () => {
       LINZ_API_KEY: '${{ secrets.LINZ_API_KEY }}'
     });
     expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
+    expect(record(deploy.outputs).v2_missing).toBe('${{ steps.release.outputs.v2_missing }}');
     expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
   });
 
