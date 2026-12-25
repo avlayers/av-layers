@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { assessHour } from '@av/client';
 import type { Hour } from '@av/sky';
-import { GROUND, judge, noon, say } from '../packages/pilot/test/noon.ts';
+import { blow, GROUND, judge, noon, say } from '../packages/pilot/test/noon.ts';
 import { openAlps, type Alps } from './fixtures/alps-feed.js';
 import type { Cell } from './fixtures/alps.js';
 
@@ -18,11 +18,18 @@ function over(ground: number, { wet = [], ...change }: Parameters<typeof noon>[0
   };
 }
 const cloudy = (low: number) => ({ wet: [[1650, 2300]], cover: { all: low, low, mid: 0, high: 0 } }) as const;
-/** Cells with gusts of 65 km/h, along a line from west to east through the launches. */
-const isSquall = ({ row }: Cell): boolean => row === 14;
-/** A plateau above most launches, as in a coarse model. */
+/** Gusts of 65 km/h in every other row of cells, m/s. */
+const squalls = ({ row }: Cell): number => (row % 2 ? 5 : 18);
+/** A plateau above most launches, as in a coarse model, and a wind from the south-west that begins 400 m above it. */
 const PLATEAU = 2300;
-const FROM_BEHIND = 225;
+function overPlateau(): Hour {
+  const hour = over(PLATEAU);
+  const southWest = blow(225, 28);
+  return {
+    ...hour,
+    levels: hour.levels.map(level => (level.z < PLATEAU + 400 ? level : { ...level, ...southWest }))
+  };
+}
 interface Weather {
   readonly hour: (ground: number, cell: Cell) => Hour;
   /** A reason that some page has. */
@@ -32,8 +39,8 @@ const WEATHER: Readonly<Record<number, Weather>> = {
   9: { hour: ground => over(ground), reason: null },
   10: { hour: ground => over(ground, cloudy(0.45)), reason: 'in-cloud' },
   11: { hour: ground => over(ground, cloudy(0.9)), reason: 'in-cloud' },
-  12: { hour: (ground, cell) => over(ground, { gust: isSquall(cell) ? 18 : 5 }), reason: 'gust-far' },
-  13: { hour: () => over(PLATEAU, { aloftFrom: FROM_BEHIND, aloft: 28 }), reason: 'lee' }
+  12: { hour: (ground, cell) => over(ground, { gust: squalls(cell) }), reason: 'gust-far' },
+  13: { hour: overPlateau, reason: 'lee' }
 };
 /** At 11:00 the forecast has only the total cover, like the Canadian model. */
 const TOTAL_ONLY = 24 + 11;
