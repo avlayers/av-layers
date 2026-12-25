@@ -43,7 +43,7 @@ function numbersArt({ now }: Seen, [x, y]: Point): string {
 function nameOf(seen: Seen): string {
   const { station, now } = seen;
   const { wind, units } = format();
-  const from = now.from === null ? 'isStill' : pointName(now.from);
+  const from = now.from === null ? 'calm' : pointName(now.from);
   const gust = now.gust === null ? '' : `, gusts ${wind(now.gust)}`;
   const reading = `${from} ${wind(now.speed!)}${gust} ${units.wind}`;
   return `${station.name}, ${freshOf(seen) === 'stale' ? 'no fresh reading' : reading}, ${ageText(minutesOld(now))} ago`;
