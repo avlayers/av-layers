@@ -3,14 +3,14 @@
  * "loading", later looks give what is there. What failed is asked again while somebody looks at it, a little later each time. What nobody
  * has looked at for a while is let go, and its load is stopped.
  */
-import { blank, LOADING, ready, type Reading } from '../reading.ts';
+import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
 import { Turns } from './turns.ts';
 
 /**
  * Answers with a value, or with a blank that says why there is none. `soFar` hands over a part while the rest still comes; `before` is the
  * part that came the last time, when the question broke off.
  */
-type Load<T> = (signal: AbortSignal, soFar: (value: T) => void, before: T | null) => Promise<T | Reading<never>>;
+type Load<T> = (signal: AbortSignal, soFar: (value: T) => void, before: T | null) => Promise<T | Blank>;
 interface AskOptions<T> {
   /** Answers of this kind that are kept. Those on the screen always are. */
   readonly most?: number;
@@ -54,8 +54,6 @@ const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** After so many questions in a row that nobody heard there is no signal, whatever the phone says. */
 const MOST_LOST = 3;
 
-const isBlank = (value: unknown): value is Reading<never> & { readonly state: 'blank' } =>
-  typeof value === 'object' && value !== null && 'state' in value && value.state === 'blank' && 'why' in value;
 /** Nobody answered: no way to the server, or no word from it in time. */
 const isLost = (error: unknown): boolean =>
   error instanceof TypeError ||

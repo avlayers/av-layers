@@ -9,8 +9,14 @@ import type { GapId } from './gaps.ts';
  */
 type Why = 'unserved' | 'outside' | 'offline' | 'failed';
 
+/** Nothing at all, and why. */
+export interface Blank {
+  readonly state: 'blank';
+  readonly why: Why;
+  readonly gap?: GapId;
+}
 /** Nothing yet, or nothing at all. */
-type Lack = { readonly state: 'loading' } | { readonly state: 'blank'; readonly why: Why; readonly gap?: GapId };
+type Lack = { readonly state: 'loading' } | Blank;
 /**
  * What a door to the outside answers. Every screen has to handle all three, so nothing is left out in silence. An answer made of several
  * pieces is ready with the first of them; `rest` is what the others wait for.
@@ -20,9 +26,13 @@ export type Reading<T> = { readonly state: 'ready'; readonly value: T; readonly 
 export const ready = <T>(value: T, rest?: Reading<never> | null): Reading<T> =>
   rest ? { state: 'ready', value, rest: rest as Lack } : { state: 'ready', value };
 export const LOADING: Reading<never> = { state: 'loading' };
-export const blank = (why: Exclude<Why, 'unserved'>): Reading<never> => ({ state: 'blank', why });
+export const blank = (why: Exclude<Why, 'unserved'>): Blank => ({ state: 'blank', why });
 /** A blank spot: the screen keeps its place until a server fills it. */
-export const unserved = (gap: GapId): Reading<never> => ({ state: 'blank', why: 'unserved', gap });
+export const unserved = (gap: GapId): Blank => ({ state: 'blank', why: 'unserved', gap });
+
+/** Tells a load that found nothing from one that brings a value. */
+export const isBlank = (value: unknown): value is Blank =>
+  typeof value === 'object' && value !== null && 'state' in value && value.state === 'blank' && 'why' in value;
 
 export const valueOf = <T>(reading: Reading<T>): T | null => (reading.state === 'ready' ? reading.value : null);
 /** What does not come, or not yet: all of an answer, or the rest of it. null once it is whole. */

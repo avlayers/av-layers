@@ -1,13 +1,16 @@
 /** What each layer of the map says at a place, in SI units. */
 import type { FieldId } from '@av/feed';
-import { metresPerUnit } from '@av/pilot';
+import { metresPerUnit, MOST, toKmh } from '@av/pilot';
 import { clamp, KMH } from '@av/sky/math';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
 
-/** Units to each side for the slope. */
+/** Units to each side for the slope, and height of the wind that blows up it, m. */
 const REACH = 3;
+const OVER_SLOPE = 120;
+/** Share of the rising air a glider gets out of it. */
+const SOARS = 0.45;
 /** Cloud that covers more than this is a layer with a base. */
 const CLOSED = 0.35;
 
@@ -47,7 +50,10 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     const room = clamp((weather.top(x, y, t) - weather.ground(x, y)) / 2300);
     return (Math.min(1, climb / 3.4) * 0.6 + room * 0.4) * 4.7;
   },
-  ridge: (weather, x, y, t) => upslope(weather, x, y, 120, t) * 0.85,
+  ridge(weather, x, y, t) {
+    const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(MOST.wind);
+    return isGale ? 0 : Math.max(0, upslope(weather, x, y, OVER_SLOPE, t) * SOARS);
+  },
   vertical(weather, x, y, t) {
     const isWindy = windSpeed(weather, x, y, 400, t) >= 12;
     const lee = isWindy ? clamp(-upslope(weather, x, y, 400, t) * 0.3, 0, 2.6) : 0;

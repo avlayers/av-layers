@@ -1,0 +1,90 @@
+/** A door to the map of one hour, behind which the same air lies everywhere. For tests with fake timers. */
+import { vi } from 'vitest';
+import { WindDataCache, type ApiClient, type FieldMosaic } from '@av/client';
+import type { WindDataSource } from '@av/client/wind';
+import { STATUS_VALID } from '@av/contracts/layers';
+import { Asks } from '../src/live/asks.ts';
+import { createDoor, type Door, type Look } from '../src/live/maps/door.ts';
+import type { Wind } from '../src/live/maps/winds.ts';
+import type { Runs } from '../src/live/runs.ts';
+import { viewOf } from '../src/live/view.ts';
+import { ready, type Reading } from '../src/reading.ts';
+
+/** The model's grid: half a degree wide cells over the Alps. */
+const GRID = {
+  kind: 'regular-latlon',
+  lon0: 6,
+  lat0: 48.5,
+  dx: 0.5,
+  dy: -0.5,
+  width: 21,
+  height: 9,
+  earthRadiusM: 6_371_229,
+  wrapLongitude: false
+} as const;
+const BUILD = { manifest: { surfaces: [{ kind: 'native', grid: GRID }] } };
+/** A layer that says the same everywhere, with what its spare bits say. */
+export function evenly(value: number, spare = 0): FieldMosaic {
+  const { width, height } = GRID;
+  return {
+    ...{ buildId: 'build', frame: 'f012', layer: 'any', bytes: 0, release() {} },
+    ...{ stride: 1, originX: 0, originY: 0, width, height, scale: 1, offset: 0 },
+    values: new Uint16Array(width * height).fill(value),
+    flags: new Uint8Array(width * height).fill(STATUS_VALID | spare)
+  };
+}
+
+type Height = number | 'surface' | 'lift';
+interface Air {
+  /** The wind by its height and by what that counts from. */
+  readonly wind?: (height: Height, datum: string) => Wind | null;
+  readonly layers?: Readonly<Record<string, FieldMosaic>>;
+  /** What the server says when it is asked for winds. */
+  readonly state?: string;
+  /** The moment, epoch ms. */
+  readonly at?: number;
+}
+export function doorTo({ wind = () => null, layers = {}, state = 'ready', at = 0 }: Air) {
+  const asks = new Asks();
+  const door = createDoor({
+    api: {} as ApiClient,
+    asks,
+    runs: {} as Runs,
+    clockOf: () => {
+      throw new Error('No clock is needed here');
+    },
+    source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
+  });
+  /** Counts what was taken and what was given back. */
+  const held = { taken: 0, back: 0 };
+  const source = {
+    load: async () => state,
+    loadHeight: async () => true,
+    loadHeights: async () => true,
+    field: (height: Height, datum = 'agl') => ({
+      sample() {
+        const [u, v] = wind(height, datum) ?? [null, null];
+        return { u, v };
+      }
+    })
+  } as unknown as WindDataSource;
+  const take = <T>(thing: T, hold: (free: () => void) => void): T => {
+    held.taken++;
+    hold(() => held.back++);
+    return thing;
+  };
+  const shot = { name: 'noon', frame: 'f012', at, hour: 12, run: { build: BUILD } } as unknown as Look['shot'];
+  const own: Door = {
+    ...door,
+    look: box => ready({ view: viewOf(box), shot }),
+    wind: hold => take(source, hold),
+    layer: async (layer, _look, _signal, hold) => (layers[layer] ? take(layers[layer], hold) : null)
+  };
+  return { door: own, asks, held };
+}
+/** Asks, waits, and asks again. */
+export async function answerOf<T>(ask: () => Reading<T>): Promise<Reading<T>> {
+  ask();
+  await vi.advanceTimersByTimeAsync(200);
+  return ask();
+}

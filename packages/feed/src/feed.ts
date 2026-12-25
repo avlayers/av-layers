@@ -57,6 +57,11 @@ export interface Field {
 /** Wind at launch height, at the top of the lift, or at metres above the sea or the ground. */
 export type WindHeight =
   { readonly kind: 'launch' | 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
+/** Up to here somebody forecasts the wind over a whole map, m. */
+const WIND_TOP = { sea: 5500, ground: 4000 };
+/** The wind so many metres above the sea or the ground, or null where nobody forecasts it. */
+export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
+  metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
 export interface WindField {
   /** m/s to the east and to the north. */
   at(x: number, y: number): readonly [number, number] | null;

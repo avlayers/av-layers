@@ -5,9 +5,11 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { PNG } from 'pngjs';
-import { latLon, WORLD, type Pos } from '@av/pilot';
+import { latLon, metresPerUnit, WORLD, type Pos } from '@av/pilot';
 import { AIRSPACE, ORIGIN, pointsOf, reliefFrom } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
+import { ACROSS, SIDE, type Face } from '../../packages/feed/src/live/maps/ridge/tile.ts';
+import { ridgeIndex, ridgeTile } from '../../packages/feed/test/ridge.ts';
 
 interface Answer {
   readonly status: number;
@@ -117,8 +119,34 @@ function airspaceAnswer(path: string): Answer | null {
   return area ? vectors({ area }, ZONE_EXTENT) : null;
 }
 
+/** The faces of this land, as if air rose by seven tenths of how steep the ground is. */
+const RIDGES = /\/v1\/terrain\/ridge\/[^/]+\/(?:manifest|10\/(\d+)\/(\d+))$/;
+const RISE = 0.7;
+/** Units to each side for the slope. */
+const REACH = 1;
+function faceAt(x: number, y: number): Face {
+  const height = (east: number, south: number): number => relief.at(x + east, y + south) ?? PLAIN;
+  const across = 2 * REACH * metresPerUnit(y);
+  return {
+    east: (RISE * (height(REACH, 0) - height(-REACH, 0))) / across,
+    north: (RISE * (height(0, -REACH) - height(0, REACH))) / across,
+    relief: relief.at(x, y) === null ? 0 : 600,
+    steep: 0.3
+  };
+}
+function ridgeAnswer(column: string | undefined, row: string | undefined): Answer {
+  const everywhere = (): boolean => true;
+  if (!column || !row) return answer('application/octet-stream', ridgeIndex(everywhere, everywhere));
+  const [x, y] = [Number(column), Number(row)];
+  const pixel = WORLD / ACROSS / SIDE;
+  const tile = ridgeTile(x, y, (i, j) => faceAt((x * SIDE + i + 0.5) * pixel, (y * SIDE + j + 0.5) * pixel));
+  return answer('application/octet-stream', tile);
+}
+
 /** What a tile host would have said, or null for an address that is none of theirs. */
 export function landAnswer(url: string): Answer | null {
+  const ridge = RIDGES.exec(url);
+  if (ridge) return ridgeAnswer(ridge[1], ridge[2]);
   const release = url.split(`/airspace/${AIRSPACE_RELEASE}/`)[1];
   if (release) return airspaceAnswer(release);
   const [, z = '', x = '', y = ''] = /(\d+)\/(\d+)\/(\d+)\.(?:webp|pbf)$/.exec(url) ?? [];

@@ -202,7 +202,7 @@ describe('the map', () => {
     expect(Math.abs((await value('cover'))! - own.cover.all!)).toBeLessThan(0.2);
     expect(await value('rain')).toBeCloseTo(own.rain!, 0);
     expect(await value('top')).toBeGreaterThan(spot.alt - 600);
-    for (const id of ['stars', 'cape', 'base', 'low-cloud', 'vertical', 'ridge'] as const)
+    for (const id of ['stars', 'cape', 'base', 'low-cloud', 'vertical'] as const)
       expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE)), id).toMatchObject({ state: 'ready' });
     expect(climbOf(0.4)).toBe(0);
   });
@@ -218,6 +218,18 @@ describe('the map', () => {
       const [u, v] = await wind(height);
       expect(Math.hypot(u, v), height.kind).toBeLessThan(30);
     }
+  });
+  it('finds lift where the wind meets a slope, and never more than the slope can give', async () => {
+    const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE));
+    const wind = await known(() => feed.wind({ kind: 'launch' }, noon(), VIEW, CHOICE));
+    const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
+    const climbs = places.map(([x, y]) => field.at(x!, y!));
+    expect(climbs.filter(climb => climb !== null).length).toBeGreaterThan(500);
+    expect(climbs.filter(climb => climb).length).toBeGreaterThan(20);
+    places.forEach(([x, y], i) => {
+      const most = 0.85 * Math.hypot(...(wind.at(x!, y!) ?? [0, 0]));
+      expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, most));
+    });
   });
   it('draws airspace with its height', async () => {
     const zones = await known(() => feed.airspace(VIEW));

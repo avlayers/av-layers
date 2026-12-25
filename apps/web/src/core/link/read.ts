@@ -1,5 +1,5 @@
 /** What a link asks for. Whatever is missing or makes no sense is null, and stays as the pilot has it. */
-import type { WindHeight } from '@av/feed';
+import { windHeight, type WindHeight } from '@av/feed';
 import { decodeLine, kmh, PILOT_IDS, xy, type LatLon, type Limits, type PilotId, type Pos, type Wing } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
@@ -10,7 +10,6 @@ import { scaleOfZoom } from './zoom.ts';
 const PLAIN_ZOOM = 9;
 /** Longest name of a place, letters. */
 const LONGEST = 60;
-const HIGHEST_WIND_M = 9000;
 const SPEEDS_KMH = [5, 80] as const;
 const MOST_LAT = 85;
 
@@ -132,8 +131,7 @@ function heightIn(query: URLSearchParams): WindHeight | null {
   if (text === 'surface') return { kind: 'launch' };
   if (text === 'lift') return { kind: 'top' };
   const metres = numberOf(text);
-  if (metres === null || metres <= 0 || metres > HIGHEST_WIND_M) return null;
-  return { kind: query.get('ref') === 'msl' ? 'sea' : 'ground', metres };
+  return metres === null ? null : windHeight(query.get('ref') === 'msl' ? 'sea' : 'ground', metres);
 }
 function limitsIn(query: URLSearchParams): Limits | null {
   const [wind = 0, gust = 0, land = 0, climb = 0, gap = -1] = numbersOf(query.get('limits'), 5) ?? [];

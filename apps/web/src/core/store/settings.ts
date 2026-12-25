@@ -1,5 +1,5 @@
 /** Settings: those of the pilot, which every window shares, and what the map of this window shows. */
-import type { WindHeight } from '@av/feed';
+import { windHeight, type WindHeight } from '@av/feed';
 import { kmh, PILOT_IDS, PILOTS, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
 import { OVERLAYS, S, THEMES, type State } from '../state.ts';
@@ -18,8 +18,8 @@ const wing = each<Wing>({ ratio: within(1, 60), speed: within(kmh(10), kmh(200))
 const height: Reader<WindHeight> = (value, now) => {
   const { kind, metres } = fieldsOf(value);
   if (kind === 'launch' || kind === 'top') return { kind };
-  const isHeight = kind === 'sea' || kind === 'ground';
-  return isHeight ? { kind, metres: within(1, 9000)(metres, 'metres' in now ? now.metres : 1500) } : now;
+  if ((kind !== 'sea' && kind !== 'ground') || typeof metres !== 'number') return now;
+  return windHeight(kind, metres) ?? now;
 };
 const flags = <K extends string>(names: readonly K[]) =>
   Object.fromEntries(names.map(name => [name, flag])) as Record<K, Reader<boolean>>;

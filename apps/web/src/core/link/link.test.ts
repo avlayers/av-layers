@@ -135,6 +135,7 @@ describe('a broken link', () => {
       '?t=%2B275760-09-13',
       '?page=__proto__',
       '?wheight=-5',
+      '?wheight=8000',
       '?by=constructor'
     ]) {
       const link = readLink(search);

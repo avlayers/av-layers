@@ -54,7 +54,9 @@ pnpm smoke:web        # the built site against a local API, then the swap
 - The wind at a launch is read at the launch's own height. v1 reads it 10 m above
   the ground of the grid.
 - A newer run takes over by itself within five minutes, once it is loaded. v1 asks.
-- The ridge layer shows lift. v1 hatches the lee side too.
+- The ridge layer shows the lift v1 shows, from the same tiles, and leaves out
+  what v1 hatches: the lee side, stable air and wind over 32 km/h. It does not
+  look upwind for a hill that shelters the slope.
 
 ## Before the swap
 

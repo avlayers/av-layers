@@ -2,8 +2,7 @@
  * The hour at places of a view: what the marks of launches and lists of places are made of. It is read from the same tiles as the colours,
  * so a mark and the colour under it agree.
  */
-import type { FieldMosaic, LiftMosaic, MosaicBox } from '@av/client';
-import type { WindDataSource } from '@av/client/wind';
+import type { FieldMosaic } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import {
   CLOUD_CUMULUS,
@@ -16,11 +15,12 @@ import {
 import type { Box, LatLon } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Choice, Standing } from '../../feed.ts';
-import { blank, lackOf, mapReading, type Reading } from '../../reading.ts';
+import { blank, lackOf, mapReading, type Blank, type Reading } from '../../reading.ts';
 import { climbOf } from '../air.ts';
 import { createOnce } from '../once.ts';
 import type { RisksAt, Risky } from '../risks.ts';
 import type { Door, Look, Shot } from './door.ts';
+import type { Hold } from './hold.ts';
 import { bits, changed, fineGrid, liftTops, nativeGrid, NOTHING, numbers, type Reader } from './tiles.ts';
 import { windReader, type WindReader } from './winds.ts';
 
@@ -127,79 +127,60 @@ export function hourAt(
   };
 }
 
-interface Held {
+/** The tiles of a view as they were loaded, and the view's own key. */
+interface Loaded {
   readonly read: Readers;
-  /** The view it was loaded for. */
   readonly key: string;
-  free(): void;
 }
-async function loadWinds(source: WindDataSource, { shot, view }: Look, signal: AbortSignal): Promise<boolean> {
-  const request = { build: shot.run.build, frame: shot.frame, bounds: view.bounds, height: 'surface' as const, signal };
-  if ((await source.load(request)) !== 'ready') return false;
-  await Promise.all([source.loadHeights(STACK, signal), source.warmTerrain(signal)]);
-  return true;
-}
-/** Loads the tiles of a view. Null when it has no winds: without them there is nothing to judge. */
-async function loadReaders(door: Door, look: Look, signal: AbortSignal): Promise<Held | null> {
-  const { build } = look.shot.run;
+async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Hold): Promise<Loaded | Blank> {
+  const { shot, view } = look;
+  const { build } = shot.run;
   const [native, fine] = [nativeGrid(build)!, fineGrid(build)!];
-  const source = door.wind();
-  const held: MosaicBox[] = [];
-  const free = (): void => {
-    for (const mosaic of held.splice(0)) mosaic.release();
-    source.dispose();
+  const source = door.wind(hold);
+  const loadWinds = async (): Promise<boolean> => {
+    const request = { build, frame: shot.frame, bounds: view.bounds, height: 'surface' as const, signal };
+    if ((await source.load(request)) !== 'ready') return false;
+    await Promise.all([source.loadHeights(STACK, signal), source.warmTerrain(signal)]);
+    return true;
   };
-  const keep = <M extends MosaicBox>(mosaic: M | null): M | null => {
-    if (mosaic) held.push(mosaic);
-    return mosaic;
-  };
-  const layer = async (id: LayerId): Promise<FieldMosaic | null> => keep(await door.layer(id, look, signal));
-  const lift = async (): Promise<LiftMosaic | null> => keep(await door.lift(look, signal));
-  try {
-    const [rain, thermal, gust, cloud, cover, lowCover, tops, winds] = await Promise.all([
-      layer('precip-rate'),
-      layer('thermal-velocity'),
-      layer('wind-gust-10m'),
-      layer('surface-lcl-msl'),
-      layer('cloud-cover-total'),
-      layer('cloud-cover-low'),
-      lift(),
-      loadWinds(source, look, signal)
-    ]);
-    if (!winds) {
-      free();
-      return null;
+  const layer = (id: LayerId): Promise<FieldMosaic | null> => door.layer(id, look, signal, hold);
+  const [rain, thermal, gust, cloud, cover, lowCover, tops, hasWinds] = await Promise.all([
+    layer('precip-rate'),
+    layer('thermal-velocity'),
+    layer('wind-gust-10m'),
+    layer('surface-lcl-msl'),
+    layer('cloud-cover-total'),
+    layer('cloud-cover-low'),
+    door.lift(look, signal, hold),
+    loadWinds()
+  ]);
+  /* without winds there is nothing to judge */
+  if (!hasWinds) return blank('failed');
+  const read = (mosaic: FieldMosaic | null): Reader => (mosaic ? numbers(mosaic, native) : NOTHING);
+  const share = (mosaic: FieldMosaic | null): Reader => changed(read(mosaic), percent => percent / 100);
+  return {
+    key: view.key,
+    read: {
+      ground: (lat, lon) => source.groundAt(lat, lon),
+      ten: windReader(source, 'surface'),
+      stack: STACK.map(height => [height, windReader(source, height)] as const),
+      gust: read(gust),
+      rain: read(rain),
+      storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,
+      cover: share(cover),
+      lowCover: share(lowCover),
+      climb: changed(read(thermal), climbOf),
+      top: tops ? liftTops(tops, fine) : NOTHING,
+      base: read(cloud),
+      tier: cloud ? bits(cloud, native, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT) : NOTHING
     }
-    const read = (mosaic: FieldMosaic | null): Reader => (mosaic ? numbers(mosaic, native) : NOTHING);
-    const share = (mosaic: FieldMosaic | null): Reader => changed(read(mosaic), percent => percent / 100);
-    return {
-      free,
-      key: look.view.key,
-      read: {
-        ground: (lat, lon) => source.groundAt(lat, lon),
-        ten: windReader(source, 'surface'),
-        stack: STACK.map(height => [height, windReader(source, height)] as const),
-        gust: read(gust),
-        rain: read(rain),
-        storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,
-        cover: share(cover),
-        lowCover: share(lowCover),
-        climb: changed(read(thermal), climbOf),
-        top: tops ? liftTops(tops, fine) : NOTHING,
-        base: read(cloud),
-        tier: cloud ? bits(cloud, native, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT) : NOTHING
-      }
-    };
-  } catch (error) {
-    free();
-    throw error;
-  }
+  };
 }
 
 export function createHours(door: Door, risks: Risky) {
   /* the same hour for the same tiles and checks, so a mark keeps its judgement between two draws */
   const once = createOnce();
-  const readerOf = ({ read }: Held, shot: Shot, risksAt: RisksAt['of']): HourAt => {
+  const readerOf = ({ read }: Loaded, shot: Shot, risksAt: RisksAt['of']): HourAt => {
     const made = new Map<string, Hour | null | undefined>();
     const make = (place: Standing): Hour | null | undefined => {
       const hour = hourAt(read, shot, place);
@@ -228,20 +209,19 @@ export function createHours(door: Door, risks: Risky) {
     if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
     const look = { shot, view: whose ? { ...view, metresPerPixel: 1 } : view };
     const checks = risks(build, shot.frame, places);
-    const answer = door.ask<Held>({
+    const answer = door.ask<Loaded>({
       kind: 'hours',
       about: `${shot.name}|${whose !== undefined}`,
       view,
-      load: async signal => (await loadReaders(door, look, signal)) ?? blank('failed'),
-      drop: ({ free }) => free(),
+      load: (signal, hold) => loadReaders(door, look, signal, hold),
       most: 10,
       again: () => hoursIn(box, ms, choice, places, whose)
     });
     /* what lies outside of a view that stands in for this one */
     const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
-    return mapReading(answer, held => {
-      const at = once(held, checks.since, () => readerOf(held, shot, checks.of));
-      return held.key === view.key ? at : place => at(place) ?? beyond;
+    return mapReading(answer, loaded => {
+      const at = once(loaded, checks.since, () => readerOf(loaded, shot, checks.of));
+      return loaded.key === view.key ? at : place => at(place) ?? beyond;
     });
   };
   return hoursIn;

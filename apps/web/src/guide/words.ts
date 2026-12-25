@@ -144,8 +144,8 @@ export const LAYER: Readonly<Partial<Record<LayerId, Said>>> = {
     'For choosing a place. Launching is up to the call.'
   ],
   ridge: [
-    'Wind pushed up by a slope that faces it.',
-    'Wind at slope height times the steepness of the real ground. Experimental.'
+    'Wind pushed up by a slope that faces it. No colour where nobody could fly in that wind.',
+    'Wind 50 m over real ground, less 1 m/s that a glider sinks. Measured in one place only, so take it with care.'
   ],
   vertical: ['Warm colours rise, brown sinks.', 'Thermals and the flow over the ground together.'],
   speed: [

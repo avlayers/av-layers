@@ -17,7 +17,7 @@ export { GAPS } from './gaps.ts';
 export { clockAt, dayName, type Clock } from './clock.ts';
 export { insist } from './insist.ts';
 export { waitingFeed } from './waiting.ts';
-export { bordersOf } from './feed.ts';
+export { bordersOf, windHeight } from './feed.ts';
 export type {
   AirColumn,
   Airspace,

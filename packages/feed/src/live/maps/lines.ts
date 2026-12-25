@@ -86,14 +86,9 @@ function meetingLines(door: Door, look: Look, again: () => unknown): Reading<Lin
     ...ASKED,
     about: `${shot.name}|meeting`,
     view,
-    load: async signal => {
-      const mosaic = await door.layer(MEETING, look, signal);
-      if (!mosaic) return blank('failed');
-      try {
-        return { lines: meetings(mosaic, grid) };
-      } finally {
-        mosaic.release();
-      }
+    load: async (signal, hold) => {
+      const mosaic = await door.layer(MEETING, look, signal, hold);
+      return mosaic ? { lines: meetings(mosaic, grid) } : blank('failed');
     },
     again
   });
