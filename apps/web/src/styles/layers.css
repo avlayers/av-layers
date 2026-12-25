@@ -1,17 +1,17 @@
 @layer app {
   .layers {
     max-height: var(--max-height);
-    padding: 10px 8px 8px;
+    padding: var(--wm-space-lg) var(--wm-space-md) var(--wm-space-md);
     container-type: inline-size;
   }
   .layer-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    gap: var(--wm-space-sm);
   }
   .layer-grid button {
     display: grid;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     min-width: 0;
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-text);
@@ -39,13 +39,13 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    margin: -11px 0 0 -11px;
+    transform: translate(-50%, -50%);
   }
   .overlay-head {
     display: grid;
     grid-template-columns: 24px 1fr;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     height: 32px;
   }
   .overlay-head > b {
@@ -82,21 +82,21 @@
     left: var(--share);
     width: 22px;
     height: 22px;
-    margin-left: -22px;
     border-radius: var(--wm-radius-round);
     background: var(--wm-paper);
     box-shadow: 0 0 0 2px var(--wm-ink);
+    transform: translateX(-100%);
   }
   .overlay-row {
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
   }
   .overlay-row button {
     display: grid;
     justify-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     min-width: 0;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-2xs);
@@ -143,16 +143,16 @@
   .wind-styles {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--wm-space-sm);
     height: 46px;
-    margin-top: 4px;
+    margin-top: var(--wm-space-xs);
   }
   .wind-styles button {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--wm-space-xs);
     height: 36px;
-    padding: 0 9px;
+    padding: 0 var(--wm-space-lg);
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
     font-size: var(--wm-text-sm);
@@ -168,9 +168,9 @@
   .map-styles {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--wm-space-xs);
     height: 48px;
-    margin-top: 4px;
+    margin-top: var(--wm-space-xs);
   }
   .map-styles > button:not(.chip) {
     display: grid;
@@ -199,7 +199,7 @@
     justify-content: center;
     min-width: 44px;
     height: 38px;
-    padding: 0 10px;
+    padding: 0 var(--wm-space-lg);
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
     font-size: var(--wm-text-md);
@@ -215,7 +215,7 @@
     .overlay-row {
       grid-auto-flow: row;
       grid-template-columns: repeat(4, 1fr);
-      row-gap: 8px;
+      row-gap: var(--wm-space-md);
     }
     .map-styles {
       flex-wrap: wrap;

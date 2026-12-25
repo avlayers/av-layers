@@ -4,7 +4,7 @@
     flex: none;
     height: var(--wm-hit);
     overflow: auto hidden;
-    padding: 0 3px;
+    padding: 0 var(--wm-space-xs);
     background: var(--wm-paper);
     scrollbar-width: none;
   }
@@ -17,7 +17,7 @@
     position: relative;
     flex: auto;
     height: var(--wm-hit);
-    padding: 0 4px;
+    padding: 0 var(--wm-space-xs);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
     font-weight: var(--wm-weight-text);
@@ -90,7 +90,7 @@
     flex: 1;
     place-items: center;
     min-height: 132px;
-    padding: 12px;
+    padding: var(--wm-space-xl);
     background: var(--wm-tile);
   }
 
@@ -98,9 +98,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px 9px;
+    gap: var(--wm-space-2xs) var(--wm-space-md);
     max-width: 300px;
-    padding: 6px 11px;
+    padding: var(--wm-space-sm) var(--wm-space-xl);
     border-radius: var(--wm-radius-lg);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
@@ -112,7 +112,7 @@
   .reading span {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
   }
   .reading [data-verdict='care'] {
     color: var(--wm-strap-care);
@@ -153,7 +153,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-text);
     letter-spacing: var(--wm-tracking);
@@ -169,7 +169,7 @@
     display: grid;
     grid-template-columns: 120px 1fr;
     align-items: center;
-    padding: 8px 10px 4px;
+    padding: var(--wm-space-md) var(--wm-space-lg) var(--wm-space-xs);
   }
   .place dl {
     display: grid;
@@ -183,9 +183,9 @@
   .place dd {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     min-height: 34px;
-    margin-right: 10px;
+    margin-right: var(--wm-space-lg);
     border-bottom: 1px solid var(--wm-line);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
@@ -199,14 +199,14 @@
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
-    gap: 7px;
-    padding: 8px 10px 6px;
+    gap: var(--wm-space-md);
+    padding: var(--wm-space-md) var(--wm-space-lg) var(--wm-space-sm);
   }
   .tiles > * {
     display: grid;
     align-content: center;
     place-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     min-height: 62px;
     overflow: hidden;
     border-radius: var(--wm-radius-lg);
@@ -224,16 +224,16 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: var(--wm-space-xs);
     height: 92px;
     color: var(--wm-ink-soft);
   }
   .live-now {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     min-height: 58px;
-    padding: 6px 12px 2px 6px;
+    padding: var(--wm-space-sm) var(--wm-space-xl) var(--wm-space-2xs) var(--wm-space-sm);
   }
   .live-now output {
     font-size: var(--wm-text-3xl);
@@ -242,7 +242,7 @@
     line-height: 1;
   }
   .live-now output small {
-    margin-left: 5px;
+    margin-left: var(--wm-space-sm);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xl);
     font-weight: var(--wm-weight-strong);
@@ -254,9 +254,9 @@
   .live-now > div {
     display: grid;
     flex: 1;
-    gap: 1px;
+    gap: var(--wm-space-2xs);
     min-width: 0;
-    padding-left: 6px;
+    padding-left: var(--wm-space-sm);
   }
   .live-now > div > * {
     overflow: hidden;
@@ -276,9 +276,9 @@
   .difference {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     height: 32px;
-    padding: 0 10px 0 7px;
+    padding: 0 var(--wm-space-lg) 0 var(--wm-space-md);
     border-radius: var(--wm-radius-xl);
     background: var(--wm-tile);
     font-size: var(--wm-text-lg);
@@ -295,10 +295,10 @@
     display: grid;
     grid-template-columns: 46px 62px 1fr auto 34px;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     width: 100%;
     height: 38px;
-    padding: 0 12px 0 6px;
+    padding: 0 var(--wm-space-xl) 0 var(--wm-space-sm);
     text-align: left;
   }
   .live-rest b {
@@ -306,7 +306,7 @@
     font-weight: var(--wm-weight-heavy);
   }
   .live-rest b small {
-    margin-left: 4px;
+    margin-left: var(--wm-space-xs);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
   }
@@ -326,8 +326,8 @@
   .live-chip {
     display: inline-flex;
     align-items: center;
-    gap: 1px;
-    margin-right: 8px;
+    gap: var(--wm-space-2xs);
+    margin-right: var(--wm-space-md);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
   }

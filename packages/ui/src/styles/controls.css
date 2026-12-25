@@ -62,9 +62,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 9px;
+    gap: var(--wm-space-md);
     min-height: 50px;
-    padding: 0 18px;
+    padding: 0 var(--wm-space-2xl);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     font-size: var(--wm-text-lg);
@@ -90,8 +90,8 @@
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
-    gap: 2px;
-    padding: 3px;
+    gap: var(--wm-space-2xs);
+    padding: var(--wm-space-xs);
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
   }
@@ -99,7 +99,7 @@
     display: grid;
     place-items: center;
     min-height: 40px;
-    padding: 0 4px;
+    padding: 0 var(--wm-space-xs);
     border-radius: var(--wm-radius-md);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
@@ -117,7 +117,7 @@
     grid-template-columns: var(--wm-hit) 46px 1fr 46px;
     align-items: center;
     min-height: 54px;
-    padding: 0 10px 0 4px;
+    padding: 0 var(--wm-space-lg) 0 var(--wm-space-xs);
   }
   .stepper > :first-child {
     justify-self: center;
@@ -138,7 +138,7 @@
     white-space: nowrap;
   }
   .stepper small {
-    margin-left: 3px;
+    margin-left: var(--wm-space-xs);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-text);
@@ -151,7 +151,7 @@
     align-items: center;
     width: 100%;
     min-height: 50px;
-    padding-right: 12px;
+    padding-right: var(--wm-space-xl);
     text-align: left;
   }
   .switch > svg {
@@ -201,8 +201,8 @@
   }
   .blank > span {
     display: flex;
-    gap: 6px;
-    padding: 5px 12px;
+    gap: var(--wm-space-sm);
+    padding: var(--wm-space-sm) var(--wm-space-xl);
     border-radius: var(--wm-radius-round);
     background: var(--wm-paper);
   }
@@ -211,7 +211,7 @@
   .sr-only {
     position: absolute;
     z-index: var(--wm-z-page);
-    padding: 8px 12px;
+    padding: var(--wm-space-md) var(--wm-space-xl);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-ink);
     color: var(--wm-paper);
@@ -231,9 +231,9 @@
     z-index: var(--wm-z-toast);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     height: var(--wm-hit);
-    padding: 0 16px;
+    padding: 0 var(--wm-space-2xl);
     border-radius: var(--wm-radius-2xl);
     background: var(--wm-ink);
     color: var(--wm-paper);

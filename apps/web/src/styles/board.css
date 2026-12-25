@@ -3,7 +3,7 @@
     display: flex;
     flex: none;
     height: var(--wm-hit);
-    padding: 0 6px;
+    padding: 0 var(--wm-space-sm);
   }
   .board-names > span {
     flex: 1;
@@ -12,7 +12,7 @@
     position: relative;
     display: grid;
     place-items: center;
-    padding: 0 9px;
+    padding: 0 var(--wm-space-lg);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-text);
@@ -40,7 +40,7 @@
     grid-template-columns: 44px 1fr;
     align-items: center;
     width: 100%;
-    padding-right: 8px;
+    padding-right: var(--wm-space-md);
     border-top: 1px solid var(--wm-line);
     text-align: left;
   }
@@ -91,17 +91,17 @@
     bottom: 0;
     left: var(--at);
     width: 2.4px;
-    margin-left: -1.2px;
     border-radius: var(--wm-radius-xs);
     background: var(--wm-time);
     box-shadow: 0 0 0 1px var(--wm-paper);
     pointer-events: none;
+    transform: translateX(-50%);
   }
   .board-none {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: var(--wm-space-xs);
     width: 100%;
     height: 92px;
     color: var(--wm-ink-soft);
@@ -112,10 +112,10 @@
   .board-week > button {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--wm-space-md);
     width: 100%;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 var(--wm-space-lg);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
@@ -132,7 +132,7 @@
   .seven {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    padding: 0 4px 4px;
+    padding: 0 var(--wm-space-xs) var(--wm-space-xs);
   }
   .seven button {
     min-width: 0;

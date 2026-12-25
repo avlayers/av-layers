@@ -44,11 +44,10 @@
     position: absolute;
     top: 0;
     left: 0;
-    width: 44px;
-    height: 44px;
-    margin: -22px 0 0 -22px;
+    width: var(--wm-hit);
+    height: var(--wm-hit);
     pointer-events: auto;
-    transform: translate(var(--x), var(--y));
+    transform: translate(calc(var(--x) - 50%), calc(var(--y) - 50%));
     --beside: 42px;
   }
   .mark-pin > i {
@@ -80,8 +79,8 @@
   }
   .mark-pin > span[style] {
     max-width: var(--max-width);
-    margin: 0 -4px;
-    padding: 0 4px;
+    margin: 0 calc(-1 * var(--wm-space-xs));
+    padding: 0 var(--wm-space-xs);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -103,8 +102,8 @@
     left: 50%;
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 8px 3px 4px;
+    gap: var(--wm-space-xs);
+    padding: var(--wm-space-xs) var(--wm-space-md) var(--wm-space-xs) var(--wm-space-xs);
     border-radius: var(--wm-radius-lg);
     font-size: var(--wm-text-sm);
     line-height: 1.3;
@@ -195,11 +194,11 @@
     position: relative;
     display: grid;
     align-content: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     min-width: 176px;
     height: 48px;
     margin: 0 auto;
-    padding: 5px 9px;
+    padding: var(--wm-space-sm) var(--wm-space-lg);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     color: var(--wm-ink);
@@ -224,7 +223,7 @@
   .key > b {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--wm-space-xl);
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking);
@@ -282,17 +281,17 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: var(--wm-space-xs);
     min-width: 62px;
     height: 32px;
-    margin-top: -16px;
-    padding: 0 9px 0 8px;
+    padding: 0 var(--wm-space-lg) 0 var(--wm-space-md);
     border-radius: var(--wm-radius-xl);
     background: var(--wm-ink);
     color: var(--wm-paper);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
     box-shadow: var(--wm-shadow-mark);
+    transform: translateY(-50%);
   }
   .mark-pin[data-kind='station'] {
     z-index: 1;
@@ -345,7 +344,7 @@
     left: 0;
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     color: var(--lift-text, var(--wm-ink));
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-strong);
@@ -366,7 +365,7 @@
   .relief-label[data-kind='wind'],
   .relief-label[data-kind='launch'] {
     height: 20px;
-    padding: 0 7px;
+    padding: 0 var(--wm-space-md);
     border-radius: var(--wm-radius-md);
     background: var(--wm-on-strong);
     font-size: var(--wm-text-md);
@@ -375,9 +374,9 @@
     box-shadow: var(--wm-shadow-mark);
   }
   .relief-label[data-kind='launch'] {
-    gap: 5px;
+    gap: var(--wm-space-xs);
     height: 28px;
-    padding: 0 11px;
+    padding: 0 var(--wm-space-xl);
     border-radius: var(--wm-radius-lg);
     font-size: var(--wm-text-xl);
   }
@@ -409,7 +408,7 @@
   }
   .relief-label[data-kind='peak']::after {
     width: 0;
-    margin-top: 1px;
+    margin-top: var(--wm-space-2xs);
     border: 3.5px solid transparent;
     border-top: 5px solid currentcolor;
     border-bottom: 0;

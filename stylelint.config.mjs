@@ -11,9 +11,10 @@ const TOKENS = {
   'z-index': [/^var\(--wm-z-/, /^-?[0-3]$/],
   '/^border(-[a-z-]+)?-radius$/': [new RegExp(`^${RADIUS}( ${RADIUS})*$`), 'inherit']
 };
-/** Raw durations, and raw shadows with a blur. */
+/** Raw durations and distances, and raw shadows with a blur. */
 const LITERALS = {
   '/^(transition|animation)(-duration|-delay)?$/': [/(^|[\s,(])[\d.]+m?s\b/],
+  '/^(padding|margin|gap|row-gap|column-gap)(-|$)/': [/\d(px|rem|em)\b/],
   'box-shadow': [/(^|, )(inset )?\S+ \S+ [1-9]\S* /]
 };
 

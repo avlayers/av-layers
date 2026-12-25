@@ -4,7 +4,7 @@
     flex: 1;
     min-width: 0;
     height: 46px;
-    padding: 0 14px;
+    padding: 0 var(--wm-space-2xl);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     font-size: var(--wm-text-lg);
@@ -17,10 +17,10 @@
     display: grid;
     grid-template-columns: 30px 1fr auto;
     align-items: center;
-    gap: 10px;
+    gap: var(--wm-space-lg);
     width: 100%;
     min-height: 54px;
-    padding: 3px 10px 3px 14px;
+    padding: var(--wm-space-xs) var(--wm-space-lg) var(--wm-space-xs) var(--wm-space-2xl);
     border-bottom: 1px solid var(--wm-line);
     text-align: left;
   }
@@ -39,7 +39,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 7px;
+    gap: 0 var(--wm-space-md);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-body);
@@ -48,11 +48,11 @@
   .line small span {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     white-space: nowrap;
   }
   .line small [data-old] {
-    padding: 0 6px;
+    padding: 0 var(--wm-space-sm);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-care);
     color: var(--wm-outline);
@@ -61,7 +61,7 @@
   .line > span {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--wm-space-md);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
@@ -70,7 +70,7 @@
     display: flex;
     align-items: baseline;
     justify-content: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     font-size: var(--wm-text-xl);
   }
   .area-thumb {
@@ -83,26 +83,26 @@
   .empty {
     display: grid;
     place-items: center;
-    gap: 16px;
-    padding: 60px 0;
+    gap: var(--wm-space-2xl);
+    padding: calc(2 * var(--wm-space-3xl)) 0;
     color: var(--wm-ink-soft);
   }
   .page > [data-scroll] > .blank {
-    margin: 12px;
+    margin: var(--wm-space-xl);
     width: calc(100% - 24px);
   }
 
   .who {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    padding: 0 12px 10px;
+    gap: var(--wm-space-sm);
+    padding: 0 var(--wm-space-xl) var(--wm-space-lg);
   }
   .who button {
     display: grid;
     justify-items: center;
     align-content: center;
-    gap: 5px;
+    gap: var(--wm-space-xs);
     min-height: 74px;
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
@@ -118,7 +118,7 @@
     grid-template-columns: 44px 1fr;
     align-items: center;
     min-height: 54px;
-    padding: 0 12px 0 4px;
+    padding: 0 var(--wm-space-xl) 0 var(--wm-space-xs);
   }
   .setting > :first-child {
     justify-self: center;
@@ -127,17 +127,17 @@
     height: 12px;
   }
   .words {
-    padding: 4px 18px;
+    padding: var(--wm-space-xs) var(--wm-space-2xl);
   }
   .words p {
-    margin-bottom: 14px;
+    margin-bottom: var(--wm-space-2xl);
     font-size: var(--wm-text-lg);
     line-height: 1.45;
   }
 
   .share,
   .report {
-    padding: 0 14px;
+    padding: 0 var(--wm-space-2xl);
   }
   .shot {
     position: relative;
@@ -161,22 +161,22 @@
   .share-options {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
+    gap: var(--wm-space-md);
     max-width: 420px;
     margin: 0 auto;
-    padding: 16px 0;
+    padding: var(--wm-space-2xl) 0;
   }
   .share-options .button {
     display: grid;
     justify-items: center;
-    gap: 4px;
+    gap: var(--wm-space-xs);
     min-height: 66px;
-    padding: 10px 0;
+    padding: var(--wm-space-lg) 0;
     font-size: var(--wm-text-md);
   }
   .driver,
   .guest {
-    padding: 0 16px;
+    padding: 0 var(--wm-space-2xl);
   }
   .driver h2 {
     font-size: var(--wm-text-3xl);
@@ -185,13 +185,13 @@
     line-height: 1.1;
   }
   .driver-when {
-    margin: 4px 0 14px;
+    margin: var(--wm-space-xs) 0 var(--wm-space-2xl);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-text);
   }
   .driver-when b {
-    margin-right: 10px;
+    margin-right: var(--wm-space-lg);
     color: var(--wm-ink);
     font-size: var(--wm-text-2xl);
     font-weight: var(--wm-weight-heavy);
@@ -208,8 +208,8 @@
   .driver-note {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 12px 0;
+    gap: var(--wm-space-md);
+    padding: var(--wm-space-xl) 0;
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-text);
   }
@@ -219,37 +219,37 @@
     font-size: var(--wm-text-xl);
   }
   .quiet {
-    padding: 12px 0;
+    padding: var(--wm-space-xl) 0;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
   }
   .guest {
     flex: 1;
     min-height: 0;
-    padding-top: 6px;
+    padding-top: var(--wm-space-sm);
   }
   .guest-words {
     max-width: 420px;
-    margin: 14px auto;
+    margin: var(--wm-space-2xl) auto;
     font-size: var(--wm-text-lg);
     line-height: 1.4;
   }
   .guest > .button {
-    margin-top: 8px;
+    margin-top: var(--wm-space-md);
   }
   .guest > .button:last-child {
     background: none;
   }
   .report .shot {
-    margin: 4px auto 0;
+    margin: var(--wm-space-xs) auto 0;
   }
 
   .usage {
-    padding: 16px 16px 10px;
+    padding: var(--wm-space-2xl) var(--wm-space-2xl) var(--wm-space-lg);
   }
   .usage > div {
     display: flex;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     height: 12px;
     overflow: hidden;
     border-radius: var(--wm-radius-sm);
@@ -265,7 +265,7 @@
   .usage p {
     display: flex;
     justify-content: space-between;
-    margin-top: 5px;
+    margin-top: var(--wm-space-sm);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-text);
@@ -274,7 +274,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: var(--wm-space-xl);
   }
   .sizer > button {
     background: var(--wm-tile);
@@ -283,25 +283,25 @@
     display: grid;
     justify-items: center;
     align-content: center;
-    gap: 22px;
-    padding: 30px;
+    gap: var(--wm-space-3xl);
+    padding: var(--wm-space-3xl);
     font-size: var(--wm-text-2xl);
     --foot: 30px;
   }
   .install > p {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--wm-space-xl);
   }
   .install > img {
     border-radius: var(--wm-radius-2xl);
   }
   .keys {
-    padding: 0 18px;
+    padding: 0 var(--wm-space-2xl);
   }
   .keys > dl {
     columns: 2 330px;
-    column-gap: 28px;
+    column-gap: var(--wm-space-3xl);
   }
   .keys dl > div {
     display: grid;
@@ -315,14 +315,14 @@
   }
   .keys dt {
     display: flex;
-    gap: 5px;
+    gap: var(--wm-space-xs);
   }
   kbd {
     display: inline-grid;
     place-items: center;
     min-width: 28px;
     height: 28px;
-    padding: 0 7px;
+    padding: 0 var(--wm-space-md);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-tile);
     font: inherit;
@@ -332,14 +332,15 @@
 
   .brief {
     --big: 1;
+    --inset: calc(3 * var(--wm-space-2xl) * var(--big));
     display: grid;
     grid-template: auto 1fr auto auto / minmax(0, 1fr);
     height: 100%;
   }
   .brief .head {
-    gap: calc(24px * var(--big));
+    gap: calc(var(--wm-space-3xl) * var(--big));
     min-height: calc(138px * var(--big));
-    padding: 0 calc(44px * var(--big)) 0 calc(16px * var(--big));
+    padding: 0 var(--inset) 0 calc(var(--wm-space-2xl) * var(--big));
   }
   .brief .head > .mark {
     width: calc(92px * var(--big));
@@ -376,13 +377,13 @@
     height: 100%;
   }
   .brief-day {
-    padding: calc(14px * var(--big)) calc(44px * var(--big));
+    padding: calc(var(--wm-space-2xl) * var(--big)) var(--inset);
     font-size: calc(1.18 * var(--wm-text-4xl) * var(--big));
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking-tight);
   }
   .brief-bar {
-    padding: 0 calc(40px * var(--big)) calc(24px * var(--big));
+    padding: 0 var(--inset) calc(var(--wm-space-3xl) * var(--big));
   }
   /* on a phone or in a narrow window */
   .app:not([data-wide]) .brief {

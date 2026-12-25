@@ -1,4 +1,4 @@
-import { chart, layers, motion, sizes, typeScale, weights } from './sizes.ts';
+import { chart, layers, motion, sizes, spaces, typeScale, weights } from './sizes.ts';
 import { dark, light } from './theme.ts';
 
 type Values = Readonly<Record<string, string | number>>;
@@ -72,6 +72,7 @@ export const tokensCss = (): string =>
     block(':root', {
       ...light,
       ...sizes,
+      ...group('space', spaces, px),
       ...group('text', typeScale, size => `${size / ROOT_PX}rem`),
       ...group('drawn', typeScale, px),
       ...group('weight', weights),

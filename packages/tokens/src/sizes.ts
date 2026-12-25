@@ -28,6 +28,9 @@ export type IconSize = keyof typeof iconSizes;
 export const markSizes = { sm: 18, md: 24, lg: 32, xl: 92 } as const;
 export type MarkSize = keyof typeof markSizes;
 
+/** Space inside of elements and between them, px. */
+export const spaces = { '2xs': 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, '2xl': 16, '3xl': 24 } as const;
+
 /** Free space left and right of the hours in every chart, px: for icons and heights, and for the thumb. */
 export const chart = { gutter: 44, edge: 8 } as const;
 

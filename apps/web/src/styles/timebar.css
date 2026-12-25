@@ -164,7 +164,7 @@
     display: inline-block;
     width: 0;
     height: 0;
-    margin-left: 3px;
+    margin-left: var(--wm-space-xs);
     border: 4px solid transparent;
     vertical-align: 1px;
   }
@@ -194,9 +194,9 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     height: 40px;
-    padding: 0 13px 0 15px;
+    padding: 0 var(--wm-space-xl) 0 var(--wm-space-2xl);
     border-radius: var(--wm-radius-2xl);
     background: var(--wm-ink);
     color: var(--wm-paper);

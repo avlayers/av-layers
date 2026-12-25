@@ -104,6 +104,14 @@
   --wm-radius-xl: 16px;
   --wm-radius-2xl: 22px;
   --wm-radius-round: 999px;
+  --wm-space-2xs: 2px;
+  --wm-space-xs: 4px;
+  --wm-space-sm: 6px;
+  --wm-space-md: 8px;
+  --wm-space-lg: 10px;
+  --wm-space-xl: 12px;
+  --wm-space-2xl: 16px;
+  --wm-space-3xl: 24px;
   --wm-text-2xs: 0.6875rem;
   --wm-text-xs: 0.75rem;
   --wm-text-sm: 0.8125rem;

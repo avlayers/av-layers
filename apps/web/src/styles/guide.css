@@ -1,7 +1,7 @@
 /* The guide: cards with example skies, and rows of a sign and its meaning. */
 @layer app {
   .guide {
-    padding: 0 14px;
+    padding: 0 var(--wm-space-2xl);
     --foot: 30px;
   }
   .guide > *,
@@ -14,18 +14,18 @@
     max-width: none;
   }
   .guide h2 {
-    padding: 22px 0 10px;
+    padding: var(--wm-space-3xl) 0 var(--wm-space-lg);
     font-size: var(--wm-text-xl);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking);
   }
   .guide > :first-child > h2:first-child,
   .guide > h2:first-child {
-    padding-top: 10px;
+    padding-top: var(--wm-space-lg);
   }
   .guide > p,
   .guide > section > p {
-    padding: 4px 0;
+    padding: var(--wm-space-xs) 0;
     font-size: var(--wm-text-lg);
     line-height: 1.42;
   }
@@ -45,7 +45,7 @@
   .guide-cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-    gap: 10px;
+    gap: var(--wm-space-lg);
   }
   .guide-card {
     overflow: hidden;
@@ -57,7 +57,7 @@
     grid-template-columns: 1fr auto;
     align-items: center;
     width: 100%;
-    padding: 0 10px 0 0;
+    padding: 0 var(--wm-space-lg) 0 0;
     text-align: left;
   }
   .guide-card > button > .sky-art {
@@ -70,17 +70,17 @@
     height: auto;
   }
   .guide-card > button > b {
-    padding: 9px 0 9px 10px;
+    padding: var(--wm-space-lg) 0 var(--wm-space-lg) var(--wm-space-lg);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
   }
   .guide-card[data-open] {
     grid-column: 1 / -1;
-    padding-bottom: 12px;
+    padding-bottom: var(--wm-space-xl);
   }
   .guide-card > p {
-    padding: 5px 12px;
+    padding: var(--wm-space-sm) var(--wm-space-xl);
     font-size: var(--wm-text-lg);
     line-height: 1.4;
   }
@@ -93,9 +93,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 10px;
+    gap: var(--wm-space-xs) var(--wm-space-lg);
     min-height: 40px;
-    padding: 6px 12px;
+    padding: var(--wm-space-sm) var(--wm-space-xl);
     background: var(--wm-strap);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
@@ -103,7 +103,7 @@
   }
   .guide-read time {
     min-width: 27px;
-    padding: 1px 5px;
+    padding: var(--wm-space-2xs) var(--wm-space-sm);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-time);
     color: var(--wm-outline);
@@ -113,7 +113,7 @@
   .guide-read span {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
   }
   .guide-read em {
     color: var(--wm-strap-care);
@@ -129,10 +129,10 @@
     display: grid;
     grid-template-columns: 82px 1fr;
     align-items: center;
-    gap: 12px;
+    gap: var(--wm-space-xl);
     width: 100%;
     min-height: 56px;
-    padding: 7px 0;
+    padding: var(--wm-space-md) 0;
     border-bottom: 1px solid var(--wm-line);
     font-size: var(--wm-text-lg);
     line-height: 1.36;
@@ -147,7 +147,7 @@
     min-height: 40px;
   }
   .guide-line .blank > span {
-    padding: 3px 8px;
+    padding: var(--wm-space-xs) var(--wm-space-md);
   }
   .guide-thumb {
     display: block;
@@ -159,7 +159,7 @@
   .guide-number {
     display: inline-flex;
     align-items: baseline;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     font-size: var(--wm-text-2xl);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking);
@@ -169,7 +169,7 @@
     font-size: var(--wm-text-sm);
   }
   .guide-chip {
-    padding: 3px 8px;
+    padding: var(--wm-space-xs) var(--wm-space-md);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-airspace);
     color: var(--wm-on-strong);
@@ -186,20 +186,20 @@
   .guide-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 14px;
-    padding: 8px 0;
+    gap: var(--wm-space-sm) var(--wm-space-2xl);
+    padding: var(--wm-space-md) 0;
   }
   .guide-row > span {
     display: grid;
     justify-items: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     font-size: var(--wm-text-md);
   }
   .guide-share {
     display: grid;
     grid-template-columns: 92px 1fr 44px;
     align-items: center;
-    gap: 10px;
+    gap: var(--wm-space-lg);
     min-height: 34px;
     font-size: var(--wm-text-base);
   }

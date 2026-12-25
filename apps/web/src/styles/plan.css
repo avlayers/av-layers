@@ -3,7 +3,7 @@
   .numbers {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--wm-space-sm);
     font-size: var(--wm-text-xl);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking);
@@ -17,7 +17,7 @@
     line-height: 0;
   }
   .glide-blank {
-    padding: 10px 10px 6px;
+    padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
   }
   .grip {
     cursor: grab;
@@ -26,8 +26,8 @@
   .dials {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
-    gap: 5px;
-    padding: 2px 8px 6px;
+    gap: var(--wm-space-xs);
+    padding: var(--wm-space-2xs) var(--wm-space-md) var(--wm-space-sm);
   }
   .dial {
     position: relative;
@@ -52,7 +52,7 @@
     align-content: end;
     justify-items: start;
     width: 50%;
-    padding: 0 2px 3px;
+    padding: 0 var(--wm-space-2xs) var(--wm-space-xs);
     color: var(--wm-ink-soft);
   }
   .dial > button:first-child {
@@ -66,7 +66,7 @@
     display: grid;
     flex: 1;
     justify-items: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     min-width: 0;
   }
   .dial b {
@@ -79,7 +79,7 @@
   .dial i {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     height: 16px;
     color: var(--wm-ink-soft);
   }
@@ -102,14 +102,14 @@
   .wings {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 5px;
-    padding: 0 8px 8px;
+    gap: var(--wm-space-xs);
+    padding: 0 var(--wm-space-md) var(--wm-space-md);
   }
   .wings button {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: var(--wm-space-xs);
     height: 48px;
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
@@ -146,7 +146,7 @@
   }
   .ruler > u {
     align-self: end;
-    padding-left: 6px;
+    padding-left: var(--wm-space-sm);
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-strong);
     text-shadow:
@@ -163,14 +163,14 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 6px;
-    padding: 8px 8px 2px;
+    gap: var(--wm-space-sm);
+    padding: var(--wm-space-md) var(--wm-space-md) var(--wm-space-2xs);
   }
   .route-tools > button {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: var(--wm-space-2xs);
     height: 46px;
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
@@ -203,17 +203,17 @@
     display: grid;
     grid-template-columns: 28px 1fr auto auto auto;
     align-items: center;
-    gap: 9px;
+    gap: var(--wm-space-md);
     width: 100%;
     min-height: 46px;
-    padding: 3px 10px 3px 14px;
+    padding: var(--wm-space-xs) var(--wm-space-lg) var(--wm-space-xs) var(--wm-space-2xl);
     border-bottom: 1px solid var(--wm-line);
     text-align: left;
   }
   .leg > b {
     display: flex;
     align-items: baseline;
-    gap: 9px;
+    gap: var(--wm-space-md);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-text);
   }
@@ -225,7 +225,7 @@
   .leg > span {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--wm-space-xs);
     min-width: 50px;
     color: var(--lift-text, var(--wm-ink-soft));
     font-size: var(--wm-text-base);
@@ -243,16 +243,16 @@
   .route-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--wm-space-lg);
     min-height: 54px;
-    padding-right: 8px;
+    padding-right: var(--wm-space-md);
     border-bottom: 1px solid var(--wm-line);
   }
   .route-row[data-here] {
     background: var(--wm-tile);
   }
   .route-row > svg {
-    margin-left: 14px;
+    margin-left: var(--wm-space-2xl);
   }
   .route-row > b,
   .route-row > button > b {
@@ -265,14 +265,14 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 10px;
+    gap: var(--wm-space-lg);
     min-height: 54px;
-    padding-left: 14px;
+    padding-left: var(--wm-space-2xl);
   }
   .route-row span {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--wm-space-md);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
@@ -284,24 +284,24 @@
     display: grid;
     place-items: center;
     min-height: 160px;
-    padding: 10px;
+    padding: var(--wm-space-lg);
   }
   .send {
     display: grid;
     grid-template-columns: auto 1fr;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--wm-space-xl);
+    padding: var(--wm-space-xl);
   }
   .send > div {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-    gap: 8px;
+    gap: var(--wm-space-md);
   }
   .send .button {
-    gap: 7px;
+    gap: var(--wm-space-md);
     min-height: 48px;
-    padding: 0 6px;
+    padding: 0 var(--wm-space-sm);
     text-decoration: none;
   }
   .send-none {
@@ -315,7 +315,7 @@
   }
 
   .zone-class {
-    padding: 0 6px;
+    padding: 0 var(--wm-space-sm);
     border: 2px solid currentcolor;
     border-radius: var(--wm-radius-sm);
     font-size: var(--wm-text-base);
@@ -324,7 +324,7 @@
   .zone-hours {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--wm-space-xs);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
   }

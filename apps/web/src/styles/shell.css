@@ -17,7 +17,7 @@
     top: max(10px, env(safe-area-inset-top));
     z-index: var(--wm-z-buttons);
     display: grid;
-    gap: 8px;
+    gap: var(--wm-space-md);
   }
   .corner[data-side='left'] {
     left: calc(10px + env(safe-area-inset-left));
@@ -43,11 +43,11 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
-    padding: 0 10px 10px;
+    padding: 0 var(--wm-space-lg) var(--wm-space-lg);
   }
   .floats > div {
     display: grid;
-    gap: 8px;
+    gap: var(--wm-space-md);
     pointer-events: auto;
   }
   .floats > div:empty {
@@ -60,7 +60,7 @@
     position: absolute;
     bottom: 12px;
     left: 62px;
-    padding: 3px;
+    padding: var(--wm-space-xs);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
     font-weight: var(--wm-weight-body);
@@ -77,8 +77,8 @@
     left: 10px;
   }
   .credit > b {
-    margin-left: 6px;
-    padding: 1px 6px;
+    margin-left: var(--wm-space-sm);
+    padding: var(--wm-space-2xs) var(--wm-space-sm);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-care);
     color: var(--wm-outline);
@@ -107,9 +107,9 @@
     z-index: 2;
     width: 92px;
     height: 25px;
-    margin-left: -46px;
     cursor: grab;
     touch-action: none;
+    transform: translateX(-50%);
   }
   .grab > i {
     position: absolute;
@@ -117,10 +117,10 @@
     left: 50%;
     width: 38px;
     height: 4px;
-    margin-left: -19px;
     border-radius: var(--wm-radius-xs);
     background: var(--wm-on-strong);
     opacity: 0.62;
+    transform: translateX(-50%);
   }
   .pane-body {
     position: relative;
@@ -207,7 +207,7 @@
     bottom: auto;
     grid-area: 1 / 1 / 2 / 3;
     align-self: end;
-    padding-right: calc(10px + var(--in));
+    padding-right: calc(var(--wm-space-lg) + var(--in));
   }
   .app[data-landscape] .floats > div {
     display: flex;
@@ -227,24 +227,23 @@
     left: calc((100% - var(--in)) / 2);
   }
   .app[data-landscape] .grab {
-    top: 50%;
+    top: calc(50% - 76px);
     left: auto;
     right: calc(var(--in) - 4px);
     width: 26px;
     height: 64px;
-    margin: -76px 0 0;
     border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
     background: var(--wm-paper);
     cursor: pointer;
     box-shadow: var(--wm-shadow);
     pointer-events: auto;
+    transform: none;
   }
   .app[data-landscape] .grab > i {
     top: 26px;
     left: 6px;
     width: 11px;
     height: 11px;
-    margin: 0;
     border: solid var(--wm-ink-soft);
     border-width: 3px 3px 0 0;
     border-radius: 0;
@@ -260,9 +259,9 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 10px;
+    gap: var(--wm-space-lg);
     min-height: 50px;
-    padding: 0 4px 0 12px;
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
     color: var(--wm-on-strong);
   }
   /* this pane has no time bar below it */
@@ -312,7 +311,7 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 6px;
+    gap: var(--wm-space-sm);
     min-width: 0;
     min-height: var(--wm-hit);
     text-align: left;
@@ -342,7 +341,7 @@
   }
   .title h1 small {
     display: block;
-    margin-top: 2px;
+    margin-top: var(--wm-space-2xs);
     overflow: hidden;
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-text);
@@ -354,7 +353,7 @@
   }
   .head:has(.sizer) {
     min-height: 66px;
-    padding-right: 12px;
+    padding-right: var(--wm-space-xl);
   }
 
   .title input {
@@ -362,7 +361,7 @@
     width: 100%;
     min-width: 0;
     height: 38px;
-    padding: 0 11px;
+    padding: 0 var(--wm-space-xl);
     border-radius: var(--wm-radius-md);
     background: var(--wm-on-strong);
     color: var(--wm-outline);
@@ -370,7 +369,7 @@
     font-weight: var(--wm-weight-strong);
   }
   .head .icon-button + .icon-button {
-    margin-left: -8px;
+    margin-left: calc(-1 * var(--wm-space-md));
   }
 
   /* the touch target is at least 44 px, also for smaller buttons */
@@ -401,21 +400,21 @@
   .page > [data-scroll] {
     flex: 1;
     min-height: 0;
-    padding-bottom: calc(var(--foot, 16px) + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--foot, var(--wm-space-2xl)) + env(safe-area-inset-bottom));
   }
   .page-head {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: var(--wm-space-sm);
     min-height: 54px;
-    padding: 4px 6px 4px 8px;
+    padding: var(--wm-space-xs) var(--wm-space-sm) var(--wm-space-xs) var(--wm-space-md);
   }
   .page-head h1 {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    padding-left: 8px;
+    padding-left: var(--wm-space-md);
     font-size: var(--wm-text-2xl);
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking-tight);
@@ -433,13 +432,13 @@
   .signal > button {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--wm-space-md);
     min-width: 44px;
     height: 44px;
     /* the transparent border makes the touch target higher than the visible chip */
     border: solid transparent;
     border-width: 6px 0;
-    padding: 0 11px;
+    padding: 0 var(--wm-space-xl);
     border-radius: var(--wm-radius-2xl);
     background: var(--wm-strap) padding-box;
     color: var(--wm-on-strong);
@@ -467,7 +466,7 @@
   }
   .tip {
     max-width: 260px;
-    padding: 8px 12px;
+    padding: var(--wm-space-md) var(--wm-space-xl);
     border-radius: var(--wm-radius-md);
     font-weight: var(--wm-weight-text);
     line-height: 1.3;
