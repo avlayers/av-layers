@@ -20,7 +20,9 @@ call. The same question gives the same object until something new is known.
 - [gaps.ts](src/gaps.ts): what no server supplies yet. Serving one means
   taking its door out of `UNSERVED` in [live](src/live/index.ts).
 - [live/asks.ts](src/live/asks.ts): loading, keeping, releasing, passing over.
-- [live/air.ts](src/live/air.ts): the only file that knows the server's names.
+- [live/air.ts](src/live/air.ts): one served column as an `Hour`.
+  [live/maps](src/live/maps/index.ts): the tiles of a view as colours, winds,
+  lines and hours. Only these know the names of the server's layers.
 - [live/server.ts](src/live/server.ts): how much is asked for at once, and how
   much is held.
 - [`@av/sample`](../sample/README.md) answers the same questions from an
