@@ -96,6 +96,8 @@ interface RouteState {
   group: readonly [number, number, number];
   /** Drawing with one finger. */
   drawing: boolean;
+  /** A finger is drawing the line or moving a turnpoint. */
+  pulling: boolean;
   /** What it was before each change, newest last, for undo. */
   past: readonly RouteStep[];
 }
@@ -238,6 +240,7 @@ const initial = (): State => ({
     selected: null,
     group: [5, 22 / 3.6, 7.5],
     drawing: false,
+    pulling: false,
     past: []
   },
   routes: [],

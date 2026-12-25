@@ -129,7 +129,7 @@ function zoomTo(week: boolean): void {
     share => 1 - (1 - share) ** 2.2
   );
 }
-/** After every draw: go where the state says, unless a thumb holds the pane. */
+/** After every draw: go where the state says, unless a finger holds the pane or a point on the map, which must not move under it. */
 export function settle(): void {
   const week = S.week && S.pane === 'launch';
   if (week !== wasWeek) zoomTo(week);
@@ -141,7 +141,7 @@ export function settle(): void {
   put();
   if (isWide()) return;
   scrollIfTall();
-  if (thumb) return;
+  if (thumb || S.route.pulling) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
 }

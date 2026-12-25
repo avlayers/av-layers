@@ -9,7 +9,6 @@ import { hourOf } from '../core/time.ts';
 import { U } from '../core/world.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { addPoint, halfway, pull, remember, settle } from './commands.ts';
-import { setPulling } from './days.ts';
 import { routeNow } from './flight.ts';
 
 /** Pixels between two places. */
@@ -21,20 +20,16 @@ const APART = 6;
 const BUMP = 14;
 /** A finger that pulls: the line follows it from its first move on, and is a route again once it lets go. */
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
-  let hasMoved = false;
   return {
     move(to) {
-      if (!hasMoved) {
-        hasMoved = true;
-        remember();
-        setPulling(true);
-      }
+      if (!S.route.pulling) remember();
+      S.route.pulling = true;
       pull(lineTo(to));
       render();
     },
     end() {
-      if (!hasMoved) return;
-      setPulling(false);
+      if (!S.route.pulling) return;
+      S.route.pulling = false;
       settle(done());
       render();
     }

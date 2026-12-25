@@ -4,7 +4,7 @@ import { Stage, type Ground, type GroundLook } from '@av/map';
 import { onBeat, render } from '../core/frames.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { onCover } from '../parts/pane/index.ts';
+import { covered, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
 import { isDarkMap, paint } from './scene.tsx';
 import { openTool } from './tools.ts';
@@ -31,6 +31,11 @@ define({
   },
   hold: text => touch('hold', text)
 });
+/** A pane that leaves less of the map than this covers it: the map stays as it was, px. */
+const LEAST_FREE = 40;
+function follow(below: number, beside: number): void {
+  if (stage && below < stage.size.h - LEAST_FREE) stage.cover(below, beside);
+}
 function create(): Stage {
   const made = new Stage(
     S.map,
@@ -58,9 +63,7 @@ function create(): Stage {
     },
     redraw: () => made.redraw()
   });
-  onCover((below, beside) => {
-    if (below < made.size.h - 40) made.cover(below, beside);
-  });
+  onCover(follow);
   onBeat(() => made.redraw());
   void makeGround?.(S.theme).then(ground => {
     made.use(ground);
@@ -95,6 +98,7 @@ export function MapView() {
     stage ??= create();
     ref.current!.append(stage.el);
     stage.measure();
+    follow(...covered());
   }, []);
   return <div class="map" data-look={isDarkMap() ? 'dark' : 'light'} ref={ref} />;
 }

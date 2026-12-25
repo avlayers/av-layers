@@ -20,10 +20,6 @@ function barAt(start: number): Bar {
   return barFrom(flown, tallFor(room), skyIn(flown.stretches[0]!.air?.hour ?? null));
 }
 
-let isPulling = false;
-export const setPulling = (is: boolean): void => {
-  isPulling = is;
-};
 const MOST_DAYS = 80;
 const days = new Map<string, Bars>();
 /** The last bars of each day: they stand while new ones are worked out. */
@@ -66,8 +62,9 @@ function barsOn(day: number): Reading<Bars> {
   if (held) return ready(held);
   const { points } = S.route;
   if (!flight(points, S.t)) return awaited(points) ?? LOADING;
-  if (!isPulling && day === dayOf(S.t)) return ready(make(day));
-  if (!isPulling) {
+  const { pulling } = S.route;
+  if (!pulling && day === dayOf(S.t)) return ready(make(day));
+  if (!pulling) {
     waiting.set(key, day);
     workIn(PAUSE_MS);
   }

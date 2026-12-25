@@ -1,14 +1,16 @@
 /** Launches on the screen, each with its call for the hour, the most useful first. */
 import { valueOf } from '@av/feed';
 import { edges, type Stage } from '@av/map';
-import { RANK, type Spot } from '@av/pilot';
+import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { heightOf } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { feed, judge, launchHour, lookNow, type Look } from '../core/world.ts';
 
-/** Farther out than this launches would only be dust, pixels per unit. */
+/** Zoomed out farther than this the map shows no launches, pixels per unit. */
 const LAUNCHES_FROM = 0.16;
+export const launchesIn = (box: Box): readonly Spot[] =>
+  S.map.k < LAUNCHES_FROM ? [] : (valueOf(feed().launches(box)) ?? []);
 const MOST = 260;
 /** Launches a little outside the screen count too, so their marks do not pop in at the edge, px. */
 const RIM = 10;
@@ -32,7 +34,7 @@ const lookAt = (spot: Spot): Look => (S.site?.id === spot.id ? lookNow(spot) : j
 export function updateLaunches(stage: Stage): readonly Shown[] {
   const [right, floor] = edges(stage.size);
   const open = S.site;
-  const all = stage.view.k < LAUNCHES_FROM ? [] : (valueOf(feed().launches(stage.bounds(20))) ?? []);
+  const all = launchesIn(stage.bounds(20));
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
   const shown = (isMissing ? [...all, open] : all).flatMap(spot => {
     const [x, y] = stage.at(...spot.at);
