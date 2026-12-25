@@ -99,7 +99,7 @@ function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
       c.stroke();
     }
 }
-tool('frame', { tap() {}, hold() {}, over: drawFrame });
+tool('frame', { tap() {}, hold() {}, picks: true, over: drawFrame });
 define({
   frame() {
     toMap();

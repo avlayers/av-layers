@@ -4,7 +4,7 @@
  */
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
-import { lengthOf, ROUTE_REASONS, type Flight } from '@av/pilot';
+import { inWords, lengthOf, ROUTE_REASONS, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S, type RoutePage } from '../core/state.ts';
@@ -58,6 +58,7 @@ function NoLine() {
       <Head tone="plan" title={<Icon id="route" size={26} weight={2.2} />}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Draw with a finger" pressed={S.route.drawing} />
+        {S.route.past.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       {isOpen && <Saved flown={null} />}
     </>
@@ -67,17 +68,19 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const { distance, clock } = U();
   const length = distance(flown?.metres ?? lengthOf(S.route.points));
   const reason = flown?.reason ? ROUTE_REASONS[flown.reason] : null;
+  const verdict = flown?.verdict ?? 'unknown';
   const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head
-      tone={flown?.verdict ?? 'unknown'}
+      tone={verdict}
       soft={flown?.soft ?? false}
       title={length}
       sub={times ?? undefined}
       sign={reason && reason.icon}
       act={isWide() ? undefined : more}
-      name={`Route, ${length}${reason ? `, ${reason.name}` : ''}`}
+      name={`Route, ${length}`}
+      say={inWords(verdict, reason?.name)}
     >
       <IconButton act="route-page:send" icon="send" label="Send to an instrument" />
       {!isWide() && (

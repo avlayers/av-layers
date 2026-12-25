@@ -14,7 +14,8 @@ export interface Extra {
   readonly label?: string;
   readonly labelLeft?: boolean;
   readonly name: string;
-  readonly act?: string;
+  /** What a tap does; null where the mark is there to be read, or taken along. */
+  readonly act: string | null;
   /** The one the pane is about. */
   readonly on?: boolean;
   /** Pixels beside its place. */
@@ -23,18 +24,23 @@ export interface Extra {
   readonly light?: boolean;
 }
 interface Tool {
+  /** A finger on the ground: a tap, and one that waits. */
   tap?(at: Pos): void;
   hold?(at: Pos): void;
+  /** It asks for places: a launch does not open, it is one of them. */
+  readonly picks?: boolean;
+  /** What a finger takes along: from the mark with this id, or from bare ground. */
   take?(mark: string | null, at: Pos): MapDrag | null;
   /** On the sheet of lines, under the wind; and on the top sheet, over it. */
   under?(stage: Stage, c: CanvasRenderingContext2D): void;
   over?(stage: Stage, c: CanvasRenderingContext2D): void;
   marks?(): readonly Extra[];
-  /** A tap on a launch, when it means something else than opening it. */
-  launch?(id: string, at: Pos): void;
 }
 const tools = new Map<Pane, Tool>();
 export const tool = (pane: Pane, is: Tool): void => {
   tools.set(pane, is);
 };
 export const openTool = (): Tool | null => (S.pane && !S.full ? (tools.get(S.pane) ?? null) : null);
+/** What a tap on the mark of a place does. */
+export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
+  openTool()?.picks ? `tap:${at.join()}` : otherwise;

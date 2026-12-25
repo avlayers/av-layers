@@ -2,7 +2,7 @@
  * The glide calculator. Three things, top to bottom: the picture (the real ground from the side and the line you fly), the slope (the glide
  * you need against the glide you get), and six numbers, each a dial. Drag one sideways or tap its ends, and picture, slope, map and bar follow.
  */
-import { distance, signed, type Glide as Line } from '@av/pilot';
+import { distance, inWords, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -94,9 +94,10 @@ function Glide({ w }: { readonly w: number }) {
   if (!now) return <Waiting />;
   const { goal, line, verdict, soft, sign, why } = now;
   const name = (goal && fieldNear(goal)?.name) ?? '';
+  const say = verdict ? inWords(verdict, why) : undefined;
   return (
     <>
-      <Head tone={verdict ?? 'plain'} soft={soft} title={name} words={name} sign={why ? sign : null} name={why}>
+      <Head tone={verdict ?? 'plain'} soft={soft} title={name} words={name} sign={why ? sign : null} say={say}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Turn into a route" />
         <IconButton act="show:share" icon="share" label="Share" />

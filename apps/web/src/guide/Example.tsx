@@ -83,9 +83,18 @@ export function Example({ id, name, children, ...picture }: ExampleProps) {
     </div>
   );
 }
+/** One step of an arrow key, a share of the picture. */
+const STEP = 1 / 12;
+const probeAt = (id: string, u: number, v: number): void => {
+  S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };
+};
 slider('probe', {
   move({ x, y, arg }) {
-    S.guide = { ...S.guide, probe: { id: arg, u: clamp(x), v: clamp(y) } };
+    probeAt(arg, x, y);
     render();
+  },
+  step(by, arg) {
+    const { u, v } = S.guide.probe?.id === arg ? S.guide.probe : { u: 0.5, v: 0.5 };
+    probeAt(arg, u + by * STEP, v);
   }
 });

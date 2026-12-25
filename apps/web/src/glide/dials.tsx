@@ -127,6 +127,7 @@ let turned = 0;
 slider('dial', {
   sideways: true,
   pullOnly: true,
+  step: (by, id) => DIALS[id as DialId].turn(by),
   start() {
     turned = 0;
   },
@@ -140,17 +141,19 @@ slider('dial', {
 });
 /** The way of the finger is the way of the height, a little faster. */
 const PULL = 1.5;
-/** Height the start had when the finger came down. */
+/** Height the start had when the finger came down, m, and the metres in one pixel of the picture then. */
 let from = 0;
+let scale = 1;
 slider('glide-start', {
-  start() {
+  start({ el }) {
     from = S.glide.extra;
+    scale = Number(el.dataset['drop']) / (el.getBoundingClientRect().height || 1);
   },
-  move({ dy, el, arg }) {
-    const share = dy / el.getBoundingClientRect().height;
-    startAt(from - share * Number(arg) * PULL);
+  move({ dy }) {
+    startAt(from - dy * scale * PULL);
     render();
-  }
+  },
+  step: climbSteps
 });
 define({
   dial(text) {

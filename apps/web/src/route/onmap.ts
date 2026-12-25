@@ -1,7 +1,6 @@
 /** The route on the map: its line in the colours of its hours, turnpoints to drag, and a finger that draws. */
 import type { MapDrag, Stage } from '@av/map';
-import { ROUTE_REASONS, simplify, type Flight, type Pos, type Verdict } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import { ROUTE_REASONS, straightened, type Flight, type Pos, type Verdict } from '@av/pilot';
 import { light } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { render } from '../core/run.ts';
@@ -9,7 +8,7 @@ import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { U } from '../core/world.ts';
 import { tool, type Extra } from '../map/tools.ts';
-import { addPoint, change, remember } from './commands.ts';
+import { addPoint, halfway, pull, remember, settle } from './commands.ts';
 import { setPulling } from './days.ts';
 import { routeNow } from './flight.ts';
 
@@ -20,33 +19,8 @@ const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) 
 /** Points of a hand-drawn line closer than this on the screen are one, and bumps smaller than that are straight, px. */
 const APART = 6;
 const BUMP = 14;
-/** Shows a line while a finger pulls it. */
-function pull(points: readonly Pos[]): void {
-  change(points);
-  render();
-}
-function letGo(): void {
-  setPulling(false);
-  render();
-}
-function draw(from: Pos): MapDrag {
-  const line: Pos[] = [from];
-  remember();
-  setPulling(true);
-  return {
-    move(to) {
-      if (pixels(line.at(-1)!, to) > APART) line.push(to);
-      pull([...line]);
-    },
-    end() {
-      change(simplify(line, BUMP / S.map.k));
-      S.route.drawing = false;
-      letGo();
-    }
-  };
-}
-/** Moves the turnpoint between two parts of the line. Nothing happens before the finger moves. */
-function dragBetween(before: readonly Pos[], after: readonly Pos[]): MapDrag {
+/** A finger that pulls: the line follows it from its first move on, and is a route again once it lets go. */
+function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   let hasMoved = false;
   return {
     move(to) {
@@ -55,11 +29,37 @@ function dragBetween(before: readonly Pos[], after: readonly Pos[]): MapDrag {
         remember();
         setPulling(true);
       }
-      pull([...before, to, ...after]);
+      pull(lineTo(to));
+      render();
     },
-    end: letGo
+    end() {
+      if (!hasMoved) return;
+      setPulling(false);
+      settle(done());
+      render();
+    }
   };
 }
+/** The pencil: a line from here on in the place of the one on the map. */
+function draw(from: Pos): MapDrag {
+  const line: Pos[] = [from];
+  return drag(
+    to => {
+      if (pixels(line.at(-1)!, to) > APART) line.push(to);
+      return [...line];
+    },
+    () => {
+      S.route.drawing = false;
+      return straightened(line, BUMP / S.map.k);
+    }
+  );
+}
+/** Moves the turnpoint between two parts of the line. */
+const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
+  drag(
+    to => [...before, to, ...after],
+    () => S.route.points
+  );
 
 /* ---- the line ---- */
 const TONES: Readonly<Record<Verdict, string>> = {
@@ -117,8 +117,8 @@ function middleMarks(): readonly Extra[] {
   return points.slice(1).flatMap((to, i) => {
     const from = points[i]!;
     if (pixels(from, to) <= LONG) return [];
-    const at: Pos = [mix(from[0], to[0], 0.5), mix(from[1], to[1], 0.5)];
-    return [{ id: `middle-${i}`, at, kind: 'middle', light: true, name: 'Drag to add a turnpoint' }];
+    const act = `route-bend:${i}`;
+    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', light: true, act, name: 'One more turnpoint' }];
   });
 }
 /** Where the verdict of the route comes from. */
@@ -147,7 +147,7 @@ tool('route', {
     else addPoint(at);
   },
   hold: addPoint,
-  launch: (_id, at) => addPoint(at),
+  picks: true,
   take(mark, at) {
     if (S.route.drawing && !mark) return draw(at);
     const [, kind, number] = /^(turn|middle)-(\d+)$/.exec(mark ?? '') ?? [];

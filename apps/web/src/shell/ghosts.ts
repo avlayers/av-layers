@@ -20,7 +20,7 @@ export const remember = (root: HTMLElement): Before => ({
 
 function haunt(ghost: HTMLElement, into: HTMLElement, frames: Keyframe[], ms: number): void {
   ghost.dataset['ghost'] = '';
-  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
   into.append(ghost);
   const leave = () => ghost.remove();
   ghost.animate(frames, { duration: ms, easing: 'ease-out', fill: 'forwards' }).onfinish = leave;

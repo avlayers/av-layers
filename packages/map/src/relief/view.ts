@@ -210,9 +210,7 @@ export class ReliefView {
           this.steer(gazeZoomed(this.gaze, by), this.world ? panned(this.world, closer, dx, dy, h) : closer);
         },
         zoom: by => this.steer(gazeZoomed(this.gaze, by), zoomed(this.orbit, by)),
-        tap: (at, on) => {
-          if (!on) this.host.tap(at);
-        },
+        tap: at => this.host.tap(at),
         twice: at => this.closer(at),
         release: () => {}
       },

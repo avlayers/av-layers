@@ -7,6 +7,7 @@ import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
 import { ReliefButton, ReliefTools } from '../../parts/doors.tsx';
+import { Safe } from '../../parts/Safe.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { Credit } from '../Credit.tsx';
 import { Signal } from '../Signal.tsx';
@@ -30,7 +31,11 @@ export function Wide() {
   const isGrown = S.big && !openTool() && S.site !== null;
   return (
     <div class="wide" data-big={isGrown ? '' : undefined}>
-      <Launches />
+      <aside class="wide-list">
+        <Safe>
+          <Launches />
+        </Safe>
+      </aside>
       <main>
         <Signal />
         <Top />
@@ -46,7 +51,9 @@ export function Wide() {
         <Credit />
       </main>
       <aside class="wide-side">
-        <Side />
+        <Safe>
+          <Side />
+        </Safe>
       </aside>
       <WeekLine />
     </div>

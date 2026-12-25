@@ -18,6 +18,8 @@ export interface Slider {
   move(touch: Touch): void;
   /** `isTap`: the finger came and went without moving. */
   end?(touch: Touch, isTap: boolean): void;
+  /** The same with an arrow key: one step up or down. */
+  step?(by: 1 | -1, arg: string): void;
   /** Inside the pane a finger first shows its direction: sideways slides, up and down moves the pane. */
   readonly sideways?: boolean;
   /** A tap alone does nothing. */

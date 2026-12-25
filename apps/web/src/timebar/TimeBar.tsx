@@ -4,9 +4,9 @@
  */
 import { clamp, f } from '@av/sky/math';
 import { Icon, Svg } from '@av/ui';
-import { sayDay } from '../core/bar.ts';
+import { sayBar, sayDay } from '../core/bar.ts';
 import type { Hours } from '../core/bars.ts';
-import { setDay, stopPlay, toward } from '../core/clockwork.ts';
+import { hoursOn, setDay, stopPlay, toward } from '../core/clockwork.ts';
 import { act, render } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -35,7 +35,8 @@ slider('bar', {
     S.scrub = false;
     toward(S.t);
     render();
-  }
+  },
+  step: hoursOn
 });
 
 /** The open day when a finger came down on the days. */
@@ -153,7 +154,7 @@ export function TimeBar({ hours = 'main' }: { readonly hours?: Hours }) {
         aria-valuemin={FIRST_HOUR}
         aria-valuemax={LAST_HOUR}
         aria-valuenow={hourOf(S.t)}
-        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${U().clock(S.t)}`}
+        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${U().clock(S.t)}, ${sayBar(rail.bar)}`}
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />

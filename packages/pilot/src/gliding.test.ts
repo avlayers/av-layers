@@ -28,6 +28,11 @@ describe('a glide over real distances', () => {
   });
 });
 
+it('has no line to where it starts', () => {
+  expect([glideTo(map, KREUZJOCH), glideTo(map, [x + 0.05, y])]).toEqual([null, null]);
+  expect(glideTo(map, [x + 1, y])!.steps.length).toBeGreaterThan(1);
+});
+
 describe('leaving a launch', () => {
   /** Metres east of the launch. */
   const eastOf = (at: number): number => (at - x) * metresPerUnit(y);

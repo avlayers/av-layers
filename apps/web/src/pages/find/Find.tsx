@@ -13,6 +13,7 @@ const Field = () => (
     <input
       class="find"
       data-type="search"
+      data-focus
       value={S.query}
       aria-label="Launch, town or coordinates"
       autoComplete="off"

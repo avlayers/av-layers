@@ -214,11 +214,6 @@ export function Blank({
   );
 }
 
-export const Toast = ({ children }: { readonly children: ComponentChildren }) => (
-  <div class="toast" role="status">
-    {children}
-  </div>
-);
 export const Loading = ({ label }: { readonly label: string }) => (
   <div class="loading" role="status" aria-label={label}>
     <i />

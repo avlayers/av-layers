@@ -1,7 +1,7 @@
 /** Puts the app where a link points: the last step of a start, after the phone's own memory. What a link does not say stays as it was. */
 import { latLon, xy, type LatLon } from '@av/pilot';
 import type { Linked } from '../core/link/index.ts';
-import { act, toast } from '../core/run.ts';
+import { act, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayText, showMoment } from '../core/world.ts';
 import { want } from './open.ts';
@@ -62,5 +62,8 @@ export function follow(link: Linked): void {
   else if (glide) followGlide(glide);
   else if (site) followPlace(site, link);
   if (sent !== null && site) followSender(link, sent, over);
-  else if (over !== null) toast('history', `${dayText(over)} is over`);
+  else if (over !== null) {
+    const words = `${dayText(over)} is over`;
+    tell('history', words, { text: words });
+  }
 }

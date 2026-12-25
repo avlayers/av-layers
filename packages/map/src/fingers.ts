@@ -3,9 +3,10 @@
  * Places are pixels from the corner of the element.
  */
 export type Spot = readonly [x: number, y: number];
+/** Something a finger takes along. Both are told only once the finger really moves. */
 export interface Drag<T> {
   move(target: T): void;
-  end?(target: T): void;
+  end?(): void;
 }
 interface Hands<T> {
   /** What a place in the picture stands for, or null where a tap means nothing. */
@@ -18,12 +19,15 @@ interface Hands<T> {
   pinch(by: number, middle: Spot, dx: number, dy: number): void;
   /** The wheel, or a thumb after two taps: larger around a place, or around the middle of the picture. */
   zoom(by: number, at: Spot | null): void;
-  tap(target: T, on: HTMLElement | null): void;
+  /** A tap on bare ground. */
+  tap(target: T): void;
+  /** A tap on a mark, or Enter. */
+  press?(mark: HTMLElement): void;
   twice(at: Spot): void;
   /** A finger that waits on bare ground. */
   hold?(target: T): void;
-  /** Something a finger can take along; null lets the picture move. */
-  take?(on: HTMLElement | null, target: T): Drag<T> | null;
+  /** What a finger can take along from a mark, or from bare ground; null lets the picture move. */
+  take?(mark: HTMLElement | null, target: T): Drag<T> | null;
   /** The last finger left after moving the picture, this fast, pixels a millisecond. */
   release(velocity: Spot): void;
 }
@@ -35,9 +39,8 @@ interface FingerOptions {
 }
 
 const HOLD_MS = 520;
-/** A finger that moved less than this is still, and the picture starts to follow a little earlier, px. */
-const TAP_PX = 6;
-const DRAG_PX = 4;
+/** Within this distance of where it came down a finger is still, px. */
+const STILL_PX = 6;
 /** A second tap this soon and this close makes one of two. */
 const TWICE_MS = 260;
 const TWICE_PX = 28;
@@ -50,12 +53,18 @@ const PULL = 0.009;
 const WHEEL = 0.0016;
 const TRACKPAD = 0.01;
 
-/** What a single finger does: move the picture, wait, or zoom because it stayed down after two taps. */
-type Mode = 'none' | 'picture' | 'held' | 'thumb';
+/** What the fingers do: move the picture, pinch it, zoom with a thumb that stayed down after two taps, take something along, or wait. */
+type Mode = 'picture' | 'pinch' | 'thumb' | 'carry' | 'held';
 interface Moment {
   readonly t: number;
   readonly at: Spot;
 }
+/** Two fingers: how far apart, and what lies between them. */
+interface Grip {
+  readonly span: number;
+  readonly middle: Spot;
+}
+const NO_GRIP: Grip = { span: 1, middle: [0, 0] };
 const apart = (a: Spot, b: Spot): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export class Fingers<T> {
@@ -63,13 +72,14 @@ export class Fingers<T> {
   private readonly hands: Hands<T>;
   private readonly options: FingerOptions;
   private readonly touches = new Map<number, Spot>();
-  private mode: Mode = 'none';
-  private moved = 0;
-  private span = 0;
-  private middle: Spot = [0, 0];
+  private mode: Mode = 'picture';
+  /** One finger, close to where it came down: this may still become a tap. */
+  private isStill = true;
+  private start: Spot = [0, 0];
+  private grip = NO_GRIP;
   private trail: Moment[] = [];
-  /** What the first finger came down on, and what it carries. */
-  private on: HTMLElement | null = null;
+  /** What the first finger came down on, and what it takes along. */
+  private mark: HTMLElement | null = null;
   private isButton = false;
   private carried: Drag<T> | null = null;
   private holding: ReturnType<typeof setTimeout> | undefined;
@@ -88,8 +98,7 @@ export class Fingers<T> {
     /* a mark reached with the keyboard */
     el.addEventListener('click', event => {
       const mark = event.detail ? null : this.closest(event, options.marks);
-      const target = mark && hands.aim([0, 0]);
-      if (target) hands.tap(target, mark);
+      if (mark) hands.press?.(mark);
     });
   }
   private closest(event: Event, selector: string | undefined): HTMLElement | null {
@@ -101,16 +110,15 @@ export class Fingers<T> {
     return [(clientX - box.left) / scale, (clientY - box.top) / scale];
   }
 
+  /* ---- a finger comes down ---- */
   private down(event: PointerEvent): void {
-    if (event.button > 0) return;
+    const isCarrying = this.touches.size > 0 && this.mode === 'carry' && !this.isStill;
+    if (event.button > 0 || isCarrying) return;
     this.hands.begin();
     const at = this.placeOf(event);
     this.touches.set(event.pointerId, at);
-    if (this.touches.size === 1) this.start(event, at);
-    else if (this.touches.size === 2) {
-      clearTimeout(this.holding);
-      this.measure();
-    }
+    if (this.touches.size === 1) this.begin(event, at);
+    else this.pinch();
     if (!this.isButton) this.capture(event.pointerId);
   }
   private capture(id: number): void {
@@ -120,63 +128,73 @@ export class Fingers<T> {
       /* the finger left already */
     }
   }
-  private start(event: PointerEvent, at: Spot): void {
+  private begin(event: PointerEvent, at: Spot): void {
     const now = performance.now();
-    this.moved = 0;
-    this.carried = null;
-    this.mode = 'picture';
+    this.isStill = true;
+    this.start = at;
     this.trail = [{ t: now, at }];
-    this.on = this.closest(event, this.options.marks);
+    this.mark = this.closest(event, this.options.marks);
     this.isButton = this.closest(event, this.options.buttons) !== null;
-    clearTimeout(this.holding);
     const { first } = this;
-    if (first && !this.on && now - first.t < TWICE_MS && apart(at, first.at) < TWICE_PX) {
+    if (first && !this.mark && now - first.t < TWICE_MS && apart(at, first.at) < TWICE_PX) {
       clearTimeout(first.timer);
       this.first = null;
       this.mode = 'thumb';
       return;
     }
-    const { hands } = this;
-    const target = this.isButton || !(hands.take || hands.hold) ? null : hands.aim(at);
-    if (target === null) return;
-    this.carried = hands.take?.(this.on, target) ?? null;
-    if (this.on || this.carried) return;
-    this.holding = setTimeout(() => {
-      if (this.moved >= TAP_PX || this.touches.size !== 1) return;
-      this.mode = 'held';
-      hands.hold?.(target);
-    }, HOLD_MS);
+    this.mode = 'picture';
+    if (!this.isButton) this.reach(at);
   }
-  /** Takes the distance and the middle of two fingers, and tells how they changed. */
-  private measure(): { readonly by: number; readonly dx: number; readonly dy: number } {
+  /** Takes what is there, or starts to wait. */
+  private reach(at: Spot): void {
+    const { hands, mark } = this;
+    const target = hands.take || hands.hold ? hands.aim(at) : null;
+    if (target === null) return;
+    this.carried = hands.take?.(mark, target) ?? null;
+    if (this.carried) this.mode = 'carry';
+    else if (hands.hold && !mark)
+      this.holding = setTimeout(() => {
+        this.mode = 'held';
+        hands.hold!(target);
+      }, HOLD_MS);
+  }
+  /** The first two fingers have the picture from here on. */
+  private pinch(): void {
+    clearTimeout(this.holding);
+    this.mode = 'pinch';
+    this.isStill = false;
+    this.grip = this.gripNow();
+  }
+  private gripNow(): Grip {
     const [a, b] = [...this.touches.values()] as [Spot, Spot];
-    const span = apart(a, b) || 1;
-    const middle: Spot = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const change = { by: span / (this.span || span), dx: middle[0] - this.middle[0], dy: middle[1] - this.middle[1] };
-    this.span = span;
-    this.middle = middle;
-    return change;
+    return { span: apart(a, b) || 1, middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
   }
 
+  /* ---- it moves ---- */
   private move(event: PointerEvent): void {
     const before = this.touches.get(event.pointerId);
     if (!before) return;
     const at = this.placeOf(event);
-    this.moved += apart(at, before);
+    if (this.isStill && apart(at, this.start) <= STILL_PX) return;
+    this.isStill = false;
+    clearTimeout(this.holding);
     this.touches.set(event.pointerId, at);
-    if (this.moved > TAP_PX) clearTimeout(this.holding);
-    if (this.carried) {
-      const target = this.hands.aim(at);
-      if (target !== null) this.carried.move(target);
-    } else if (this.mode === 'thumb') {
-      if (this.moved > TAP_PX) this.hands.zoom(Math.exp((at[1] - before[1]) * PULL), null);
-    } else if (this.touches.size === 2) {
-      const { by, dx, dy } = this.measure();
-      this.hands.pinch(by, this.middle, dx, dy);
-    } else if (this.moved > DRAG_PX && this.mode === 'picture') {
-      this.hands.drag(at[0] - before[0], at[1] - before[1]);
+    const [dx, dy] = [at[0] - before[0], at[1] - before[1]];
+    if (this.mode === 'pinch') this.stretch();
+    else if (this.mode === 'thumb') this.hands.zoom(Math.exp(dy * PULL), null);
+    else if (this.mode === 'picture') {
+      this.hands.drag(dx, dy);
       this.follow(at);
+    } else if (this.mode === 'carry') {
+      const target = this.hands.aim(at);
+      if (target !== null) this.carried!.move(target);
     }
+  }
+  private stretch(): void {
+    const { span, middle } = this.grip;
+    this.grip = this.gripNow();
+    const [x, y] = this.grip.middle;
+    this.hands.pinch(this.grip.span / span, this.grip.middle, x - middle[0], y - middle[1]);
   }
   private follow(at: Spot): void {
     const now = performance.now();
@@ -190,44 +208,43 @@ export class Fingers<T> {
     return [(b.at[0] - a.at[0]) / ms, (b.at[1] - a.at[1]) / ms];
   }
 
+  /* ---- it leaves ---- */
   private up(event: PointerEvent): void {
     const at = this.touches.get(event.pointerId);
     if (!at) return;
     this.touches.delete(event.pointerId);
     clearTimeout(this.holding);
-    if (this.touches.size) {
+    const others = this.touches.size;
+    if (others > 1) this.pinch();
+    else if (others === 1) {
+      this.mode = 'picture';
       this.trail = [];
-      return;
-    }
-    const { mode, carried } = this;
-    const isTap = this.moved <= TAP_PX;
-    const isLifted = event.type === 'pointerup';
-    this.mode = 'none';
-    this.carried = null;
-    if (mode === 'thumb') {
-      if (isTap && isLifted) this.hands.twice(at);
-      else this.hands.release([0, 0]);
-    } else if (carried && !isTap) {
-      const target = this.hands.aim(at);
-      if (target !== null) carried.end?.(target);
-    } else if (!isTap) this.hands.release(this.velocity);
-    else if (isLifted && mode !== 'held' && !this.isButton) this.tap(at);
+    } else if (!this.isStill) this.finish();
+    else if (event.type === 'pointerup') this.touched(at);
+  }
+  private finish(): void {
+    if (this.mode === 'carry') this.carried?.end?.();
+    else this.hands.release(this.mode === 'picture' ? this.velocity : [0, 0]);
+  }
+  /** The finger never moved. */
+  private touched(at: Spot): void {
+    const { mode, mark, hands } = this;
+    if (mode === 'held' || this.isButton) return;
+    if (mode === 'thumb') hands.twice(at);
+    else if (mark) hands.press?.(mark);
+    else this.tap(at);
   }
   /** Bare ground waits a moment: a second tap means something else. */
   private tap(at: Spot): void {
-    const { on, hands } = this;
-    const target = hands.aim(at);
+    const target = this.hands.aim(at);
     if (target === null) return;
-    if (on) {
-      hands.tap(target, on);
-      return;
-    }
     const timer = setTimeout(() => {
       this.first = null;
-      hands.tap(target, null);
+      this.hands.tap(target);
     }, TWICE_MS);
     this.first = { t: performance.now(), at, timer };
   }
+
   private wheel(event: WheelEvent): void {
     event.preventDefault();
     this.hands.begin();

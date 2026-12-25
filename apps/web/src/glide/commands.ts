@@ -2,7 +2,7 @@
 import { isBare, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { toMap } from '../core/cover.ts';
-import { act, define, render } from '../core/run.ts';
+import { act, define, positionIn, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './model.ts';
@@ -93,8 +93,8 @@ define({
     S.glide.goal = null;
   },
   'glide-to'(text) {
-    const [x = NaN, y = NaN] = text.split(',').map(Number);
-    if (Number.isFinite(x) && Number.isFinite(y)) S.glide.goal = [x, y];
+    const at = positionIn(text);
+    if (at) S.glide.goal = at;
   },
   'glide-route'() {
     const start = glideStart();

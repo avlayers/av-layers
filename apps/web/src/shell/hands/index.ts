@@ -2,7 +2,7 @@
  * Fingers and mouse. The markup says what everything does: `data-act` (tap), `data-slide` (pull along), `data-hold` or `aria-label` (its
  * name, for a finger that waits), `data-type` (words go to the command of that name).
  */
-import { act, isCommand, render } from '../../core/run.ts';
+import { act, drawNow, isCommand, render } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
@@ -64,7 +64,9 @@ function click(event: MouseEvent): void {
   if (isFinger && performance.now() - dragged < AFTER_DRAG_MS) return;
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
-  if (text && isCommand(text)) act(text);
+  if (!text || !isCommand(text)) return;
+  act(text);
+  drawNow();
 }
 /**
  * Listens on the very node that was touched: a node that was redrawn during a pull has left the page and still gets its touches, but
@@ -99,7 +101,9 @@ export function listen(root: HTMLElement): void {
   root.addEventListener('touchstart', guardPage, { passive: true });
   root.addEventListener('click', click);
   root.addEventListener('input', type);
-  root.addEventListener('contextmenu', event => event.preventDefault());
+  root.addEventListener('contextmenu', event => {
+    if (!(event.target as Element).closest('a,input,textarea')) event.preventDefault();
+  });
   root.addEventListener(
     'scroll',
     ({ target }) => {

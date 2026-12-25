@@ -17,13 +17,15 @@ export interface PaneView {
   readonly tool?: true;
 }
 const panes = new Map<Pane, Later<PaneView>>();
-const pages = new Map<FullPage, Later<ComponentType>>();
+const pages = new Map<FullPage, Later<ComponentType> & { readonly name: string }>();
 export const pane = (name: Pane, load: () => Promise<PaneView>): void => {
   panes.set(name, later(load));
 };
-export const page = (name: FullPage, load: () => Promise<ComponentType>): void => {
-  pages.set(name, later(load));
+/** `name` is what a screen reader calls it. */
+export const page = (id: FullPage, name: string, load: () => Promise<ComponentType>): void => {
+  pages.set(id, { ...later(load), name });
 };
+export const nameOfPage = (id: FullPage): string | undefined => pages.get(id)?.name;
 /** null while it loads. One that does not come closes itself. */
 export function paneView(name: Pane | null): PaneView | null {
   const part = name && panes.get(name);

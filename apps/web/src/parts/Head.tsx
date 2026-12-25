@@ -1,5 +1,6 @@
 /** The coloured line on top of a pane: the call, the name, and what you can do with it. And the head of a page that covers everything. */
 import type { ComponentChildren } from 'preact';
+import { VERDICTS } from '@av/pilot';
 import { liftInk, RULES } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
@@ -14,8 +15,10 @@ interface HeadProps {
   /** The words of the title, so a long name gets smaller letters. */
   readonly words?: string;
   readonly sub?: string | undefined;
-  /** What a tap on the title does, and its name. */
-  readonly act?: string;
+  /** The call in words, where the mark alone does not say it all. */
+  readonly say?: string | undefined;
+  /** What a tap on the title does, and what the title is called then. */
+  readonly act?: string | undefined;
   readonly name?: string;
   /** The sign behind the title: how strong the climbs are, else why it is not green. */
   readonly climb?: number | null;
@@ -34,8 +37,13 @@ function sizeOf(words: string): 'sm' | 'xs' | undefined {
   return words.split(' ').some(word => word.length > longestWord()) ? 'xs' : 'sm';
 }
 
-export function Head({ tone, soft = false, title, words = '', sub, act, name, climb, sign, children }: HeadProps) {
-  const isJudged = tone !== 'plain' && tone !== 'plan';
+/** What a mark says by itself. */
+const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
+
+export function Head({ tone, soft = false, title, words = '', climb, sign, children, ...rest }: HeadProps) {
+  const { sub, act, name } = rest;
+  const kind = tone === 'plain' || tone === 'plan' ? null : tone;
+  const say = kind && (rest.say ?? MARKS[kind]);
   const isPale = soft && tone !== 'no';
   const inside = (
     <>
@@ -51,10 +59,15 @@ export function Head({ tone, soft = false, title, words = '', sub, act, name, cl
     </>
   );
   return (
-    <header class="head" data-tone={tone === 'wait' ? 'unknown' : tone} data-soft={isPale ? '' : undefined}>
-      {isJudged && <Mark kind={tone} size={33} soft={isPale} inverse={!isPale} />}
+    <header
+      class="head"
+      data-tone={tone === 'wait' ? 'unknown' : tone}
+      data-soft={isPale ? '' : undefined}
+      tabIndex={-1}
+    >
+      {kind && <Mark kind={kind} size={33} soft={isPale} inverse={!isPale} {...(act ? {} : { label: say! })} />}
       {act ? (
-        <button class="title" data-act={act} aria-label={name}>
+        <button class="title" data-act={act} aria-label={[name, say].filter(Boolean).join(', ')}>
           {inside}
         </button>
       ) : (

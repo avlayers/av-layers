@@ -69,7 +69,7 @@ export function Relief() {
     else {
       S.relief = false;
       S.stand = false;
-      sorry('cube');
+      sorry('cube', 'This phone cannot draw the mountains');
     }
     return onBeat(redraw);
   }, []);

@@ -14,8 +14,8 @@ const brokenPaths = (html: string): string[] =>
     /^\s*[Mm]/.test(d!) ? [] : [`a path without a start: ${d!.slice(0, 60)}`]
   );
 const deadCommands = (root: ParentNode): string[] =>
-  all(root, '[data-act],[data-key-act]').flatMap(({ dataset }) => {
-    const text = dataset['act'] ?? dataset['keyAct'] ?? '';
+  all(root, '[data-act],[data-key-act],button[data-mark]').flatMap(({ dataset }) => {
+    const text = dataset['act'] ?? dataset['keyAct'] ?? dataset['mark'] ?? '';
     return isCommand(text) ? [] : [`no command ${text}`];
   });
 const nameOf = (el: HTMLElement): string =>

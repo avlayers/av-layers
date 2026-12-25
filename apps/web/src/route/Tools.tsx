@@ -4,8 +4,15 @@ import { Icon } from '@av/ui';
 import { S } from '../core/state.ts';
 import { U } from '../core/world.ts';
 
-const Tool = ({ act, icon, label }: { readonly act: string; readonly icon: IconName; readonly label: string }) => (
-  <button data-act={act} aria-label={label}>
+interface ToolProps {
+  readonly act: string;
+  readonly icon: IconName;
+  readonly label: string;
+  /** There is nothing for it to do. */
+  readonly idle?: boolean;
+}
+const Tool = ({ act, icon, label, idle }: ToolProps) => (
+  <button data-act={act} aria-label={label} disabled={idle}>
     <Icon id={icon} size={21} weight={2.2} />
   </button>
 );
@@ -37,8 +44,8 @@ export function Tools() {
       <Tool act="route-speed:-1" icon="minus" label="Slower" />
       <SpeedButton />
       <Tool act="route-speed:1" icon="plus" label="Faster" />
-      <Tool act="route-undo" icon="undo" label="Undo" />
-      <Tool act="route-loop" icon="loop" label="Close the loop" />
+      <Tool act="route-undo" icon="undo" label="Undo" idle={!S.route.past.length} />
+      <Tool act="route-loop" icon="loop" label="Close the loop" idle={S.route.points.length < 3} />
       <Tool act="route-turn" icon="swap" label="Fly it the other way" />
       <Tool act="route-clear" icon="trash" label="Clear the route" />
     </div>

@@ -12,10 +12,10 @@ export function writeBack(root: HTMLElement, shelf: Shelf | null): void {
   const write = (): void => {
     waiting = undefined;
     const isKept = keep(shelf);
-    if (!isKept && !isTold) sorry('save');
+    if (!isKept && !isTold) sorry('save', 'This phone keeps nothing');
     isTold ||= !isKept;
     /* the address of a sent page stays as it was sent */
-    if (S.full !== 'guest') history.replaceState(null, '', `${location.pathname}${writeLink(S, clockNow())}`);
+    if (S.full !== 'guest') history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };
   const soon = (): void => {
     clearTimeout(waiting);

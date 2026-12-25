@@ -1,7 +1,7 @@
 /** The paper with the days on it, and the wing over it: under a finger, rolling on past an edge, or gliding to where the state says. */
 import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
-import { bestOf, NO_BAR, type Bars } from '../core/bar.ts';
+import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import type { Hours } from '../core/bars.ts';
 import { beat } from '../core/beat.ts';
 import { shownHour, toward } from '../core/clockwork.ts';
@@ -73,6 +73,10 @@ export class Rail {
   get open(): number {
     const day = dayOf(S.t);
     return day - firstDay(day);
+  }
+  /** The hour under the wing. */
+  get bar(): Bar {
+    return this.pages.bars(this.open)[Math.round(hourOf(S.t)) - FIRST_HOUR] ?? NO_BAR;
   }
   get dayW(): number {
     return this.w - GUTTER - EDGE;
@@ -171,7 +175,7 @@ export class Rail {
       S.t = t;
       render();
     }
-    const { verdict, soft } = this.pages.bars(this.open)[Math.round(hourOf(S.t)) - FIRST_HOUR] ?? NO_BAR;
+    const { verdict, soft } = this.bar;
     this.bubble = {
       x: GUTTER + x,
       words: `${dayLabel(dayOf(S.t)).short} ${U().clock(S.t)}`,

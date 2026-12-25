@@ -27,7 +27,14 @@ export const ShareButton = () => <IconButton act="show:share" icon="share" label
 function Naming({ spot }: { readonly spot: Spot }) {
   const { call } = lookNow(spot);
   const field = (
-    <input data-type="name" value={spot.name} aria-label="Name of this place" autoComplete="off" enterKeyHint="done" />
+    <input
+      data-type="name"
+      data-focus
+      value={spot.name}
+      aria-label="Name of this place"
+      autoComplete="off"
+      enterKeyHint="done"
+    />
   );
   return (
     <Head tone={kindOf(call)} soft={call.soft} title={field}>
@@ -58,7 +65,8 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
       sign={warns(verdict) && reason ? REASONS[reason].icon : null}
       climb={verdict === 'ok' ? (facts?.climb ?? null) : null}
       act={does}
-      name={`${name}, ${sayCall(call)}`}
+      name={name}
+      say={sayCall(call)}
     >
       {children}
     </Head>

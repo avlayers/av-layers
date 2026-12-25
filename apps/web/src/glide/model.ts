@@ -1,6 +1,7 @@
 /** From here, with this wing and this wind: how far do I get, and with what in hand? The flying is @av/pilot's; this file gives it the ground, the wind and the wing. */
 import { valueOf, type Airspace } from '@av/feed';
 import {
+  distance,
   glideCall,
   glideMap,
   glideTo,
@@ -87,12 +88,14 @@ export function lineTo(map: GlideMap, goal: Pos): Glide | null {
 }
 export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => margin(line, S.glide.spare);
 
+/** A place this close to the start is no way to go, m. */
+const AT_START_M = 100;
 /** The goal: what was tapped, else the launch's own landing, else the field you reach with most in hand. */
 export function glideGoal(): Pos | null {
-  if (S.glide.goal) return S.glide.goal;
   const start = glideStart();
-  const own = start && ownLanding(start);
-  if (own) return own;
+  const wished = [S.glide.goal, start && ownLanding(start)];
+  const goal = wished.find(at => at && (!start || distance(at, start.at) > AT_START_M));
+  if (goal) return goal;
   const map = reachNow();
   if (!map) return null;
   const fields = (valueOf(fieldsAround()) ?? []).flatMap(({ at }) => {

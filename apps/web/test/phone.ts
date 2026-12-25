@@ -3,7 +3,7 @@
  * For tests that start with `@vitest-environment happy-dom`.
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, expect, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { mapReading, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
 import { latLon, xy, type LatLon } from '@av/pilot';
@@ -46,13 +46,16 @@ export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => 
       }))
   });
 }
-/** No test of the file may leave a complaint on the console. */
-export function quietly(): MockInstance<typeof console.error> {
-  const complaints = vi.spyOn(console, 'error');
-  afterEach(() => {
-    expect(complaints).not.toHaveBeenCalled();
+/** No test of the file may leave a complaint on the console. Spies end with their test, so each gets its own. */
+export function quietly(): void {
+  const complaints: unknown[][] = [];
+  beforeEach(() => {
+    complaints.length = 0;
+    vi.spyOn(console, 'error').mockImplementation((...words) => void complaints.push(words));
   });
-  return complaints;
+  afterEach(() => {
+    expect(complaints).toEqual([]);
+  });
 }
 
 interface Phone {

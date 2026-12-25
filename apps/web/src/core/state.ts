@@ -95,8 +95,14 @@ interface RouteState {
   group: readonly [number, number, number];
   /** Drawing with one finger. */
   drawing: boolean;
-  /** Earlier lines, newest last, for undo. */
-  past: readonly (readonly Pos[])[];
+  /** What it was before each change, newest last, for undo. */
+  past: readonly RouteStep[];
+}
+interface RouteStep {
+  readonly points: readonly Pos[];
+  readonly name: string;
+  /** A kept route that was removed. */
+  readonly removed?: SavedRoute;
 }
 /** Points to keep in view, pixels free around them, and the closest the map may come. */
 export interface Frame {
@@ -108,6 +114,17 @@ export interface SavedRoute {
   readonly id: string;
   readonly name: string;
   readonly points: readonly Pos[];
+}
+
+/** One short line over the map that leaves by itself: signs for the eye, words for a screen reader. */
+export interface Message {
+  readonly icon: IconName;
+  readonly words: string;
+  /** What the eye reads too, where a sign cannot say it. */
+  readonly text?: string;
+  /** The command that takes it back. */
+  readonly undo?: string;
+  readonly done: boolean;
 }
 
 export interface State {
@@ -153,7 +170,7 @@ export interface State {
   /** A cut through the airspace: where, in which direction, and the zone it is about. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
   query: string;
-  toast: { readonly icon: IconName; readonly text?: string; readonly done: boolean } | null;
+  message: Message | null;
   hello: boolean;
   peek: boolean;
   /** Heights above launch or ground instead of above the sea. */
@@ -205,7 +222,7 @@ const initial = (): State => ({
   models: false,
   zone: null,
   query: '',
-  toast: null,
+  message: null,
   hello: false,
   peek: false,
   above: false,

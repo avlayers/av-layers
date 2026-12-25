@@ -1,16 +1,15 @@
 /** Shortcut keys: the same letters as in the old app. `pages/more/Keys.tsx` lists them for people. */
-import { act, define, render } from '../core/run.ts';
+import { act, define, drawNow, render } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { heldToDay, hourOf } from '../core/time.ts';
+import { sliderOf } from '../core/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 
 const ZOOM = 1.35;
-const hourBy = (by: number): string => `hour:${heldToDay(Math.round(hourOf(S.t)) + by)}`;
 /** What a key does: a command, or what makes one out of the state. */
 const KEYS: Readonly<Record<string, string | (() => string)>> = {
-  ArrowRight: () => hourBy(1),
-  ArrowLeft: () => hourBy(-1),
+  ArrowRight: 'later:1',
+  ArrowLeft: 'later:-1',
   PageDown: 'day-by:1',
   PageUp: 'day-by:-1',
   n: 'now',
@@ -19,7 +18,7 @@ const KEYS: Readonly<Record<string, string | (() => string)>> = {
   b: 'board',
   g: 'glide',
   x: 'route',
-  Enter: 'charts',
+  Enter: () => (isWide() ? 'big' : 'charts'),
   c: () => (isWide() ? 'big' : 'whole'),
   l: 'layers',
   v: 'last-layer',
@@ -87,11 +86,29 @@ type Meaning = (() => void) | null;
 const command = (text: string) => (): void => {
   act(text);
 };
-const isField = (target: EventTarget | null): boolean =>
-  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-function whileTyping(key: string): Meaning {
+const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
+function whileTyping({ key, isComposing }: KeyboardEvent): Meaning {
+  if (isComposing) return null;
   if (key === 'Escape') return command('back');
   return key === 'Enter' && S.naming ? command('named') : null;
+}
+/** Arrow keys turn the slider they are pressed on. */
+const TURNS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+function onSlider(key: string, el: HTMLElement): Meaning {
+  const by = TURNS[key];
+  const [slider, arg] = sliderOf(el) ?? [];
+  if (!by || !slider?.step) return null;
+  return () => {
+    slider.step!(by, arg!);
+    render();
+  };
+}
+/** What has the focus comes first: a slider turns, a button in a drawing is pressed. */
+function onFocus(key: string, focus: Element): Meaning {
+  const slider = focus.closest<HTMLElement>('[role=slider]');
+  if (slider) return onSlider(key, slider);
+  const button = focus.closest<SVGElement>('g[data-act]');
+  return button && isPress(key) ? command(button.dataset['act']!) : null;
 }
 function byItself(key: string, isRepeat: boolean): Meaning {
   if (key === ' ')
@@ -102,28 +119,30 @@ function byItself(key: string, isRepeat: boolean): Meaning {
   if (does === undefined) return null;
   return command(typeof does === 'string' ? does : does());
 }
-/** Buttons, links and sliders answer to these themselves. */
-const isPress = (key: string, focus: Element | null): boolean =>
-  (key === 'Enter' || key === ' ') && !!focus?.matches('button,a,[role=slider]');
-const focused = (): Element | null => {
-  const focus = document.activeElement;
-  return focus === document.body ? null : focus;
-};
-function meaningOf({ key, target, repeat, altKey, metaKey, ctrlKey }: KeyboardEvent, root: HTMLElement): Meaning {
-  if (isField(target)) return whileTyping(key);
+/** Buttons and links answer to these themselves, and a slider has nothing to press. */
+const isPressed = (key: string, focus: Element): boolean =>
+  isPress(key) && focus.matches('button,a,[role=slider],[role=button]');
+/** Letters are for the map: not on a page that covers it, except for the one that opens and closes the list of them, and not once turned off. */
+const isShortcut = (key: string): boolean => key.length > 1 || (!S.keysOff && (!S.full || key === '?'));
+function meaningOf(event: KeyboardEvent, root: HTMLElement): Meaning {
+  const { key, repeat, altKey, metaKey, ctrlKey } = event;
+  const target = event.target as Element;
+  if (target.matches('input,textarea')) return whileTyping(event);
   if (metaKey || ctrlKey) return key === 'z' && S.pane === 'route' ? command('route-undo') : null;
-  const focus = focused();
-  if (focus && !root.contains(focus)) return null;
+  const isInside = root.contains(target);
+  if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const isLeft = altKey || isPress(key, focus) || (S.keysOff && key.length === 1);
-  return isLeft ? null : byItself(key, repeat);
+  const own = isInside ? onFocus(key, target) : null;
+  if (own || (isInside && isPressed(key, target))) return own;
+  return isShortcut(key) ? byItself(key, repeat) : null;
 }
 export function listenKeys(root: HTMLElement): void {
   document.addEventListener('keydown', event => {
     const does = meaningOf(event, root);
     if (!does) return;
-    does();
     event.preventDefault();
+    does();
+    drawNow();
   });
   document.addEventListener('keyup', ({ key }) => {
     if (key === ' ') peek(false);

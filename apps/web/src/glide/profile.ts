@@ -122,7 +122,7 @@ function gripArt({ first, end, w, h, y }: Paper): string {
   const arrows = `d="M${w - 21} ${f(at - 6)}l6 -6 6 6M${w - 21} ${f(at + 6)}l6 6 6 -6" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
   const drop = Math.round(Math.max(400, first.z - end.ground));
   return (
-    `<g data-slide="glide-start:${drop}" role="slider" tabindex="0" aria-label="Height at the start" aria-valuetext="${U().altitude(first.z)}" aria-valuenow="${Math.round(S.glide.extra)}" class="grip">` +
+    `<g data-slide="glide-start" data-drop="${drop}" role="slider" tabindex="0" aria-label="Height at the start" aria-valuetext="${U().altitude(first.z)}" aria-valuenow="${Math.round(S.glide.extra)}" class="grip">` +
     `<rect x="${w - RIGHT + 8}" width="${RIGHT - 8}" height="${h}" fill="#fff" fill-opacity="0"/>` +
     `<path ${arrows} stroke="#fff" stroke-width="5" stroke-opacity=".7"/><path ${arrows} stroke="${light.ink}" stroke-width="2.400"/></g>`
   );

@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { Stage, type Ground, type GroundLook } from '@av/map';
 import { onBeat } from '../core/beat.ts';
-import { act, render } from '../core/run.ts';
+import { act, define, positionIn, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
@@ -17,31 +17,30 @@ export const useGround = (make: (look: GroundLook) => Promise<Ground>): void => 
 };
 export const mapStage = (): Stage | null => stage;
 
+/** What a finger on the ground means is up to the open tool; without one it asks for the forecast there. */
+function touch(kind: 'tap' | 'hold', text: string): void {
+  const at = positionIn(text);
+  const own = openTool()?.[kind];
+  if (at && own) own(at);
+  else act(`here:${text}`);
+}
+define({
+  tap(text) {
+    if (S.naming) act('named');
+    else touch('tap', text);
+  },
+  hold: text => touch('hold', text)
+});
 function create(): Stage {
   const made = new Stage(
     S.map,
     {
-      tap(at, mark) {
-        const tool = openTool();
-        const does = mark?.dataset['mark'];
-        if (does?.startsWith('pin:') && tool?.launch) {
-          tool.launch(does.slice(4), at);
-          render();
-        } else if (does) act(does);
-        else if (S.naming) act('named');
-        else if (tool?.tap) {
-          tool.tap(at);
-          render();
-        } else act(`here:${at[0]},${at[1]}`);
+      tap: at => act(`tap:${at.join()}`),
+      hold: at => act(`hold:${at.join()}`),
+      press({ dataset: { mark } }) {
+        if (mark) act(mark);
       },
-      hold(at) {
-        const tool = openTool();
-        if (tool?.hold) {
-          tool.hold(at);
-          render();
-        } else act(`here:${at[0]},${at[1]}`);
-      },
-      take: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? mark?.dataset['mark'] ?? null, at) ?? null,
+      take: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
       moved() {
         stopFlight();
         S.frame = null;

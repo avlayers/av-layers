@@ -35,6 +35,7 @@ export {
   NO_CALL,
   RANK,
   REASONS,
+  inWords,
   sayCall,
   sayWhy,
   VERDICTS,
@@ -51,7 +52,8 @@ export { fly, loss, pathTo, reach, type Ground, type Wing, type WindAt } from '.
 export { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay, type Glide, type GlideMap } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
 export { freshness, runsAt, witness, type Observation, type Station, type StationKind } from './live.ts';
-export { flyRoute, ROUTE_REASONS, simplify, type Flight, type RouteAir } from './route/index.ts';
+export { flyRoute, ROUTE_REASONS, type Flight, type RouteAir } from './route/index.ts';
+export { apart, isSendable, straightened } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export {
   TASK_FORMATS,

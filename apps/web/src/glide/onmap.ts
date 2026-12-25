@@ -62,21 +62,23 @@ function startMark(): readonly Extra[] {
   /* a launch has its own mark */
   if (!start || start.spot) return [];
   const art = iconSvg('glide', 20, 2.3);
-  return [{ id: 'glide-start', at: start.at, kind: 'turn', art, name: 'Start of the glide. Drag it' }];
+  return [{ id: 'glide-start', at: start.at, kind: 'turn', art, act: null, name: 'Start of the glide' }];
 }
 function goalMark(): readonly Extra[] {
   const at = S.glide.goal;
-  if (!at || fieldNear(at)) return [];
-  return [{ id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 18, 2.4), name: 'Where you want to arrive' }];
+  if (!at || at !== glideGoal() || fieldNear(at)) return [];
+  return [
+    { id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 18, 2.4), act: null, name: 'Where you want to arrive' }
+  ];
 }
 
 tool('glide', {
   tap: setGoal,
   hold: setGoal,
-  launch: (_id, at) => setGoal(at),
+  picks: true,
   take(mark) {
     const spot = glideStart()?.spot;
-    if (mark === 'glide-start' || (spot && mark === `pin:${spot.id}`)) return dragStart;
+    if (mark === 'glide-start' || (spot && mark === spot.id)) return dragStart;
     return mark === 'glide-goal' ? dragGoal : null;
   },
   under: drawReach,

@@ -4,10 +4,15 @@ import { render } from './run.ts';
 export const frame = { w: 390, h: 844 };
 const WIDE = 900;
 const LOW = 480;
+/** Whatever covers less than this is no keyboard, px. */
+const KEYBOARD = 120;
+/** What a phone's keyboard covers, px. The layout is that of the whole screen, or a field would lose its keyboard to a new layout. */
+let keyboard = 0;
+const height = (): number => frame.h + keyboard;
 /** A big screen shows the map, the days and a launch side by side. */
-export const isWide = (): boolean => frame.w >= WIDE && frame.h >= LOW;
+export const isWide = (): boolean => frame.w >= WIDE && height() >= LOW;
 /** A phone held sideways: the pane slides in beside the map. */
-export const isLow = (): boolean => frame.h < LOW && frame.w > frame.h * 1.25;
+export const isLow = (): boolean => height() < LOW && frame.w > height() * 1.25;
 /** The pane stands beside the map, not over its lower part. */
 export const isBeside = (): boolean => isWide() || isLow();
 export const paneWidth = (): number => (isLow() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w);
@@ -32,14 +37,14 @@ export function watchSize(root: HTMLElement): void {
   new ResizeObserver(measure).observe(root);
   measure();
   if (!view) return;
-  /* a phone's keyboard covers the lower half of the page without telling the layout; what is left above it is the screen */
-  let open = false;
+  /* a keyboard covers the lower half of the page without telling the layout; what is left above it is the screen */
   const fit = () => {
     const at = document.activeElement;
-    const typing = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement;
-    const now = typing && window.innerHeight - view.height > 120 && view.scale < 1.05;
-    if (!now && !open) return;
-    open = now;
+    const isTyping = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement;
+    const covered = window.innerHeight - view.height;
+    const now = isTyping && covered > KEYBOARD && view.scale < 1.05 ? Math.round(covered) : 0;
+    if (now === keyboard) return;
+    keyboard = now;
     if (now) page.style.setProperty('height', `${Math.round(view.height)}px`);
     else page.style.removeProperty('height');
     window.scrollTo(0, 0);

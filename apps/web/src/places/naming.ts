@@ -1,6 +1,5 @@
 /** Names of the places a pilot keeps. */
 import type { Spot } from '@av/pilot';
-import { focusLater } from '../core/focus.ts';
 import { S } from '../core/state.ts';
 import { UNNAMED } from '../core/store/index.ts';
 import { meet } from './known.ts';
@@ -12,8 +11,7 @@ export function rename(spot: Spot, name: string): void {
 }
 export function startNaming(): void {
   S.naming = true;
-  S.toast = null;
-  focusLater('[data-type="name"]');
+  S.message = null;
 }
 export function endNaming(): void {
   if (S.naming && S.site && !S.site.name.trim()) rename(S.site, UNNAMED);

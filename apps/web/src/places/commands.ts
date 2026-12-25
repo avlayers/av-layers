@@ -1,7 +1,7 @@
 /** What a pilot can do with places. */
 import { valueOf } from '@av/feed';
 import { distance, latLon, xy, type Spot } from '@av/pilot';
-import { define, sorry, toast } from '../core/run.ts';
+import { define, positionIn, sorry, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { feed, viewBox } from '../core/world.ts';
 import { flyTo, inSight } from '../map/camera.ts';
@@ -27,16 +27,13 @@ function save(spot: Spot): void {
   }
   S.saved = [spot, ...S.saved];
   if (spot.kind === 'pin') startNaming();
-  else toast('star');
+  else tell('star', 'Saved');
 }
 function copy(text: string): void {
   const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-  if (!clipboard) sorry('copy');
-  else
-    clipboard.writeText(text).then(
-      () => toast('copy'),
-      () => sorry('copy')
-    );
+  const fail = (): void => sorry('copy', 'It was not copied');
+  if (clipboard) clipboard.writeText(text).then(() => tell('copy', 'Copied'), fail);
+  else fail();
 }
 
 define({
@@ -55,11 +52,11 @@ define({
   },
   /** Anywhere at all: the same pane for bare ground as for a launch. */
   here(text) {
-    const [x = NaN, y = NaN] = text.split(',').map(Number);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const launch = launchNear([x, y]);
+    const at = positionIn(text);
+    if (!at) return;
+    const launch = launchNear(at);
     if (launch) openSpot(launch);
-    else want(latLon([x, y]));
+    else want(latLon(at));
   },
   /** A wind station opens the launch it stands at. */
   station(id) {

@@ -103,13 +103,18 @@ export function stopPlay(): void {
 const setHour = (hour: number): void => {
   S.t = dayOf(S.t) * 24 + heldToDay(hour);
 };
+/** To the next full hour, or the one before. */
+export const hoursOn = (by: number): void => {
+  const hour = hourOf(S.t);
+  setHour((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by);
+};
 export const setDay = (day: number): void => {
   S.t = day * 24 + hourOf(S.t);
 };
 define({
   play: () => (S.play ? stopPlay() : startPlay()),
   hour: at => setHour(Number(at)),
-  later: by => setHour(hourOf(S.t) + Number(by)),
+  later: by => hoursOn(Number(by)),
   day(day) {
     setDay(Number(day));
     if (S.pane !== 'board') S.week = false;

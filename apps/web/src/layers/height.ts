@@ -14,6 +14,18 @@ export function heightAbove(metres: number): WindHeight {
   const { to, least, step } = RANGE[kind];
   return { kind, metres: clamp(Math.round(metres / step) * step, least, to) };
 }
+/** One step up or down: from launch height over every round height to the top of the lift. */
+export function heightBeside(height: WindHeight, by: 1 | -1): WindHeight {
+  const { to, least, step } = RANGE[S.above ? 'ground' : 'sea'];
+  if (!('metres' in height)) {
+    const isLaunch = height.kind === 'launch';
+    if (isLaunch === by > 0) return heightAbove(isLaunch ? least : to);
+    return height;
+  }
+  const metres = height.metres + by * step;
+  if (metres < least) return { kind: 'launch' };
+  return metres > to ? { kind: 'top' } : heightAbove(metres);
+}
 /** Stands for the ground where no place is open, m. */
 const USUAL_GROUND = 1000;
 /** Counts heights from the ground instead of from the sea, or back. The same wind stays on the map. */

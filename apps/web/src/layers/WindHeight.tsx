@@ -7,7 +7,7 @@ import { isLow, isShort } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { U } from '../core/world.ts';
-import { heightAbove, RANGE } from './height.ts';
+import { heightAbove, heightBeside, RANGE } from './height.ts';
 
 /** Height of the ruler, px, and the room on it over the highest and under the lowest height. */
 const HIGH = 190;
@@ -35,6 +35,9 @@ slider('height', {
     const h = rulerHeight();
     S.map.height = heightOn(y * h, h);
     render();
+  },
+  step: by => {
+    S.map.height = heightBeside(S.map.height, by);
   }
 });
 

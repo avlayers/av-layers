@@ -15,7 +15,7 @@ import {
 } from '@av/pilot';
 import { light } from '@av/tokens';
 import { Icon, Svg } from '@av/ui';
-import { act, define, toast } from '../core/run.ts';
+import { act, define, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { feed } from '../core/world.ts';
 import { reliefOf } from './flight.ts';
@@ -88,7 +88,7 @@ define({
     const url = URL.createObjectURL(new Blob([text], { type }));
     Object.assign(document.createElement('a'), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);
-    toast('check', `.${format}`);
+    tell('check', `Saved as ${format}`, { text: `.${format}` });
   },
   'route-copy'() {
     const lines = turnpoints().map(({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`);

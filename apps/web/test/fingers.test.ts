@@ -6,6 +6,7 @@ import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
 import { rests } from '../src/parts/pane/index.ts';
+import { finger } from './hand.ts';
 import { NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -13,31 +14,6 @@ const phone = await openPhone();
 const { root } = phone;
 Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
 const find = (query: string): HTMLElement => root.querySelector<HTMLElement>(query)!;
-
-/** A finger on an element, by the way it goes. */
-function finger(on: Element, id = 1) {
-  const send = (type: string, [clientX, clientY]: readonly [number, number]): void => {
-    on.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX, clientY, bubbles: true }));
-  };
-  let at: readonly [number, number] = [0, 0];
-  const hand = {
-    down(x: number, y: number) {
-      at = [x, y];
-      send('pointerdown', at);
-      return hand;
-    },
-    to(x: number, y: number) {
-      at = [x, y];
-      send('pointermove', at);
-      return hand;
-    },
-    up() {
-      send('pointerup', at);
-      on.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    }
-  };
-  return hand;
-}
 
 it('reads the hour under a tap and under a pull, and moves the pane when it goes up', async () => {
   await phone.walk(['open:elfer', 'page:why']);

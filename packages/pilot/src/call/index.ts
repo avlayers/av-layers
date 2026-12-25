@@ -104,9 +104,10 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
   no: 'No',
   unknown: 'Unknown'
 };
-/** "Care, Gusty": a call in words, for screen readers and pictures that leave the phone. */
+/** "Care, Gusty": a verdict in words, for screen readers and pictures that leave the phone. */
+export const inWords = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
 export const sayCall = ({ verdict, reason, waiting }: Pick<Call, 'verdict' | 'reason' | 'waiting'>): string =>
-  waiting ? 'Loading' : `${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
+  waiting ? 'Loading' : inWords(verdict, reason ? REASONS[reason].name : '');
 
 /** The line under a verdict: what stands in the way, what nobody checked, or that all is fine. */
 export function sayWhy({ reason, soft }: Pick<Call, 'reason' | 'soft'>): string {

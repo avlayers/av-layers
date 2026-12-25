@@ -1,7 +1,7 @@
 /** Opening a cut, turning it, and going from zone to zone. */
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
-import { define, render } from '../core/run.ts';
+import { define, positionIn, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
@@ -25,8 +25,8 @@ define({
     S.map.airspace = true;
   },
   'zone-at'(text) {
-    const [x = NaN, y = NaN] = text.split(',').map(Number);
-    if (Number.isFinite(x) && Number.isFinite(y)) open([x, y]);
+    const at = positionIn(text);
+    if (at) open(at);
   },
   'zone-pick': pick,
   'zone-next'(by) {
@@ -39,11 +39,13 @@ define({
 });
 /** The needle turns in steps, degrees. */
 const TURN = 15;
+const turnTo = (degrees: number): void => {
+  if (S.zone) S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };
+};
 slider('azimuth', {
   move({ x, y }) {
-    if (!S.zone) return;
-    const degrees = (Math.atan2(x - 0.5, 0.5 - y) * 180) / Math.PI;
-    S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };
+    turnTo((Math.atan2(x - 0.5, 0.5 - y) * 180) / Math.PI);
     render();
-  }
+  },
+  step: by => turnTo((S.zone?.azimuth ?? 0) + by * TURN)
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KREUZJOCH, NEDER, TELFES } from '../test/zones.ts';
 import { distance, latLon } from './geo.ts';
-import { decodeLine, encodeLine, encodePoints, LONGEST_M, MOST_POINTS } from './polyline.ts';
+import { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 import { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink } from './tasks.ts';
 
 const LINE = [KREUZJOCH, NEDER, TELFES] as const;
@@ -14,9 +14,8 @@ describe('routes as text and files', () => {
     expect(encodeLine(places)).toBe(encodePoints(LINE));
   });
   it('refuse what is no route', () => {
-    for (const text of ['', '%', 'zzzzzzzz~~~~', '_p~iF']) expect(decodeLine(text), text).toBeNull();
-    expect(MOST_POINTS).toBe(30);
-    expect(LONGEST_M).toBe(500_000);
+    const nowhere = encodePoints([KREUZJOCH, KREUZJOCH]);
+    for (const text of ['', '%', 'zzzzzzzz~~~~', '_p~iF', nowhere]) expect(decodeLine(text), text).toBeNull();
   });
   it('go into every instrument', () => {
     const points = waypoints(places.map((place, i) => ({ ...place, alt: 1500 + i * 100 })));

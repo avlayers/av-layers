@@ -1,8 +1,7 @@
 /** Google's encoded polyline: how a link, and an XCTrack code, carry numbers in few letters. */
-import { distance, latLon, xy, type LatLon, type Pos } from './geo.ts';
+import { latLon, xy, type LatLon, type Pos } from './geo.ts';
+import { apart, isSendable, MOST_POINTS } from './line.ts';
 
-export const MOST_POINTS = 30;
-export const LONGEST_M = 500_000;
 const SCALE = 1e5;
 
 function letters(value: number): string {
@@ -56,16 +55,13 @@ export function decodeLine(text: string): readonly Pos[] | null {
   const points: Pos[] = [];
   let lat = 0;
   let lon = 0;
-  let metres = 0;
   for (let i = 0; i < steps.length; i += 2) {
     lat += steps[i]!;
     lon += steps[i + 1]!;
     if (Math.abs(lat) > 90 * SCALE || Math.abs(lon) > 180 * SCALE) return null;
-    const at = xy(lat / SCALE, lon / SCALE);
-    const before = points.at(-1);
-    if (before) metres += distance(before, at);
-    points.push(at);
+    points.push(xy(lat / SCALE, lon / SCALE));
   }
-  return metres <= LONGEST_M ? points : null;
+  const line = apart(points);
+  return line.length > 1 && isSendable(line) ? line : null;
 }
 export const encodePoints = (points: readonly Pos[]): string => encodeLine(points.map(latLon));

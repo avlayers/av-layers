@@ -4,7 +4,7 @@ import { clamp, f } from '@av/sky/math';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, type Bars } from '../core/bar.ts';
 import { hoursOf } from '../core/bars.ts';
-import { shownT, stopPlay, toward } from '../core/clockwork.ts';
+import { hoursOn, shownT, stopPlay, toward } from '../core/clockwork.ts';
 import { render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
@@ -176,5 +176,6 @@ slider('weekline', {
     S.scrub = false;
     toward(S.t);
     render();
-  }
+  },
+  step: hoursOn
 });

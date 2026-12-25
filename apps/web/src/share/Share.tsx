@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { writeLink } from '../core/link/index.ts';
-import { act, define, sorry, toast } from '../core/run.ts';
+import { act, define, sorry, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { clockNow, feedVersion } from '../core/world.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -82,12 +82,12 @@ define({
   async 'send-picture'() {
     const shot = await shotNow();
     if (!shot) {
-      sorry('camera');
+      sorry('camera', 'There is no picture yet');
       return;
     }
     const file = new File([await pngOf(shot)], 'windmark.png', { type: 'image/png' });
     if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
     save(file);
-    toast('camera');
+    tell('camera', 'Picture saved');
   }
 });

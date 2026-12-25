@@ -3,13 +3,18 @@ import { valueOf } from '@av/feed';
 import { iconSvg, markSvg } from '@av/ui';
 import { S } from '../core/state.ts';
 import { isHere, kindOf, landingAt, lookNow, momentText } from '../core/world.ts';
-import type { Extra } from './tools.ts';
+import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {
   const marks: Extra[] = [];
   const { me } = S;
-  if (me && isHere()) marks.push({ id: 'me', at: me.at, kind: 'me', name: 'You are here' });
-  else if (me) marks.push({ id: 'me', at: me.at, kind: 'was', name: `You were here at ${momentText(me.ms)}` });
+  if (me) {
+    const { at, ms } = me;
+    const how = isHere()
+      ? ({ kind: 'me', name: 'You are here' } as const)
+      : ({ kind: 'was', name: `You were here at ${momentText(ms)}` } as const);
+    marks.push({ id: 'me', at, act: opening(at), ...how });
+  }
   const open = S.pane === 'launch' ? S.site : null;
   if (!open) return marks;
   const landing = valueOf(landingAt(open));
@@ -19,6 +24,7 @@ export function standingMarks(): readonly Extra[] {
       at: landing.at,
       kind: 'landing',
       art: iconSvg('flag', 17, 2.4),
+      act: opening(landing.at),
       name: `Landing ${landing.name}`
     });
   if (open.kind === 'pin') {

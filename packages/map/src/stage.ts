@@ -47,11 +47,14 @@ type Sheet = (typeof SHEETS)[number];
 /** Something of the map that a finger takes along. */
 export type MapDrag = Drag<Pos>;
 interface MapHands {
-  tap(at: Pos, on: HTMLElement | null): void;
+  /** A tap on bare ground. */
+  tap(at: Pos): void;
+  /** A tap on a mark, or Enter. */
+  press(mark: HTMLElement): void;
   /** A finger that waits on bare ground. */
   hold(at: Pos): void;
   /** Something a finger can take along; null lets the map move. */
-  take?(on: HTMLElement | null, at: Pos): MapDrag | null;
+  take?(mark: HTMLElement | null, at: Pos): MapDrag | null;
   /** A finger or the wheel took the map: nobody else steers it now. */
   moved?(): void;
   /** The map came to rest. */
@@ -122,10 +125,11 @@ export class Stage {
           this.steer();
           this.zoom(by, ...(at ?? []));
         },
-        tap: (at, on) => hands.tap(at, on),
+        tap: at => hands.tap(at),
+        press: mark => hands.press(mark),
         twice: at => this.zoom(TWICE, ...at),
         hold: at => hands.hold(at),
-        take: (on, at) => hands.take?.(on, at) ?? null,
+        take: (mark, at) => hands.take?.(mark, at) ?? null,
         release: velocity => this.release(velocity)
       },
       { marks: '[data-mark]' }

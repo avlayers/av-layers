@@ -1,6 +1,6 @@
 /** One hour of anything a pilot can plan, as a bar: a launch, a glide, a route, an airspace, or all launches in view. */
 import type { Reading } from '@av/feed';
-import { longest, REASONS, type Call, type Facts, type Verdict } from '@av/pilot';
+import { inWords, longest, REASONS, type Call, type Facts, type Verdict } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
@@ -67,6 +67,8 @@ export function barsOf(reading: Reading<Bars>): Bars {
   return reading.state === 'loading' ? SOON_BARS : NO_BARS;
 }
 
+/** One hour in words. */
+export const sayBar = ({ verdict, name, soon }: Bar): string => (soon ? name : inWords(verdict, name));
 type Span = readonly [from: number, to: number];
 const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
 const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>

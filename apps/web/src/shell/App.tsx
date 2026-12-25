@@ -1,10 +1,10 @@
 /** The one screen everything happens on. Drawn again from the state after every change. */
-import { Icon, Toast } from '@av/ui';
+import { Icon, Loading } from '@av/ui';
 import { bring, later } from '../core/later.ts';
 import { calm } from '../core/motion.ts';
-import { render } from '../core/run.ts';
+import { isWaiting, render } from '../core/run.ts';
 import { isLow, isWide, paneWidth } from '../core/size.ts';
-import { isDark, S } from '../core/state.ts';
+import { isDark, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
@@ -19,14 +19,25 @@ function Big() {
   });
   return Wide && <Wide />;
 }
-function Message() {
-  if (!S.toast) return null;
-  const { icon, text, done } = S.toast;
-  return (
-    <Toast>
+function Told({ of: { icon, words, text, undo, done } }: { readonly of: Message }) {
+  const signs = (
+    <>
       <Icon id={icon} size={20} weight={2.2} />
       {text ?? <Icon id={done ? 'check' : 'close'} size={20} weight={3} />}
-    </Toast>
+    </>
+  );
+  if (!undo)
+    return (
+      <div class="toast">
+        {signs}
+        {words !== text && <span class="for-ears">{words}</span>}
+      </div>
+    );
+  return (
+    <button class="toast" data-act={undo} aria-label={`${words}. Take it back`}>
+      {signs}
+      <Icon id="undo" size={22} weight={2.4} />
+    </button>
   );
 }
 /** An attribute that is there or not. */
@@ -49,8 +60,10 @@ export function App() {
       <ReliefView />
       {isBig ? <Big /> : <Phone />}
       {full && isBig && <i class="page-veil" data-act="shut:all" />}
-      {full && <Cover key={full} name={full} />}
-      <Message />
+      {full && <Cover key={full} id={full} />}
+      {isWaiting() && <Loading label="Loading" />}
+      {/* always there, so a screen reader hears what changes in it */}
+      <div role="status">{S.message && <Told of={S.message} />}</div>
     </div>
   );
 }

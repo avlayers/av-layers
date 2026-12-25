@@ -9,6 +9,7 @@ import { WindHeight } from '../layers/WindHeight.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { attachPane, isTight } from '../parts/pane/index.ts';
 import { paneView } from '../parts/panes.ts';
+import { Safe } from '../parts/Safe.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { WeekRows } from '../timebar/WeekRows.tsx';
 import { Credit } from './Credit.tsx';
@@ -61,11 +62,13 @@ function Panel() {
       )}
       <div class="pane-body" data-pane ref={body}>
         <div class="pane-page" key={pane ?? 'none'} data-pane-page={pane ?? 'none'}>
-          {view && <view.Body w={paneWidth()} />}
-          {week && hasRows() && <WeekRows />}
+          <Safe>
+            {view && <view.Body w={paneWidth()} />}
+            {week && hasRows() && <WeekRows />}
+          </Safe>
         </div>
       </div>
-      {!view?.timeless && <TimeBar />}
+      <Safe>{!view?.timeless && <TimeBar />}</Safe>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { sayCall } from '@av/pilot';
 import { markSvg, Svg } from '@av/ui';
 import { kindOf } from '../core/world.ts';
 import type { Shown } from './launches.ts';
-import type { Extra } from './tools.ts';
+import { opening, type Extra } from './tools.ts';
 
 /** A launch with its mark, and what the layer on the map says there. */
 export interface LaunchMark {
@@ -29,7 +29,8 @@ function Launch({ shown, placed, value, isOpen }: LaunchMark & { readonly isOpen
   return (
     <button
       class="mark-pin"
-      data-mark={`pin:${spot.id}`}
+      data-mark={opening(spot.at, `pin:${spot.id}`)}
+      data-id={spot.id}
       data-form={form}
       data-side={side}
       aria-current={isOpen ? 'true' : undefined}
@@ -44,21 +45,25 @@ function Launch({ shown, placed, value, isOpen }: LaunchMark & { readonly isOpen
     </button>
   );
 }
-const Other = ({ extra, x, y, side }: PlacedExtra) => (
-  <button
-    class="mark-pin"
-    data-mark={extra.act ?? ''}
-    data-id={extra.id}
-    data-kind={extra.kind}
-    data-side={side}
-    aria-current={extra.on ? 'true' : undefined}
-    aria-label={extra.name}
-    style={{ '--x': px(x), '--y': px(y) }}
-  >
-    <i>{extra.art ? <Svg of={extra.art} /> : extra.text}</i>
-    {side && <span>{extra.label}</span>}
-  </button>
-);
+function Other({ extra: { id, act, kind, on, name, art, text, label }, x, y, side }: PlacedExtra) {
+  const Tag = act === null ? 'span' : 'button';
+  return (
+    <Tag
+      class="mark-pin"
+      role={act === null ? 'img' : undefined}
+      data-mark={act ?? ''}
+      data-id={id}
+      data-kind={kind}
+      data-side={side}
+      aria-current={on ? 'true' : undefined}
+      aria-label={name}
+      style={{ '--x': px(x), '--y': px(y) }}
+    >
+      <i>{art ? <Svg of={art} /> : text}</i>
+      {side && <span>{label}</span>}
+    </Tag>
+  );
+}
 interface MarksProps {
   readonly launches: readonly LaunchMark[];
   readonly extras: readonly PlacedExtra[];

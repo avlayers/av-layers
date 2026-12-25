@@ -119,7 +119,9 @@ function flyOver({ at: [x, y], alt, wing, spare, relief }: GlideMap, corners: re
     hit: hit && { metres: hit.m, at: back(hit.east, hit.north) }
   };
 }
-/** Flies the best path to a goal and measures it. null when the goal lies outside of what was looked at. */
+/** Shorter than this is no glide, m. */
+const SHORTEST_M = 10;
+/** Flies the best path to a goal and measures it. null for a goal outside of what was looked at, and for one under the start. */
 export function glideTo(map: GlideMap, goal: Pos): Glide | null {
   const { cell, side } = map;
   const [x, y] = map.at;
@@ -129,6 +131,7 @@ export function glideTo(map: GlideMap, goal: Pos): Glide | null {
   const j = Math.round((goal[1] - y) / cell) + side;
   if (i < 0 || j < 0 || i >= n || j >= n) return null;
   const end: Corner = [(goal[0] - x) * metres, (y - goal[1]) * metres];
+  if (Math.hypot(...end) < SHORTEST_M) return null;
   const bends = pathTo(map.reach, j * n + i);
   if (!bends) return { ...flyOver(map, [[0, 0], end], map.wind), ok: false };
   return flyOver(map, bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0], end], map.wind);

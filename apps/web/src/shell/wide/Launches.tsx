@@ -8,6 +8,7 @@ import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
 import { dayLabel, lookNow } from '../../core/world.ts';
 import { launchesInView } from '../../map/launches.ts';
+import { mapStage } from '../../map/MapView.tsx';
 import { isSaved } from '../../places/known.ts';
 import { YouButton } from '../YouButton.tsx';
 
@@ -16,10 +17,13 @@ export const LIST_W = 330;
 const WEEK_W = LIST_W - 8;
 /** With fewer launches of the pilot's own than this, those on the map fill the list up to `most`. */
 const FILL = { below: 6, most: 12 };
+/** Launches on the map since it last came to rest: each in the list asks for its whole week. */
+let onMap: readonly Spot[] = [];
 function shownLaunches(): readonly Spot[] {
   const all = new Map([...S.saved, ...(S.site ? [S.site] : [])].map(spot => [spot.id, spot]));
   if (all.size >= FILL.below) return [...all.values()];
-  for (const { spot } of launchesInView()) all.set(spot.id, all.get(spot.id) ?? spot);
+  if (!mapStage()?.busy) onMap = launchesInView().map(({ spot }) => spot);
+  for (const spot of onMap) all.set(spot.id, all.get(spot.id) ?? spot);
   return [...all.values()].slice(0, Math.max(FILL.most, S.saved.length + 1));
 }
 const Days = ({ day }: { readonly day: number }) => (
@@ -57,7 +61,7 @@ export function Launches() {
   const day = dayOf(S.t);
   const { site, pane } = S;
   return (
-    <aside class="wide-list">
+    <>
       <div class="wide-top">
         <YouButton />
         <button class="wide-find" data-act="show:find" aria-label="Find">
@@ -76,6 +80,6 @@ export function Launches() {
           );
         })}
       </div>
-    </aside>
+    </>
   );
 }

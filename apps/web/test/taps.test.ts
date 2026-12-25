@@ -52,13 +52,14 @@ function dice(seed: number): () => number {
     return state / 2 ** 32;
   };
 }
-/** Any button on the page that is open, now and then the ground of the map, or a pane pulled down. */
+/** Any button or mark on the page that is open, now and then the ground of the map, or a pane pulled down. */
 function nextTap(roll: () => number): string {
   const page = phone.root.querySelector('.page') ?? phone.root;
-  const buttons = [...page.querySelectorAll<HTMLElement>('[data-act]')];
+  const buttons = [...page.querySelectorAll<HTMLElement>('[data-act],[data-mark]:not([data-mark=""])')];
   if (!buttons.length || roll() < 0.08) return 'lower';
-  if (roll() < 0.05) return `here:${195_650 + roll() * 900},${128_200 + roll() * 1400}`;
-  return buttons[Math.floor(roll() * buttons.length)]!.dataset['act']!;
+  if (roll() < 0.08) return `tap:${195_650 + roll() * 900},${128_200 + roll() * 1400}`;
+  const { dataset } = buttons[Math.floor(roll() * buttons.length)]!;
+  return dataset['act'] ?? dataset['mark']!;
 }
 
 it.each(Array.from({ length: Number(ROUNDS) }, (_, i) => i + 1))(

@@ -62,11 +62,13 @@ function Fade() {
     </div>
   );
 }
+const FADE_STEP = 0.1;
 slider('fade', {
   move({ x }) {
     fadeTo(x);
     render();
-  }
+  },
+  step: by => fadeTo(S.map.fade + by * FADE_STEP)
 });
 
 /* ---- and anything on top ---- */

@@ -3,9 +3,9 @@ import { read, type Hour } from '@av/sky';
 import { blow, noon, QUIET } from '../../test/noon.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { AirZone } from '../airspace.ts';
-import { distance, type Pos } from '../geo.ts';
+import type { Pos } from '../geo.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { flyRoute, simplify, type RouteAir, type RouteOptions } from './index.ts';
+import { flyRoute, type RouteAir, type RouteOptions } from './index.ts';
 
 const GROUND = 1200;
 const over = (hour: Hour = noon({ speed: 0 }), change: Partial<RouteAir> = {}): RouteAir => ({
@@ -112,13 +112,4 @@ describe('airspace on the way', () => {
     const same = Array.from({ length: 4 }, () => zoneOn(square(NEDER, 20), { floor: low, ceiling: high }));
     expect(say(over(lift(2900, 2)), { zones: same })).toBe('ok');
   });
-});
-
-it("keeps the corners of a finger's line", () => {
-  const [ax, ay] = KREUZJOCH;
-  const drawn: Pos[] = Array.from({ length: 80 }, (_, i) => (i < 40 ? [ax + i, ay] : [ax + 40, ay + i - 40]));
-  const kept = simplify(drawn, 1);
-  expect(kept.length).toBeLessThan(8);
-  expect(kept[0]).toEqual(drawn[0]);
-  expect(distance(KREUZJOCH, NEDER)).toBeGreaterThan(10_000);
 });

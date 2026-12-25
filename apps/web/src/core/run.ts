@@ -1,6 +1,7 @@
 /** Commands in, screens out. A command is a name and one text argument (`open:elfer`), so markup, keys, links and tests all speak the same way. */
+import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
-import { S } from './state.ts';
+import { S, type Message } from './state.ts';
 
 type Command = (arg: string) => void;
 const commands = new Map<string, Command>();
@@ -21,26 +22,33 @@ export function split(text: string): readonly [name: string, arg: string] {
   const at = text.indexOf(':');
   return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
 }
+/** A position in a command, `x,y`, or null where the text is none. */
+export function positionIn(text: string): Pos | null {
+  const [x = NaN, y = NaN, ...more] = text.split(',').map(Number);
+  return Number.isFinite(x) && Number.isFinite(y) && !more.length ? [x, y] : null;
+}
 export const isCommand = (text: string): boolean => {
   const [name] = split(text);
   return commands.has(name) || absent.has(name);
 };
 
 let paint: () => void = () => {};
-let isQueued = false;
+let isAsked = false;
 /** What draws the screen; called at most once per frame. */
 export function drawWith(draw: () => void): void {
   paint = draw;
 }
+/** Draws what was asked for at once, while the tap that asked still counts: only then an iPhone opens its keyboard for a field. */
+export function drawNow(): void {
+  if (!isAsked) return;
+  isAsked = false;
+  paint();
+}
 export function render(): void {
-  if (isQueued) return;
-  isQueued = true;
-  const draw = () => {
-    isQueued = false;
-    paint();
-  };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
-  else queueMicrotask(draw);
+  if (isAsked) return;
+  isAsked = true;
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(drawNow);
+  else queueMicrotask(drawNow);
 }
 const tasks = new Set<() => void>();
 /** Runs before every draw of the page, from the moment its part of the app has loaded. */
@@ -59,6 +67,9 @@ export function watch(listener: Watcher): () => void {
   return () => watchers.delete(listener);
 }
 
+/** The command that waits for the part it belongs to. A newer one takes its place. */
+let awaited: string | null = null;
+export const isWaiting = (): boolean => awaited !== null;
 export function act(text: string): void {
   const [name, arg] = split(text);
   const command = commands.get(name);
@@ -73,27 +84,37 @@ export function act(text: string): void {
 function fetchThenAct(name: string, text: string): void {
   const load = absent.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
+  awaited = text;
+  render();
+  const arrive = (run: () => void) => (): void => {
+    if (awaited !== text) return;
+    awaited = null;
+    run();
+    render();
+  };
   load().then(
-    () => {
-      absent.delete(name);
-      act(text);
-    },
-    () => sorry('off')
+    arrive(() => act(text)),
+    arrive(() => sorry('off', 'It did not load'))
   );
 }
 
-type Toast = NonNullable<typeof S.toast>;
-const TOAST_MS = 1700;
-function say(toasted: Toast): void {
-  S.toast = toasted;
+/* ---- messages ---- */
+/** How long a message stays, and one with a way back, ms. */
+const STAYS_MS = { plain: 1700, undo: 5000 };
+function say(message: Message): void {
+  S.message = message;
   render();
-  setTimeout(() => {
-    if (S.toast !== toasted) return;
-    S.toast = null;
-    render();
-  }, TOAST_MS);
+  setTimeout(
+    () => {
+      if (S.message !== message) return;
+      S.message = null;
+      render();
+    },
+    message.undo ? STAYS_MS.undo : STAYS_MS.plain
+  );
 }
-/** One short line over the map that leaves by itself: done, or a word about it. */
-export const toast = (icon: IconName, text?: string): void => say({ icon, done: true, ...(text ? { text } : {}) });
+/** Something is done, or a word about it. */
+export const tell = (icon: IconName, words: string, more: Pick<Message, 'text' | 'undo'> = {}): void =>
+  say({ icon, words, done: true, ...more });
 /** The same for what did not work. */
-export const sorry = (icon: IconName): void => say({ icon, done: false });
+export const sorry = (icon: IconName, words: string): void => say({ icon, words, done: false });

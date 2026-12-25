@@ -11,7 +11,6 @@ export {
   Mark,
   Segments,
   Stepper,
-  Switch,
-  Toast
+  Switch
 } from './controls.tsx';
 export { follow, rest, Speed, Spring } from './pane.ts';
