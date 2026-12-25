@@ -284,7 +284,7 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
     `Compared with airport reports it comes out about ${CHECKED.base.tooHigh} m too high.`
   ],
   stars: [
-    'Climb, height and wind in one score, up to four stars.',
+    'Climb, height and wind in one score, up to five stars.',
     'Good for comparing areas. For a launch, go by its own mark.'
   ],
   ridge: [

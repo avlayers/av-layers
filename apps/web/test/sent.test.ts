@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { frame } from '../src/core/size.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { kmh, latLon, PILOTS } from '@av/pilot';
@@ -60,6 +61,16 @@ describe('a reader who has not chosen limits', () => {
     expect([S.limits, S.hasLimits, asks()]).toEqual([PILOTS.tandem, true, false]);
     await phone.go('close', 'open:kreuzjoch');
     expect(asks()).toBe(false);
+  });
+  it('is asked on a small screen when the pages of the launch are closed', async () => {
+    const { h } = frame;
+    frame.h = 568;
+    await opened('15,20,15,1.2,300');
+    await phone.go('page:why');
+    expect([S.page, asks()]).toEqual(['why', false]);
+    await phone.go('page');
+    expect([S.page, asks()]).toEqual([null, true]);
+    frame.h = h;
   });
 });
 
