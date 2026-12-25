@@ -22,7 +22,7 @@ const GRID = {
   earthRadiusM: 6_371_229,
   wrapLongitude: false
 } as const;
-const BUILD = { manifest: { surfaces: [{ kind: 'native', grid: GRID }], descriptors: { layers: {} } } };
+const SURFACES = [{ kind: 'native', grid: GRID }];
 /** A layer with the same value everywhere, and its extra bits. */
 export function evenly(value: number, spare = 0): FieldMosaic {
   const { width, height } = GRID;
@@ -39,15 +39,26 @@ interface Air {
   /** The wind by height and its reference. */
   readonly wind?: (height: Height, datum: string) => Wind | null;
   readonly layers?: Readonly<Record<string, FieldMosaic>>;
+  /** Descriptors of layers. */
+  readonly descriptors?: object;
+  /** Values of layers at single points. */
+  readonly samples?: ApiClient['samples'];
   /** Response for a request of winds. */
   readonly state?: string;
   /** The moment, epoch ms. */
   readonly at?: number;
 }
-export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready', at = 0 }: Air) {
+export function mapSourceWith({
+  wind = () => null,
+  layers = {},
+  descriptors = {},
+  samples,
+  state = 'ready',
+  at = 0
+}: Air) {
   const requests = new RequestCache();
   const maps = createMapSource({
-    api: {} as ApiClient,
+    api: { samples } as unknown as ApiClient,
     requests,
     runs: {} as Runs,
     clockOf: () => {
@@ -78,7 +89,9 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
     name: 'noon',
     moment: { now: noon, next: noon },
     at,
-    run: { build: BUILD }
+    run: {
+      build: { manifest: { surfaces: SURFACES, layers: Object.keys(layers), descriptors: { layers: descriptors } } }
+    }
   } as unknown as MapView['frame'];
   const own: MapSource = {
     ...maps,

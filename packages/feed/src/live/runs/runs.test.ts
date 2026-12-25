@@ -4,11 +4,13 @@ import { PRODUCTS } from '@av/contracts/models';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
+import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isBehind, isNewer } from './newer.ts';
+import { runsWith, type LiveRun } from './run.ts';
 
 const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
 const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): CatalogModelEntry => {
@@ -156,5 +158,25 @@ describe('comparison of runs', () => {
     expect(isBehind([rowOf(buildAt('icon-eu')), list[1]!], list)).toBe(true);
     expect(isBehind([rowOf(buildAt('icon-eu'), { rolledBackFrom: ['icon-eu-106'] }), list[1]!], list)).toBe(false);
     expect(isBehind([...list, rowOf(buildAt('rrfs'))], list)).toBe(false);
+  });
+});
+
+describe('the runs for a moment', () => {
+  const clock = clockAt('UTC', CYCLE);
+  const until = (gridKm: number, end: number) =>
+    ({
+      gridKm,
+      end,
+      build: buildOf({ model: 'icon-eu', id: `${gridKm} km`, cycle: CYCLE, hours: firstHours(48) })
+    }) as LiveRun;
+  const order = (hour: number, ...runs: readonly LiveRun[]): readonly number[] => {
+    const midnight = Math.floor(clock.t(CYCLE) / 24) * 24 + 24;
+    return runsWith(runs, clock.ms(midnight + hour), clock).map(({ run }) => run.gridKm);
+  };
+  const dayAt = (hour: number): number => clock.ms(Math.floor(clock.t(CYCLE) / 24) * 24 + 24 + hour);
+  it('come with the whole day before those that end around noon, finest first', () => {
+    const [noon, evening, late] = [until(2, dayAt(12)), until(7, dayAt(20)), until(25, dayAt(40))];
+    expect(order(10, noon, evening, late)).toEqual([7, 25, 2]);
+    expect(order(10, until(2, dayAt(14)), evening, late)).toEqual([2, 7, 25]);
   });
 });
