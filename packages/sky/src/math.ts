@@ -16,6 +16,7 @@ export const f = (v: number): string => {
 };
 /** Kilometres an hour in a metre a second. */
 export const KMH = 3.6;
+export const KNOTS = 1.943844;
 /** Smallest angle between two directions, degrees. */
 export const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** Radians in a degree. */

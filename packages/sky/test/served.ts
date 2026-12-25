@@ -9,7 +9,7 @@ export interface Served {
   readonly semantics: { readonly capeFactor?: number };
   readonly hours: readonly ServedHour[];
 }
-export interface ServedHour {
+interface ServedHour {
   readonly validAt: string;
   readonly unsampled?: boolean;
   readonly outlook?: boolean;
@@ -181,14 +181,4 @@ export function readServed(forecast: Served, date: string): Hour[] {
     if (hour) out.push(hour);
   }
   return out.sort((a, b) => a.at - b.at);
-}
-/** The local dates a forecast covers. */
-export function servedDates(forecast: Served): string[] {
-  const local = new Intl.DateTimeFormat('en-CA', {
-    timeZone: forecast.site.timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  });
-  return [...new Set(forecast.hours.map(h => local.format(new Date(h.validAt))))];
 }

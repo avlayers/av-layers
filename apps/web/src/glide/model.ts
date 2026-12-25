@@ -10,6 +10,7 @@ import {
   squareAround,
   windOver,
   zoneOnWay,
+  type Call,
   type Glide,
   type GlideMap,
   type Pos,
@@ -23,20 +24,17 @@ import { feed, feedVersion, look, weekOf } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- the wind on the way ---- */
-/** The wind counts, and it is there; undefined while it is on its way. */
-export function hasWind(at: Pos, t: number): boolean | undefined {
-  if (S.glide.still) return true;
-  const week = known(weekOf(latLon(at)));
-  const hour = week && week.at(t);
-  return hour === undefined ? undefined : hour !== null;
-}
 const STILL_AIR = [0, 0] as const;
+const still: WindAt = () => STILL_AIR;
 /** The wind of one level holds this far up and down, m. */
 const LEVEL = 25;
-/** The column of air over the start, for the whole glide. Without a forecast the air stands still, and the call says that nobody knows. */
-export function windOf(at: Pos, t: number): WindAt {
-  const hour = S.glide.still ? null : (valueOf(weekOf(latLon(at)))?.at(t) ?? null);
-  if (!hour) return () => STILL_AIR;
+/** The column of air over the start, for the whole glide: null where nobody knows its wind, undefined while it is on its way. */
+export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindAt | null | undefined {
+  if (S.glide.still) return still;
+  const week = known(weekOf(latLon(at)));
+  const hour = week && week.at(t);
+  if (!hour) return hour;
+  if (!windOver(hour, alt)) return null;
   const levels = new Map<number, readonly [east: number, north: number]>();
   return (_east, _north, z) => {
     const level = Math.round(z / LEVEL);
@@ -63,13 +61,14 @@ export function reachNow(): GlideMap | null {
   if (!start) return null;
   const { at, alt } = start;
   const { ratio, speed, sink } = S.wing;
-  const { spare, still } = S.glide;
-  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), still ? 'still' : S.t, spare, isDragged];
+  const { spare } = S.glide;
+  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, spare, isDragged];
   const key = [...way, ratio, speed.toFixed(2), sink, S.model, feedVersion()].join();
   const held = maps.get(key);
   if (held) return held;
   const relief = valueOf(reliefAround(at));
-  const made = relief && glideMap(relief, at, alt, S.wing, windOf(at, S.t), spare, isDragged);
+  const wind = windOn(start, S.t) ?? still;
+  const made = relief && glideMap(relief, at, alt, S.wing, wind, spare, isDragged);
   if (!made) return null;
   if (maps.size > MOST_MAPS) maps.delete(maps.keys().next().value!);
   maps.set(key, made);
@@ -108,6 +107,24 @@ export function glideGoal(): Pos | null {
 /** Airspace the line may fly into; null while nobody knows it. */
 const zonesAround = ({ at, side, cell }: GlideMap): readonly Airspace[] | null =>
   valueOf(feed().airspace(squareAround(at, side * cell)));
+type Said = ReturnType<typeof glideCall>;
+export interface Judged {
+  /** The zone the line flies into. */
+  readonly zone: Airspace | null;
+  readonly said: Said;
+}
+const WINDLESS = { verdict: 'unknown', reason: null } as const;
+/** What is said about a line in one hour. In a wind nobody knows only the launch can speak, and only against it. */
+export function judgeLine(
+  line: Glide | null,
+  zones: readonly Airspace[],
+  hasWind: boolean,
+  launch: Call | null
+): Judged {
+  const zone = line?.ok ? zoneOnWay(line, zones) : null;
+  if (!hasWind && launch?.verdict !== 'no') return { zone, said: WINDLESS };
+  return { zone, said: glideCall(line, S.glide.spare, zone, launch) };
+}
 export interface GlideNow {
   readonly start: Start;
   readonly map: GlideMap;
@@ -122,16 +139,15 @@ export interface GlideNow {
   readonly soft: boolean;
   readonly sign: IconName | null;
   readonly why: string;
-  /** Wind at the start, m/s. null where the forecast does not know it. */
+  /** Wind at the start, m/s. null where nobody knows it. */
   readonly wind: number | null;
 }
-type Said = ReturnType<typeof glideCall>;
 /** Sign and name of what a glide is judged by, when it is more than its height. */
 export function reasonOf({ verdict, reason }: Said): { readonly icon: IconName; readonly name: string } | null {
   if (!reason || verdict === 'ok' || reason === 'too-low' || reason === 'just') return null;
   return REASONS[reason];
 }
-function whyOf(said: Said, zone: Airspace | null): string {
+function whyOf({ said, zone }: Judged): string {
   if (zone && said.reason === 'airspace') return `Through ${zone.name}`;
   if (said.reason === 'too-low') return 'Too low';
   if (said.reason === 'just') return 'Only just';
@@ -146,15 +162,15 @@ export function glideNow(): GlideNow | null {
   const line = goal && lineTo(map, goal);
   const around = zonesAround(map);
   const zones = around ?? [];
-  const zone = line?.ok ? zoneOnWay(line, zones) : null;
-  const own = start.spot && look(start.spot, S.t).call;
-  const isWindKnown = hasWind(start.at, S.t) === true;
-  const wind = isWindKnown ? Math.hypot(...windOf(start.at, S.t)(0, 0, start.alt)) : null;
-  const soft = around === null || (own?.soft ?? false);
-  const now = { start, map, goal, line, zones, zone, wind, soft };
-  const said: Said | null = goal ? glideCall(line, S.glide.spare, zone, own) : own;
-  if (!isWindKnown && said?.verdict !== 'no')
+  const launch = start.spot && look(start.spot, S.t).call;
+  const flow = windOn(start, S.t) ?? null;
+  const wind = flow && Math.hypot(...flow(0, 0, start.alt));
+  const soft = around === null || (launch?.soft ?? false);
+  const now = { start, map, goal, line, zones, zone: null, wind, soft };
+  if (!flow && launch?.verdict !== 'no')
     return { ...now, verdict: 'unknown', sign: 'gust', why: 'The wind here is not known' };
-  if (!said) return { ...now, verdict: null, sign: null, why: '' };
-  return { ...now, verdict: said.verdict, sign: reasonOf(said)?.icon ?? null, why: whyOf(said, zone) };
+  if (!goal && !launch) return { ...now, verdict: null, sign: null, why: '' };
+  const judged = goal ? judgeLine(line, zones, true, launch) : { zone: null, said: launch! };
+  const { zone, said } = judged;
+  return { ...now, zone, verdict: said.verdict, sign: reasonOf(said)?.icon ?? null, why: whyOf(judged) };
 }

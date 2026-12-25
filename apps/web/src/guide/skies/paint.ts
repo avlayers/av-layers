@@ -59,7 +59,7 @@ function paint(id: string, paper: Paper): string {
   const day = dayOf(id);
   const place = placeOf(id);
   const heights = BARBS_AT.map(share => frame.lo + share * (frame.hi - frame.lo));
-  const wind = barbs ? paintWind(day, place, frame, { hours: barbs, heights, style: 'barb', unit: U().barb }) : '';
+  const wind = barbs ? paintWind(day, place, frame, { hours: barbs, heights, style: 'barb' }) : '';
   const haze = `<rect width="${w}" height="${h}" fill="var(--wm-sky-low)" fill-opacity=".3"/>`;
   return (
     `<defs>${skyGradient(`${frame.id}-sky`)}</defs><rect width="${w}" height="${h}" fill="url(#${frame.id}-sky)"/>` +

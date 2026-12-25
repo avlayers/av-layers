@@ -4,7 +4,6 @@ import { latLon } from '@av/pilot';
 import { polar } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { windNow } from './fields.ts';
 import { shownLayer } from './layers.ts';
 
@@ -28,6 +27,6 @@ export function drawWindMarks(stage: Stage, c: CanvasRenderingContext2D, isDark:
     const [east, north] = blow;
     const { speed, from } = polar(east, north);
     if (S.map.mark === 'arrow') arrow(c, px, py, east, north, ink);
-    else barb(c, px, py, U().barb(speed), from, ink, isSouth);
+    else barb(c, px, py, speed, from, ink, isSouth);
   });
 }

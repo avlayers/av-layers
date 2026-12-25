@@ -6,7 +6,7 @@ import { scenarioForecast } from '../../windgram/src/fixtures/sounding.ts';
 import type { Hour } from '../src/index.ts';
 import { readServed, type Served } from './served.ts';
 
-export interface Example {
+interface Example {
   readonly id: string;
   readonly lat: number;
   readonly lon: number;

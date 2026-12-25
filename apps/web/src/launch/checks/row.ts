@@ -27,9 +27,14 @@ interface NumberStyle {
   readonly icon?: IconName;
 }
 /** The number of a row at the orange line, in the colour of its check. */
-export const numberOf = ({ now, here }: Day, y: number, id: CheckId, words: string, style: NumberStyle = {}): string =>
-  pill(now.x, y, now.side, words, { verdict: checkOf(here.call, id), ...style });
-export const verdictOf = ({ here }: Day, id: CheckId): Verdict | undefined => checkOf(here.call, id);
+export const numberOf = (
+  { now, here }: Day,
+  y: number,
+  ids: readonly CheckId[],
+  words: string,
+  style: NumberStyle = {}
+): string => pill(now.x, y, now.side, words, { verdict: checkOf(here.call, ids), ...style });
+export const verdictOf = ({ here }: Day, ids: readonly CheckId[]): Verdict | undefined => checkOf(here.call, ids);
 const BLANK_HIGH = 38;
 /** A check nobody can answer here: an empty box in its place. */
 export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({

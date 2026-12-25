@@ -29,6 +29,7 @@ export default {
     // `demo.ts` runs the app on the invented week of `@av/sample`; nothing of either is in the live app.
     'apps/web': { paths: paths('../../'), entry: ['src/main.ts!', 'src/demo.ts', 'test/**/*.test.ts'], project: ['src/**/*.{ts,tsx}!', '!src/demo.ts!', 'test/**/*.ts'] },
     'packages/sample': { paths: paths('../../'), project: ['src/**/*.ts'] },
+    'packages/{feed,pilot,sky}': { paths: paths('../../'), project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'packages/*': { paths: paths('../../'), project: ['src/**/*.{ts,tsx}!'] }
   },
   // The sample is for tests, the demo and screenshots only.

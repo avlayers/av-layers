@@ -1,5 +1,6 @@
 /** The map: calls, the bar of time, colours, wind, stations, airspace, and the mountains from the side. */
 import { shapes, streamer } from '@av/sky';
+import { KNOTS } from '@av/sky/math';
 import { Blank, markSvg, Svg, type MarkKind } from '@av/ui';
 import { U } from '../../core/world.ts';
 import { here } from '../../layers/here.ts';
@@ -57,20 +58,19 @@ function Colours() {
     </>
   );
 }
-/** Barbs from calm air to a gale, in the pilot's unit. */
+/** Barbs from calm air to a gale, in knots. */
 const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 const PEAKS = '<path d="M8 4l5 7.500H3z" fill="#f0b400"/><path d="M17 21l-5-7.500h10z" fill="#2f7ec0"/>';
 const Winds = () => (
   <>
     <h2>Wind</h2>
     <p>
-      {WIND.barbs}
-      {U().units.wind}.
+      {WIND.barbs} 10 knots are {U().wind(10 / KNOTS)} {U().units.wind}.
     </p>
     <div class="guide-row">
       {SPEEDS.map(speed => (
         <span key={speed}>
-          <Art w={44} h={44} box="-22 -22 44 44" of={shapes.barb(11, 8, 300, speed, INK, { size: 27 })} />
+          <Art w={44} h={44} box="-22 -22 44 44" of={shapes.barb(11, 8, 300, speed / KNOTS, INK, { size: 27 })} />
           <b>{speed || '<5'}</b>
         </span>
       ))}

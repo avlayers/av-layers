@@ -35,8 +35,12 @@ export function nowOn(w: number): { readonly i: number; readonly x: number; read
 }
 
 /* ---- verdicts ---- */
-export const checkOf = (call: Call, id: CheckId): Verdict | undefined =>
-  call.checks.find(check => check.id === id)?.verdict;
+/** When several checks share a row the worst speaks for them, and one that nobody could make before one that is fine. */
+const WORST: readonly Verdict[] = ['no', 'care', 'unknown', 'ok'];
+export function checkOf({ checks }: Call, ids: readonly CheckId[]): Verdict | undefined {
+  const own = checks.filter(({ id }) => ids.includes(id));
+  return WORST.find(verdict => own.some(check => check.verdict === verdict));
+}
 const FILLS: Readonly<Partial<Record<Verdict, string>>> = { no: light.no, care: light.care };
 export const verdictFill = (verdict: Verdict | undefined): string => (verdict && FILLS[verdict]) ?? BAR;
 const SIGNS: Readonly<Partial<Record<Verdict, string>>> = { no: 'var(--wm-no-text)', care: 'var(--wm-care-text)' };

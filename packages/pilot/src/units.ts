@@ -1,5 +1,6 @@
 /** Numbers the way this pilot reads them. Each quantity has a unit of its own, so feet with kilometres is possible. */
 import { pointName } from './geo.ts';
+import type { Steps } from './limits.ts';
 
 export interface Units {
   readonly height: 'm' | 'ft';
@@ -15,6 +16,8 @@ const FT = 3.28084;
 const KT = 1.943844;
 const MILE = 1609.344;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
+/** The step in which climbs are shown, m/s. */
+const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KT };
 /** Thousands apart by a comma, whatever the language of the phone. Airspace without a ceiling has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
@@ -38,6 +41,11 @@ export function formatter(units: Units) {
   };
   return {
     units,
+    /** The steps in which speeds and climbs are shown, m/s. */
+    steps: {
+      wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],
+      climb: CLIMB_STEP[units.climb]
+    } satisfies Steps,
     /** Height above the sea: the number alone, and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
@@ -57,8 +65,6 @@ export function formatter(units: Units) {
     wind,
     windFrom: (ms: number, from: number | null): string =>
       ms < 0.42 || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
-    /** Knots-style barbs count in the pilot's own unit: half a feather is 5, a full one 10. */
-    barb: (ms: number): number => ms * PER_MS[units.wind],
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
     distance: (m: number): string => {

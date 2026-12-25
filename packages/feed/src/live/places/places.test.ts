@@ -26,12 +26,12 @@ const index = {
   places: { name: ['Neustift im Stubaital'], lat: deltas([47.11]), lon: deltas([11.31]), rg: [0] }
 };
 const slope: Relief = { at: (_x, y) => 1800 + (y - ey) * 20 };
-function setUp(relief: (view: Box, cell: number) => Reading<Relief> = () => ready(slope)) {
+function setUp(relief: (view: Box, cell: number) => Reading<Relief> = () => ready(slope), file: object = square) {
   const asked: string[] = [];
   const fetchImpl = (async (url: string | URL | Request) => {
     asked.push(String(url));
     if (String(url).endsWith('index.json')) return Response.json(index);
-    if (String(url).endsWith('/2198.json')) return Response.json(square);
+    if (String(url).endsWith('/2198.json')) return Response.json(file);
     return new Response('<html>', { headers: { 'content-type': 'text/html' } });
   }) as typeof fetch;
   return { asked, places: createPlaces({ asks: new Asks(), base: '', fetchImpl, relief }) };
@@ -54,8 +54,17 @@ describe('launches', () => {
       page: 'https://www.paraglidingearth.com/?site=77'
     });
     expect(list[1]).toMatchObject({ name: 'Kreuzjoch', guessed: true });
+    /* these files are from before the build wrote down what is closed */
+    expect(list.map(({ closed }) => closed)).toEqual([false, null]);
     expect(asked).toContain(`/sites/${SITE_TILES.version}/2198.json`);
     expect(valueOf(places.launches(here))).toBe(list);
+  });
+  it('are closed or open where the files say so', async () => {
+    const { places } = setUp(undefined, { pge: { ...square.pge, shut: [1] } });
+    places.launches(here);
+    await vi.waitFor(() => {
+      expect(valueOf(places.launches(here))?.map(({ closed }) => closed)).toEqual([false, true]);
+    });
   });
   it('get an exact height once one of them is looked at closely', async () => {
     const { places } = setUp((_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) }));

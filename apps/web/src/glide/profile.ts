@@ -158,13 +158,19 @@ const hitArt = ({ metres, at }: NonNullable<Glide['hit']>, { air, relief, x, y }
   `<g transform="translate(${f(x(metres) - 11)} ${f(y(relief.at(...at) ?? air.at(-1)!.ground) - 13)})">${markSvg('no', 22)}</g>`;
 /** Lower than this over the ground on the way is worth a number, m. */
 const TIGHT = 260;
-function tightArt({ line: { low, arrive, steps }, w, h, x, y }: Paper): string {
+function toneOfLow({ ok, arrive }: Glide, height: number): keyof typeof TAGS {
+  const { spare } = S.glide;
+  /* high enough at the goal, and still no way: this ridge is why */
+  if (!ok && arrive >= spare) return 'no';
+  return height < spare ? 'care' : 'plain';
+}
+function tightArt({ line, w, h, x, y }: Paper): string {
+  const { low, arrive, steps } = line;
   if (!low || low.height >= arrive || low.height >= TIGHT) return '';
   const near = steps.find(({ metres }) => metres >= low.metres)!;
   const at = x(low.metres);
   const foot = y(near.ground);
-  const tone = low.height < S.glide.spare ? 'care' : 'plain';
-  const number = tag(clamp(at, 96, w - 74), Math.min(foot + 22, h - 8), plain(low.height), tone);
+  const number = tag(clamp(at, 96, w - 74), Math.min(foot + 22, h - 8), plain(low.height), toneOfLow(line, low.height));
   return `<path d="M${f(at)} ${f(y(near.z) + 3)}V${f(foot)}" stroke="${INK}" stroke-width="2"/>${number}`;
 }
 const flagArt = ({ end, y }: Paper): string =>
@@ -186,7 +192,7 @@ interface Land {
 export function glideProfile(line: Glide, { start, relief, zones }: Land, w: number, h: number): string {
   const paper = paperOf(line, start, relief, w, h);
   const { x, y } = paper;
-  const hit = line.ok ? null : line.hit;
+  const { hit } = line;
   const parts = [
     skyArt(paper),
     airAlong(line.steps, zones, { x, y, h }),

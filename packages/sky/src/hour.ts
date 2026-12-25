@@ -30,6 +30,8 @@ export interface Risks {
   readonly showers: boolean;
   /** Wind between launch and the top of the climbs: 1 strong, 2 too strong for anybody. */
   readonly wind: 0 | 1 | 2;
+  /** A closed layer of low cloud. */
+  readonly lowCloud: boolean;
 }
 
 export interface Hour {

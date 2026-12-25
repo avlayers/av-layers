@@ -36,11 +36,9 @@ const OVER_GROUND = 180;
 const UNDER_TOP = 350;
 function routeLine(): readonly FlightPoint[] {
   const stretches = route()?.routeNow()?.stretches ?? [];
-  return stretches.flatMap(({ middle, air }) => {
-    if (!air) return [];
-    const { ground, top } = air;
-    return [{ at: middle, z: Math.max(ground + OVER_GROUND, (top ?? ground) - UNDER_TOP), ground }];
-  });
+  return stretches.flatMap(({ middle, ground, top }) =>
+    ground === null ? [] : [{ at: middle, z: Math.max(ground + OVER_GROUND, (top ?? ground) - UNDER_TOP), ground }]
+  );
 }
 /** The line through the air; empty while there is none. */
 export const flightLine = (): readonly FlightPoint[] => (S.pane === 'glide' ? glideLine() : routeLine());

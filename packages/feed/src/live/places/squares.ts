@@ -23,6 +23,11 @@ export const idOf = (lat: number, lon: number): string => `${lat.toFixed(5)},${l
 /** Two bits for each of eight winds. */
 const sectorsOf = (wind: number): readonly Fit[] =>
   Array.from({ length: 8 }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
+/** A closed launch has no winds in the files. Those from before `shut` do not say which of the launches without winds are closed. */
+function isShut({ shut, wind }: Section, i: number): boolean | null {
+  if (shut) return shut.includes(i);
+  return wind?.[i] ? false : null;
+}
 function rowsOf(section: Section): Row[] {
   const rows: Row[] = [];
   eachRow(section, (i, lat, lon) => {
@@ -36,6 +41,7 @@ function rowsOf(section: Section): Row[] {
       lon,
       at: xy(lat, lon),
       kind: 'launch',
+      closed: isShut(section, i),
       ...(wind ? { sectors: sectorsOf(wind), guessed: section.est?.[i] === 1 } : {}),
       ...(page ? { page: `https://www.paraglidingearth.com/?site=${page}` } : {})
     });

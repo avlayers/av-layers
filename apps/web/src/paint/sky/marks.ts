@@ -5,7 +5,7 @@ import { clamp, f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { isDark, S } from '../../core/state.ts';
 import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
-import { heightText, look, U } from '../../core/world.ts';
+import { heightText, look } from '../../core/world.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { dayHeld, dayOf, placeOf } from '../place.ts';
 import { GUTTER, INK, PAPER, text, TIME, timeLine } from '../text.ts';
@@ -35,7 +35,6 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
     hours: WIND_HOURS,
     heights: windHeights(paper),
     style: S.map.mark,
-    unit: U().barb,
     skip(at) {
       const away = (at - hour) * side;
       return away > -FREE.beside && away < FREE.ladder;
@@ -52,7 +51,7 @@ function windMark(x: number, y: number, blow: Blow): string {
   const ink = WIND_INK[windVerdict(S.limits, blow.speed)] ?? light.ink;
   const halo = '#fff';
   if (S.map.mark === 'arrow') return shapes.arrow(x, y, blow, ink, 0.92, halo);
-  return shapes.barb(x, y, blow.from, U().barb(blow.speed), ink, { size: 18, halo });
+  return shapes.barb(x, y, blow.from, blow.speed, ink, { size: 18, halo });
 }
 
 interface Best {

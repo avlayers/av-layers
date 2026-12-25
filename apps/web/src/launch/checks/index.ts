@@ -10,7 +10,7 @@ import { text } from '../../paint/text.ts';
 import { zoneInk, zoneWords } from '../../paint/zones.ts';
 import { blankRow, verdictOf, type Day, type Row } from './row.ts';
 import { climbRow, cloudRow, rainRow } from './sky.ts';
-import { launchWind, leeWind, valleyWind, windShear } from './wind.ts';
+import { launchWind, valleyWind, windAbove, windShear } from './wind.ts';
 
 const TOP = 4;
 /** Between two rows, and from a row to the line under it, px. */
@@ -28,7 +28,7 @@ function zoneRow(day: Day, zone: Airspace): Row {
     high,
     draw: y => ({
       art:
-        sign('air', y, high, name, verdictOf(day, 'air')) +
+        sign('air', y, high, name, verdictOf(day, ['air'])) +
         `<g data-act="zone:${escapeText(zone.id)}" role="button" aria-label="${name} from the side" class="tap"><rect x="${GUTTER}" y="${y + 1}" width="${w - EDGE - GUTTER}" height="${high - 2}" rx="5" fill="${zoneInk(zone)}"/>${text(GUTTER + 9, y + high / 2 + 5, name, { ...style, weight: 720 })}${text(w - EDGE - 9, y + high / 2 + 5, heights, { ...style, align: 'end', weight: 760 })}</g>`,
       number: ''
     })
@@ -51,7 +51,8 @@ function rowsOf(day: Day): readonly Row[] {
     ...(spot.flat ? [windShear(day)] : []),
     ...(zone ? [zoneRow(day, zone)] : []),
     ...(zonesOver(spot.at).state === 'blank' ? [blankRow(day, 'air', 'Airspace')] : []),
-    ...(spot.flat ? [] : [leeWind(day), ...landingRow(day, landing)]),
+    windAbove(day),
+    ...(spot.flat ? [] : landingRow(day, landing)),
     climbRow(day)
   ];
 }

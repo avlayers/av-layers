@@ -1,6 +1,7 @@
 /** Where a glide starts and where it goes. */
 import { mapReading, valueOf, type Landing, type Reading } from '@av/feed';
 import { boxAround, distance, latLon, type Pos, type Relief, type Spot } from '@av/pilot';
+import { read } from '@av/sky';
 import { clamp, leastBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
 import { feed, landingAt, weekOf } from '../core/world.ts';
@@ -33,7 +34,8 @@ export function glideGround(): Reading<unknown> | null {
 const UNDER_TOP = 200;
 const OVER_TURN = { least: 400, most: 1200 };
 function heightAtTurn(at: Pos, ground: number): number {
-  const top = valueOf(weekOf(latLon(at)))?.at(S.t)?.lift.top ?? ground;
+  const hour = valueOf(weekOf(latLon(at)))?.at(S.t);
+  const top = (hour && read(hour).lift?.top) ?? ground;
   return clamp(top - UNDER_TOP, ground + OVER_TURN.least, ground + OVER_TURN.most);
 }
 export function glideStart(): Start | null {

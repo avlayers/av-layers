@@ -3,7 +3,7 @@ import type { Hour, Level, Place } from '../src/hour.ts';
 
 type Knot = readonly [height: number, temp: number, dew: number, u?: number, v?: number, up?: number];
 /** Levels every 150 m through a few knots, heights above the ground. */
-export function column(ground: number, knots: readonly Knot[], step = 150): Level[] {
+function column(ground: number, knots: readonly Knot[], step = 150): Level[] {
   const out: Level[] = [];
   for (let a = knots[0][0]; a <= knots.at(-1)![0]; a += step) {
     let i = 0;

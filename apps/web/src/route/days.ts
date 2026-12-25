@@ -17,13 +17,13 @@ function barFrom(start: number): Bar {
   const flown = flight(S.route.points, start);
   if (!flown || flown.verdict === 'unknown') return NO_BAR;
   const { stretches, verdict, reason } = flown;
-  const rooms = stretches.map(({ air }) => Math.max(0, (air?.top ?? 0) - (air?.ground ?? 0)));
+  const rooms = stretches.map(({ ground, top }) => (ground === null || top === null ? 0 : Math.max(0, top - ground)));
   const room = rooms.reduce((sum, one) => sum + one, 0) / rooms.length;
   return {
     verdict,
     soft: flown.soft || dayOf(start) >= OUTLOOK,
     height: verdict === 'no' ? 0 : tallFor(room),
-    sky: wetOf(stretches[0]!.air),
+    sky: wetOf(stretches[0]!.air?.hour ?? null),
     sign: reason && verdict !== 'ok' ? ROUTE_REASONS[reason].icon : null,
     name: reason ? ROUTE_REASONS[reason].name : ''
   };

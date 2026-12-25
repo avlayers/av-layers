@@ -1,10 +1,10 @@
 import type { Spot } from './facts.ts';
 import { xy, type LatLon } from './geo.ts';
 
-/** The catalogue has no field for it: pilots write "(Closed)" or "(no PG)" into the name. */
+/** Pilots write "(Closed)" or "(no PG)" into the name of a launch. */
 const CLOSED =
   /\b(?:closed|stengt for all flyving|no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-export const isClosed = (name: string): boolean => CLOSED.test(name);
+export const saysClosed = (name: string): boolean => CLOSED.test(name);
 
 interface Named extends LatLon {
   readonly id: string;
@@ -26,7 +26,7 @@ export const bareSpot = ({ id, name, area, lat, lon, kind, page }: Named): Spot 
   guessed: true,
   flat: false,
   faces: null,
-  closed: isClosed(name),
+  closed: saysClosed(name),
   kind,
   ...(page ? { page } : {})
 });

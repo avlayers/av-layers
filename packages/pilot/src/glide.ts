@@ -6,6 +6,8 @@
  * No map, no weather model and no screen in here: ground is a grid of heights, wind is a function.
  */
 
+import { leastBy } from '@av/sky/math';
+
 /** A wing in still air, at the speed it is flown: ratio 8.5 to 1, airspeed and extra sink in m/s. */
 export interface Wing {
   readonly ratio: number;
@@ -21,8 +23,17 @@ export interface Ground {
 /** Wind in m/s towards the east and towards the north, at metres east and north of the start and a height above the sea. */
 export type WindAt = (east: number, north: number, height: number) => readonly [number, number];
 
-const CLEAR = 50; /* m to keep over ridges, less while still low */
 const NO = Infinity;
+/** Height to keep over ridges, m, and less while still low: no more than half of what is lost so far. */
+const CLEAR = 50;
+const keepAfter = (lost: number, most = CLEAR): number => Math.min(most, 0.5 * lost);
+/**
+ * A launch stands a little beside its place on the map, on ground a grid draws too high or too low. This close to the start a line may dip
+ * so far under the ground, m, but only where the ground is no higher than the launch: nobody flies through the hill behind it.
+ */
+const NEAR = 420;
+const DIPS = 45;
+const HIGHER = 15;
 
 /** Metres lost for each metre flown over the ground towards (dx, dy), a unit vector. Infinity when the wind wins. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
@@ -106,9 +117,9 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
     winds[k] ??= wind(east(k), north(k), Math.max(z[k] + 80, height[k] - 120));
     return winds[k];
   };
-  /* leaving a slope you are close to it; later you keep your distance */
-  const keep = (k: number, h: number) =>
-    Math.hypot((k % n) - mid, ((k / n) | 0) - mid) < 4 ? -45 : Math.min(Math.max(CLEAR, clear), 0.5 * (alt - h));
+  const isLeaving = (k: number) =>
+    Math.hypot((k % n) - mid, ((k / n) | 0) - mid) * cell < NEAR && z[k] <= z[start] + HIGHER;
+  const keep = (k: number, h: number) => (isLeaving(k) ? -DIPS : keepAfter(alt - h, Math.max(CLEAR, clear)));
   const arrive = (p: number, q: number) => {
     const dx = (q % n) - (p % n);
     const dy = ((p / n) | 0) - ((q / n) | 0);
@@ -175,15 +186,73 @@ export function pathTo(r: Reach, k: number): [number, number][] | null {
   return out.reverse();
 }
 
-interface Flown {
-  /** Metres flown, height of the wing, height of the ground, and where. */
-  readonly steps: readonly {
-    readonly m: number;
-    readonly z: number;
-    readonly ground: number;
-    readonly east: number;
-    readonly north: number;
-  }[];
+type Corner = readonly [east: number, north: number];
+/** The end of a short piece of a path, m east and north. */
+interface Stride {
+  readonly east: number;
+  readonly north: number;
+  /** The way it runs, a unit vector, and its length, m. */
+  readonly dx: number;
+  readonly dy: number;
+  readonly length: number;
+}
+/** The longest stride, and the shortest leg that counts, m. */
+const STRIDE = 80;
+const LEAST = 1;
+function stridesOf(path: readonly Corner[]): readonly Stride[] {
+  return path.slice(1).flatMap(([toEast, toNorth], i) => {
+    const [east, north] = path[i];
+    const [e, n] = [toEast - east, toNorth - north];
+    const leg = Math.hypot(e, n);
+    if (leg < LEAST) return [];
+    const count = Math.ceil(leg / STRIDE);
+    const way = { dx: e / leg, dy: n / leg, length: leg / count };
+    return Array.from({ length: count }, (_, k): Stride => {
+      const share = (k + 1) / count;
+      return { ...way, east: east + e * share, north: north + n * share };
+    });
+  });
+}
+
+/** Metres flown, height of the wing, height of the ground, and where. */
+interface Step {
+  readonly m: number;
+  readonly z: number;
+  readonly ground: number;
+  readonly east: number;
+  readonly north: number;
+}
+type Low = Pick<Step, 'm' | 'east' | 'north'> & { readonly height: number };
+interface Passed {
+  /** Closest you get to the ground on the way, not at the ends. */
+  readonly low: Low | null;
+  /** Passes every ridge with at least half of what the search keeps there: that one sees cells, and not the ground between them. */
+  readonly clears: boolean;
+  /** Where you touch the ground too early. */
+  readonly hit: Pick<Step, 'm' | 'east' | 'north'> | null;
+}
+/** Relief is no more exact than this: so far under it nothing is hit yet, m. */
+const GRAZES = 8;
+/** This close to the goal low is where one wants to be, and this close one is landing, m. */
+const FINAL = 500;
+const LANDS = 60;
+/** What a line of steps passes on its way to the goal. */
+function passedBy(steps: readonly Step[], goal: Corner): Passed {
+  const [start] = steps;
+  const isLeaving = ({ m, ground }: Step): boolean => m < NEAR && ground <= start.ground + HIGHER;
+  const away = ({ east, north }: Step): number => Math.hypot(goal[0] - east, goal[1] - north);
+  const over = ({ z, ground }: Step): number => z - ground;
+  const between = steps.filter(step => !isLeaving(step) && away(step) > FINAL);
+  const lowest = leastBy(between, over);
+  const hit = steps.find(step => away(step) > LANDS && over(step) < (isLeaving(step) ? -DIPS : -GRAZES));
+  return {
+    low: lowest && { height: over(lowest), m: lowest.m, east: lowest.east, north: lowest.north },
+    clears: between.every(step => over(step) >= keepAfter(start.z - step.z) / 2),
+    hit: hit ?? null
+  };
+}
+interface Flown extends Passed {
+  readonly steps: readonly Step[];
   /** Height above the ground on arrival, m. Negative: this much too low. */
   readonly arrive: number;
   readonly metres: number;
@@ -191,69 +260,47 @@ interface Flown {
   /** Metres forward for each metre down: what the straight line to the goal asks for, and what this wing makes of this air. */
   readonly need: number;
   readonly have: number;
-  /** Closest you get to the ground on the way (not at the ends), and where. */
-  readonly low: { readonly height: number; readonly m: number; readonly east: number; readonly north: number } | null;
-  /** Where you touch the ground too early. */
-  readonly hit: { readonly m: number; readonly east: number; readonly north: number } | null;
   /** Average wind along the way, m/s: positive from behind. */
   readonly push: number;
 }
+/** Against a wind that wins the wing still moves on, this many metres down for each one forward. */
+const WORST = 2;
 /** Fly a path of straight legs and measure it. `spare` is the height you want to have left at the goal. */
 export function fly(
-  path: readonly (readonly [number, number])[],
+  path: readonly Corner[],
   alt: number,
   wing: Wing,
   height: (east: number, north: number) => number,
   wind: WindAt,
   spare = 0
 ): Flown {
-  const steps: Flown['steps'][number][] = [
-    { m: 0, z: alt, ground: height(...path[0]), east: path[0][0], north: path[0][1] }
-  ];
+  const [first] = path;
   const goal = path.at(-1)!;
+  const steps: Step[] = [{ m: 0, z: alt, ground: height(...first), east: first[0], north: first[1] }];
   let z = alt;
   let m = 0;
   let seconds = 0;
   let pushed = 0;
-  let low: Flown['low'] = null;
-  let hit: Flown['hit'] = null;
-  for (let i = 1; i < path.length; i++) {
-    const [ax, ay] = path[i - 1];
-    const [bx, by] = path[i];
-    const leg = Math.hypot(bx - ax, by - ay);
-    if (leg < 1) continue;
-    const n = Math.max(1, Math.ceil(leg / 80));
-    const d = leg / n;
-    const dx = (bx - ax) / leg;
-    const dy = (by - ay) / leg;
-    for (let j = 1; j <= n; j++) {
-      const east = ax + ((bx - ax) * j) / n;
-      const north = ay + ((by - ay) * j) / n;
-      const ground = height(east, north);
-      const [u, v] = wind(east, north, Math.max(ground + 60, z - 40));
-      const cost = Math.min(loss(wing, u, v, dx, dy), 2);
-      z -= d * cost;
-      m += d;
-      seconds += (d * cost) / (wing.speed / wing.ratio + wing.sink || 1);
-      pushed += d * (u * dx + v * dy);
-      const over = z - ground;
-      const togo = Math.hypot(goal[0] - east, goal[1] - north);
-      if (m > 350 && togo > 500 && (!low || over < low.height)) low = { height: over, m, east, north };
-      if (!hit && over < (m < 420 ? -60 : -8) && togo > 60) hit = { m, east, north };
-      steps.push({ m, z, ground, east, north });
-    }
+  for (const { east, north, dx, dy, length } of stridesOf(path)) {
+    const ground = height(east, north);
+    const [u, v] = wind(east, north, Math.max(ground + 60, z - 40));
+    const lost = length * Math.min(loss(wing, u, v, dx, dy), WORST);
+    z -= lost;
+    m += length;
+    seconds += lost / (wing.speed / wing.ratio + wing.sink || 1);
+    pushed += length * (u * dx + v * dy);
+    steps.push({ m, z, ground, east, north });
   }
   const end = steps.at(-1)!;
   const drop = alt - end.ground - spare;
   return {
+    ...passedBy(steps, goal),
     steps,
     arrive: end.z - end.ground,
     metres: m,
     minutes: seconds / 60,
     need: drop > 5 ? m / drop : NO,
     have: m / Math.max(1, alt - end.z),
-    low,
-    hit,
     push: m ? pushed / m : 0
   };
 }

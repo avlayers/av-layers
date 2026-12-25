@@ -165,7 +165,7 @@ export const LAYER: Readonly<Partial<Record<LayerId, Said>>> = {
 };
 export const WIND = {
   barbs:
-    'Flowing lines, or barbs that point to where the wind comes from. The free end is the exact place. Half a feather is 5, a full one 10, a flag 50, in ',
+    'Flowing lines, or barbs that point to where the wind comes from. The free end is the exact place. Half a feather is 5 knots, a full one 10, a flag 50.',
   numbers: 'Numbers on the map, for the colour or for the wind.',
   peaks: 'The highest and the lowest value you can see right now.'
 } as const;

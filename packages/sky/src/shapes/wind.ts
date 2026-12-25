@@ -1,5 +1,5 @@
 /** Wind as arrows and barbs. */
-import { clamp, f, KMH } from '../math.ts';
+import { clamp, f, KMH, KNOTS } from '../math.ts';
 import { LINE } from './line.ts';
 
 /** Wind arrow, flying with the wind. Length and weight grow with speed; a ring is calm. */
@@ -26,14 +26,15 @@ export function arrow(
 
 /**
  * Wind barb as pilots know it: the tip is the place, the shaft comes from where the wind comes from.
- * Half a feather is 5, a full one 10, a flag 50, in the unit the pilot reads, rounded to the nearest 5. Null is calm.
+ * Half a feather is 5 knots, a full one 10, a flag 50, whatever unit the numbers have: that is what a barb means everywhere. Null is calm.
  */
 export function barbPath(
-  inUnit: number,
+  /** m/s */
+  speed: number,
   size: number,
   south = false
 ): { readonly line: string; readonly flag: string } | null {
-  let left = Math.round(inUnit / 5) * 5;
+  let left = Math.round((speed * KNOTS) / 5) * 5;
   if (left < 5) return null;
   const out = size * 0.42 * (south ? -1 : 1);
   const gap = size * 0.17;
@@ -58,11 +59,11 @@ export function barb(
   x: number,
   y: number,
   from: number,
-  inUnit: number,
+  speed: number,
   color: string,
   { size = 19, halo, south = false }: { readonly size?: number; readonly halo?: string; readonly south?: boolean } = {}
 ): string {
-  const path = barbPath(inUnit, size, south);
+  const path = barbPath(speed, size, south);
   if (!path) {
     const calm = (ink: string, width: number) =>
       `<circle cx="${f(x)}" cy="${f(y)}" r="${f(size * 0.13)}" fill="none" stroke="${ink}" stroke-width="${width}"/>`;

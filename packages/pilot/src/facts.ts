@@ -1,8 +1,8 @@
 /** What one hour of air means at one place: only numbers a pilot compares with a limit, and null for every one the forecast lacks. */
-import { jump, read, windAt, type Air, type Deck, type Hour } from '@av/sky';
+import { jump, read, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
-import { octant, type Pos } from './geo.ts';
+import { octant, type LatLon, type Pos } from './geo.ts';
 import { kmh } from './limits.ts';
 
 /** How well a wind suits a launch: 2 good, 1 possible, 0 no. */
@@ -27,8 +27,8 @@ export interface Spot {
   readonly faces: number | null;
   /** A launch of the catalogue, or a place the pilot picked. */
   readonly kind: 'launch' | 'pin';
-  /** Its own name says that nobody, or no paraglider, may launch there. */
-  readonly closed: boolean;
+  /** Nobody, or no paraglider, may launch there; null where the catalogue leaves that open. */
+  readonly closed: boolean | null;
   /** The launch at its source: rules, access, who to ask. */
   readonly page?: string;
 }
@@ -42,10 +42,13 @@ export interface Blow {
 export interface Facts {
   readonly hour: Hour;
   readonly air: Air;
+  /** On launch. */
   readonly wind: Blow | null;
+  /** The model knows gusts at its own ground alone. Weaker than the wind on launch they say nothing about it: null. */
   readonly gust: number | null;
-  /** 750 m above launch: the wind that comes over the ridge. */
+  /** 750 m above launch: the wind that comes over the ridge, and the strongest wind on the way up there, m/s. */
   readonly aloft: Blow | null;
+  readonly above: number | null;
   readonly fit: Fit | null;
   /** The wind up there comes from behind the launch, strong enough to roll over it. */
   readonly lee: boolean | null;
@@ -63,10 +66,14 @@ export interface Facts {
   readonly jump: number | null;
 }
 
+/** The ridge wind is read this far above launch, m. */
+const ALOFT = 750;
 /** Wind aloft from here on can turn the lee side of a ridge rough. */
 const LEE = kmh(20);
 /** Flying is legal until civil twilight ends: the sun 6° under the horizon. */
 const TWILIGHT_DEG = -6;
+export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
+  !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
 /** A layer that covers more than this share of the sky closes it. */
 const CLOSED = 0.35;
 /** The lowest closed layer. */
@@ -79,28 +86,32 @@ export const closedDeck = ({ decks }: Air): Deck | null =>
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
 
-export function facts(hour: Hour, spot: Spot): Facts {
+/** `at`: the moment that is shown, epoch ms; an hour can stand for the ones beside it too. */
+export function facts(hour: Hour, spot: Spot, at = hour.at): Facts {
   const air = read(hour);
   const wind = windAt(hour, spot.alt + 30);
-  const aloft = windAt(hour, spot.alt + 750);
+  /* a coarse model can have its ground above a launch, and no air under it */
+  const ground = Math.max(spot.alt, hour.ground);
+  const aloft = windAt(hour, ground + ALOFT);
   const open = spot.sectors.every(fit => fit === 2);
   const fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
   return {
     hour,
     air,
     wind,
-    gust: hour.gust,
+    gust: hour.gust !== null && wind && hour.gust < wind.speed ? null : hour.gust,
     aloft,
+    above: strongestWind(hour, ground, ground + ALOFT),
     fit: open ? 2 : wind && (wind.speed < kmh(5) ? 2 : fitOf(wind.from)),
     lee: open ? false : aloft && aloft.speed >= LEE && fitOf(aloft.from) === 0,
     climb: hour.lift.climb,
     top: air.lift?.top ?? null,
-    base: air.heap?.lo ?? null,
+    base: air.cumulus,
     deck: closedDeck(air),
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,
-    dark: !solarPosition(spot.lat, spot.lon, hour.at, TWILIGHT_DEG).isDaylight,
-    jump: spot.flat ? jump(hour, spot.alt) : null
+    dark: isDark(spot, at),
+    jump: spot.flat ? jump(hour, ground) : null
   };
 }

@@ -12,7 +12,7 @@ import type { Air, Band, Deck, Heap } from './model.ts';
 import { icingOf, lidsOf, shearOf, waveAndSink } from './motion.ts';
 import { freezingHeight, groundOf, warmNose, wetOf } from './water.ts';
 
-export { airAt, jump, windAt } from './column.ts';
+export { airAt, jump, strongestWind, windAt } from './column.ts';
 export type { Air, Band, Deck } from './model.ts';
 
 /** Cumulus that spread into a closed layer are that layer. */
@@ -71,7 +71,7 @@ export function read(hour: Hour): Air {
   const { ground, lift, sight, storm } = hour;
   const levels = column(hour);
   const mixed = lift.top !== null && (lift.climb ?? 0) >= R.climbMin ? lift.top : ground;
-  const { fog, decks: all } = groundOf(hour, levels, decksOf(hour, levels, mixed));
+  const { fog, layers, decks: all } = groundOf(hour, levels, decksOf(hour, levels, mixed));
   const thermal = heapOf(hour, levels, all);
   const heap = thermal && swallowed(thermal, all) ? null : thermal;
   const decks = heap ? all.filter(deck => apart(heap, deck)) : all;
@@ -81,7 +81,9 @@ export function read(hour: Hour): Air {
     hour,
     lids: lidsOf(levels, ground, Math.max(mixed, ground + 600) + 2500),
     decks,
+    layers,
     heap,
+    cumulus: lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null,
     fog,
     veil: veilOf(hour, levels, decks),
     freeze: freezingHeight(levels, ground),

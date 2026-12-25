@@ -1,6 +1,6 @@
 /** A glide on the map: how far a wing gets from a point, what it arrives with, and what stands in the way. */
 import { binds, isClosed, isUnder, roomOver, type AirZone } from './airspace.ts';
-import type { Call, Reason, Verdict } from './call.ts';
+import type { Call, Reason, Verdict } from './call/index.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
 import { fly, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
 import type { Relief } from './relief.ts';
@@ -36,7 +36,7 @@ interface GlideStep {
   readonly at: Pos;
 }
 export interface Glide {
-  /** The goal is within reach. */
+  /** The goal is within reach, with room over everything on the way. */
   readonly ok: boolean;
   /** Bends of the best path, start first. */
   readonly path: readonly Pos[];
@@ -102,72 +102,43 @@ export function glideMap(
   }
 }
 
+/** Metres east and north of the start. */
+type Corner = readonly [east: number, north: number];
+/** Flies a line of corners over the real ground. */
+function flyOver({ at: [x, y], alt, wing, spare, relief }: GlideMap, corners: readonly Corner[], wind: WindAt): Glide {
+  const metres = metresPerUnit(y);
+  const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
+  const ground = (east: number, north: number): number => relief.at(...back(east, north)) ?? WALL;
+  const { steps, low, clears, hit, ...flown } = fly(corners, alt, wing, ground, wind, spare);
+  return {
+    ...flown,
+    ok: clears && !hit,
+    path: corners.map(corner => back(...corner)),
+    steps: steps.map(step => ({ metres: step.m, z: step.z, ground: step.ground, at: back(step.east, step.north) })),
+    low: low && { height: low.height, metres: low.m, at: back(low.east, low.north) },
+    hit: hit && { metres: hit.m, at: back(hit.east, hit.north) }
+  };
+}
 /** Flies the best path to a goal and measures it. null when the goal lies outside of what was looked at. */
 export function glideTo(map: GlideMap, goal: Pos): Glide | null {
-  const {
-    at: [x, y],
-    alt,
-    wing,
-    wind,
-    relief,
-    reach: r,
-    cell,
-    side,
-    spare
-  } = map;
-  const n = r.ground.n;
+  const { cell, side } = map;
+  const [x, y] = map.at;
+  const { n } = map.reach.ground;
   const metres = metresPerUnit(y);
   const i = Math.round((goal[0] - x) / cell) + side;
   const j = Math.round((goal[1] - y) / cell) + side;
   if (i < 0 || j < 0 || i >= n || j >= n) return null;
-  const end: [number, number] = [(goal[0] - x) * metres, (y - goal[1]) * metres];
-  const bends = pathTo(r, j * n + i);
-  const legs = bends && bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0] as [number, number], end];
-  const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
-  const flown = fly(legs, alt, wing, (east, north) => relief.at(...back(east, north)) ?? WALL, wind, spare);
-  return {
-    ok: !!bends,
-    path: legs.map(([east, north]) => back(east, north)),
-    steps: flown.steps.map(step => ({
-      metres: step.m,
-      z: step.z,
-      ground: step.ground,
-      at: back(step.east, step.north)
-    })),
-    arrive: flown.arrive,
-    metres: flown.metres,
-    minutes: flown.minutes,
-    need: flown.need,
-    have: flown.have,
-    push: flown.push,
-    low: flown.low && { height: flown.low.height, metres: flown.low.m, at: back(flown.low.east, flown.low.north) },
-    hit: flown.hit && { metres: flown.hit.m, at: back(flown.hit.east, flown.hit.north) }
-  };
+  const end: Corner = [(goal[0] - x) * metres, (y - goal[1]) * metres];
+  const bends = pathTo(map.reach, j * n + i);
+  if (!bends) return { ...flyOver(map, [[0, 0], end], map.wind), ok: false };
+  return flyOver(map, bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0], end], map.wind);
 }
-
 /** Flies the same line again in other wind: the next hour, or still air. */
-export function glideAgain(
-  map: GlideMap,
-  glide: Glide,
-  wind: WindAt
-): { readonly ok: boolean; readonly arrive: number } {
-  const {
-    at: [x, y],
-    alt,
-    wing,
-    spare,
-    relief
-  } = map;
+export function glideAgain(map: GlideMap, { path }: Glide, wind: WindAt): Glide {
+  const [x, y] = map.at;
   const metres = metresPerUnit(y);
-  const flown = fly(
-    glide.path.map(([a, b]): [number, number] => [(a - x) * metres, (y - b) * metres]),
-    alt,
-    wing,
-    (east, north) => relief.at(x + east / metres, y - north / metres) ?? WALL,
-    wind,
-    spare
-  );
-  return { ok: !flown.hit, arrive: flown.arrive };
+  const corners = path.map(([a, b]): Corner => [(a - x) * metres, (y - b) * metres]);
+  return flyOver(map, corners, wind);
 }
 
 /** Height left at the goal alone: too low, only just, or fine with 100 m on top. */

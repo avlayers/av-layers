@@ -1,6 +1,7 @@
-import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import {
+  liftTone,
   paintColumn,
   paintDay,
   paintField,
@@ -9,7 +10,6 @@ import {
   read,
   readDay,
   streamer,
-  liftTone,
   type Hour
 } from '../src/index.ts';
 import { EDGES, hill } from './make.ts';
@@ -68,8 +68,7 @@ test('every day can be painted at every size, without a hole in the numbers', ()
           paintWind(day, place, frame, {
             hours: [7, 13, 19],
             heights: [ground + 200, ground + 2500],
-            style: 'barb',
-            unit: v => v * 1.94
+            style: 'barb'
           }),
           id
         );

@@ -77,6 +77,15 @@ export function windAt(
   const v = at(levels, 'v', height);
   return u === null || v === null ? null : { u, v, ...polar(u, v) };
 }
+/** The strongest wind between two heights, m/s, as far as it is known; null where it is not. */
+export function strongestWind(hour: Hour, from: number, to: number): number | null {
+  const ends = [windAt(hour, from), windAt(hour, to)].flatMap(wind => (wind ? [wind.speed] : []));
+  const between = column(hour).flatMap(({ z, u, v }) =>
+    z > from && z < to && u !== null && v !== null ? [Math.hypot(u, v)] : []
+  );
+  const speeds = [...ends, ...between];
+  return speeds.length ? Math.max(...speeds) : null;
+}
 /** How much the wind changes over a field between two heights, m/s: what a tow line has to cross. */
 export function jump(hour: Hour, ground: number, low = 50, high = 300): number | null {
   const a = windAt(hour, ground + low);

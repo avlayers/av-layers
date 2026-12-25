@@ -17,7 +17,8 @@ interface Blow {
 interface BarsStyle {
   readonly high: number;
   readonly icon: IconName;
-  readonly id: CheckId;
+  /** The checks that look at this wind. */
+  readonly ids: readonly CheckId[];
   readonly name: string;
   readonly limit: number;
   /** The wind of an hour, m/s; null where nobody knows it. */
@@ -25,7 +26,7 @@ interface BarsStyle {
   /** The number at the orange line, and the smaller one behind it. */
   readonly say: (blow: Blow | null) => readonly [words: string, small?: string];
 }
-export function barsRow(day: Day, { high, icon, id, name, limit, windOf, say }: BarsStyle): Row {
+export function barsRow(day: Day, { high, icon, ids, name, limit, windOf, say }: BarsStyle): Row {
   const { looks, now, w, hours } = day;
   const winds = looks.map((look, i) => windOf(look, HOURS[i]!));
   const most = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
@@ -40,7 +41,7 @@ export function barsRow(day: Day, { high, icon, id, name, limit, windOf, say }: 
       const bars = winds.map((wind, i) => {
         const x = hours.at(HOURS[i]!);
         if (!wind) return dot(x, y);
-        const verdict = checkOf(looks[i]!.call, id);
+        const verdict = checkOf(looks[i]!.call, ids);
         const { mean, gust } = wind;
         const left = x - wide / 2;
         if (mean === gust) return bar(left, foot, gust, warns(verdict) ? verdictFill(verdict) : BAR_STRONG);
@@ -49,8 +50,8 @@ export function barsRow(day: Day, { high, icon, id, name, limit, windOf, say }: 
       });
       const [words, small] = say(winds[now.i] ?? null);
       return {
-        art: sign(icon, y, high, name, verdictOf(day, id)) + bars.join('') + limitLine(foot - tall(limit), w),
-        number: numberOf(day, y + high / 2, id, words, small === undefined ? {} : { small })
+        art: sign(icon, y, high, name, verdictOf(day, ids)) + bars.join('') + limitLine(foot - tall(limit), w),
+        number: numberOf(day, y + high / 2, ids, words, small === undefined ? {} : { small })
       };
     }
   };

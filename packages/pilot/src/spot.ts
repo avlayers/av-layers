@@ -1,6 +1,6 @@
 /** Turns a named point into a spot: how high it lies, which way it faces, which winds it works in. */
 import { turn } from '@av/sky/math';
-import { isClosed } from './bare.ts';
+import { saysClosed } from './bare.ts';
 import type { Fit, Spot } from './facts.ts';
 import { metresPerUnit, xy, type LatLon, type Pos } from './geo.ts';
 import { range, slope, type Relief } from './relief.ts';
@@ -17,6 +17,8 @@ export interface Listed extends LatLon {
   readonly guessed?: boolean;
   /** A tow field or another place where any wind will do. */
   readonly flat?: boolean;
+  /** Nobody may launch there, by what its source says about it; null where that is not known. Missing: only its name tells. */
+  readonly closed?: boolean | null;
   readonly page?: string;
 }
 
@@ -51,7 +53,7 @@ function isField(relief: Relief, at: Pos, ground: number, grade: number): boolea
 
 /** null while the ground there is not known yet. */
 export function spotOn(relief: Relief, place: Listed): Spot | null {
-  const { id, name, area, lat, lon, kind, page } = place;
+  const { id, name, area, lat, lon, kind, page, closed = false } = place;
   const at = xy(lat, lon);
   const ground = relief.at(...at);
   const lie = slope(relief, at);
@@ -70,7 +72,7 @@ export function spotOn(relief: Relief, place: Listed): Spot | null {
     at,
     flat,
     alt: place.alt ?? Math.round(ground / 5) * 5,
-    closed: isClosed(name),
+    closed: saysClosed(name) || closed,
     ...(page ? { page } : {})
   };
   if (flat) return { ...spot, sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };

@@ -1,42 +1,40 @@
 /** The bar of time over a glide: this line, flown again with the wind of every hour. Height in hand is the height of the hill. */
 import { LOADING, ready, type Reading } from '@av/feed';
-import { glideAgain, glideCall, latLon, type Glide } from '@av/pilot';
+import { glideAgain, latLon } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { GLIDE_DOWN, NO_BAR, skyOf, SOON_BAR, type Bar, type Bars } from '../core/bar.ts';
 import { launchBars, ownHours } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
 import { look, weekOf } from '../core/world.ts';
-import { glideGoal, glideNow, hasWind, reasonOf, windOf, type GlideNow } from './model.ts';
+import { glideGoal, glideNow, judgeLine, reasonOf, windOn, type GlideNow, type Judged } from './model.ts';
 import { glideStart } from './start.ts';
 
 /** Arriving with this much makes a full hill, m. */
 const FULL = 900;
 const heightOf = (arrive: number): number => mix(GLIDE_DOWN, 1, Math.sqrt(clamp(arrive / FULL)));
 
-/** The same line in the wind of another hour. */
-function flyAgain({ start, map, line }: GlideNow, t: number): Glide | null {
-  const flown = line && glideAgain(map, line, windOf(start.at, t));
-  return flown && { ...line, ok: line.ok && flown.ok, arrive: flown.arrive };
+/** Sign and name of what a glide is judged by: its height, unless there is more. */
+function signOf(said: Judged['said']): Pick<Bar, 'sign' | 'name'> {
+  const { icon, name } = reasonOf(said) ?? { icon: said.verdict === 'ok' ? null : 'sink', name: '' };
+  return { sign: icon, name };
 }
-function barAt(now: GlideNow, t: number): Bar {
-  const { spot, at } = now.start;
-  const launch = spot && look(spot, t);
-  const isWindKnown = hasWind(at, t);
-  if (launch?.call.waiting || isWindKnown === undefined) return SOON_BAR;
-  if (!isWindKnown) return NO_BAR;
-  const line = flyAgain(now, t);
-  const said = glideCall(line, S.glide.spare, now.zone, launch?.call ?? null);
+/** The same line in the wind of another hour, through the airspace it meets there. */
+function barAt({ start, map, line, zones, soft }: GlideNow, t: number): Bar {
+  const launch = start.spot && look(start.spot, t);
+  const call = launch?.call ?? null;
+  const wind = windOn(start, t);
+  if (call?.waiting || wind === undefined) return SOON_BAR;
+  const flown = line && glideAgain(map, line, wind ?? map.wind);
+  const { said } = judgeLine(flown, zones, wind !== null, call);
   const { verdict } = said;
   if (verdict === 'unknown') return NO_BAR;
-  const { icon = verdict === 'ok' ? null : 'sink', name = '' } = reasonOf(said) ?? {};
   return {
     verdict,
-    soft: now.soft || (launch?.call.soft ?? false),
-    height: verdict === 'no' || !line ? 0 : heightOf(line.arrive),
-    sky: skyOf(launch?.facts ?? null),
-    sign: icon,
-    name
+    soft: soft || (call !== null && call.soft),
+    height: verdict === 'no' || !flown ? 0 : heightOf(flown.arrive),
+    sky: skyOf(launch && launch.facts),
+    ...signOf(said)
   };
 }
 function barsOn(day: number): Reading<Bars> {

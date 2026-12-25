@@ -97,8 +97,6 @@ interface WindMarks {
   readonly hours: readonly number[];
   readonly heights: readonly number[];
   readonly style: 'barb' | 'arrow';
-  /** m/s to the pilot's unit. */
-  readonly unit: (ms: number) => number;
   readonly skip?: (hour: number) => boolean;
 }
 function warning(strained: number): string | null {
@@ -107,7 +105,7 @@ function warning(strained: number): string | null {
 }
 /** Wind marks on a grid of hours and heights, coloured only where they pass a limit. */
 export function paintWind({ airs }: Day, place: Place, { x, y, limits }: Frame, marks: WindMarks): string {
-  const { hours, heights, style, unit, skip = () => false } = marks;
+  const { hours, heights, style, skip = () => false } = marks;
   const mark = ({ hour, lift }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
     if (!wind || z < hour.ground - 50) return '';
@@ -119,7 +117,7 @@ export function paintWind({ airs }: Day, place: Place, { x, y, limits }: Frame, 
     const halo = over ? INK.white : undefined;
     const art =
       style === 'barb'
-        ? barb(x(t), y(z), wind.from, unit(wind.speed), ink, { halo, south: place.lat < 0 })
+        ? barb(x(t), y(z), wind.from, wind.speed, ink, { halo, south: place.lat < 0 })
         : arrow(x(t), y(z), wind, ink, 0.92, halo);
     return `<g opacity="${over ? 1 : quiet}">${art}</g>`;
   };

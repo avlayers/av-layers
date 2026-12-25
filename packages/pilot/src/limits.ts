@@ -15,6 +15,12 @@ export interface Limits {
   readonly climb: number;
   /** Least height of cloud above launch. */
   readonly gap: number;
+  /** The steps in which the pilot reads speeds and climbs, m/s: numbers are judged as they stand on the screen. */
+  readonly steps?: Steps;
+}
+export interface Steps {
+  readonly wind: number;
+  readonly climb: number;
 }
 
 export const PILOTS = {

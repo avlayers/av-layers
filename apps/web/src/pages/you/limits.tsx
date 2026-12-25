@@ -14,7 +14,7 @@ const KINDS: readonly { readonly id: PilotId; readonly icon: IconName; readonly 
   { id: 'xc', icon: 'xc', name: 'XC' }
 ];
 interface Limit {
-  readonly key: keyof Limits;
+  readonly key: Exclude<keyof Limits, 'steps'>;
   readonly icon: IconName;
   readonly name: string;
   /** One tap, and how far it goes, in SI units. */

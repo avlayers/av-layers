@@ -1,7 +1,7 @@
 /** The whole flight from the side, on the same picture as a launch: hills, lift, clouds on their base, circles where you climb, turnpoints where they are. */
 import type { Airspace } from '@av/feed';
 import { distance, warns, type Flight, type Pos, type Relief } from '@av/pilot';
-import { liftTone, RULES, shapes, sock } from '@av/sky';
+import { liftTone, shapes, sock } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { markSvg } from '@av/ui';
@@ -59,7 +59,7 @@ const CELLAR = 90;
 function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: number, h: number): Paper {
   const { stretches, metres } = flight;
   const under = groundUnder(points, relief, metres);
-  const tops = stretches.map(({ air }) => Math.min((air?.top ?? 0) + CEILING.over, CEILING.most));
+  const tops = stretches.map(({ top }) => Math.min((top ?? 0) + CEILING.over, CEILING.most));
   const hi = Math.max(CEILING.least, ...tops);
   const lo = Math.min(...under.map(({ ground }) => ground)) - CELLAR;
   const wide = w - EDGE * 2;
@@ -91,11 +91,7 @@ function curve(points: readonly Point[]): string {
 }
 /** The hill of lift over the line. A picture to share can lie over the pane it was made from, so each has names of its own. */
 function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own: string): string {
-  const topOf = ({ air }: Stretch): number => {
-    if (!air) return y(lo);
-    const lifts = (air.climb ?? 0) >= RULES.climbMin;
-    return y(lifts ? clamp(air.top ?? air.ground, air.ground, hi - 40) : air.ground);
-  };
+  const topOf = ({ ground, top }: Stretch): number => y(ground === null ? lo : clamp(top ?? ground, ground, hi - 40));
   const points: readonly Point[] = [
     [0, topOf(stretches[0]!)],
     ...stretches.map((one): Point => [x(one.metres) + cell / 2, topOf(one)]),
@@ -104,7 +100,7 @@ function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own
   const ridge = `M0 ${f(points[0]![1])}${curve(points)}`;
   const colours = stretches.map(
     ({ air }, i) =>
-      `<stop offset="${((i + 0.5) / stretches.length).toFixed(3)}" stop-color="${liftTone(air?.climb ?? 0)}"/>`
+      `<stop offset="${((i + 0.5) / stretches.length).toFixed(3)}" stop-color="${liftTone(air?.hour.lift.climb ?? 0)}"/>`
   );
   return (
     `<defs>${skyGradient(`route-sky-${own}`)}<linearGradient id="route-lift-${own}">${colours.join('')}</linearGradient></defs>` +
@@ -118,10 +114,10 @@ function cloudArt({ flight: { stretches }, w, h, hi, cell, y }: Paper): string {
   const heaps = Array.from({ length: count }, (_, i) => {
     const x = 34 + i * 47;
     const { air } = stretches[clamp(Math.floor((x - EDGE) / cell), 0, stretches.length - 1)]!;
-    if (!air?.base || air.base >= hi - 60 || wetOf(air)) return '';
-    return shapes.cloud(x, y(air.base), 27, 12, { grey: !!air.storm, seed: x });
+    if (!air?.cumulus || air.cumulus >= hi - 60 || wetOf(air.hour)) return '';
+    return shapes.cloud(x, y(air.cumulus), 27, 12, { grey: !!air.hour.storm, seed: x });
   });
-  const wet = stretches.map(({ air }) => ({ ...NO_BAR, sky: wetOf(air) }));
+  const wet = stretches.map(({ air }) => ({ ...NO_BAR, sky: wetOf(air?.hour ?? null) }));
   return heaps.join('') + weather(wet, EDGE, cell, 0, h - 10, false);
 }
 /** The parts that stop the flight, or ask for care. */

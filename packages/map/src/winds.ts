@@ -1,22 +1,26 @@
 /** Wind marks on a canvas: barbs and arrows with a pale edge, so they read over any ground. */
 import { shapes } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { clamp, KNOTS } from '@av/sky/math';
 
 export interface MarkInk {
   readonly line: string;
   readonly halo: string;
 }
-const shapesOf = new Map<number, { readonly line: Path2D; readonly flag: Path2D | null } | null>();
-function barbOf(units: number) {
-  let path = shapesOf.get(units);
-  if (path === undefined) {
-    const drawn = shapes.barbPath(units, 21);
-    shapesOf.set(
-      units,
-      (path = drawn ? { line: new Path2D(drawn.line), flag: drawn.flag ? new Path2D(drawn.flag) : null } : null)
-    );
-  }
-  return path;
+interface Outline {
+  readonly line: Path2D;
+  readonly flag: Path2D | null;
+}
+/** Barbs that were drawn before, by their feathers: every 5 knots there is another one. null is calm. */
+const outlines = new Map<number, Outline | null>();
+const SIZE = 21;
+function outlineOf(speed: number): Outline | null {
+  const feathers = Math.round((speed * KNOTS) / 5);
+  const held = outlines.get(feathers);
+  if (held !== undefined) return held;
+  const path = shapes.barbPath(speed, SIZE);
+  const outline = path && { line: new Path2D(path.line), flag: path.flag ? new Path2D(path.flag) : null };
+  outlines.set(feathers, outline);
+  return outline;
 }
 const twice = (
   c: CanvasRenderingContext2D,
@@ -35,18 +39,17 @@ const twice = (
   }
 };
 
-/** `units` in the pilot's own unit: half a feather is 5, a full one 10, a flag 50. Feathers point to the low, so they flip south of the equator. */
+/** `speed` in m/s. Feathers point to the low, so they flip south of the equator. */
 export function barb(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
-  units: number,
+  speed: number,
   from: number,
   ink: MarkInk,
   south = false
 ): void {
-  const rounded = Math.round(units / 5) * 5;
-  const path = rounded < 5 ? null : barbOf(rounded);
+  const path = outlineOf(speed);
   c.save();
   c.translate(x, y);
   c.rotate((from * Math.PI) / 180);

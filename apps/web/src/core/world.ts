@@ -23,8 +23,8 @@ import {
   isClosed,
   isUnder,
   latLon,
+  meetsGround,
   NO_CALL,
-  roomOver,
   signed,
   squareAround,
   WAITING,
@@ -119,13 +119,9 @@ export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): B
 /** Airspace over a place. */
 export const zonesOver = (at: Pos): Reading<readonly Airspace[]> =>
   mapReading(feed().airspace(squareAround(at, 1)), zones => zones.filter(zone => isUnder(zone, at)));
-/** Airspace that starts at the ground over a spot; null for none, undefined while nobody knows. */
+/** Airspace one launches into; null for none, undefined while nobody knows. */
 export function shutAt({ at, alt }: Spot): Airspace | null | undefined {
-  const isShut = (zone: Airspace): boolean => {
-    const [low, high] = roomOver(zone, alt);
-    return binds(zone) && low <= alt && high > alt;
-  };
-  const zones = valueOf(zonesOver(at))?.filter(isShut);
+  const zones = valueOf(zonesOver(at))?.filter(zone => binds(zone) && meetsGround(zone, alt));
   return zones && (zones.find(isClosed) ?? zones[0] ?? null);
 }
 

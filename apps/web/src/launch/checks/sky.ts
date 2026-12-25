@@ -1,5 +1,5 @@
 /** Cloud above launch, rain and storms, and the lift. */
-import { stormCheck, warns, type Facts, type Verdict } from '@av/pilot';
+import { warns, type Check, type CheckId, type Verdict } from '@av/pilot';
 import { liftTone, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
@@ -10,6 +10,7 @@ import { checkOf, EDGE, GUTTER, limitLine, sign, verdictFill } from '../../paint
 import { weather } from '../../paint/weather.ts';
 import { dot, numberOf, verdictOf, type Day, type Row } from './row.ts';
 
+const CLOUD: readonly CheckId[] = ['cloud'];
 /** Heights of the row around the launch, m. */
 const BELOW = 450;
 const ABOVE = 1500;
@@ -19,33 +20,37 @@ const TONES: Readonly<Partial<Record<Verdict, readonly [string, string, string]>
   no: ['#e9a7a1', 'var(--wm-no)', '#d98880'],
   care: ['#f9d98f', '#b47a00', '#f0c35c']
 };
-/** How far the base of the cloud is above the launch, which is the thick line. */
+const cloudCheckOf = ({ call }: Look): Check | undefined => call.checks.find(({ id }) => id === 'cloud');
+/** Every cloud of an hour around the launch; the one that decides the call has its colour. */
+function cloudsIn(look: Look, x: number, wide: number, yAt: (z: number) => number): string {
+  const { air } = look.facts ?? {};
+  const { verdict, z } = cloudCheckOf(look) ?? {};
+  if (!air) return '';
+  const { fog, layers, heap } = air;
+  const layer = (lo: number, hi: number, cover: number): string => {
+    const top = yAt(hi);
+    const deep = Math.max(3, yAt(lo) - top);
+    const isIt = warns(verdict) && (z === lo || z === hi);
+    return `<rect x="${f(x - wide / 2)}" y="${f(top)}" width="${f(wide + 0.4)}" height="${f(deep)}" fill="${isIt ? verdictFill(verdict) : LAYER}" fill-opacity="${f(cover)}"/>`;
+  };
+  const tones = verdict && z === heap?.lo && TONES[verdict];
+  const style = tones ? ` style="--wm-cloud:${tones[0]};--wm-cloud-edge:${tones[1]};--wm-cloud-shade:${tones[2]}"` : '';
+  const size = clamp((heap?.cover ?? 0) * 1.5);
+  return (
+    (fog === null ? '' : layer(-Infinity, fog, 1)) +
+    layers.map(({ lo, hi, cover }) => layer(lo, hi, cover)).join('') +
+    (heap ? `<g${style}>${shapes.cloud(x, yAt(heap.lo), 12 + 9 * size, 6 + 5 * size, { seed: x })}</g>` : '')
+  );
+}
+/** How far cloud is above the launch, which is the thick line. */
 export function cloudRow(day: Day): Row {
   const { spot, looks, here, w, hours } = day;
   const high = 48;
   const share = (z: number): number => clamp((z - spot.alt + BELOW) / (ABOVE + BELOW));
-  const cloud = ({ call, facts }: Look, i: number, yAt: (z: number) => number): string => {
-    const verdict = checkOf(call, 'cloud');
-    const x = hours.at(HOURS[i]!);
-    const heap = facts?.air.heap;
-    if (facts?.deck) {
-      const top = yAt(facts.deck.hi);
-      const deep = Math.max(3, yAt(facts.deck.lo) - top);
-      return `<rect x="${f(x - hours.wide / 2)}" y="${f(top)}" width="${f(hours.wide + 0.4)}" height="${f(deep)}" fill="${warns(verdict) ? verdictFill(verdict) : LAYER}"/>`;
-    }
-    if (!heap) return '';
-    const size = clamp(heap.cover * 1.5);
-    const tones = verdict && TONES[verdict];
-    const style = tones
-      ? ` style="--wm-cloud:${tones[0]};--wm-cloud-edge:${tones[1]};--wm-cloud-shade:${tones[2]}"`
-      : '';
-    return `<g${style}>${shapes.cloud(x, yAt(heap.lo), 12 + 9 * size, 6 + 5 * size, { seed: HOURS[i]! })}</g>`;
-  };
   const number = (y: number): string => {
-    const base = here.facts?.deck?.lo ?? here.facts?.base ?? null;
-    if (base !== null) return numberOf(day, y, 'cloud', heightText(base, spot));
-    const isClear = verdictOf(day, 'cloud') === 'ok';
-    return isClear ? numberOf(day, y, 'cloud', '', { icon: 'check' }) : numberOf(day, y, 'cloud', '?');
+    const { verdict, z = null } = cloudCheckOf(here) ?? {};
+    if (z !== null) return numberOf(day, y, CLOUD, heightText(z, spot));
+    return verdict === 'ok' ? numberOf(day, y, CLOUD, '', { icon: 'check' }) : numberOf(day, y, CLOUD, '?');
   };
   return {
     high,
@@ -54,8 +59,8 @@ export function cloudRow(day: Day): Row {
       const ground = f(yAt(spot.alt));
       return {
         art:
-          sign('cloud', y, high, 'Cloud above launch', verdictOf(day, 'cloud')) +
-          looks.map((look, i) => cloud(look, i, yAt)).join('') +
+          sign('cloud', y, high, 'Cloud above launch', verdictOf(day, CLOUD)) +
+          looks.map((look, i) => cloudsIn(look, hours.at(HOURS[i]!), hours.wide, yAt)).join('') +
           `<path d="M${GUTTER} ${ground}H${w - EDGE}" stroke="var(--wm-ground)" stroke-width="3"/><circle cx="${GUTTER}" cy="${ground}" r="4.200" fill="var(--wm-on-strong)" stroke="var(--wm-on-care)" stroke-width="2"/>`,
         number: number(y + high / 2 - 2)
       };
@@ -63,9 +68,10 @@ export function cloudRow(day: Day): Row {
   };
 }
 
+const WET: readonly CheckId[] = ['storm', 'rain'];
 /** Less rain than this is none, mm/h. */
 const DRY = 0.15;
-const isStormy = (facts: Facts | null): boolean => facts !== null && stormCheck(facts).reason !== null;
+const isStormy = ({ call }: Look): boolean => warns(checkOf(call, ['storm']));
 export function rainRow(day: Day): Row {
   const { looks, here, hours } = day;
   const high = 22;
@@ -74,22 +80,24 @@ export function rainRow(day: Day): Row {
     return { ...NO_BAR, sky: sky >= 2 ? sky : 0 };
   });
   /* a storm that may come has a hollow bolt; one that is there hangs in the sky of the row */
-  const hour = ({ facts }: Look, i: number, y: number): string => {
+  const hour = (look: Look, i: number, y: number): string => {
     const x = hours.at(HOURS[i]!);
-    if (isStormy(facts) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
+    if (isStormy(look) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
     return wet[i]!.sky ? '' : dot(x, y);
   };
   const number = (y: number): string => {
     const rain = here.facts?.rain ?? null;
-    if (isStormy(here.facts)) return numberOf(day, y, 'rain', rain === null ? '?' : '', { icon: 'storm' });
-    if (rain === null) return numberOf(day, y, 'rain', '?');
-    return rain > DRY ? numberOf(day, y, 'rain', rain.toFixed(1)) : numberOf(day, y, 'rain', '', { icon: 'check' });
+    const own = verdictOf(day, WET);
+    if (isStormy(here)) return numberOf(day, y, WET, '', { icon: 'storm' });
+    if (rain !== null && rain > DRY) return numberOf(day, y, WET, rain.toFixed(1));
+    if (own === 'ok') return numberOf(day, y, WET, '', { icon: 'check' });
+    return warns(own) ? numberOf(day, y, WET, '', { icon: 'rain' }) : numberOf(day, y, WET, '?');
   };
   return {
     high,
     draw: y => ({
       art:
-        sign('rain', y, high, 'Rain and storms', verdictOf(day, 'rain')) +
+        sign('rain', y, high, 'Rain and storms', verdictOf(day, WET)) +
         weather(wet, GUTTER, hours.wide, y, y + high + 1, true) +
         looks.map((look, i) => hour(look, i, y)).join(''),
       number: number(y + high / 2)
@@ -97,6 +105,7 @@ export function rainRow(day: Day): Row {
   };
 }
 
+const CLIMB: readonly CheckId[] = ['lift'];
 /** The climb that fills the row, and the one that begins to show, m/s. */
 const STRONGEST = 3.7;
 const WEAKEST = 0.2;
@@ -137,11 +146,11 @@ export function climbRow(day: Day): Row {
       ]);
       return {
         art:
-          sign('lift', y, high, 'Climb rate. Dotted: your limit', verdictOf(day, 'lift')) +
+          sign('lift', y, high, 'Climb rate. Dotted: your limit', verdictOf(day, CLIMB)) +
           `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${GUTTER}" x2="${w - EDGE}" y1="0" y2="0">${colours}</linearGradient></defs>` +
           `<path d="${hillPath(points, ground)}V${f(ground)}H${f(points[0]![0])}Z" fill="url(#${id})"/>` +
           (limit < STRONGEST ? limitLine(ground - (limit / STRONGEST) * high, w) : ''),
-        number: numberOf(day, y + high / 2, 'lift', say(here.facts?.climb))
+        number: numberOf(day, y + high / 2, CLIMB, say(here.facts?.climb))
       };
     }
   };

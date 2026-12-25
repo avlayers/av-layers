@@ -38,3 +38,10 @@ export const roomOver = (
   { floor, ceiling }: Pick<AirZone, 'floor' | 'ceiling'>,
   ground: number
 ): readonly [low: number, high: number] => [heightOf(floor, ground), heightOf(ceiling, ground)];
+/** A zone that begins this near the ground is entered at take-off, m. */
+const AT_GROUND = 150;
+/** Whoever takes off or lands on ground of a height is in the zone. */
+export function meetsGround(zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number): boolean {
+  const [low, high] = roomOver(zone, ground);
+  return low <= ground + AT_GROUND && high > ground;
+}

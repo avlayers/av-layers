@@ -19,21 +19,33 @@ function saturatedTop(levels: readonly Level[]): number | null {
 interface Ground {
   /** Top of the fog, or null. */
   readonly fog: number | null;
-  /** The layers of cloud with those on the ground sorted out: fog, rain cloud hanging low, or just damp morning air. */
+  /** Every layer that is cloud, those on the ground too. */
+  readonly layers: readonly Deck[];
+  /** The layers to draw: fog is drawn as fog, and only what lies well above it as a layer of its own. */
   readonly decks: readonly Deck[];
 }
-export function groundOf(hour: Hour, levels: readonly Level[], decks: readonly Deck[]): Ground {
+/** Fog without a top in the profile is drawn this high, m. A layer of its own ends this far above fog, and begins this far above it. */
+const THIN_FOG = 120;
+const OVER_FOG = { ends: 400, begins: 200 };
+export function groundOf(hour: Hour, levels: readonly Level[], found: readonly Deck[]): Ground {
   const { ground, cover, sight } = hour;
   const top = saturatedTop(levels);
   const deep = top === null ? 0 : top - ground;
   const foggy = top !== null && deep >= 90 && deep <= R.fogDeep && (cover.low ?? cover.all ?? 1) > 0.5;
-  const thin = sight !== null && sight < R.fogSight ? ground + 120 : null;
-  const lifted = (deck: Deck): Deck[] => {
-    if (deck.lo - ground >= R.fogBase) return [deck];
-    if (foggy) return deck.hi > top + 400 ? [{ ...deck, lo: top + 200 }] : [];
-    return deck.hi - ground > R.fogDeep ? [{ ...deck, lo: ground + R.lowBase }] : [];
+  const isOnGround = ({ lo }: Deck): boolean => lo - ground < R.fogBase;
+  const isDeep = ({ hi }: Deck): boolean => hi - ground > R.fogDeep;
+  /* damp air on the ground under a sky that is mostly clear is a morning, not a cloud */
+  const isCloud = (deck: Deck): boolean => !isOnGround(deck) || foggy || isDeep(deck) || deck.cover > R.coverBroken;
+  /* cloud with rain in it hangs a little over the ground */
+  const hung = (deck: Deck): Deck =>
+    isOnGround(deck) && isDeep(deck) && !foggy ? { ...deck, lo: ground + R.lowBase } : deck;
+  const layers = found.filter(isCloud).map(hung);
+  const besideFog = (deck: Deck): Deck[] => {
+    if (!foggy || !isOnGround(deck)) return [deck];
+    return deck.hi > top + OVER_FOG.ends ? [{ ...deck, lo: top + OVER_FOG.begins }] : [];
   };
-  return { fog: foggy ? top : thin, decks: decks.flatMap(lifted) };
+  const thin = sight !== null && sight < R.fogSight ? ground + THIN_FOG : null;
+  return { fog: foggy ? top : thin, layers, decks: layers.flatMap(besideFog) };
 }
 
 type Warm = Level & { readonly temp: number };

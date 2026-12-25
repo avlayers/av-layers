@@ -11,7 +11,15 @@ import { U } from '../core/world.ts';
 const HEADWIND = kmh(13);
 /** The first of these on a leg is what the leg is judged by. */
 const WORST: readonly Verdict[] = ['no', 'unknown', 'care'];
-const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+/** Of what is known; null where nothing is. */
+function mean(values: readonly (number | null)[]): number | null {
+  const known = values.filter(value => value !== null);
+  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
+}
+const sayWind = (push: number | null, wind: (speed: number) => string): string => {
+  if (push === null) return 'wind not known';
+  return `${push < 0 ? 'headwind' : 'tailwind'} ${wind(Math.abs(push))}`;
+};
 /** Height of the list, px. */
 function most(): string {
   if (isWide()) return 'none';
@@ -23,16 +31,17 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const { points } = S.route;
   const { distance: far, wind, climb: rate, clock } = U();
   const own = flown.stretches.filter(({ leg }) => leg === i);
-  const push = mean(own.map(one => one.push));
-  const climb = mean(own.map(({ air }) => air?.climb ?? 0));
+  const push = mean(own.map(one => (one.wind ? one.push : null)));
+  const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
+  const climbs = climb === null ? '?' : rate(climb);
   const worst = WORST.map(verdict => own.find(one => one.verdict === verdict)).find(Boolean);
   const metres = far(distance(points[i - 1]!, points[i]!));
   const arrive = clock(hourOf(flown.times[i]!));
   const words = [
     `Leg ${i}: ${metres}`,
     `arrive ${arrive}`,
-    `${push < 0 ? 'headwind' : 'tailwind'} ${wind(Math.abs(push))}`,
-    `climbs ${rate(climb)}`,
+    sayWind(push, wind),
+    climb === null ? 'climbs not known' : `climbs ${climbs}`,
     ...(worst?.reason ? [ROUTE_REASONS[worst.reason].name] : [])
   ];
   return (
@@ -42,13 +51,13 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         {i === points.length - 1 ? <Icon id="flag" size={17} weight={2.6} /> : i}
         <small>{metres}</small>
       </b>
-      <span data-tone={push < -HEADWIND ? 'care' : undefined}>
+      <span data-tone={push !== null && push < -HEADWIND ? 'care' : undefined}>
         <Icon id="gust" size={18} weight={2.2} />
-        {signed(push, wind)}
+        {push === null ? '?' : signed(push, wind)}
       </span>
-      <span style={{ '--c': liftInk(climb, isDark()) }}>
+      <span style={{ '--c': liftInk(climb ?? 0, isDark()) }}>
         <Icon id="lift" size={18} weight={2.3} />
-        {rate(climb)}
+        {climbs}
       </span>
       <time>{arrive}</time>
     </button>

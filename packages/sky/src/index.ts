@@ -3,7 +3,7 @@
  * `paint…` (SVG text). No fetch, no DOM.
  */
 export type { Hour, Level, Place, Risks, Storm, Zone } from './hour.ts';
-export { airAt, jump, read, windAt, type Air, type Deck } from './read/index.ts';
+export { airAt, jump, read, strongestWind, windAt, type Air, type Deck } from './read/index.ts';
 export { readDay, type Day, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, sock, type NowFrame, type NowGeo } from './paint/now/index.ts';

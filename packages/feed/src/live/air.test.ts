@@ -79,7 +79,7 @@ describe('a served hour', () => {
       };
       return hourFrom(frameOf('f1', layers), rated, when)!.risks;
     };
-    const NONE = { storm: 0, grows: false, showers: false, wind: 0 };
+    const NONE = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false };
     it.each<readonly [string, Rating, Partial<typeof NONE>]>([
       ['nothing', { stars: 4, factor: 'climb' }, {}],
       ['a storm within 30 km', { stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 1 }],

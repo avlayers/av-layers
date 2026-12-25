@@ -13,14 +13,14 @@ const USED = 900;
 const LEAST = { top: 150, glide: 220, line: 120 };
 const GLIDE = 9;
 export function flownWay({ stretches, metres }: Flight): Way {
-  const groundAt = (i: number): number => stretches.at(i)!.air?.ground ?? 0;
+  const groundAt = (i: number): number => stretches.at(i)!.ground ?? 0;
   const step = metres / stretches.length;
   let z = groundAt(0) + START;
   let isClimbing = true;
   const way: [metres: number, z: number][] = [[0, z]];
-  for (const { air, metres: at } of stretches) {
-    const ground = air?.ground ?? 0;
-    const high = Math.max(ground + LEAST.top, (air?.top ?? ground) - UNDER_TOP);
+  for (const { ground: known, top, metres: at } of stretches) {
+    const ground = known ?? 0;
+    const high = Math.max(ground + LEAST.top, (top ?? ground) - UNDER_TOP);
     const low = Math.max(ground + LEAST.glide, high - USED);
     if (isClimbing || z < low) {
       z = high;

@@ -1,6 +1,6 @@
 /** Wind on launch, on the landing, over the ridge from behind, and how much it changes with height. */
 import type { Landing } from '@av/feed';
-import { warns } from '@av/pilot';
+import { warns, type CheckId } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { f } from '@av/sky/math';
 import { escapeText } from '@av/ui';
@@ -16,7 +16,7 @@ export const launchWind = (day: Day): Row =>
   barsRow(day, {
     high: 46,
     icon: 'sock',
-    id: 'wind',
+    ids: ['wind', 'gust'],
     name: 'Wind on launch, gusts in the lighter part. Dotted: your limit',
     limit: S.limits.gust,
     windOf: ({ facts }) =>
@@ -27,7 +27,7 @@ export const windShear = (day: Day): Row =>
   barsRow(day, {
     high: 38,
     icon: 'shear',
-    id: 'shear',
+    ids: ['shear'],
     name: 'How much the wind changes between 50 and 300 m. Dotted: where it gets rough on a line',
     limit: RULES.towJump,
     windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
@@ -37,7 +37,7 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
   barsRow(day, {
     high: 38,
     icon: 'flag',
-    id: 'land',
+    ids: ['land'],
     name: `Wind at the landing, ${escapeText(name)}. Dotted: your limit`,
     limit: S.limits.land,
     windOf(_, hour) {
@@ -47,13 +47,17 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
     say: wind => [speed(wind?.mean)]
   });
 
-/** Wind over the ridge from behind: red or amber where it is, a dashed box where nobody knows. */
-export function leeWind(day: Day): Row {
-  const { looks, here, hours } = day;
+/** Red or amber where the wind above launch is too strong or comes over the ridge from behind, a dashed box where nobody knows. */
+const ABOVE: readonly CheckId[] = ['aloft', 'lee'];
+export function windAbove(day: Day): Row {
+  const { spot, looks, here, hours } = day;
   const high = 22;
-  const own = verdictOf(day, 'lee');
+  const own = verdictOf(day, ABOVE);
+  const [icon, name] = spot.flat
+    ? (['gust', 'Wind above'] as const)
+    : (['lee', 'Wind above, or over the ridge from behind'] as const);
   const box = (i: number, y: number): string => {
-    const verdict = checkOf(looks[i]!.call, 'lee');
+    const verdict = checkOf(looks[i]!.call, ABOVE);
     const x = hours.at(HOURS[i]!);
     const left = x - hours.wide / 2 + 1;
     if (warns(verdict))
@@ -63,13 +67,13 @@ export function leeWind(day: Day): Row {
     return dot(x, y);
   };
   const number = (y: number): string => {
-    if (warns(own)) return numberOf(day, y, 'lee', U().wind(here.facts?.aloft?.speed ?? 0));
-    return own === 'ok' ? numberOf(day, y, 'lee', '', { icon: 'check' }) : numberOf(day, y, 'lee', '?');
+    if (own === 'ok') return numberOf(day, y, ABOVE, '', { icon: 'check' });
+    return numberOf(day, y, ABOVE, speed(here.facts?.above ?? undefined));
   };
   return {
     high,
     draw: y => ({
-      art: sign('lee', y, high, 'Wind over the ridge from behind', own) + looks.map((_, i) => box(i, y)).join(''),
+      art: sign(icon, y, high, name, own) + looks.map((_, i) => box(i, y)).join(''),
       number: number(y + high / 2)
     })
   };

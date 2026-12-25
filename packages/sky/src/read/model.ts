@@ -49,8 +49,13 @@ type Input = 'wind' | 'gust' | 'cloud' | 'rain' | 'storm' | 'levels' | 'lift';
 export interface Air {
   readonly hour: Hour;
   readonly lids: readonly Lid[];
+  /** Layers of cloud to draw: without those that are the cumulus, or the fog. */
   readonly decks: readonly Deck[];
+  /** Every layer of cloud, for whoever could end up in one. */
+  readonly layers: readonly Deck[];
   readonly heap: Heap | null;
+  /** Base of the cumulus as the forecast has it, however low; null for none. */
+  readonly cumulus: number | null;
   /** Top of the fog, or null. */
   readonly fog: number | null;
   /** High cloud above the levels the model gives us, share of sky. */

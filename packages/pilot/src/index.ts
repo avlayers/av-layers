@@ -17,13 +17,13 @@ export {
   type LatLon,
   type Pos
 } from './geo.ts';
-export { binds, isClosed, isUnder, roomOver, type AirZone, type Bound } from './airspace.ts';
-export { gridRelief, range, type Relief } from './relief.ts';
+export { binds, isClosed, isUnder, meetsGround, roomOver, type AirZone, type Bound } from './airspace.ts';
+export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
 export { formatter, IMPERIAL, METRIC, signed, type Format, type Units } from './units.ts';
 export { kmh, PILOTS, toKmh, WINGS, type Limits, type PilotId, type WingId } from './limits.ts';
-export { closedDeck, facts, windOver, type Blow, type Facts, type Fit, type Spot } from './facts.ts';
+export { closedDeck, facts, isDark, windOver, type Blow, type Facts, type Fit, type Spot } from './facts.ts';
 export { bareSpot, isBare } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
@@ -36,21 +36,21 @@ export {
   RANK,
   REASONS,
   sayCall,
-  stormCheck,
   VERDICTS,
   WAITING,
   warns,
   windVerdict,
   type Call,
+  type Check,
   type CheckId,
   type Reason,
   type Verdict
-} from './call.ts';
+} from './call/index.ts';
 export { fly, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay, type Glide, type GlideMap } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
 export { freshness, runsAt, witness, type Observation, type Station, type StationKind } from './live.ts';
-export { flyRoute, ROUTE_REASONS, simplify, type Flight, type RouteAir } from './route.ts';
+export { flyRoute, ROUTE_REASONS, simplify, type Flight, type RouteAir } from './route/index.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export {
   TASK_FORMATS,

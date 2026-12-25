@@ -82,6 +82,9 @@ export function hillAt(bars: Bars, hours: number, tall: Tall): number {
   return height(i) + (height(i + 1) - height(i)) * share * share * (3 - 2 * share);
 }
 
+/** A line of dots: hours nobody knows. */
+export const dots = (a: number, b: number, y: number, thick: number): string =>
+  `<path d="M${f(a)} ${f(y)}H${f(b)}" stroke="var(--wm-ink-soft)" stroke-width="${f(thick)}" stroke-dasharray="2 5" stroke-linecap="round" stroke-opacity=".7"/>`;
 /** The ground line of hours without a hill: red where it is a no, dots where nobody knows. */
 export function flats(bars: Bars, { x0, w, floor }: Row, thick: number, inset = 1): string {
   const kindOf = (bar: Bar): 'hill' | 'soon' | 'blind' | 'no' => {
@@ -89,22 +92,19 @@ export function flats(bars: Bars, { x0, w, floor }: Row, thick: number, inset = 
     if (bar.soon) return 'soon';
     return bar.verdict === 'unknown' ? 'blind' : 'no';
   };
-  const LOOKS = {
-    no: `stroke="${light.no}" stroke-width="${f(thick)}"`,
-    blind: `stroke="var(--wm-ink-soft)" stroke-width="${f(thick * 0.75)}" stroke-dasharray="2 5" stroke-linecap="round" stroke-opacity=".7"`
-  };
   return runsOf(bars, kindOf)
     .map(({ from, to, first }) => {
       const kind = kindOf(first);
       if (kind === 'hill' || kind === 'soon') return '';
       const [a, b] = [x0 + from * w + inset, x0 + (to + 1) * w - inset];
-      return `<path d="M${f(a)} ${f(floor)}H${f(b)}" ${LOOKS[kind]}/>`;
+      if (kind === 'blind') return dots(a, b, floor, thick * 0.75);
+      return `<path d="M${f(a)} ${f(floor)}H${f(b)}" stroke="${light.no}" stroke-width="${f(thick)}"/>`;
     })
     .join('');
 }
 
-/** Signs the sky over the hills already shows. */
-const SHOWN: ReadonlySet<IconName> = new Set(['cloud', 'rain', 'storm']);
+/** Signs the sky over the hills shows itself, from this much of it on. */
+const SHOWN: Readonly<Partial<Record<IconName, Bar['sky']>>> = { cloud: 1, rain: 2, storm: 3 };
 const signOf = ({ verdict, sign }: Bar): IconName | null => (warns(verdict) && sign !== 'moon' ? sign : null);
 interface SignStyle {
   /** A name lies over the first pixels of the sky: signs there sink into the hill, or stay away. */
@@ -116,12 +116,13 @@ export function signs(bars: Bars, row: Row, { label = 0, size = 14 }: SignStyle 
   const { x0, w, floor, tall } = row;
   const signFor = ({ from, to, first }: Run<Bar>): string => {
     const icon = signOf(first);
-    const isUnderSky = bars[Math.round((from + to) / 2)]!.sky > 0;
-    if (!icon || (SHOWN.has(icon) && isUnderSky)) return '';
+    const own = bars.slice(from, to + 1);
+    const enough = (icon && SHOWN[icon]) ?? Infinity;
+    if (!icon || own.every(({ sky }) => sky >= enough)) return '';
     const x = x0 + ((from + to) / 2 + 0.5) * w;
     const isUnderName = x - size / 2 < label;
     const isNo = first.verdict === 'no';
-    const top = Math.max(...bars.slice(from, to + 1).map(bar => (isHill(bar) ? tall(bar.height) : 0)));
+    const top = Math.max(...own.map(bar => (isHill(bar) ? tall(bar.height) : 0)));
     const at = (y: number, color: string): string =>
       `<g data-sign="${f(x)}">${iconAt(icon, x - size / 2, Math.max(1, y - size / 2), size, color, 2.5)}</g>`;
     if (isUnderName && (isNo || top < size + 6)) return '';

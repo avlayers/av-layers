@@ -48,6 +48,8 @@ export interface SiteSection {
   est?: number[];
   /** Tiles: the source's numeric id of the launch, or 0. */
   ref?: number[];
+  /** Tiles, always: rows that are closed, or not for paragliders, by their name or tags. */
+  shut?: number[];
   /** Index: row of `regions`, or -1. */
   rg?: number[];
   /** Index: metres above sea level to 10 m, the source's or else the terrain's, or 0 where unknown. */
@@ -202,6 +204,8 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
     && !sportTokens?.includes('paragliding') && !sportTokens?.includes('free_flying');
 }
 
+const shutLaunch = ({ name, tags }: Partial<Pick<SourceSite, 'name' | 'tags'>>): boolean => closedLaunch(name, tags) || disciplineExcludedLaunch(name, tags);
+
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
  * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
@@ -209,7 +213,7 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
  * (so a sector explicitly left unsuitable beside a good one stays excluded).
  */
 export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
-  if (closedLaunch(site.name, site.tags) || disciplineExcludedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
+  if (shutLaunch(site)) return { code: 0, estimated: false };
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tagText(tags?.['free_flying:site_orientation']), tagText(tags?.['free_flying:orientation'])]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);
@@ -237,7 +241,8 @@ export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noT
       const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE), oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
       const wind = optional(winds.map(({ code }) => code), 0), est = optional(winds.map(({ estimated }) => estimated ? 1 : 0), 0);
       const ref = optional(list.map(row => sourceRef(row.site)), 0);
-      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}) };
+      const shut = list.flatMap((row, i) => shutLaunch(row.site) ? [i] : []);
+      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}), shut };
     }
     tiles.set(key, tile);
   }

@@ -4,6 +4,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
 import type { Risks } from '@av/sky';
+import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import type { Asks } from './asks.ts';
 
 /** Stars a day keeps, at most, where the energy for storms is what limits it. */
@@ -16,18 +17,24 @@ export function risksOf({
   stars,
   factor,
   hazardInputs,
-  missing
+  missing,
+  lowCloud,
+  rain
 }: HourAssessment): Risks | null {
   if (!hazards.length && (factor === null || hazardInputs === 'missing' || missing.includes('wind-profile')))
     return null;
   const has = (...ids: readonly HazardId[]): boolean => hazards.some(({ id }) => ids.includes(id));
   const ring = has('storm-ring') ? 1 : 0;
   const strong = cautions.some(id => id !== 'gusts') ? 1 : 0;
+  /* a fine grid calls it rain when a shower falls next door */
+  const isBeside =
+    has('rain') && !(rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour);
   return {
     storm: has('storm', 'storm-nearby') ? 2 : ring,
     grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? 5) <= LIMITED),
-    showers: has('showers'),
-    wind: has('wind-low', 'wind-aloft') ? 2 : strong
+    showers: has('showers') || isBeside,
+    wind: has('wind-low', 'wind-aloft') ? 2 : strong,
+    lowCloud
   };
 }
 
