@@ -88,6 +88,20 @@ it('turns a dial with a drag that starts on one of its buttons', async () => {
   finger(find('.dial > button:last-child')).down(40, 720).to(60, 720).to(90, 720).up();
   expect(S.wing.ratio).toBeGreaterThan(ratio + 0.5);
 });
+it('turns the cut through the airspace to the side of the compass that is touched', async () => {
+  await phone.walk(['open:elfer', 'zone:']);
+  const sides = [
+    [195, 2],
+    [388, 422],
+    [195, 842],
+    [2, 422]
+  ] as const;
+  const azimuths = sides.map(([x, y]) => {
+    finger(find('[data-slide=azimuth]')).down(x, y).up();
+    return S.zone!.azimuth;
+  });
+  expect(azimuths).toEqual([0, 90, 180, 270]);
+});
 it('ends a drag when its pane closes', async () => {
   await phone.walk(['open:elfer', 'page:why']);
   finger(find('[data-section=why] [data-slide^=chart]')).down(180, 200).to(200, 202);

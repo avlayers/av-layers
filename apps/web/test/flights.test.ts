@@ -11,7 +11,7 @@ import { connect } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { HOURS } from '../src/core/time.ts';
-import { glideNow } from '../src/glide/model.ts';
+import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
@@ -127,6 +127,23 @@ describe('a glide', () => {
       ['no', 'no'],
       ['ok', 'ok']
     ]);
+  });
+});
+
+describe('the lowest place of a glide', () => {
+  type Flown = Parameters<typeof lowPlace>[0];
+  const marked = (height: number, more: Partial<Flown> = {}) => {
+    const lowest = { height, metres: 900, at: [0, 0] as const };
+    return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;
+  };
+  it('has a mark if it is less than 250 m above the ground and lower than the goal', async () => {
+    await phone.walk([]);
+    S.glide.goalHeight = 100;
+    expect([marked(260), marked(240), marked(90)]).toEqual([undefined, null, 'care']);
+    expect(marked(240, { arrivalHeight: 200 })).toBeUndefined();
+    expect(marked(40, { ok: false })).toBe('no');
+    /* the glide is too short, so this place is not the reason */
+    expect(marked(20, { ok: false, arrivalHeight: 60 })).toBe('care');
   });
 });
 

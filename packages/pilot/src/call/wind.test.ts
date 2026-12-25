@@ -31,6 +31,10 @@ describe('wind and gusts at launch', () => {
   it('have at most a care for a direction derived from the terrain', () => {
     expect(say(noon({ from: 135, speed: 14 }), { at: slope({ guessed: true }) })).toBe('care? across');
   });
+  it('is a tailwind from about 100° to the direction of the slope', () => {
+    const from = (degrees: number): string => say(noon({ from: 45 + degrees, speed: 14 }));
+    expect([90, 101, 102, 180].map(from)).toEqual(['no across', 'no across', 'no behind', 'no behind']);
+  });
   it('may have any direction on a tow field', () => {
     expect(say(noon({ from: 225, speed: 14 }), { at: field() })).toBe('ok');
   });

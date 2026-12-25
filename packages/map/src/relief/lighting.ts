@@ -1,8 +1,9 @@
 /** Colours of light and haze by the height of the sun. */
-import { mix, smoothstep } from '@av/sky/math';
+import { mix, RAD, smoothstep, towards } from '@av/sky/math';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';
 import type { Moment } from './scene.ts';
+import type { Sun } from './world.ts';
 
 export interface Lighting {
   readonly sun: Vec3;
@@ -15,6 +16,12 @@ export interface Lighting {
   readonly lit: number;
 }
 export const scaled = ([a, b, c]: Vec3, by: number): Vec3 => [a * by, b * by, c * by];
+/** The direction of the sun: east, up, south. */
+export function towardsSun({ height, from }: Sun): Vec3 {
+  const above = height * RAD;
+  const [east, north] = towards(from, Math.cos(above));
+  return [east, Math.sin(above), -north];
+}
 
 const WHITE_SUN: Vec3 = [0.72, 0.67, 0.58];
 const RED_SUN: Vec3 = [1.04, 0.7, 0.4];

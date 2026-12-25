@@ -2,6 +2,7 @@
 /** What the map keeps in view while a pane is open. */
 import { afterEach, expect, it } from 'vitest';
 import { LOADING } from '@av/feed';
+import type { Pos } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
@@ -62,6 +63,31 @@ it('keeps the open launch in view while its pane grows', async () => {
   expect([inSight(at), view()]).toEqual([true, his]);
   await phone.go('page:sky');
   expect(inSight(at)).toBe(true);
+});
+it('points to the open launch while it is outside of the map', async () => {
+  await phone.walk([]);
+  S.still = true;
+  await phone.go('open:elfer');
+  const [x, y] = S.site!.at;
+  const k = 8;
+  const arrow = (): HTMLElement | null => phone.root.querySelector('.direction');
+  const turns = [];
+  const show = async (at: Pos): Promise<void> => {
+    Object.assign(S.map, { x: at[0], y: at[1], k });
+    await phone.settle();
+  };
+  await show([x, y]);
+  for (const [east, south] of [
+    [2000, 0],
+    [0, 2000],
+    [-2000, 0]
+  ] as const) {
+    expect(arrow()).toBeNull();
+    await show([x - east / k, y - south / k]);
+    turns.push(arrow()!.style.getPropertyValue('--turn'));
+    await show([x, y]);
+  }
+  expect(turns).toEqual(['90deg', '180deg', '270deg']);
 });
 it('covers no part of the map for the time bar if the pane has none', async () => {
   await phone.walk(['frame']);

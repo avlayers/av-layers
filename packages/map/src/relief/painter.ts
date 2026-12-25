@@ -1,5 +1,5 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
-import { clamp, mix, RAD, smoothstep, towards } from '@av/sky/math';
+import { clamp, mix, smoothstep } from '@av/sky/math';
 import type { Pose } from './camera.ts';
 import type { Corners } from './flat.ts';
 import {
@@ -12,7 +12,7 @@ import {
   type Program,
   type Vec3
 } from './gl.ts';
-import { lightingOf, scaled, type Lighting } from './lighting.ts';
+import { lightingOf, scaled, towardsSun, type Lighting } from './lighting.ts';
 import type { Moment, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
@@ -207,16 +207,13 @@ export class Painter {
   private sky({ scene, pose, w, h }: Picture, mood: Lighting): void {
     const { gl } = this.chip;
     const { sky } = this.programs;
-    const { height, from } = scene.moment.sun;
-    const above = height * RAD;
-    const [east, north] = towards(from, Math.cos(above));
     sky.use();
     sky.bind(this.screen);
     sky.set({
       right: pose.axes.x,
       up: pose.axes.y,
       back: pose.axes.z,
-      sun: [east, Math.sin(above), -north],
+      sun: towardsSun(scene.moment.sun),
       low: mood.air,
       high: mood.high,
       glow: mood.glow,

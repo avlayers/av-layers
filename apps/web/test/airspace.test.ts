@@ -3,12 +3,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, type Airspace, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
+import { noon } from '../../../packages/pilot/test/noon.ts';
 import { airspaceAt } from '../src/core/airspace.ts';
 import { assess } from '../src/core/assessment.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { changed, NOON, openPhone, quietly } from './phone.ts';
+import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -105,6 +106,21 @@ describe('limits', () => {
   });
 });
 
+it('is a care if the lift ends less than 100 m below a zone', async () => {
+  const below = async (metres: number): Promise<string | undefined> => {
+    const lift = { top: 2600 - metres, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
+    const floor = { metres: 2600, overGround: false };
+    connect(
+      changed(
+        withHours(feed, () => noon({ lift })),
+        { airspace: () => ready([zone({ floor })]) }
+      )
+    );
+    await phone.walk(['open:elfer', 'zone:one']);
+    return head().tone;
+  };
+  expect([await below(150), await below(50), await below(-50)]).toEqual(['ok', 'care', 'care']);
+});
 it('distinguishes two zones with the same name', async () => {
   airspaceIs(() => ready([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]));
   await phone.walk(['open:elfer', 'zone:two']);
