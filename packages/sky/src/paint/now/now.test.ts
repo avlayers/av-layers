@@ -1,8 +1,8 @@
 /** The picture of an hour shows every cloud that the call reports, and its numbers fit in. */
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { typeScale, type TypeSize } from '@av/tokens';
 import { hill, hour } from '../../../test/make.ts';
-import { paintNow, read, type Hour } from '../../index.ts';
+import { paintNow, read, type Hour, type NowFrame } from '../../index.ts';
 
 const place = hill(600);
 const NONE = { all: 0, low: 0, mid: 0, high: 0 };
@@ -19,16 +19,17 @@ const dry = (more: Partial<Hour> = {}): Hour => ({
   ...more
 });
 const W = 390;
-const draw = (air: Hour, h = 250, height = (metres: number): string => String(Math.round(metres))): string =>
-  paintNow(read(air), place, {
-    id: 'p',
-    w: W,
-    h,
-    strain: () => 0,
-    height,
-    speed: v => String(Math.round(v * 3.6)),
-    marks: {}
-  });
+const frame: NowFrame = {
+  id: 'p',
+  w: W,
+  h: 250,
+  strain: () => 0,
+  height: metres => String(Math.round(metres)),
+  speed: v => String(Math.round(v * 3.6)),
+  climb: v => v.toFixed(1),
+  marks: {}
+};
+const draw = (air: Hour, more: Partial<NowFrame> = {}): string => paintNow(read(air), place, { ...frame, ...more });
 
 it('has no clouds in a clear sky', () => {
   expect(draw(dry())).not.toMatch(/class="(cloud|cloud-layer|fog-bank|hatch)"/);
@@ -64,7 +65,44 @@ const spans = (svg: string): readonly (readonly [words: string, left: number, ri
   });
 const FEET = (metres: number): string => (Math.round((metres * 3.28084) / 50) * 50).toLocaleString('en-US');
 it.each([8, 11, 13, 16])('has all numbers inside of the picture at %i:00, in metres and in feet', at => {
-  const all = [undefined, FEET].flatMap(height => spans(draw(hour(at), 132, height)));
+  const all = [frame.height, FEET].flatMap(height => spans(draw(hour(at), { h: 132, height })));
   expect(all.length).toBeGreaterThan(2);
   expect(all.filter(([, left, right]) => left < -1 || right > W + 1)).toEqual([]);
+});
+
+describe('the winds of launch and landing', () => {
+  /** The way each arrow points, and the number of windsocks seen from their end. */
+  const signs = (from: number) => {
+    const wind = { speed: 5, from };
+    const svg = draw(dry(), { launchWind: { ...wind, gust: 8 }, landingWind: wind });
+    const [, tail, tip] = /class="launch-wind"[^>]* d="M([\d.]+) [\d.]+H([\d.]+)M/.exec(svg) ?? [];
+    const [, turn] = /rotate\((\d+)\)[^>]*><path class="wind-arrow"/.exec(svg) ?? [];
+    const ways = [tail && (Number(tip) > Number(tail) ? 'right' : 'left'), turn && { 450: 'right', 270: 'left' }[turn]];
+    return [...ways, svg.split('class="sock-ring"').length - 1];
+  };
+  const { faces } = place;
+  it('blow from the valley, from the ridge or across, as seen from the side', () => {
+    const across = [undefined, undefined, 2];
+    expect([0, 59, 60, 101, 102, 180].map(angle => signs(faces! + angle))).toEqual([
+      ['right', 'right', 0],
+      ['right', 'right', 0],
+      across,
+      across,
+      ['left', 'left', 0],
+      ['left', 'left', 0]
+    ]);
+  });
+  it('come through their direction on the compass', () => {
+    const svg = draw(dry(), { sectors: [0, 2, 0, 0, 0, 0, 0, 0], launchWind: { speed: 5, from: 45, gust: null } });
+    expect(svg).toMatch(/rotate\(45\)"><path class="needle" d="M0 -17V2/);
+  });
+});
+it('has the climb rate in place of the top if that is over the limit', () => {
+  const lift = { ...hour(13).lift, climb: 4.2 };
+  const plates = (marks: NowFrame['marks']): string[] =>
+    [...draw(hour(13, { lift }), { marks }).matchAll(/class="(?:on-plate|number)"[^>]*>([\d.]+)</g)].map(
+      ([, text]) => text!
+    );
+  expect(plates({})).not.toContain('4.2');
+  expect(plates({ lift: { verdict: 'care', value: 4.2 } })).toContain('4.2');
 });

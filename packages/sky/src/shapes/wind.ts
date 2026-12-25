@@ -1,5 +1,6 @@
 /** Wind as arrows and barbs, in the text colour of the drawing. */
 import { clamp, f, KMH, KNOTS } from '../math.ts';
+import { isCalm } from '../rules.ts';
 import { circle, path, placed, type Data } from '../svg.ts';
 
 interface Blowing {
@@ -12,12 +13,10 @@ interface WindLook extends Data {
   /** A light edge, for a mark on a busy background. */
   readonly halo?: boolean;
 }
-/** Calmer than this has no direction, m/s. */
-const CALM = 2 / KMH;
 
 /** An arrow that flies with the wind, longer and thicker the stronger it is. A ring is calm. */
 export function arrow(x: number, y: number, wind: Blowing, size = 1, { halo, ...data }: WindLook = {}): string {
-  if (wind.speed < CALM) return circle('wind-calm', x, y, 2.4 * size, data);
+  if (isCalm(wind.speed)) return circle('wind-calm', x, y, 2.4 * size, data);
   const kmh = wind.speed * KMH;
   const long = clamp(10 + kmh * 0.26, 11, 23);
   const [tip, notch, half] = [-long / 2, -long * 0.17, long * 0.3];

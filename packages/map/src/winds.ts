@@ -1,5 +1,5 @@
 /** Wind barbs and arrows on a canvas. */
-import { shapes } from '@av/sky';
+import { isCalm, shapes } from '@av/sky';
 import { clamp, KNOTS, RAD } from '@av/sky/math';
 import type { MapStyle, Stroke } from '@av/tokens';
 import { strokeOn } from './pen.ts';
@@ -37,11 +37,9 @@ function drawBarb(c: Pen, { speed, from }: Blow, stroke: Stroke, isSouth: boolea
   c.fillStyle = stroke.color;
   c.fill(barb);
 }
-/** Slower air is calm, m/s. */
-const CALM = 0.55;
 function drawArrow(c: Pen, { speed, from }: Blow, stroke: Stroke): void {
   c.beginPath();
-  if (speed < CALM) c.arc(0, 0, 3, 0, 7);
+  if (isCalm(speed)) c.arc(0, 0, 3, 0, 7);
   else {
     const long = clamp(7 + speed * 2.23, 8, 30);
     const head = clamp(long * 0.36, 4.5, 8.5);

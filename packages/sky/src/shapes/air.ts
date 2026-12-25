@@ -1,5 +1,5 @@
 /** Moving air without a cloud, inversions and airspace. */
-import { liftStep } from '@av/tokens';
+import { liftArrows, liftStep } from '@av/tokens';
 import type { Zone } from '../hour.ts';
 import { f } from '../math.ts';
 import { gradient, path, rect } from '../svg.ts';
@@ -7,10 +7,10 @@ import { strip, through, type Pt } from './line.ts';
 
 /** Spacing of the arrows of a climb, px. */
 const RUNG = { half: 7, rise: 6, step: 11 };
-/** A climb as arrows below `top`: one for each m/s, as many as fit above `foot`. Torn thermals are dashed and out of line. */
+/** A climb as arrows below `top`, as many as fit above `foot`. Torn thermals are dashed and out of line. */
 export function climbArrows(x: number, top: number, foot: number, climb: number, torn = false): string {
   const { half, rise, step } = RUNG;
-  const count = Math.min(Math.max(1, Math.round(climb)), Math.floor((foot - top) / step) + 1);
+  const count = Math.min(liftArrows(climb), Math.floor((foot - top) / step) + 1);
   let d = '';
   for (let i = 0; i < count; i++) {
     const aside = i % 2 ? 3 : -3;

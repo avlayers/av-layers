@@ -1,13 +1,13 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
 import { windVerdict, type Spot, type Wind } from '@av/pilot';
-import { rises } from '@av/sky';
+import { isCalm, rises } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
-import { CALM, inked, windInk, type HeightMark, type SceneObjects } from './shared.ts';
+import { inked, windInk, type HeightMark, type SceneObjects } from './shared.ts';
 
 const { mast: look } = objects3d;
 const INK = { halo: inked(look.halo), line: inked(look.line) };
@@ -58,7 +58,8 @@ export function mast(
     if (!wind) continue;
     const at = put(z);
     const long = zoom * (ARROW.min + ARROW.perKmh * Math.min(wind.speed * KMH, ARROW.max));
-    if (wind.speed > CALM) arrow(flat, at, vector(wind), long, windInk(windVerdict(limitsNow(), wind.speed)), context);
+    if (!isCalm(wind.speed))
+      arrow(flat, at, vector(wind), long, windInk(windVerdict(limitsNow(), wind.speed)), context);
     marks.push(windMark(at, z, wind));
   }
   if (lifts) {
@@ -88,7 +89,7 @@ export function launchWind(
   const { eye } = context;
   const at: Vec3 = [eye[0] - Math.sin(yaw) * AHEAD, eye[1] - UNDER, eye[2] - Math.cos(yaw) * AHEAD];
   const verdict = windVerdict(limitsNow(), speed, gust);
-  if (speed > CALM) {
+  if (!isCalm(speed)) {
     const [east, north] = vector({ ...wind, speed: 1 });
     const long = LAUNCH_ARROW.min + LAUNCH_ARROW.perKmh * Math.min(speed * KMH, LAUNCH_ARROW.max);
     const from: Vec3 = [at[0] - (east * long) / 2, at[1], at[2] + (north * long) / 2];

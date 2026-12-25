@@ -155,6 +155,9 @@
   .sock {
     fill: var(--wm-time);
   }
+  .sock-ring {
+    fill: var(--wm-on-strong);
+  }
   .sock-stripes {
     stroke: var(--wm-on-strong);
     stroke-linecap: butt;

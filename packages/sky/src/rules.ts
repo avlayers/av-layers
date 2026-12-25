@@ -75,6 +75,9 @@ export const RULES = {
   fogSight: 1000
 } as const;
 
+/** Weaker wind has no direction, m/s (2 km/h). */
+const CALM = 0.55;
+export const isCalm = (speed: number): boolean => speed < CALM;
 /** Whether lift is strong enough to climb. */
 export const rises = (climb: number | null | undefined): climb is number => (climb ?? 0) >= RULES.climbMin;
 export const isWet = (rain: number | null | undefined): rain is number => (rain ?? 0) > RULES.rainMin;

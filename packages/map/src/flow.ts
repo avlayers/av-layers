@@ -2,6 +2,7 @@
  * Trails that move with the wind, on a canvas of their own. The host supplies the wind on a grid in px and calls `step` for each frame.
  * Trails fade, so a frame only adds their new ends.
  */
+import { isCalm } from '@av/sky';
 import { bilinear, clamp } from '@av/sky/math';
 
 interface WindGrid {
@@ -54,7 +55,6 @@ const LIFE = { min: 34, more: 60 };
 const FADE = 0.94;
 /** Pixels in a frame: a least step, and more for each m/s. Calm air does not move. */
 const STEP = { min: 0.5, perMetre: 0.14 };
-const CALM = 0.4;
 /** Frames in a still picture. */
 const STILL_FRAMES = 46;
 
@@ -106,7 +106,7 @@ export class Flow {
       return;
     }
     const speed = Math.hypot(...wind);
-    if (speed < CALM) return;
+    if (isCalm(speed)) return;
     const factor = (STEP.min + speed * STEP.perMetre) / speed;
     trail.x += wind[0] * factor;
     trail.y += wind[1] * factor;

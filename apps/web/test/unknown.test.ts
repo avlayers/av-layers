@@ -46,7 +46,7 @@ describe('a forecast that ends in the middle of the day', () => {
 });
 
 it('a glide without wind data is unknown, from any start', async () => {
-  const goal = 'glide-to:195930,129440';
+  const goal = 'glide-to:195912,129480';
   const head = (): string | undefined => root.querySelector<HTMLElement>('.head')!.dataset['tone'];
   const PLANS = [
     ['open:elfer', 'glide', goal],

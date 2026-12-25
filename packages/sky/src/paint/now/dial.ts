@@ -1,8 +1,8 @@
 /** A small compass: the directions a launch works in, and the wind. */
 import { f, towards } from '../../math.ts';
+import { isCalm } from '../../rules.ts';
 import { circle, path, placed } from '../../svg.ts';
 
-const CALM = 0.85;
 interface Rose {
   /** Eight sectors from north: 2 good, 1 possible, 0 no. */
   readonly sectors: readonly number[];
@@ -25,7 +25,7 @@ export function rose(cx: number, cy: number, r: number, { sectors, guessed = fal
 }
 function needle(wind: Rose['wind'], cx: number, cy: number, r: number): string {
   if (!wind) return path('needle', `M${cx - 4} ${cy - 4}l8 8m0 -8l-8 8`, { unknown: true });
-  if (wind.speed < CALM) return circle('needle', cx, cy, 3.5);
-  const d = `M0 ${r - 8}V${8 - r}M-5.5 ${14 - r}L0 ${7.5 - r} 5.5 ${14 - r}`;
-  return placed({ x: cx, y: cy, turn: wind.from + 180 }, path('needle', d));
+  if (isCalm(wind.speed)) return circle('needle', cx, cy, 3.5);
+  /* from the rim, through the direction it comes from, to the centre */
+  return placed({ x: cx, y: cy, turn: wind.from }, path('needle', `M0 ${2 - r}V2M-5.5 -5L0 2 5.5 -5`));
 }

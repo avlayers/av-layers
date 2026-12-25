@@ -14,6 +14,7 @@ import { airOf, placeOf, strainAt } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { findingAt } from './finding.ts';
+import { partAt, partText } from './parts.ts';
 
 const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
 /** The air at one height. `spot` is null for the examples of the guide. */
@@ -86,9 +87,12 @@ function heightInPicture(spot: Spot, air: Air, y: number, h: number): number {
   const perMetre = (floor - geo.y(geo.lo + 100)) / 100;
   return geo.lo + (floor - y) / perMetre;
 }
-explain('sky', (_x, clientY, el) => {
+explain('sky', (clientX, clientY, el) => {
   const spot = S.site;
-  if (!spot || S.week || (spot.flat && !S.page)) return '';
+  if (!spot || S.week) return '';
+  const part = partAt(el, clientX, clientY);
+  if (part) return partText(part, spot, wholeHour(S.t)) ?? 'No data';
+  if (spot.flat && !S.page) return '';
   const box = el.getBoundingClientRect();
   const scale = box.width / (Number(el.dataset['w']) || paneWidth());
   const h = box.height / scale;

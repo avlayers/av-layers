@@ -69,7 +69,7 @@ export class Weather implements Terrain {
     const { axis, strength } = this.valley(x, y);
     const shelter = mix(0.45, 1, smoothstep(0, 700, up));
     const breeze =
-      VALLEY_KMH * valley * breathing(hour) * strength * (1 - smoothstep(350, 1000, up)) * (0.7 + 0.3 * alps);
+      VALLEY_KMH * valley * breathing(hour) * strength * (1 - smoothstep(400, 1250, up)) * (0.7 + 0.3 * alps);
     const early = smoothstep(3, 5, hour) * (1 - smoothstep(8.6, 10.8, hour));
     const low = smoothstep(60, 260, up) * (1 - smoothstep(500, 900, up));
     const jet = JET_KMH * (heat > 0.3 ? 1 : 0.3) * (1 - alps) * early * low;

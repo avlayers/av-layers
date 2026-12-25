@@ -1,9 +1,8 @@
 /** Behind the hill: the sky, cirrus, wave, inversions, cumulus and the climbs below them. */
-import { liftStep } from '@av/tokens';
 import { clamp, f } from '../../math.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
-import { cloudVerdict, isLee, number, type Scene } from './scene.ts';
+import { cloudVerdict, isLee, liftNumber, number, type Scene } from './scene.ts';
 
 const STARS = [
   [0.18, 22],
@@ -97,16 +96,16 @@ export function cumulusNumber(scene: Scene): string {
   if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const isBeside = (x: number) =>
-    wind.isUphill || x + 24 < geo.launchX + 8 || x - 24 > geo.launchX + 26 + wind.arrowLength + wind.width;
+    wind.side !== 'behind' || x + 24 < geo.launchX + 8 || x - 24 > geo.launchX + 26 + wind.arrowLength + wind.width;
   const isFree = (x: number) =>
     (isBeside(x) || Math.abs(y - (launchY - 14)) > 24) &&
     [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
   const text = frame.height(thermalCloud.lo);
   const x = [0.8, 0.92, 0.7].map(share => w * share).find(isFree);
   const look = { verdict: cloudVerdict(scene, thermalCloud.lo), anchor: 'middle', size: 'md' } as const;
-  if (x !== undefined) return number(scene, x, y, text, look);
+  if (x !== undefined) return number(frame, x, y, text, look);
   const under = Math.max(y, geo.ground(w * 0.86) + 17);
-  return under < h - 5 ? number(scene, w * 0.86, under, text, { ...look, on: 'ground' }) : '';
+  return under < h - 5 ? number(frame, w * 0.86, under, text, { ...look, on: 'ground' }) : '';
 }
 
 interface Climb {
@@ -146,10 +145,6 @@ export function climbNumber(scene: Scene): string {
   if (!it || frame.bare || frame.marks.wind?.verdict === 'no') return '';
   /* one line higher where the wind on launch needs the room */
   const isCrowded = it.x > geo.launchX - 112 && Math.abs(it.top - 3 - (launchY - 14)) < 21;
-  return number(scene, it.x, Math.max(14, isCrowded ? launchY - 36 : it.top - 3), frame.height(it.height), {
-    verdict: frame.marks.lift?.verdict,
-    anchor: 'middle',
-    size: 'md',
-    lift: liftStep(it.climb)
-  });
+  const y = Math.max(14, isCrowded ? launchY - 36 : it.top - 3);
+  return liftNumber(frame, it.x, y, { climb: it.climb, top: it.height });
 }

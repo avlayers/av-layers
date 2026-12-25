@@ -31,11 +31,11 @@ import {
 } from './behind.ts';
 import { rose } from './dial.ts';
 import { chimney, landing, launch, lee } from './ground.ts';
-import { sceneOf, type NowFrame, type Scene } from './scene.ts';
+import { part, sceneOf, type NowFrame, type Scene } from './scene.ts';
 
 export { rose } from './dial.ts';
 export { nowGeo, type NowGeo } from './geo.ts';
-export type { NowFrame } from './scene.ts';
+export type { NowFrame, PartName } from './scene.ts';
 
 const zones = ({ place, geo, frame }: Scene): string => airspace(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
 const compass = ({ frame: { sectors, guessed = false, bare }, wind }: Scene): string =>
@@ -49,7 +49,7 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
   wave,
   inversions,
   cumulus,
-  climbs,
+  scene => part('lift', climbs(scene)),
   hill,
   clouds,
   unknownCloud,
@@ -58,16 +58,16 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
   falling,
   freezing,
   zones,
-  cumulusNumber,
-  climbNumber,
-  cloudNumber,
+  scene => part('cloud', cumulusNumber(scene)),
+  scene => part('lift', climbNumber(scene)),
+  scene => part('cloud', cloudNumber(scene)),
   fogNumber,
   chimney,
-  landing,
-  launch,
-  lee,
+  scene => part('land', landing(scene)),
+  scene => part('wind', launch(scene)),
+  scene => part('lee', lee(scene)),
   haze,
-  compass
+  scene => part('compass', compass(scene))
 ];
 export function paintNow(air: Air, place: Place, frame: NowFrame): string {
   const scene = sceneOf(air, place, frame);

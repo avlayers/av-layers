@@ -1,4 +1,5 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
+import { isCalm } from '@av/sky';
 import { pointName } from './geo.ts';
 import type { Steps } from './limits.ts';
 
@@ -73,7 +74,7 @@ export function formatter(units: Units) {
     },
     wind,
     windFrom: (ms: number, from: number | null): string =>
-      ms < 0.42 || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
+      isCalm(ms) || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
     distance: (m: number): string => {

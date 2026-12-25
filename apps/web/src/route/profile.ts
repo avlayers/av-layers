@@ -145,7 +145,7 @@ function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
   const start = y(under[0]!.ground);
   const { wind } = stretches[0]!;
   return (
-    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 1 }, { scale: SOCK }) +
+    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 'front' }, { scale: SOCK }) +
     shapes.launchDot(EDGE, start, 4.2) +
     placed({ x: w - EDGE, y: y(under.at(-1)!.ground), side: -1 }, shapes.flag(0, 0))
   );

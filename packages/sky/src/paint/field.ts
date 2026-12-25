@@ -1,5 +1,4 @@
 /** One hour over flat ground: the air above a tow strip or a landing field, with the wind at each height. */
-import { liftStep } from '@av/tokens';
 import type { Place } from '../hour.ts';
 import { clamp, f } from '../math.ts';
 import { windAt, type Air } from '../read/index.ts';
@@ -25,7 +24,7 @@ import { circle, group, path, placed, rect, words } from '../svg.ts';
 import { backdrop } from './now/behind.ts';
 import { isTall } from './now/geo.ts';
 import type { NowFrame } from './now/index.ts';
-import { lightOf, type Light } from './now/scene.ts';
+import { launchWindOf, liftNumber, lightOf, part, windNumber, type LaunchWind, type Light } from './now/scene.ts';
 
 interface FieldFrame extends NowFrame {
   /** Heights above the ground with a line and a number, m. */
@@ -46,6 +45,8 @@ interface Field extends Light {
   /** Upper edge of the picture, m above the ground. */
   readonly roof: number;
   readonly rungs: readonly number[];
+  /** Tows are into the wind, so in the picture it blows from the winch on the right. */
+  readonly wind: LaunchWind;
   /** Metres above the ground to px. The lowest hundred have the most room. */
   readonly y: (metres: number) => number;
 }
@@ -62,6 +63,7 @@ function fieldOf(air: Air, place: Place, frame: FieldFrame): Field {
     foot,
     roof,
     rungs: frame.rungs ?? (tall ? [1000, 700, 500, 300, 150, 50] : [500, 300, 150, 50]),
+    wind: launchWindOf(air, place, frame),
     y: metres => foot - 2 - clamp(metres / roof, 0, 1.4) ** 0.82 * (foot - 14)
   };
 }
@@ -130,30 +132,24 @@ function strip({ frame, foot, roof, y }: Field): string {
   const pilot = wing ? placed({ x: glider.x, y: glider.y + 2 }, wing) : '';
   return path('tow-line', line) + grass + placed({ x: winch, y: foot }, machine) + pilot;
 }
-/** Wind over the field and the side it blows to: 1 right, -1 left. */
-function windOver({ air, ground }: Field) {
-  const wind = windAt(air.hour, ground + 50);
-  return wind && { speed: wind.speed, side: wind.from < 180 ? (-1 as const) : (1 as const) };
-}
-function chimney(field: Field): string {
-  const { air, frame, dark, foot, y, ground } = field;
+function chimney({ air, frame, dark, foot, y, ground, wind }: Field): string {
   if (frame.tow || dark || air.fog !== null) return '';
   const held = air.inversions.filter(({ onGround }) => onGround).map(({ hi }) => hi);
   const limit = held.length ? y(Math.max(...held) - ground) : null;
-  const wind = windOver(field);
-  return smoke(frame.w * 0.56, foot + 1, limit, wind ? (wind.side * wind.speed) / 6 : 0);
+  return smoke(frame.w * 0.56, foot + 1, limit, -wind.speed / 6);
 }
 function climbs({ air: { lift }, storm, frame, foot }: Field): string {
   if (!lift || storm) return '';
   const x = frame.w * (frame.tow ? 0.62 : 0.4);
   const arrows = climbArrows(x, 30, foot - 16, lift.climb, lift.torn);
   if (frame.bare) return arrows;
-  const look = { size: 'md', anchor: 'middle', lift: liftStep(lift.climb) } as const;
-  return arrows + words('number', x, 18, frame.height(lift.top), look);
+  return arrows + liftNumber(frame, x, 18, lift);
 }
-function sock(field: Field): string {
-  const wind = windOver(field);
-  return wind ? windsock(76, field.foot, wind, { scale: 0.9 }) : '';
+function sock({ frame: { bare, marks }, foot, wind }: Field): string {
+  const [x, y] = [76, foot - 12];
+  if (!wind.own) return bare ? '' : words('number', x + 10, y, '?', { size: 'xl' });
+  const art = windsock(x, foot, { speed: wind.speed, side: 'behind' }, { scale: 0.9 });
+  return bare ? art : art + windNumber(wind, x + 4, y, marks.wind?.verdict);
 }
 function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
   if (air.fog === null) return '';
@@ -210,8 +206,8 @@ const LAYERS: readonly ((field: Field) => string)[] = [
   rungs,
   strip,
   chimney,
-  climbs,
-  sock,
+  field => part('lift', climbs(field)),
+  field => part('wind', sock(field)),
   fogs,
   thunder,
   falling,

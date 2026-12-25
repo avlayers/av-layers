@@ -30,8 +30,8 @@ it('centres icons and marks at their point', () => {
   expect(iconAt('flag', 50, 40, 'sm')).toContain('x="41" y="31"');
   expect(markAt('ok', 50, 40, 'md')).toContain('x="38" y="28"');
 });
-it('has one to three arrows for a climb rate, and a dash without lift', () => {
+it('has an arrow for each m/s of a climb, up to three, and a dash without lift', () => {
   const arrows = (climb: number): number => chevronsSvg(climb).split('l6-5 6 5').length - 1;
-  expect([0.2, 0.5, 1.2, 2.5].map(arrows)).toEqual([0, 1, 2, 3]);
+  expect([0.2, 0.5, 1.4, 1.6, 2.4, 2.6, 5].map(arrows)).toEqual([0, 1, 1, 2, 2, 3, 3]);
   expect(chevronsSvg(0)).toContain('M6 13h12');
 });

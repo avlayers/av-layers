@@ -1,7 +1,6 @@
 /** What the objects of the 3D view have in common. */
 import type { Color, Corners, Vec3 } from '@av/map/relief';
 import type { Verdict } from '@av/pilot';
-import { KMH } from '@av/sky/math';
 import { objects3d, rgb } from '@av/tokens';
 
 /** A height with a label. */
@@ -39,5 +38,3 @@ function shade(hex: string): Color {
 export const inked = <T extends { readonly color: string }>(look: T) => ({ ...look, color: shade(look.color) });
 const WIND_HALO = shade(objects3d.wind.halo);
 export const windInk = (verdict: Verdict) => ({ color: shade(objects3d.wind[verdict]), halo: WIND_HALO });
-/** Weaker wind has no arrow, m/s. */
-export const CALM = 2 / KMH;

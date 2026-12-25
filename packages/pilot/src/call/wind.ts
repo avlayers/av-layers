@@ -1,6 +1,5 @@
 /** Checks for the wind at launch, above it, along a tow line and at the landing. */
-import { rises, RULES, type Strain } from '@av/sky';
-import { angleBetween } from '@av/sky/math';
+import { RULES, sideOf, type Strain } from '@av/sky';
 import type { Facts, Spot, Wind } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
 import {
@@ -19,10 +18,8 @@ import {
 
 /** Wind and gusts from which any speed over the limit of the pilot is a no. */
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
-const MIN_WIND = kmh(5);
+/** From this speed on a wrong direction is a no. */
 const CROSS_WIND = kmh(10);
-/** Angle to the direction of the slope from which a wind is a tailwind, degrees. */
-const TAILWIND = 101.5;
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 const ROUGH = kmh(35);
 const GALE = kmh(50);
@@ -48,12 +45,11 @@ export const strainOver =
       ? strain(speed, limits.land, limits)
       : strain(speed, limits.wind, limits, HARD_LIMITS.wind);
 
-/** Whether the wind direction suits the launch. */
-function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
+/** Whether the wind direction suits the launch. Of the light winds only a tailwind counts; the lightest have no direction (`fit`). */
+function direction({ wind, fit }: Facts, behind: boolean): Known {
   if (!wind || fit === null) return 'ok';
   if (wind.speed >= CROSS_WIND) return (['no', 'care', 'ok'] as const)[fit];
-  /* thermals draw air up the slope, so a light tailwind counts only without lift */
-  return behind && fit === 0 && wind.speed >= MIN_WIND && !rises(climb) ? 'care' : 'ok';
+  return behind && fit === 0 ? 'care' : 'ok';
 }
 export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
   const { wind } = facts;
@@ -61,7 +57,7 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   const { speed: value } = wind;
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
-  const behind = faces !== null && angleBetween(wind.from, faces) > TAILWIND;
+  const behind = sideOf(wind.from, faces) === 'behind';
   const wrong = direction(facts, behind);
   const side = behind ? 'behind' : 'across';
   /* a direction derived from the terrain can be a care, but not a no */

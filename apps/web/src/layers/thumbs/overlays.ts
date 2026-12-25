@@ -1,5 +1,5 @@
 /** Round pictures of the overlays for the picker, 48 by 48. */
-import { shapes, streamer } from '@av/sky';
+import { isCalm, shapes, streamer } from '@av/sky';
 import { drawing, path, placed } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
@@ -7,12 +7,10 @@ import type { Overlay } from '../../core/state.ts';
 import { line } from './pieces.ts';
 
 const SIZE = 48;
-/** Weaker wind has no direction, m/s. */
-const CALM = 0.6;
 const WEST = 270;
 function windThumb({ facts }: Assessment): string {
   const wind = facts?.wind;
-  const from = wind && wind.speed > CALM ? wind.from : WEST;
+  const from = wind && !isCalm(wind.speed) ? wind.from : WEST;
   const lines = path('thumb-trails', 'M-22 -10q11 -6 22 0t22 0M-26 1q12 6 26 0t24 0M-20 12q10 -6 20 0t20 0');
   return placed({ x: SIZE / 2, y: SIZE / 2, turn: from + 90 }, lines);
 }

@@ -18,18 +18,8 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
   'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care showers']],
   'rain, mm/h': [rain => noon({ rain }), 0.99, 1, ['care showers', 'no rain']],
   'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['ok', 'no across']],
-  'wind from behind while nothing rises, km/h': [
-    speed => noon({ from: FROM_BEHIND, speed, lift: { ...noon().lift, climb: 0.1 } }),
-    4.9,
-    5.1,
-    ['ok', 'care behind']
-  ],
-  'wind from behind while thermals draw it up, km/h': [
-    speed => noon({ from: FROM_BEHIND, speed }),
-    9.9,
-    10.1,
-    ['ok', 'no behind']
-  ],
+  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.9, 5.1, ['ok', 'care behind']],
+  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.9, 10.1, ['care behind', 'no behind']],
   'wind over the ridge from behind, km/h': [
     aloft => noon({ aloftFrom: FROM_BEHIND, aloft }),
     19.9,

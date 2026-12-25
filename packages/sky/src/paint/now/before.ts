@@ -50,13 +50,13 @@ export function cloudNumber(scene: Scene): string {
   const [first] = shown(scene);
   const heightAt = (z: number, on?: 'cloud'): string => {
     const y = Math.min(h - 8, Math.max(20, geo.y(z) - 9));
-    return number(scene, w - 14, y, frame.height(z), { verdict: cloudVerdict(scene, z), anchor: 'end', on });
+    return number(frame, w - 14, y, frame.height(z), { verdict: cloudVerdict(scene, z), anchor: 'end', on });
   };
   const value = marks.cloud?.value;
   if (value !== undefined && shown(scene).some(({ lo, hi }) => lo === value || hi === value)) return heightAt(value);
   if (air.unplaced.length) {
     const verdict = value === undefined ? marks.cloud?.verdict : undefined;
-    return number(scene, w - 14, 32, '?', { verdict, anchor: 'end' });
+    return number(frame, w - 14, 32, '?', { verdict, anchor: 'end' });
   }
   if (!first || first !== layers[0] || first.cover <= 0.35) return '';
   return heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined);
@@ -78,7 +78,7 @@ export function fogNumber(scene: Scene): string {
   const { fog: top } = air;
   /* a closed layer just above has its own number */
   if (top === null || frame.bare || layers.some(({ cover, lo }) => cover > 0.8 && lo < top + 250)) return '';
-  return number(scene, frame.w - 14, Math.max(16, geo.y(top) - 6), frame.height(top), {
+  return number(frame, frame.w - 14, Math.max(16, geo.y(top) - 6), frame.height(top), {
     anchor: 'end',
     size: 'md',
     verdict: cloudVerdict(scene, top)
@@ -86,7 +86,7 @@ export function fogNumber(scene: Scene): string {
 }
 
 export function thunder({ air, storm, frame: { w }, wind }: Scene): string {
-  if (storm) return stormCeiling(w) + bolt(w * (wind.isUphill ? 0.79 : 0.27), 50, 3.2);
+  if (storm) return stormCeiling(w) + bolt(w * (wind.side === 'behind' ? 0.27 : 0.79), 50, 3.2);
   return air.storm === 1 ? bolt(w * 0.9, 24, 1.9, true) : '';
 }
 export function falling({ air: { precipitation }, storm, geo, frame: { w, h } }: Scene): string {

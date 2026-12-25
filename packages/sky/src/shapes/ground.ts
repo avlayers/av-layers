@@ -1,6 +1,7 @@
 /** The ground, fog, smoke, flag, windsock and launch. */
 import { clamp, f, KMH, seededRandom } from '../math.ts';
 import { circle, gradient, path, placed, type Data } from '../svg.ts';
+import type { Side } from '../slope.ts';
 import type { Pt } from './line.ts';
 
 /** The ground below a line from the left to the right edge of a sheet. */
@@ -58,8 +59,8 @@ export const flag = (x: number, y: number, data: Data = {}): string =>
 interface SockWind {
   /** m/s */
   readonly speed: number;
-  /** 1 blows to the right, -1 to the left. */
-  readonly side: 1 | -1;
+  /** From the front it blows to the right, from behind to the left. */
+  readonly side: Side;
 }
 interface SockStyle {
   readonly scale?: number;
@@ -67,6 +68,9 @@ interface SockStyle {
   readonly pole?: number;
   readonly data?: Data;
 }
+/** A windsock seen from its end: the sign of a wind across the picture. */
+export const sockFromEnd = (x: number, y: number): string =>
+  circle('sock', x, y, 6) + circle('sock-ring', x, y, 4.2) + circle('sock', x, y, 2.4);
 /** A windsock on its pole. It hangs down in calm air. Without a known wind there is only the pole. */
 export function windsock(
   x: number,
@@ -76,9 +80,11 @@ export function windsock(
 ): string {
   const post = path('pole', `M0 0v${-pole}`, data);
   if (!wind) return placed({ x, y, scale }, post);
-  const droop = 82 - 74 * clamp((wind.speed * KMH - 4) / 22);
+  const lift = clamp((wind.speed * KMH - 4) / 22);
+  if (wind.side === 'side' && lift > 0) return placed({ x, y, scale }, post + sockFromEnd(0, 2 - pole));
+  const droop = 82 - 74 * lift;
   const cloth = path('sock', 'M1.5 -4.5l19 2.3v4.4l-19 2.3z') + path('sock-stripes', 'M8 -3.7v7.4M14 -3v6');
-  const flying = placed({ y: 2 - pole, side: wind.side, turn: droop }, cloth);
+  const flying = placed({ y: 2 - pole, side: wind.side === 'behind' ? -1 : 1, turn: droop }, cloth);
   return placed({ x, y, scale }, post + flying);
 }
 /** The dot that marks a launch. */

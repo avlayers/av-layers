@@ -1,13 +1,14 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
-import type { TypeSize } from '@av/tokens';
+import { liftStep, type TypeSize } from '@av/tokens';
 import type { Place } from '../../hour.ts';
-import { angleBetween, clamp } from '../../math.ts';
+import { by, clamp } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { isStormy, RULES } from '../../rules.ts';
-import { plate, plateWidth } from '../../shapes/index.ts';
+import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
+import { sideOf, type Side } from '../../slope.ts';
 import type { Strain } from '../../strain.ts';
-import { widthOf, words, type Data } from '../../svg.ts';
+import { group, widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
 type Failed = 'care' | 'no';
@@ -24,6 +25,7 @@ export interface NowFrame {
   /** Numbers in the units of the pilot. */
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
+  readonly climb: (ms: number) => string;
   /** Checks that failed. Their numbers are on a plate. */
   readonly marks: { readonly [name in 'wind' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
   /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
@@ -38,12 +40,11 @@ export interface NowFrame {
   readonly live?: string;
 }
 
-/** Wind on launch, and the text beside its arrow. */
-interface LaunchWind {
+/** Wind on launch, and its numbers. */
+export interface LaunchWind {
   readonly own: { readonly speed: number; readonly from: number } | null;
   readonly speed: number;
-  /** It blows onto the slope. */
-  readonly isUphill: boolean;
+  readonly side: Side;
   readonly speedText: string;
   readonly gustText: string;
   readonly width: number;
@@ -86,7 +87,7 @@ export interface Scene extends Light {
   readonly wind: LaunchWind;
 }
 
-function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFrame): LaunchWind {
+export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFrame): LaunchWind {
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
@@ -96,7 +97,7 @@ function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFra
   return {
     own,
     speed: strength,
-    isUphill: own && place.faces !== null ? angleBetween(own.from, place.faces) < 90 : true,
+    side: own ? sideOf(own.from, place.faces) : 'front',
     speedText,
     gustText,
     width: plateWidth(speedText, { size: 'xl', small: gustText }),
@@ -109,8 +110,11 @@ function layersOf({ decks, cumulus, thermalCloud }: Air, { launch }: Place, geo:
   const layers = decks.flatMap(({ lo, hi, cover, level }) =>
     level !== 'high' && hi > geo.lo ? [{ lo, hi, cover, level }] : []
   );
-  if (cumulus === null || launch <= cumulus - RULES.baseMargin) return layers;
-  return [{ lo: cumulus, hi: Math.max(thermalCloud?.hi ?? 0, launch + 150), cover: 1, level: 'low' }, ...layers];
+  const around: Layer[] =
+    cumulus === null || launch <= cumulus - RULES.baseMargin
+      ? []
+      : [{ lo: cumulus, hi: Math.max(thermalCloud?.hi ?? 0, launch + 150), cover: 1, level: 'low' }];
+  return [...around, ...layers].sort(by(({ lo }) => lo));
 }
 export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
   const geo = nowGeo(place, air, frame.w, frame.h);
@@ -142,7 +146,7 @@ interface NumberLook {
   readonly lift?: string;
 }
 /** A number, moved sideways where it would leave the picture. That of a failed check is on a plate. */
-export function number({ frame: { w } }: Scene, at: number, y: number, text: string, look: NumberLook = {}): string {
+export function number({ w }: NowFrame, at: number, y: number, text: string, look: NumberLook = {}): string {
   const { verdict, anchor = 'start', size = 'lg', on, lift } = look;
   const wide = verdict ? plateWidth(text, { size }) : widthOf(text, size);
   const left = at - { start: 0, middle: wide / 2, end: wide }[anchor];
@@ -150,6 +154,26 @@ export function number({ frame: { w } }: Scene, at: number, y: number, text: str
   if (verdict) return plate(x, y, text, { verdict, size });
   return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' });
 }
+/** The number of a climb: its top, or the climb rate if that is over the limit. */
+export function liftNumber(
+  frame: NowFrame,
+  x: number,
+  y: number,
+  { climb, top }: { climb: number; top: number }
+): string {
+  const verdict = frame.marks.lift?.verdict;
+  const text = verdict ? frame.climb(climb) : frame.height(top);
+  return number(frame, x, y, text, { verdict, anchor: 'middle', size: 'md', lift: liftStep(climb) });
+}
+/** The wind on launch with its gusts, from the left edge `x` on. */
+export function windNumber({ speedText, gustText }: LaunchWind, x: number, y: number, verdict?: Failed): string {
+  return verdict
+    ? plate(x, y, speedText, { size: 'xl', small: gustText, verdict })
+    : words('number', x + ROOM, y, speedText, { size: 'xl' }, gustText);
+}
+/** Parts of a picture that have a number or a sign, so that a screen can explain them (`data-part`). */
+export type PartName = 'compass' | 'wind' | 'land' | 'lift' | 'cloud' | 'lee';
+export const part = (name: PartName, art: string): string => art && group('', art, { part: name });
 /** The arrow over the ridge takes the room of other numbers. A lee that is only possible has none. */
 export const isLee = ({ frame: { marks } }: Pick<Scene, 'frame'>): boolean => marks.lee?.verdict === 'no';
 /** The verdict of a cloud height: only the height that decided has one. */

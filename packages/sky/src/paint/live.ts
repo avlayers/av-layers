@@ -3,6 +3,7 @@
  * gusts. `data-fresh` is the age of the reading.
  */
 import { clamp, f, KMH } from '../math.ts';
+import { isCalm } from '../rules.ts';
 import { circle, group, path, placed } from '../svg.ts';
 
 export interface Measured {
@@ -21,7 +22,6 @@ interface LiveLook {
 }
 /** The streamer has its full length at this speed, km/h. */
 const LONGEST = 65;
-const CALM_KMH = 2;
 /** Distance of a speed from the station, px. */
 const along = (kmh: number): number => 8 + clamp(kmh, 0, LONGEST) * 0.56;
 
@@ -59,6 +59,6 @@ export function streamer(
   if (fresh === 'stale' || speed === null) return place(circle('no-reading', 0, 0, 3.2));
   const station = circle('station', 0, 0, 1.7);
   const kmh = speed * KMH;
-  if (kmh < CALM_KMH || from === null) return place(circle('streamer calm', 0, 0, 6.5) + station);
+  if (isCalm(speed) || from === null) return place(circle('streamer calm', 0, 0, 6.5) + station);
   return place(blowing(kmh, gust) + station, from + 90);
 }

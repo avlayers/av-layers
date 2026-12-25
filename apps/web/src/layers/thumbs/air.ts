@@ -21,7 +21,7 @@ export const speedThumb: Draw = ({ facts }) => {
 export const gustThumb: Draw = ({ facts }) => {
   const gust = facts?.gust ?? null;
   const speed = gust ?? facts?.wind?.speed ?? 0;
-  const art = HILL + shapes.windsock(17, 31, { speed, side: 1 }, { scale: 1.15, pole: 22 });
+  const art = HILL + shapes.windsock(17, 31, { speed, side: 'front' }, { scale: 1.15, pole: 22 });
   return { art, value: gust === null ? UNKNOWN : format().wind(gust) };
 };
 export const baseThumb: Draw = ({ facts }, spot) => {

@@ -129,7 +129,7 @@ describe('while a forecast is loading', () => {
   it('the driver gets a time from the length of the route, then the calculated one', async () => {
     const time = (): string | null | undefined => root.querySelector('.driver-when b')?.textContent;
     change({ along: () => LOADING });
-    await phone.walk(['route', 'route-load:stubai']);
+    await phone.walk(['route', 'route-load:rofan']);
     /* slow enough that the wind changes the result */
     S.route.speed = 3;
     await phone.go('show:driver');

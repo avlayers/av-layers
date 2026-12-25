@@ -6,12 +6,13 @@ export { valleyOf, type Hour, type Level, type Place, type Risks, type Storm, ty
 export { airAt, jump, read, strongestWind, windAt, type Air, type Deck } from './read/index.ts';
 export { readDay, type Day, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
-export { nowGeo, paintNow, rose, type NowFrame, type NowGeo } from './paint/now/index.ts';
+export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';
 export { paintField } from './paint/field.ts';
 export { paintColumn } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
 export { inversionAt, probe } from './probe.ts';
-export { isStormy, isWet, rises, RULES } from './rules.ts';
+export { isCalm, isStormy, isWet, rises, RULES } from './rules.ts';
+export { sideOf, type Side } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';
 export { topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';

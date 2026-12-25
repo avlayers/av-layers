@@ -88,6 +88,7 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
         strain,
         height: (z: number) => String(Math.round(z)),
         speed: (v: number) => String(Math.round(v * 3.6)),
+        climb: String,
         marks: {}
       };
       const what = `${id} at ${h.hour}`;
@@ -116,22 +117,26 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
       expect(c.thermal).toBeLessThanOrEqual(330);
     }
 });
-it('smoke and the windsock over a field point downwind', () => {
-  const sides = (u: number) => {
-    const knots = [
-      [60, 21, 9, u],
-      [3500, -4, -20, u]
-    ] as const;
-    const frame = { id: 'n', w: W, h: 132, strain, height: String, speed: String, marks: {} };
-    const svg = paintField(read(fairHour(13, { u, v: 0, knots })), hill(600, { kind: 'field', faces: null }), frame);
+it('the wind over a field is against the tow, with its gusts', () => {
+  for (const from of [0, 90, 180, 270]) {
+    const launchWind = { speed: 6, from, gust: 9 };
+    const frame = {
+      id: 'n',
+      w: W,
+      h: 132,
+      strain,
+      height: String,
+      speed: String,
+      climb: String,
+      marks: {},
+      launchWind
+    };
+    const svg = paintField(read(fairHour(13)), hill(600, { kind: 'field', faces: null }), frame);
     const [, smoke] = /class="smoke" d="M[^c]*c(-?[\d.]+)/.exec(svg)!;
     const [sock] = /<g[^>]*><path class="sock"/.exec(svg)!;
-    return [Math.sign(Number(smoke)), sock.includes('scale(-1') ? -1 : 1];
-  };
-  expect([sides(6), sides(-6)]).toEqual([
-    [1, 1],
-    [-1, -1]
-  ]);
+    expect([Number(smoke) < 0, sock.includes('scale(-1')]).toEqual([true, true]);
+    expect(svg).toMatch(/>6<tspan[^>]*>9</);
+  }
 });
 it('rain has the right width on a day with one forecast for its first two hours', () => {
   const frame = { x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5, to: 21, lo: 600, hi: 4000 };
