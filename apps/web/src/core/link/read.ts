@@ -56,6 +56,7 @@ export interface Linked {
   /** The limits of the sender, and when it was sent, epoch ms. */
   readonly limits: Limits | null;
   readonly sent: number | null;
+  readonly toDriver: boolean;
 }
 
 const numberOf = (text: string | null): number | null => {
@@ -176,6 +177,7 @@ export function readLink(search: string): Linked {
     map: mapIn(query),
     height: heightIn(query),
     limits: limitsIn(query),
-    sent: momentOf(query.get('sent'))
+    sent: momentOf(query.get('sent')),
+    toDriver: query.get('driver') === '1'
   };
 }

@@ -6,7 +6,7 @@ import { EXAMPLES, raw } from '../../test/skies.ts';
 
 type Day = ReturnType<typeof readDay>;
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
-const edge = (id: string): Day => readDay(EDGES[id][1]);
+const edge = (id: keyof typeof EDGES): Day => readDay(EDGES[id][1]);
 const ofKind = (day: Day, kind: Kind) => day.features.filter(one => one.kind === kind);
 const has = (day: Day, ...kinds: readonly Kind[]) => kinds.map(kind => ofKind(day, kind).length > 0);
 
@@ -18,7 +18,7 @@ it('missing values stay missing', () => {
   expect(hours.length).toBeGreaterThan(10);
   const values = hours.flatMap(({ sight, gust, cover }) => [sight, gust, cover.high]);
   expect(values.filter(value => value !== null && !Number.isFinite(value))).toEqual([]);
-  const missing = (id: string) => read(EDGES[id][1][5]).missing;
+  const missing = (id: keyof typeof EDGES) => read(EDGES[id][1][5]).missing;
   expect([...missing('no-wind')]).toEqual(expect.arrayContaining(['wind', 'gust']));
   expect(windAt(EDGES['no-wind'][1][5], 1200)).toBeNull();
   expect([...missing('no-cloud-data')]).toContain('cloud');

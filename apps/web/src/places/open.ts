@@ -1,14 +1,14 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
-import { isBare, xy, type LatLon, type Spot } from '@av/pilot';
+import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { openPane } from '../core/navigation.ts';
+import { openPane, type Opening } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
-import { assign, launchPage, S, type LaunchPage } from '../core/state.ts';
+import { assign, launchPage, S } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
-import { isSaved, launchAt, register } from './known.ts';
+import { isSaved, launchAt, launchNear, register } from './known.ts';
 import { endNaming } from './naming.ts';
 
 /** Scale of the map at an opened place, and the scale below which the map zooms in, px per unit. */
@@ -16,30 +16,40 @@ const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
 /** Opens the pane of a launch. An open page keeps its height. */
-function openLaunch(page: LaunchPage | null): void {
-  const tall = S.tall && page !== null;
+function openLaunch(opening: Opening): void {
+  const tall = S.tall && (opening.page ?? null) !== null;
   endNaming();
-  openPane('launch', { page });
+  openPane('launch', opening);
   assign(S, { tall, fromLaunch: false });
 }
 /** Opens a place on the current page. */
-export function openSpot(spot: Spot, page: LaunchPage | null = launchPage(S)): void {
+export function openSpot(spot: Spot, opening?: Opening): void {
+  const here = { page: launchPage(S), ...opening };
   if (isBare(spot)) {
-    requestPlace(spot, spot.name, page);
+    requestPlace(spot, { name: spot.name, ...here });
     return;
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
-  openLaunch(page);
+  openLaunch(here);
   S.site = register(spot);
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
   else if (!inSight(spot.at)) flyTo(spot.at, S.map.k);
 }
+interface Request extends Opening {
+  readonly name?: string | undefined;
+}
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
-export function requestPlace({ lat, lon }: LatLon, name?: string, page: LaunchPage | null = null): void {
-  openLaunch(page);
+export function requestPlace({ lat, lon }: LatLon, { name, ...opening }: Request = {}): void {
+  openLaunch(opening);
   S.requested = { lat, lon, ...(name ? { name } : {}) };
   S.site = null;
   updatePlace();
+}
+/** Opens a position on the map: the launch there, or the place itself. */
+export function openAt(at: Pos, opening?: Opening): void {
+  const launch = launchNear(at);
+  if (launch) openSpot(launch, opening);
+  else requestPlace(latLon(at), opening);
 }
 /** Opens the requested place once it has loaded. */
 function openRequested(place: NonNullable<typeof S.requested>): void {

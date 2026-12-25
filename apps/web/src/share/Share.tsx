@@ -2,12 +2,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
-import { clockNow } from '../core/clock.ts';
 import { dataVersion } from '../core/feed.ts';
-import { writeLink } from '../core/link/index.ts';
-import { act, define, toast, toastError } from '../core/run.ts';
+import { act, define, toastError } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
+import { linkTo, sendLink, sendPicture } from './send.ts';
 import { pngOf, shotNow, type Shot } from './shot/index.ts';
 
 function useShot(): Shot | null {
@@ -56,38 +55,13 @@ export function Share() {
   );
 }
 
-/* ---- sending ---- */
-const currentLink = (): string => `${location.origin}${location.pathname}${writeLink(S, clockNow(), Date.now())}`;
-/** Opens the share sheet of the device. False if it does not open; closing it counts as shared. */
-const offer = (data: ShareData): Promise<boolean> =>
-  navigator.share(data).then(
-    () => true,
-    (error: unknown) => error instanceof Error && error.name === 'AbortError'
-  );
-/** Time for the browser to save a file, ms. */
-const SAVED_MS = 10_000;
-function save(file: File): void {
-  const url = URL.createObjectURL(file);
-  Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
-  setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);
-}
+const sharedLink = (): string => linkTo({ sent: Date.now() });
 define({
-  async send() {
-    const url = currentLink();
-    const isOffered = 'share' in navigator;
-    const text = isOffered ? (await shotNow())?.text : null;
-    if (!isOffered || !(await offer({ title: 'Windmark', text: text ?? 'Windmark', url }))) act(`copy:${url}`);
-  },
-  'send-link': () => act(`copy:${currentLink()}`),
+  send: () => sendLink(sharedLink(), async () => (await shotNow())?.text),
+  'send-link': () => act(`copy:${sharedLink()}`),
   async 'send-picture'() {
     const shot = await shotNow();
-    if (!shot) {
-      toastError('camera', 'The picture is not ready');
-      return;
-    }
-    const file = new File([await pngOf(shot)], 'windmark.png', { type: 'image/png' });
-    if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
-    save(file);
-    toast('camera', 'Picture saved');
+    if (shot) await sendPicture(await pngOf(shot));
+    else toastError('camera', "The picture isn't ready yet");
   }
 });

@@ -48,14 +48,14 @@ const ABOVE = 'Wind above, or over the ridge from behind';
 
 it('a warning of the forecast has its sign, and the wind on launch stays unmarked', async () => {
   const wind = await show(() => ({ risks: { ...QUIET, wind: 2 } }));
-  expect(wind).toMatchObject({ [ABOVE]: 'strong wind above, no', 'Wind on launch': '12, gusts 18, in limits' });
+  expect(wind).toMatchObject({ [ABOVE]: 'strong wind above, no', 'Wind at launch': '12, gusts 18, in limits' });
   expect(plates()).toEqual([]);
   const gusts = await show(() => ({ risks: { ...QUIET, gust: 2 } }));
-  expect(gusts).toMatchObject({ 'Wind on launch': 'strong gusts nearby, no' });
+  expect(gusts).toMatchObject({ 'Wind at launch': 'strong gusts nearby, no' });
   expect(plates()).toEqual([]);
 });
 it('gusts over the limit mark the wind on launch', async () => {
-  expect(await show(() => ({ gust: kmh(50) }))).toMatchObject({ 'Wind on launch': '12, gusts 50, no' });
+  expect(await show(() => ({ gust: kmh(50) }))).toMatchObject({ 'Wind at launch': '12, gusts 50, no' });
   expect(plates()).toEqual(['1250 no']);
 });
 it('the lee side has the wind that decided, above the ground of the model', async () => {

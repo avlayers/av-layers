@@ -99,7 +99,7 @@ export function Offline() {
             <Usage {...areas} />
           </>
         ) : (
-          <Blank icon="save" label="Saved areas are not available yet" size="pane" />
+          <Blank icon="save" label="Saved areas aren't ready yet" size="pane" />
         )}
       </div>
     </>

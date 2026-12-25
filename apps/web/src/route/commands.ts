@@ -1,5 +1,15 @@
 /** Commands of the route pane. */
-import { distance, isSendable, kmh, lengthOf, ROUTE_SPEEDS, withoutRepeats, type Pos } from '@av/pilot';
+import {
+  distance,
+  isSendable,
+  kmh,
+  lengthOf,
+  MAX_LENGTH_M,
+  MAX_POINTS,
+  ROUTE_SPEEDS,
+  withoutRepeats,
+  type Pos
+} from '@av/pilot';
 import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { openPane } from '../core/navigation.ts';
@@ -7,6 +17,7 @@ import { act, define, named, positionIn, toast, toastError } from '../core/run.t
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
+import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { lineKey, routeNow } from './flight.ts';
 import { flownWay, heightOn } from './way.ts';
@@ -33,7 +44,7 @@ function undo(): void {
 function change(points: readonly Pos[], name = ''): void {
   const line = withoutRepeats(points);
   if (!isSendable(line)) {
-    toastError('route', 'A route can have 30 turnpoints and 500 km');
+    toastError('route', `A route can't go over ${MAX_POINTS} turnpoints or ${format().distance(MAX_LENGTH_M)}`);
     return;
   }
   if (lineKey(line) === lineKey(S.route.points)) return;
@@ -174,8 +185,9 @@ define({
     S.site = null;
     flyTo(point.at, AT_GLIDE);
   },
+  /** The forecast at a turnpoint, at the hour of arrival. */
   'route-here'() {
     const point = selectedPoint();
-    if (point) act(`here:${point.at.join()}`);
+    if (point) openAt(point.at, { over: true, t: routeNow()?.times[point.index] ?? S.t });
   }
 });

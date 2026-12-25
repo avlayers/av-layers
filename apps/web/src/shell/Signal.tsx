@@ -36,13 +36,13 @@ function online(lack: Reading<never> | null, run: Run | null): Status | null {
     return {
       icon: 'off',
       from: name,
-      label: name ? `Some data failed to load. Showing ${name}` : 'The forecast failed to load'
+      label: name ? `Some of the forecast didn't load. Showing ${name}` : "The forecast didn't load"
     };
   if (S.model && run && run.model !== S.model) {
-    const label = `The selected model is not available here. Showing ${name}`;
+    const label = `Your model doesn't cover this area. Showing ${name}`;
     return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Use the best model' };
   }
-  return run?.late ? { icon: 'clock', from: made, label: `The next run is late. Forecast from ${made}` } : null;
+  return run?.late ? { icon: 'clock', from: made, label: `The new forecast is late. This one is from ${made}` } : null;
 }
 const isWaiting = (lack: Reading<never> | null): boolean => lack?.state === 'loading';
 function isMapLoading(): boolean {

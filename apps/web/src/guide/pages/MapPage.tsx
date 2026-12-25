@@ -1,50 +1,15 @@
-/** The symbols of the map, the time bar and the 3D view. */
+/** The layers, the wind, the airspace and the 3D view. */
 import { shapes, streamer } from '@av/sky';
 import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
-import { Blank, markSvg, Svg, type MarkKind } from '@av/ui';
+import { Svg } from '@av/ui';
 import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, MAIN_COLOURS } from '../../map/layers.ts';
 import { Art, ColorLine, Line, Sign } from '../parts.tsx';
-import { BAR, BLANK, CALLS, LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
+import { LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
-const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
-  <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
-);
-const Calls = () => (
-  <>
-    <h2>Verdicts</h2>
-    <Line sign={<Call kind="ok" />} of={CALLS.ok} />
-    <Line sign={<Call kind="care" />} of={CALLS.care} />
-    <Line sign={<Call kind="no" />} of={CALLS.no} />
-    <Line sign={<Call kind="ok" isSoft />} of={CALLS.soft} />
-    <Line sign={<Call kind="unknown" />} of={CALLS.unknown} />
-    <Line sign={<Blank icon="gust" label="Not available" />} of={BLANK} />
-    <Line sign={<Sign id="pin" />} of={CALLS.pin} />
-  </>
-);
-const HILL =
-  path('no-hours', 'M2 28h12') +
-  path('hill', 'M15 29V24C24 22 30 8 42 6V29Z', { verdict: 'ok' }) +
-  path('hill', 'M42 29V6C52 5 58 12 70 24V29Z', { verdict: 'care' });
-const BETTER = path('day-turn', 'M-4.5 3.5h9L0 -3.5z');
-const TimeBar = () => (
-  <>
-    <h2>Time bar</h2>
-    <Line sign={<Art w={72} h={30} of={HILL} />} of={BAR.hill} />
-    <Line
-      sign={
-        <b class="guide-number">
-          Sat
-          <Art w={12} h={9} from={[-6, -4.5]} of={BETTER} />
-        </b>
-      }
-      of={BAR.turned}
-    />
-  </>
-);
 /** The layers with their pictures from the picker. */
 function Layers() {
   const now = here();
@@ -53,7 +18,7 @@ function Layers() {
       <h2>Layers</h2>
       {MAIN_COLOURS.map(id => {
         const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}</i>;
-        return <Line key={id} sign={thumb} name={LAYERS[id].name} of={LAYER[id]} />;
+        return <Line key={id} sign={thumb} title={LAYERS[id].name} of={LAYER[id]} />;
       })}
     </>
   );
@@ -135,8 +100,6 @@ const Relief = () => (
 );
 export const MapPage = () => (
   <>
-    <Calls />
-    <TimeBar />
     <Layers />
     <Winds />
     <Stations />

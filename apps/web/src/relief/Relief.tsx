@@ -74,7 +74,7 @@ const makeView = (): ReliefView =>
       if (ground.state === 'ready') return ground.value;
       return ground.state === 'loading' ? 'coming' : 'lost';
     },
-    failed: () => giveUp('The 3D view did not load'),
+    failed: () => giveUp("The 3D view didn't load"),
     tap: at => act(`tap:${at.join()}`),
     setLive: coverMarks,
     drawn: north => turnNeedle?.(Math.round(north))
@@ -89,7 +89,7 @@ function Relief() {
     onCover(redraw);
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
-    else giveUp('This device cannot show the 3D view');
+    else giveUp("This device can't show 3D");
     const stop = onBeat(redraw);
     return () => {
       stop();

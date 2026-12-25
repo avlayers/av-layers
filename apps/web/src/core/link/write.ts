@@ -82,8 +82,13 @@ function senderParts({ limits }: State, sent: number): Parts {
   };
 }
 
-/** `sent` is the time of a shared forecast, epoch ms. */
-export function writeLink(state: State, clock: Clock, sent?: number): string {
+export interface Sending {
+  /** The time of a shared forecast, epoch ms. */
+  readonly sent?: number;
+  /** Opens the page for the driver. */
+  readonly toDriver?: boolean;
+}
+export function writeLink(state: State, clock: Clock, { sent, toDriver = false }: Sending = {}): string {
   const { map, t } = state;
   const { lat, lon } = latLon([map.x, map.y]);
   const parts: Parts = {
@@ -94,7 +99,8 @@ export function writeLink(state: State, clock: Clock, sent?: number): string {
     ...mapParts(state),
     ...windParts(state),
     ...(routeParts(state, clock) ?? glideParts(state) ?? placeParts(state)),
-    ...(sent === undefined ? {} : senderParts(state, sent))
+    ...(sent === undefined ? {} : senderParts(state, sent)),
+    driver: flag(toDriver)
   };
   const query = new URLSearchParams(
     Object.entries(parts).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))

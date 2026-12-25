@@ -135,7 +135,7 @@ describe('a link', () => {
   });
   it('keeps the limits of the sender', () => {
     reset({ t: 38, site: elfer, pane: 'launch', limits: { ...PILOTS.student, gust: kmh(23) } });
-    const link = readLink(writeLink(S, clock, Date.UTC(2026, 7, 13, 6)));
+    const link = readLink(writeLink(S, clock, { sent: Date.UTC(2026, 7, 13, 6) }));
     expect(link.sent).toBe(Date.UTC(2026, 7, 13, 6));
     expect(link.limits!.gust).toBeCloseTo(kmh(23), 9);
     expect(pilotOf({ ...link.limits!, gust: PILOTS.student.gust })).toBe('student');

@@ -1,5 +1,5 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
-import { distance, signed, verdictText, type Glide as Line } from '@av/pilot';
+import { callText, distance, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
@@ -25,7 +25,7 @@ const NO_WIND = 0.3;
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
   if (S.glide.still) return { value: '0', label: 'Still air. Tap for the forecast wind' };
-  if (wind === null) return { value: '?', label: 'Wind not known, calculated for still air. Tap for still air' };
+  if (wind === null) return { value: '?', label: 'No wind forecast, so this is for still air' };
   if (!line) return { value: speed(wind), label: 'Wind at the start. Tap for still air' };
   const { tailwind } = line;
   if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap for still air' };
@@ -89,7 +89,7 @@ function Glide({ w }: { readonly w: number }) {
   const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} text={verdictText(now.verdict, glideReason(now))}>
+      <Head {...judged(now)} title={name} text={callText(now, glideReason(now))}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />
@@ -129,7 +129,7 @@ const Top = () => (
 const Low = () => (
   <>
     <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the landing of the launch" />}</div>
+    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the launch's own landing" />}</div>
   </>
 );
 export const glidePane: PaneView = {

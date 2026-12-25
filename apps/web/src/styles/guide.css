@@ -29,6 +29,9 @@
     font-size: var(--wm-text-lg);
     line-height: 1.42;
   }
+  .guide-line p > b {
+    display: block;
+  }
   .guide .how,
   .guide-line small {
     display: block;
@@ -182,6 +185,19 @@
     height: 7px;
     border-radius: var(--wm-radius-xs);
     background: var(--c);
+  }
+  .finger {
+    fill: var(--wm-ink);
+  }
+  .finger-ring {
+    fill: none;
+    stroke: var(--wm-ink-soft);
+    stroke-width: 1.6;
+  }
+  .finger-way {
+    fill: none;
+    stroke: var(--wm-ink);
+    stroke-width: 2.2;
   }
   .guide-row {
     display: flex;

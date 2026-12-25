@@ -14,10 +14,11 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   const write = (): void => {
     waiting = undefined;
     const isStored = save(store);
-    if (!isStored && !hasFailed) toastError('save', 'This device does not store any data');
+    if (!isStored && !hasFailed) toastError('save', "Can't save on this device");
     hasFailed = !isStored;
-    /* the address of a shared link stays as it is */
-    if (S.full !== 'guest') history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
+    /* the address of an opened link stays as it is */
+    if (S.full !== 'guest' && S.full !== 'driver')
+      history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };
   const soon = (): void => {
     clearTimeout(waiting);

@@ -1,4 +1,4 @@
-/** The example skies: test days of v1, some of them recorded, and rare cases. They load with the first visit to the guide. */
+/** The example skies: test days of v1, some of them recorded, and cases that those do not have. They load with the first visit to the guide. */
 import { blank, LOADING, ready, type Reading } from '@av/feed';
 import { readDay, type Day, type Place } from '@av/sky';
 import { render } from '../../core/frames.ts';

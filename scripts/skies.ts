@@ -1,4 +1,4 @@
-/** `pnpm skies`: packs the example days of `@av/windgram` and the rare cases into one file for the guide of `apps/web`. */
+/** `pnpm skies`: packs the example days of `@av/windgram` and further cases into one file for the guide of `apps/web`. */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,10 +11,22 @@ import { SCENARIOS } from '../packages/windgram/src/fixtures/scenarios.js';
 
 export const SKIES = new URL('../apps/web/src/guide/skies/skies.json', import.meta.url);
 const HOUR_MS = 3_600_000;
-/** The place of the rare cases. */
+/** The place of the further cases, and which of them the guide shows. The others are for tests only. */
 const PLACE = { lat: 47.2, lon: 11.4 };
-/** Shorter examples are for tests only. */
-const MIN_HOURS = 4;
+const CASES = {
+  other: [
+    'freezing-rain',
+    'sleet',
+    'snow-showers',
+    'dry-lightning',
+    'outflow',
+    'storming',
+    'high-cloud',
+    'high-pressure',
+    'haze'
+  ],
+  gaps: ['levels-from-noon', 'far-ahead']
+} as const satisfies Partial<Record<Sky['kind'], readonly (keyof typeof EDGES)[]>>;
 
 type Example = Omit<Sky, 'at' | 'hours'> & { readonly hours: readonly Hour[] };
 function examples(): readonly Example[] {
@@ -24,10 +36,12 @@ function examples(): readonly Example[] {
     const place = { lat: Number(lat.toFixed(2)), lon: Number(lon.toFixed(2)) };
     return { id, name: titles.get(id)!, kind: recorded.has(id) ? 'recorded' : 'typical', ...place, hours } as const;
   });
-  const rare = Object.entries(EDGES)
-    .filter(([, [, hours]]) => hours.length >= MIN_HOURS)
-    .map(([id, [name, hours]]) => ({ id, name, kind: 'rare', ...PLACE, hours }) as const);
-  return [...days, ...rare];
+  const casesOf = (kind: keyof typeof CASES): readonly Example[] =>
+    CASES[kind].map(id => {
+      const [name, hours] = EDGES[id];
+      return { id, name, kind, ...PLACE, hours };
+    });
+  return [...days, ...casesOf('other'), ...casesOf('gaps')];
 }
 export function packSkies(): string {
   const skies = examples().map(({ hours, ...sky }): Sky => {

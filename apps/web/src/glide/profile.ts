@@ -179,15 +179,17 @@ export function glideProfile(
   const paper = paperOf(line, start, relief, w, h);
   const { x, y } = paper;
   const { contact } = line;
+  const { areas, names } = airspaceAlong(line.steps, zones, { x, y, h });
   const parts = [
     skyArt(paper),
-    airspaceAlong(line.steps, zones, { x, y, h }),
+    areas,
     directArt(paper),
     groundArt(paper),
     lineArt(paper),
     hasHandle ? handleArt(paper) : '',
     contact ? '' : flagArt(paper),
     wingArt(paper),
+    ...names.map(({ art }) => art),
     ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
   ];
   return drawing(

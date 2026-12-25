@@ -22,6 +22,8 @@ const FIRST_LINE = 37;
 const LINE = 51;
 /** Free space on the right, px. */
 const RIGHT = 16;
+/** Speeds of the slowest, the middle and the fastest wing, relative to that of the route. */
+const PACES = [0.75, 1, 1.25];
 /** The thin line is for a later start, h. */
 const LATE = 0.75;
 
@@ -104,6 +106,6 @@ function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): strin
 export function groupChart(flown: Flight, w: number): string {
   const hours = hoursAlong(flown);
   const draw = (on: Hours): string =>
-    behind(hours, on) + S.route.group.map((speed, i) => lineOf(speed, FIRST_LINE + i * LINE, w, on)).join('');
+    behind(hours, on) + PACES.map((pace, i) => lineOf(S.route.speed * pace, FIRST_LINE + i * LINE, w, on)).join('');
   return chart(w, HIGH, draw, { label: 'Each wing from start to landing' });
 }

@@ -15,6 +15,7 @@ import {
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { feed } from '../core/feed.ts';
+import { saveFile } from '../core/files.ts';
 import { act, define, named, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { reliefOf } from './flight.ts';
@@ -79,14 +80,10 @@ export function Send() {
     </div>
   );
 }
-/** Time for the browser to save a file, ms. */
-const SAVED_MS = 10_000;
 define({
   'route-file'(format) {
     const { name, type, text } = taskFile(named(TASK_FORMATS, format), turnpoints());
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    Object.assign(document.createElement('a'), { href: url, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);
+    saveFile(new Blob([text], { type }), name);
     toast('check', `Saved as ${format}`, { text: `.${format}` });
   },
   'route-copy'() {

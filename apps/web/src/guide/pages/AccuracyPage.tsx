@@ -16,19 +16,20 @@ const Models = () => (
           <small>km</small>
         </b>
       );
-      return <Line key={model} sign={grid} name={name} of={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
+      return <Line key={model} sign={grid} title={name} of={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
     })}
     <p>{ACCURACY.grid}</p>
   </>
 );
 const Clouds = () => (
   <>
-    <h2>Cloud observed when the forecast said</h2>
+    <h2>Clouds</h2>
+    <p>{ACCURACY.clouds}</p>
     {CLOUDY.map(([name, share]) => (
       <div key={name} class="guide-share" style={{ '--share': `${share}%` }}>
         <span>{name}</span>
         <i />
-        <b>{share} %</b>
+        <b>{share}%</b>
       </div>
     ))}
     <p class="how">{ACCURACY.against}</p>

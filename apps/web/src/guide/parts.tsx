@@ -8,14 +8,14 @@ import type { Entry } from './words.ts';
 interface LineProps {
   readonly sign: ComponentChildren;
   readonly of: Entry;
-  readonly name?: string;
+  readonly title?: string;
 }
 /** A sign beside its meaning. */
-export const Line = ({ sign, of: [text, how], name }: LineProps) => (
+export const Line = ({ sign, of: [text, how], title }: LineProps) => (
   <div class="guide-line">
     <span>{sign}</span>
     <p>
-      {name && <b>{name} </b>}
+      {title && <b>{title}</b>}
       {text}
       {how && <small>{how}</small>}
     </p>

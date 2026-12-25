@@ -2,7 +2,7 @@
 import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
-import { openPane } from '../core/navigation.ts';
+import { openPage, openPane } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
 import { assign, S } from '../core/state.ts';
 import { requestPlace } from './open.ts';
@@ -43,7 +43,7 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
   if (!camera) centreOn(from);
 }
 function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
-  requestPlace(site, name || undefined, page);
+  requestPlace(site, { name, page });
   S.tall = tall && page !== null;
   if (!camera) centreOn(site);
 }
@@ -55,7 +55,7 @@ function followSender({ limits }: Linked, sent: number): void {
 }
 
 export function follow(link: Linked): void {
-  const { site, route, glide, sent } = link;
+  const { site, route, glide, sent, toDriver } = link;
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
   const start = route?.start ?? null;
@@ -65,6 +65,7 @@ export function follow(link: Linked): void {
   else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
   if (sent !== null && site) followSender(link, sent);
+  if (toDriver) openPage('driver');
 }
 /** Says why the day of the opened link is not shown. For the time when the time zones are known. */
 export function tellMissed(): void {

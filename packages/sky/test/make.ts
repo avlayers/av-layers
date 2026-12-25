@@ -98,8 +98,8 @@ const WET: Readonly<Record<'freezing-rain' | 'sleet' | 'snow', readonly Knot[]>>
 const falling = (kind: keyof typeof WET, rate: number) => (h: number) =>
   hour(h, { knots: WET[kind], rain: rate, cover: { all: 1, low: 1, mid: 1, high: 0.4 }, lift: NONE });
 
-/** Rare cases: id → name and hours. The guide shows those of four hours or more. */
-export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>> = {
+/** Cases that the example days do not have: id → name and hours. */
+export const EDGES = {
   'freezing-rain': ['Freezing rain', hours(6, 20, falling('freezing-rain', 1.2))],
   sleet: ['Sleet', hours(6, 20, falling('sleet', 0.9))],
   'snow-showers': [
@@ -274,7 +274,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
   ],
   'one-hour': ['A single hour', [hour(13)]],
   empty: ['No hours at all', []]
-};
+} satisfies Readonly<Record<string, readonly [string, readonly Hour[]]>>;
 /** The hill for all of them: the launch is 700 m above the landing. */
 export const hill = (ground: number, more: Partial<Place> = {}): Place => {
   const land = ground + 20;

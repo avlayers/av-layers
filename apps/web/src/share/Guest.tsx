@@ -35,7 +35,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
     </div>
   );
 }
-const Checked = () => <p class="guest-words">Checked against the limits of the sender: {limitsText()}.</p>;
+const Checked = () => <p class="guest-words">Checked against the sender's limits: {limitsText()}.</p>;
 const Loading = () => (
   <>
     <PageHead />
@@ -53,8 +53,8 @@ export function Guest() {
       <Button act="guest-open" label="Open the map" tone="strong" wide>
         Open the map
       </Button>
-      <Button act="show:guide" label="What the symbols mean" wide>
-        What the symbols mean
+      <Button act="guide:signs" label="What the signs mean" wide>
+        What the signs mean
       </Button>
     </div>
   );

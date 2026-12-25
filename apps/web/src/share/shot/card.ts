@@ -4,10 +4,8 @@ import { reasonText, VERDICTS, verdictText, type Settled, type Verdict } from '@
 import { clipShape, drawing, group, placed, rect, words } from '@av/sky/svg';
 import { typeScale, type TypeSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
-import { clockNow, dayLabel } from '../../core/clock.ts';
+import { clockNow, timeText } from '../../core/clock.ts';
 import { feed } from '../../core/feed.ts';
-import { format } from '../../core/format.ts';
-import { dayOf, hourOf } from '../../core/time.ts';
 
 export const SHOT_W = 362;
 /** Free space at both sides, px. */
@@ -122,9 +120,4 @@ export function shot(content: ShotContent): Shot {
     group('', rect('plate', sheet) + inside, { clip: 'shot-clip' });
   const said = [`${place}, ${time}: ${verdictText(verdict, call.reason ? why : '')}`, ...facts].join('. ');
   return { svg: drawing('shot-art', { ...sheet, label: said }, clipped, { look: 'light' }), h: y, text: `${said}.` };
-}
-/** `Sat 27, 13:00` */
-export function timeText(t: number): string {
-  const { short, number } = dayLabel(dayOf(t));
-  return `${short} ${number}, ${format().clock(hourOf(t))}`;
 }

@@ -25,7 +25,7 @@ it('shows a shared forecast with the limits of the sender, then the map with tho
   follow(readLink(SENT));
   await phone.settle();
   expect([S.full, S.site?.id]).toEqual(['guest', 'elfer']);
-  expect(words()).toBe('Checked against the limits of the sender: wind 15, gusts 20, landing 15 km/h.');
+  expect(words()).toBe("Checked against the sender's limits: wind 15, gusts 20, landing 15 km/h.");
   expect(faults(phone.root)).toEqual([]);
   await phone.go('show:guide', 'shut');
   expect(S.full).toBe('guest');

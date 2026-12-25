@@ -39,7 +39,7 @@ export const FULL_PAGES = [
   'install'
 ] as const;
 export type FullPage = (typeof FULL_PAGES)[number];
-export const GUIDE_PAGES = ['sky', 'days', 'map', 'numbers', 'accuracy', 'controls'] as const;
+export const GUIDE_PAGES = ['sky', 'days', 'signs', 'map', 'accuracy', 'controls'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 export type LayerId = 'call' | 'speed' | FieldId;
 /** Map styles, in the order of the keyboard shortcut. */
@@ -109,8 +109,6 @@ interface RouteState {
   own: Pick<RouteState, 'speed' | 'overGround'> | null;
   /** Index of the selected turnpoint. */
   selected: number | null;
-  /** Speeds of the slowest, middle and fastest wing of a group, m/s. */
-  group: readonly [number, number, number];
   /** Drawing by hand is on. */
   drawing: boolean;
   /** The line or a turnpoint is being dragged. */
@@ -137,6 +135,12 @@ export interface SavedRoute {
   readonly points: readonly Pos[];
 }
 
+/** A pane under the open one. */
+export interface Opener {
+  readonly pane: Pane;
+  /** Its time, if the open pane started with another one. */
+  readonly t: number | null;
+}
 /** A toast: an icon and, for screen readers, words. */
 export interface Message {
   readonly icon: IconName;
@@ -159,7 +163,7 @@ export interface State {
   requested: RequestedPlace | null;
   /** The open pane, and the ones it was opened from. */
   pane: Pane | null;
-  paneHistory: readonly Pane[];
+  paneHistory: readonly Opener[];
   page: LaunchPage | RoutePage | null;
   tall: boolean;
   week: boolean;
@@ -295,7 +299,6 @@ const initial = (): State => ({
     overGround: false,
     own: null,
     selected: null,
-    group: [5, 22 / 3.6, 7.5],
     drawing: false,
     isDragged: false,
     history: []

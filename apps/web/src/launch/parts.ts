@@ -3,7 +3,7 @@ import { pointName, type Spot } from '@av/pilot';
 import { isCalm, sideOf, type PartName } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { assess } from '../core/assessment.ts';
-import { landingWind } from '../core/forecast.ts';
+import { landingAt, landingWind } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 
 const SIDES = { front: 'from the front', side: 'from the side', behind: 'from behind' } as const;
@@ -18,6 +18,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number) => string | null>>
     return `Wind at launch ${speed(wind.speed)}${gusts} ${units.wind}${isCalm(wind.speed) ? '' : `, ${side}`}`;
   },
   land(spot, t) {
+    if (landingAt(spot).state === 'blank') return 'Landing not known';
     const wind = landingWind(spot, t);
     if (!wind) return null;
     return isCalm(wind.speed)
@@ -40,7 +41,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number) => string | null>>
   },
   compass(spot, t) {
     const { wind } = assess(spot, t).facts ?? {};
-    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: directions this launch works in`;
+    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green is what the launch takes`;
   }
 };
 

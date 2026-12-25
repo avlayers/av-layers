@@ -4,12 +4,13 @@ import { placed } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { capital, dayVerdictText, type Bars } from '../../core/bar.ts';
 import { launchBars } from '../../core/bars.ts';
+import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { barHour, dayOf } from '../../core/time.ts';
 import { picture } from '../../paint/picture.ts';
 import { numberedStrip } from '../../paint/strip.ts';
 import { limitsText } from '../limits.ts';
-import { INSET, shot, SHOT_W, timeText, type Shot } from './card.ts';
+import { INSET, shot, SHOT_W, type Shot } from './card.ts';
 
 const PICTURE_H = 186;
 const STRIP_H = 42;

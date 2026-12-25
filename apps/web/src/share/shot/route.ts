@@ -2,6 +2,7 @@
 import { valueOf } from '@av/feed';
 import { latLon } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
+import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
@@ -10,7 +11,7 @@ import { miniLine } from '../../map/mini.ts';
 import { landsAt, reliefOf, routeNow, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsText } from '../limits.ts';
-import { shot, SHOT_W, timeText, type Shot } from './card.ts';
+import { shot, SHOT_W, type Shot } from './card.ts';
 
 const MAP_H = 214;
 const SIDE_H = 104;

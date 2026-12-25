@@ -57,7 +57,7 @@ define({
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);
     showMap();
-    requestPlace({ lat, lon }, name);
+    requestPlace({ lat, lon }, { name });
     flyTo(at, Math.max(S.map.k, CLOSE.launch));
   },
   'go-spot'(text) {
@@ -75,7 +75,7 @@ define({
     const { at, name } = goalIn(text);
     const top = highestNear(at);
     showMap();
-    requestPlace(latLon(top), name);
+    requestPlace(latLon(top), { name });
     flyTo(top, CLOSE.summit);
   }
 });

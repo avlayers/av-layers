@@ -21,7 +21,7 @@ export function loaded<T>(part: Lazy<T>, close: () => void): T | null {
       () => {
         part.isLoading = false;
         close();
-        toastError('off', 'Loading failed');
+        toastError('off', "That didn't load");
       }
     );
   }

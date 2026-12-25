@@ -74,7 +74,8 @@ export function openHour(packed: PackedHour, midnight: number): Hour {
 export interface Sky {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'recorded' | 'typical' | 'rare';
+  /** `gaps`: a forecast with missing data. */
+  readonly kind: 'recorded' | 'typical' | 'other' | 'gaps';
   readonly lat: number;
   readonly lon: number;
   /** Midnight, epoch ms. */

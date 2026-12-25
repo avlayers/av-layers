@@ -111,7 +111,7 @@ describe('a glide', () => {
       weather(change);
       await open();
       const own = [said(), Math.round(glideNow()!.line!.arrivalHeight)];
-      const link = writeLink(S, clockNow(), Date.now());
+      const link = writeLink(S, clockNow(), { sent: Date.now() });
       await phone.walk([]);
       follow(readLink(link));
       await phone.settle();

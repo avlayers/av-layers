@@ -33,7 +33,7 @@ const LIMITS: readonly Limit[] = [
   {
     key: 'gap',
     icon: 'cloud',
-    name: 'Least height of cloud above launch',
+    name: 'Cloud base at least this far above launch',
     turn: 'height',
     display: value => [`+${format().up(value)}`, format().units.height]
   }

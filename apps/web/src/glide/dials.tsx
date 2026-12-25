@@ -77,7 +77,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   },
   goalHeight: {
     icon: 'flag',
-    name: 'Least height at the goal',
+    name: 'Height to spare at the goal',
     range: GLIDE_RANGES.goal,
     value: () => S.glide.goalHeight,
     turn(steps) {

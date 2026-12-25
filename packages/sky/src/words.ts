@@ -16,171 +16,173 @@ interface Explanation {
 export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
-    see: 'A coloured hill. Its height is the top of the lift, its colour the climb rate, with one arrow for each m/s.',
-    means: 'Yellow is weak, orange is good, dark red is strong and turbulent.',
-    how: 'From the heating of the ground and the depth of the mixed layer, minus 1.2 m/s sink rate. The top is where thermals no longer rise faster than the glider sinks.'
+    see: 'The coloured hill is the lift: how high it goes, hour by hour. One arrow for each m/s of climb.',
+    means: 'Yellow is weak, orange is good. Dark red is strong, and rough.',
+    how: 'Worked out from how hard the sun heats the ground and how deep the mixed layer gets, minus 1.2 m/s for your own sink. Above the hill, thermals rise slower than you sink.'
   },
   shear: {
     name: 'Sheared thermals',
-    see: 'Broken arrows in the hill.',
-    means: 'The wind changes so much with height that thermals are tilted and broken up. Cores are hard to find.',
-    how: `The wind changes by more than ${R.shear} m/s over 1000 m within the lift.`
+    see: 'Broken arrows.',
+    means:
+      'The wind changes so much on the way up that thermals lean over and fall apart. Expect to lose the core a lot.',
+    how: `More than ${R.shear} m/s of change over 1000 m inside the lift.`
   },
   inversion: {
     name: 'Inversion',
-    see: 'A brown line with a warm tint above it. A thicker line is a stronger inversion.',
-    means: 'Warmer air above stops thermals, dust and smoke until the ground is warm enough to break it.',
-    how: `A layer that is at least ${R.inversionGain} °C warmer at its top than at its base. The line has its full width from ${R.inversionStrong} °C.`
+    see: 'The brown line, with a warm tint above it. The thicker the line, the stronger the inversion.',
+    means:
+      'Warm air sitting on top. Thermals, smoke and haze stop here until the ground gets hot enough to punch through.',
+    how: `At least ${R.inversionGain} °C warmer at the top than at the bottom. From ${R.inversionStrong} °C the line is at its thickest.`
   },
   cold: {
-    name: 'Cold air in the valley',
-    see: 'A blue tint near the ground, and smoke that spreads out flat.',
-    means: 'Calm and smooth, without thermals until the sun has warmed the air.',
-    how: 'An inversion that starts at the ground. It forms on clear nights.'
+    name: 'Cold valley air',
+    see: 'Blue near the ground, and chimney smoke that goes flat.',
+    means: 'Calm and smooth. Nothing goes up until the sun has warmed the valley.',
+    how: 'An inversion that starts at the ground, the kind you get after a clear night.'
   },
   deck: {
     name: 'Cloud layer',
-    see: 'A grey band with the depth of the cloud. Gaps show partial cover.',
-    means: 'A closed layer limits the height and blocks the sun. A broken one lets some thermals through.',
-    how: 'Air close to saturation at that height, and the cover the model gives for low, medium and high cloud.'
+    see: 'A grey band as deep as the cloud. Gaps mean broken cover.',
+    means: 'Solid cover caps your height and shuts off the sun. Broken cover still lets some thermals through.',
+    how: "Air that is close to saturated at that height, plus the model's own low, medium and high cloud."
   },
   cumulus: {
     name: 'Cumulus',
-    see: 'White clouds with a flat base.',
-    means: 'The base is the upper limit for flying. Large cumulus can pull a glider in, so leave well before the base.',
-    how: 'The height at which rising air condenses. In a comparison of GFS with 220 airports in the United States the base was 240 m too high on average, and within 380 m in half of the cases.'
+    see: 'White clouds with flat bottoms.',
+    means: 'You can climb to the base and no further. Big ones can suck you in, so leave early.',
+    how: 'Where rising air starts to condense. Against 220 US airports, GFS put it 240 m too high on average, and within 380 m half the time.'
   },
   spread: {
     name: 'Spreading cumulus',
-    see: 'Cumulus that merge into a grey layer.',
-    means: 'The clouds reach an inversion, spread out and block the sun. The thermals weaken.',
-    how: 'Thermals condense below an inversion, and the humid layer is deep enough to close.'
+    see: 'Cumulus running together into a grey layer.',
+    means: 'They hit an inversion, spread out and shade the ground. The thermals die off.',
+    how: 'Thermals reach cloud just under an inversion, and the damp layer there is deep enough to fill in.'
   },
   tower: {
     name: 'Storm cloud',
-    see: 'A tall dark cloud with an anvil.',
-    means: 'Land early. Its outflow arrives well before the rain.',
-    how: 'Cumulus that can grow several kilometres high, with enough energy for lightning.'
+    see: 'Tall and dark, with an anvil on top.',
+    means: 'Be on the ground before it gets to you. The gusts arrive well ahead of the rain.',
+    how: 'Cumulus with enough energy to grow several kilometres tall and make lightning.'
   },
   storm: {
     name: 'Thunderstorm',
-    see: 'A yellow bolt.',
-    means: 'Do not fly. Gusts reach many kilometres ahead of the cloud.',
-    how: 'Rain with at least 400 J/kg of storm energy (CAPE). About one forecast storm in five has lightning nearby, and two storms in three are not forecast. Watch the sky as well.'
+    see: 'The yellow bolt.',
+    means: "Don't fly. A storm can throw gusts many kilometres ahead of itself.",
+    how: "Rain with at least 400 J/kg of storm energy (CAPE). Only one forecast storm in five has lightning nearby, and two real storms in three aren't forecast at all. Keep looking up."
   },
   dry: {
     name: 'Dry thunderstorm',
-    see: 'A hollow bolt.',
-    means: 'The rain evaporates before it reaches the ground. The cold air that falls with it causes strong gusts.',
-    how: 'Only some models have it. No hollow bolt does not rule it out.'
+    see: 'The hollow bolt.',
+    means: 'The rain dries up on the way down, and the cold air that drops out with it hits the ground as hard gusts.',
+    how: "Only some models forecast it, so no bolt doesn't mean no dry storm."
   },
   rain: {
     name: 'Rain',
-    see: 'Blue streaks below the cloud.',
-    means: 'A wet wing can stall. There are no thermals.',
-    how: `More than ${R.rainMin} mm/h. Heavy from ${R.rainHard} mm/h, with thicker and denser streaks.`
+    see: 'Blue streaks under the cloud.',
+    means: 'No thermals, and a wet wing can stall.',
+    how: `From ${R.rainMin} mm/h. Above ${R.rainHard} mm/h it counts as heavy and the streaks get thicker.`
   },
   snow: {
     name: 'Snow',
-    see: 'Flakes. They change to streaks where the snow melts.',
-    means: 'Poor visibility, and the wing gets wet and heavy.',
-    how: 'From the wet-bulb temperature, not only the air temperature.'
+    see: 'Flakes. Where they melt, they turn into streaks.',
+    means: "You can't see far, and the wing gets wet and heavy.",
+    how: 'Goes by the wet-bulb temperature, because that decides whether snow survives the way down.'
   },
   sleet: {
     name: 'Sleet',
-    see: 'Flakes and streaks.',
-    means: 'Between snow and rain. It snows a few hundred metres higher.',
-    how: 'Wet-bulb temperature close to 0 °C at the ground.'
+    see: 'Flakes and streaks together.',
+    means: "Half snow, half rain. A few hundred metres up it's all snow.",
+    how: 'Wet-bulb temperature around 0 °C at the ground.'
   },
   'freezing-rain': {
     name: 'Freezing rain',
     see: 'Red streaks.',
-    means: 'Rain that freezes on contact with the wing, the lines and the road.',
-    how: 'A warm layer above freezing ground.'
+    means: 'It freezes on whatever it touches: your wing, your lines, the road home.',
+    how: "A warm layer over ground that's below freezing."
   },
   fog: {
     name: 'Fog',
     see: 'White from the ground up.',
-    means: 'The launch can be in the sun while the landing is in fog.',
-    how: 'Air that is saturated from the ground to at least 90 m, or visibility below 1 km.'
+    means: 'Launch can be in sunshine while the landing is fogged in.',
+    how: 'Saturated air from the ground to at least 90 m, or less than 1 km of visibility.'
   },
   'high-cloud': {
     name: 'High cloud',
-    see: 'Thin streaks at the top.',
-    means: 'Weaker sun and weaker thermals. Often the first sign of a front.',
-    how: 'The cover of high cloud in the model.'
+    see: 'Thin streaks along the top.',
+    means: 'Takes the edge off the sun, so thermals are weaker. Often the first hint of a front.',
+    how: "The model's high cloud cover."
   },
   haze: {
     name: 'Haze',
-    see: 'A milky tint in the lower air.',
-    means: 'Reduced visibility, often below an inversion.',
-    how: 'Visibility below 10 km. Only the global and the American models have it.'
+    see: 'A milky tint low down.',
+    means: "You won't see far. It often sits under an inversion.",
+    how: 'Less than 10 km of visibility. Only the global and the American models forecast it.'
   },
   freeze: {
     name: 'Freezing level',
-    see: 'A dotted blue line with a snowflake.',
-    means: 'Above it the air is below 0 °C, and cloud can freeze on the wing.',
-    how: 'The highest level where the temperature passes 0 °C.'
+    see: 'The dotted blue line with the snowflake.',
+    means: "Above it it's below zero, and cloud can freeze onto your wing.",
+    how: 'If the temperature crosses zero more than once, this is the highest crossing.'
   },
   icing: {
     name: 'Icing',
-    see: 'Small blue flakes in a cloud.',
-    means: 'Supercooled drops that freeze on contact.',
+    see: 'Small blue flakes inside a cloud.',
+    means: 'Droplets colder than freezing that turn to ice the moment they touch you.',
     how: 'Liquid cloud between 0 and −20 °C.'
   },
   wave: {
     name: 'Mountain wave',
     see: 'Smooth purple lines, sometimes with a lens cloud.',
-    means: 'Strong and smooth lift at height, with violent rotors below. For experienced wave pilots only.',
-    how: `Air that rises by ${R.waveUp} m/s or more above the thermals in the model, in stable air and at least 12 kt of wind. Rotors are too small for the models.`
+    means: 'Strong, silky lift up high and violent rotor underneath. Leave it to people who fly wave.',
+    how: `In the model, air above the thermals rises at ${R.waveUp} m/s or more, in stable air with at least 12 kt of wind. Rotors are too small for it to see.`
   },
   sink: {
-    name: 'Subsidence',
-    see: 'Arrows down.',
-    means: 'Air sinks in high pressure: clear sky, low inversions, weak thermals.',
-    how: `Air that sinks by ${R.sinkDown} m/s or more above the thermals in the model.`
+    name: 'Sinking air',
+    see: 'Arrows pointing down.',
+    means: 'High pressure pushing the air down. Blue sky, low inversions, weak thermals.',
+    how: `Air above the thermals sinking at ${R.sinkDown} m/s or more.`
   },
   front: {
     name: 'Front',
     see: 'A sloping blue line with teeth.',
-    means: 'Colder air arrives. The wind changes direction and strength within minutes.',
-    how: 'The wind turns by 50° or more and the air cools and stays cool.'
+    means: 'Colder air moving in. The wind can swing round and pick up within minutes.',
+    how: 'The wind turns by 50° or more, and the air cools and stays cool.'
   },
   breeze: {
     name: 'Sea or valley breeze',
-    see: 'A teal line that moves in from the side.',
-    means: 'Cooler humid air flows in at the ground and ends the thermals.',
-    how: 'The wind turns and the lowest air cools, without a change higher up.'
+    see: 'A teal line sliding in from the side.',
+    means: 'Cool, damp air pushes in along the ground and shuts the thermals down.',
+    how: 'The wind turns and the lowest air cools, while nothing changes higher up.'
   },
   outflow: {
-    name: 'Storm outflow',
-    see: 'A dark line that moves in from the side.',
-    means: 'The gust front of a storm. It can bring the strongest wind of the day, also under a clear sky.',
-    how: 'Like a breeze, with a storm in the hours around it.'
+    name: 'Gust front',
+    see: 'A dark line sliding in from the side.',
+    means: 'Cold air running out from under a storm. It can be the strongest wind of the day, with blue sky above you.',
+    how: 'Looks like a breeze, but with a storm in the hours around it.'
   },
   limit: {
     name: 'Over your limit',
-    see: 'Hatching with an amber edge, or a red one far over the limit.',
-    means: 'The wind at that hour and height is over your limit.',
-    how: 'Your limits compared with the wind at every height. Red where the same wind at launch would be a no.'
+    see: "Hatching with an amber edge, or a red one when it's way over.",
+    means: "That's more wind than you want to fly in, at that hour and height.",
+    how: 'Your limits against the wind at every height. Red means the same wind at launch would be a no.'
   },
   valley: {
     name: 'Valley wind',
-    see: 'A hatched area at the ground, with a flag.',
-    means: 'The wind at the landing is over your limit, even if launch is calm.',
-    how: 'The wind at the landing. Valley winds are too weak in a 7 km grid, so a nearby station is more accurate.'
+    see: 'Hatching at the bottom, with a flag.',
+    means: 'Too much wind for you at the landing, even if launch is calm.',
+    how: 'A 7 km grid makes valley winds too weak. If there is a station nearby, trust that instead.'
   },
   missing: {
     name: 'No data',
     see: 'Grey hatching.',
-    means: 'The model does not have this value. It does not mean clear or calm.',
-    how: 'Some models have no cloud heights, visibility or gusts.'
+    means: "The model doesn't say. That's not the same as clear or calm.",
+    how: 'Some models leave out cloud heights, visibility or gusts.'
   },
   outlook: {
     name: 'Outlook',
     see: 'Paler from the fourth day on.',
-    means: 'Good enough to choose a day, not an hour. Gusts are not checked.',
-    how: 'Only the 25 km global model covers these days, in steps of 3 hours. It smooths out short showers. Thermals are slightly too weak and peak about 1.5 hours late.'
+    means: "Good enough to pick a day. Leave the hour open. Gusts aren't checked.",
+    how: 'Only the 25 km global model reaches this far, in 3-hour steps. It smears out short showers, and its thermals come out a little weak and about 1.5 hours late.'
   }
 };
 /** The topic of a feature in a picture. */

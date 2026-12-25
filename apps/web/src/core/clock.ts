@@ -74,13 +74,17 @@ export const isNow = (): boolean => dayOf(S.t) === dayOf(nowT()) && Math.abs(S.t
 
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
 /** `Thu 13` */
-function dayText(ms: number): string {
-  const { short, number } = dayLabel(dayOf(clockNow().t(ms)));
+function dayText(t: number): string {
+  const { short, number } = dayLabel(dayOf(t));
   return `${short} ${number}`;
 }
+/** `Thu 13, 13:00` */
+export const timeText = (t: number): string => `${dayText(t)}, ${format().clock(hourOf(t))}`;
 /** Why the day of a moment is not shown. */
-export const missedText = (ms: number): string =>
-  `${dayText(ms)} ${clockNow().t(ms) < 0 ? 'is over' : 'is not in the forecast yet'}`;
+export function missedText(ms: number): string {
+  const t = clockNow().t(ms);
+  return `${dayText(t)} ${t < 0 ? 'is over' : 'is not in the forecast yet'}`;
+}
 /** The time of a moment, with the day unless it is today. */
 export function momentText(ms: number): string {
   const t = clockNow().t(ms);

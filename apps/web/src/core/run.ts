@@ -85,7 +85,7 @@ function loadThenAct(name: string, text: string): void {
       if (!commands.has(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
       act(text);
     }),
-    finish(() => toastError('off', 'Loading failed'))
+    finish(() => toastError('off', "That didn't load"))
   );
 }
 

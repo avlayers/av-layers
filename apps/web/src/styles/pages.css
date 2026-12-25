@@ -244,6 +244,12 @@
     min-height: 58px;
     font-size: var(--wm-text-xl);
   }
+  .driver-doors {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: var(--wm-space-md);
+    max-width: 460px;
+  }
   .quiet {
     padding: var(--wm-space-xl) 0;
     color: var(--wm-ink-soft);

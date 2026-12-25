@@ -1,5 +1,6 @@
 /** The open glide as a shared picture. */
 import { latLon } from '@av/pilot';
+import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { glideWing, S } from '../../core/state.ts';
@@ -7,7 +8,7 @@ import { glideNow, glideReason } from '../../glide/model.ts';
 import { arrivalText, glideProfile } from '../../glide/profile.ts';
 import { fieldNear } from '../../glide/start.ts';
 import { limitsText } from '../limits.ts';
-import { shot, SHOT_W, timeText, type Shot } from './card.ts';
+import { shot, SHOT_W, type Shot } from './card.ts';
 
 const SIDE_H = 150;
 /** Null without a goal, and for a goal that is too far to calculate. */

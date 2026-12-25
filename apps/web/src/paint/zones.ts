@@ -81,20 +81,40 @@ function labelOver(zone: Airspace, piece: Piece): { readonly text: string; reado
   const text = zoneWords(zone, room, room[0] <= ground).replaceAll(',', '');
   return { text, wide: widthOf(text, 'xs') + 6 };
 }
-function band(zone: Airspace, piece: Piece, paper: Paper): string {
-  const { d, left, wide, top, low } = bandOver(zone, piece, paper);
-  if (low - top < MIN || wide < MIN) return '';
-  const label = labelOver(zone, piece);
-  const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
-  const hasRoom = wide > label.wide && low - top > TEXT_HIGH;
-  return (
-    path('airspace-cut', d, { zone: zone.kind }) +
-    (hasRoom ? words('airspace-name', left + wide / 2, low - 5, label.text, look) : '')
-  );
+/** The name of a zone in a picture, and the space it takes, px. */
+export interface ZoneName {
+  readonly art: string;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
 }
-/** Airspace that matters along a line, at its real heights. */
-export const airspaceAlong = (line: readonly Along[], zones: readonly Airspace[], paper: Paper): string =>
-  zones
-    .filter(isRestrictive)
-    .flatMap(zone => piecesIn(zone, line).map(piece => band(zone, piece, paper)))
-    .join('');
+function nameIn(zone: Airspace, piece: Piece, { left, wide, top, low }: Band): ZoneName | null {
+  const label = labelOver(zone, piece);
+  if (wide <= label.wide || low - top <= TEXT_HIGH) return null;
+  const middle = left + wide / 2;
+  const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
+  return {
+    art: words('airspace-name', middle, low - 5, label.text, look),
+    left: middle - label.wide / 2,
+    right: middle + label.wide / 2,
+    top: low - TEXT_HIGH,
+    bottom: low
+  };
+}
+/** Airspace that matters along a line, at its real heights. The names belong above the rest of a picture. */
+export function airspaceAlong(line: readonly Along[], zones: readonly Airspace[], paper: Paper) {
+  const cuts = zones.filter(isRestrictive).flatMap(zone =>
+    piecesIn(zone, line).flatMap(piece => {
+      const band = bandOver(zone, piece, paper);
+      const isVisible = band.low - band.top >= MIN && band.wide >= MIN;
+      return isVisible
+        ? [{ area: path('airspace-cut', band.d, { zone: zone.kind }), name: nameIn(zone, piece, band) }]
+        : [];
+    })
+  );
+  return {
+    areas: cuts.map(({ area }) => area).join(''),
+    names: cuts.flatMap(({ name }): readonly ZoneName[] => (name ? [name] : []))
+  };
+}

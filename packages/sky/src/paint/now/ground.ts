@@ -21,13 +21,13 @@ export function chimney(scene: Scene): string {
 }
 /** Directions of an arrow to the right and to the left, degrees. */
 const FROM = { front: 270, behind: 90 } as const;
-/** The landing field and its wind, in the plane of the picture. */
+/** The landing field and its wind, in the plane of the picture. A landing that is not known has a question mark. */
 export function landing(scene: Scene): string {
   const { air, geo, place, frame } = scene;
-  if (place.landing === null) return '';
-  const verdict = frame.marks.land?.verdict;
   const x = landingX(scene);
   const y = geo.ground(x);
+  if (place.landing === null) return frame.bare ? '' : flag(x, y) + number(frame, x + 13, y - 4, '?');
+  const verdict = frame.marks.land?.verdict;
   const field = flag(x, y, { verdict });
   const wind = frame.landingWind ?? windAt(air.hour, place.landing + 40);
   if (!wind || isCalm(wind.speed) || frame.bare) return field;

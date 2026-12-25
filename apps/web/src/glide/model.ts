@@ -11,6 +11,7 @@ import {
   REASONS,
   settle,
   squareAround,
+  WAITING,
   windOnLanding,
   windOver,
   zoneOnWay,
@@ -142,11 +143,12 @@ interface Flown extends KnownZones {
   readonly start: Start;
   readonly map: GlideMap;
 }
-/** The verdict of a path to a goal at a time. Without a known wind only the start is judged. */
+/** The verdict of a path to a goal at a time. Without a known wind there is none, unless the start is a no. */
 export function judgeLine(line: Glide | null, goal: Pos, t: number, { start, map, zones, hasAllZones }: Flown): Judged {
   const zone = line?.ok ? zoneOnWay(line, zones) : null;
   const ownCall = startCall(start, t);
-  if (!windOn(start, t)) return { zone, call: settle([ownCall, NO_CALL]) };
+  const wind = windOn(start, t);
+  if (!wind) return { zone, call: wind === null ? settle([ownCall, NO_CALL]) : WAITING };
   const input = {
     goalHeight: S.glide.goalHeight,
     zone: zone ?? (hasAllZones ? null : undefined),

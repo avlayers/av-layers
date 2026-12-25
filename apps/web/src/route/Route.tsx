@@ -76,6 +76,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
       name={`Route, ${length}`}
     >
       <IconButton act="route-page:send" icon="send" label="Send to an instrument" />
+      <IconButton act="show:share" icon="share" label="Share" />
       {!isWide() && (
         <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Less' : 'Leg by leg'} bold={isOpen} />
       )}

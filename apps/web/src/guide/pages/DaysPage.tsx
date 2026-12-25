@@ -20,7 +20,7 @@ function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
 const GROUPS = [
   ['recorded', 'Recorded days'],
   ['typical', 'Typical days'],
-  ['rare', 'Rare cases']
+  ['other', 'Other weather']
 ] as const;
 export const DaysPage = () => (
   <>

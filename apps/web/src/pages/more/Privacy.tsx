@@ -5,9 +5,10 @@ import { PageHead } from '../../parts/Head.tsx';
 import { CONTACT } from './contact.ts';
 
 const LINES = [
-  'No cookies and no advertising. Your launches, limits and routes are stored on this device only.',
-  'To load a forecast, the app sends the position you view to our server, accurate to about ten metres. OpenFreeMap and Mapterhorn provide the map and receive the area you open.',
-  'Page views are counted with Cloudflare Web Analytics.',
+  'No cookies, no ads, no account. Your launches, limits and routes stay on this device.',
+  "To get you a forecast, the app asks our server about the spot you're looking at. The page address holds what you have open, so our server sees that too when you load or share it.",
+  'The map comes from OpenFreeMap and Mapterhorn. They see which area you look at.',
+  'We count page views with Cloudflare Web Analytics, without the details in the address.',
   CONTACT
 ];
 /** Deleted data cannot be restored, so a second tap at the same place keeps them. */

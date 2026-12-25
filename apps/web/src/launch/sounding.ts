@@ -30,7 +30,7 @@ const triggerArt = (celsius: number, h: number): string =>
   rect(
     'touch',
     { x: GUTTER + 8, y: h - 36, width: 64, height: 28 },
-    { hold: 'Thermals reach launch at this valley temperature' }
+    { hold: 'Thermals reach launch once the valley is this warm' }
   );
 
 export function sounding(spot: Spot, w: number, h: number): string {

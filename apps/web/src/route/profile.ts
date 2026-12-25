@@ -10,7 +10,7 @@ import { NO_BAR, wetOf } from '../core/bar.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
-import { airspaceAlong, type Along } from '../paint/zones.ts';
+import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
 import { flownPath, flownWay, wingOn, type Way } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
@@ -160,10 +160,17 @@ function wingArt(way: Way, { x, y }: Paper): string {
   const [metres, z] = at;
   return placed({ x: x(metres), y: y(z) - 5, turn: 6 }, wing(1.12));
 }
-/** Above the stretch that decides the verdict. */
-function worstMark({ flight: { worst }, w, cell, x }: Paper): string {
+/** Middle of the mark from the top, and half its size with the space around it, px. */
+const MARK_Y = 21;
+const MARK_R = 13;
+/** Above the stretch that decides the verdict, clear of the names of airspace. */
+function worstMark({ flight: { worst }, w, cell, x }: Paper, names: readonly ZoneName[]): string {
   if (!worst || worst.verdict === 'ok') return '';
-  return markAt(worst.verdict, clamp(x(worst.metres) + cell / 2, 16, w - 16), 21);
+  const at = clamp(x(worst.metres) + cell / 2, 16, w - 16);
+  const covered = names.filter(
+    ({ left, right, top }) => left < at + MARK_R && right > at - MARK_R && top < MARK_Y + MARK_R
+  );
+  return markAt(worst.verdict, at, Math.max(MARK_Y, ...covered.map(({ bottom }) => bottom + MARK_R)));
 }
 
 interface Land {
@@ -176,9 +183,10 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
   const paper = paperOf(flight, points, relief, w, h);
   const { under, x, y } = paper;
   const way = flownWay(flight);
+  const { areas, names } = airspaceAlong(under, zones, { x, y, h });
   const parts = [
     liftArt(paper, `${Math.round(w)}-${Math.round(h)}`),
-    airspaceAlong(under, zones, { x, y, h }),
+    areas,
     cloudArt(paper),
     warnings(paper),
     shapes.ground(
@@ -190,7 +198,8 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
     turnpoints(paper),
     endsArt(paper),
     wingArt(way, paper),
-    worstMark(paper)
+    ...names.map(({ art }) => art),
+    worstMark(paper, names)
   ];
   return drawing('cut', { width: w, height: h, label: 'The route from the side' }, parts.join(''));
 }

@@ -44,8 +44,10 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
 };
 /** A verdict in words, for screen readers and shared pictures: `Care, Gusts over limit`. */
 export const verdictText = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
-export const callText = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>): string =>
-  waiting ? 'Loading' : verdictText(verdict, reason ? REASONS[reason].name : '');
+export const callText = (
+  { verdict, reason, waiting }: Omit<Settled, 'soft'>,
+  why = reason ? REASONS[reason].name : ''
+): string => (waiting ? 'Loading' : verdictText(verdict, why));
 
 /** The reason of a verdict. */
 export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string =>

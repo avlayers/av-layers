@@ -5,9 +5,11 @@ import { minBy } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
+import { timeText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, landingAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
+import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, HOURS } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
@@ -16,6 +18,7 @@ import { nameAround } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { directions } from '../places/directions.ts';
 import { landsAt, routeNow } from '../route/flight.ts';
+import { linkTo, sendLink } from './send.ts';
 
 /** The end of a flight has the name of a landing field this close to it, m. */
 const FIELD_M = 1500;
@@ -23,29 +26,38 @@ interface End {
   readonly at: Pos;
   /** Time of the landing; null if it is not planned. */
   readonly t: number | null;
+  /** Where the time is from. */
+  readonly source: string;
 }
+const FORECAST = 'Planned landing, timed with the forecast wind.';
+const NO_WIND = 'Planned landing. The time leaves out the wind.';
 function nameOf(at: Pos): string {
   const fields = valueOf(feed().landings(boxAround(at, FIELD_M))) ?? [];
   const field = minBy(fields, one => distance(one.at, at));
   if (field && distance(field.at, at) < FIELD_M) return field.name;
   return valueOf(feed().spot(latLon(at)))?.name || nameAround(at);
 }
-/** The end of a route. While the forecast is loading its time follows from the mean speed. */
+/** The end of a route. Without a forecast its time is from the mean speed. */
 function routeEnd(): End | null {
   const { points, speed } = S.route;
   if (S.pane !== 'route' || points.length < 2) return null;
+  const at = points.at(-1)!;
   const flown = routeNow();
-  return { at: points.at(-1)!, t: flown ? landsAt(flown) : S.t + lengthOf(points) / speed / 3600 };
+  if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
 }
 function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
-  return now?.goal && now.line ? { at: now.goal, t: S.t + now.line.minutes / 60 } : null;
+  if (!now?.goal || !now.line) return null;
+  const hasWind = !S.glide.still && now.wind !== null;
+  return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
 }
 /** The landing of the open launch, without a time. */
 function launchEnd(): End | null {
   const landing = S.site && valueOf(landingAt(S.site));
-  return landing ? { at: landing.at, t: null } : null;
+  return landing ? { at: landing.at, t: null, source: 'Wait for the pilot to call.' } : null;
 }
+const endNow = (): End | null => routeEnd() ?? glideEnd() ?? launchEnd();
 
 interface Note {
   readonly icon: IconName;
@@ -69,68 +81,88 @@ function weatherNote(at: Pos, t: number): Note | null {
   const start = wet.hour - 1;
   const from = format().clock(start);
   const falls = `${name} from ${from}`;
-  if (midnight + start < t + AFTER) return { icon, text: `${falls}. The flight may end earlier and elsewhere` };
+  if (midnight + start < t + AFTER) return { icon, text: `${falls}, so they may land early or somewhere else` };
   return { icon, text: isKnown ? `Dry until ${from}` : falls };
 }
 
 /** The driver arrives this much before the landing and waits this much after it, h. */
 const EARLY = 0.35;
 const LATE = 0.5;
-/** The time rounded to ten minutes. */
-const tenMinutes = (t: number, round: (value: number) => number): string => format().clock(round(hourOf(t) * 6) / 6);
-const When = ({ t }: { readonly t: number | null }) =>
-  t === null ? (
+/** A time in steps of ten minutes. */
+const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
+const When = ({ t }: { readonly t: number | null }) => {
+  if (t === null)
+    return (
+      <p class="driver-when">
+        after <b>{timeText(inTens(S.t))}</b>
+      </p>
+    );
+  const { clock } = format();
+  const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
+  return (
     <p class="driver-when">
-      after <b>{tenMinutes(S.t, Math.round)}</b>
-    </p>
-  ) : (
-    <p class="driver-when">
-      <b>{tenMinutes(t, Math.round)}</b> {tenMinutes(t - EARLY, Math.floor)} to {tenMinutes(t + LATE, Math.ceil)}
+      <b>{timeText(inTens(t))}</b> {clock(hourOf(from))} to {clock(hourOf(to))}
     </p>
   );
+};
+const NoEnd = () => (
+  <>
+    <p class="driver-note">
+      <Icon id="flag" />
+      Choose a landing
+    </p>
+    <Button act="glide" label="Choose the landing on the map" tone="strong" wide>
+      Choose on the map
+    </Button>
+  </>
+);
 const MAP = { width: 358, height: 250 };
-export function Driver() {
-  const end = routeEnd() ?? glideEnd() ?? launchEnd();
-  if (!end)
-    return (
-      <>
-        <PageHead title="Pickup" />
-        <div class="driver">
-          <p class="driver-note">
-            <Icon id="flag" />
-            Choose a landing
-          </p>
-          <Button act="glide" label="Choose the landing on the map" tone="strong" wide>
-            Choose on the map
-          </Button>
-        </div>
-      </>
-    );
-  const { at, t } = end;
+function Pickup({ at, t, source }: End) {
   const note = weatherNote(at, t ?? S.t);
+  return (
+    <>
+      <h2>{nameOf(at)}</h2>
+      <When t={t} />
+      <div class="driver-map">
+        <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
+      </div>
+      {note && (
+        <p class="driver-note">
+          <Icon id={note.icon} />
+          {note.text}
+        </p>
+      )}
+      <div class="driver-doors">
+        <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
+          <Icon id="car" size="lg" />
+          Directions
+        </a>
+        <Button act="send-driver" label="Send this page to the driver">
+          <Icon id="message" size="lg" />
+          Send
+        </Button>
+      </div>
+      <p class="quiet">{source}</p>
+    </>
+  );
+}
+export function Driver() {
+  const end = endNow();
   return (
     <>
       <PageHead title="Pickup" />
       <div class="driver" data-scroll>
-        <h2>{nameOf(at)}</h2>
-        <When t={t} />
-        <div class="driver-map">
-          <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
-        </div>
-        {note && (
-          <p class="driver-note">
-            <Icon id={note.icon} />
-            {note.text}
-          </p>
-        )}
-        <a class="button" data-tone="plan" data-wide href={directions(at)} target="_blank" rel="noreferrer">
-          <Icon id="car" size="lg" />
-          Directions
-        </a>
-        <p class="quiet">
-          {t === null ? 'Wait for a call from the pilot.' : 'Planned landing. The time is from the forecast.'}
-        </p>
+        {end ? <Pickup {...end} /> : <NoEnd />}
       </div>
     </>
   );
 }
+define({
+  'send-driver': () =>
+    sendLink(linkTo({ toDriver: true }), async () => {
+      const end = endNow();
+      if (!end) return undefined;
+      const when = end.t === null ? `after ${timeText(inTens(S.t))}` : timeText(inTens(end.t));
+      return `Pickup at ${nameOf(end.at)}, ${when}`;
+    })
+});

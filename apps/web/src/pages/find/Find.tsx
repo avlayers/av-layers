@@ -46,7 +46,7 @@ function Search() {
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
-      {found.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
+      {found.state === 'blank' && <Blank icon="search" label="Search isn't working" act="retry" size="pane" />}
       {S.query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
     </>
   );

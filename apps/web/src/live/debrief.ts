@@ -93,7 +93,7 @@ export function debriefChart(spot: Spot, w: number, day: number, all: readonly T
   const y = (speed: number): number => HIGH - FOOT - clamp(speed / max) * (HIGH - FOOT - HEAD);
   const dots = seen.filter(isByDay).filter((_, i) => i % 2 === 0);
   const label = 'Measured wind and forecast';
-  const legend = 'Band: forecast wind up to gusts. Dots: measured, with a line up to the gust. Dotted: your limit';
+  const legend = 'Band: forecast, from wind to gusts. Dots: measured, with a line up to the gust. Dotted: your limit';
   const draw = (hours: Hours): string =>
     rowIcon('sock', 0, HIGH - ARROWS, legend) +
     bandArt(said, w, hours, y) +
