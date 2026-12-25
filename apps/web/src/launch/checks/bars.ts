@@ -5,7 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { HOURS } from '../../core/time.ts';
 import type { Look } from '../../core/world.ts';
 import { BAR_STRONG, checkOf, limitLine, sign, verdictFill } from '../../paint/chart.ts';
-import { dot, numberOf, verdictOf, type Day, type Row } from './row.ts';
+import { blindHours, numberOf, verdictOf, type Day, type Row } from './row.ts';
 
 /** Colours of the mean under a gust that is over a limit. */
 const DEEP: Readonly<Partial<Record<Verdict, string>>> = { no: '#7e1510', care: '#a86c00' };
@@ -39,8 +39,8 @@ export function barsRow(day: Day, { high, icon, ids, name, limit, windOf, say }:
     draw(y) {
       const foot = y + high;
       const bars = winds.map((wind, i) => {
+        if (!wind) return '';
         const x = hours.at(HOURS[i]!);
-        if (!wind) return dot(x, y);
         const verdict = checkOf(looks[i]!.call, ids);
         const { mean, gust } = wind;
         const left = x - wide / 2;
@@ -50,7 +50,11 @@ export function barsRow(day: Day, { high, icon, ids, name, limit, windOf, say }:
       });
       const [words, small] = say(winds[now.i] ?? null);
       return {
-        art: sign(icon, y, high, name, verdictOf(day, ids)) + bars.join('') + limitLine(foot - tall(limit), w),
+        art:
+          sign(icon, y, high, name, verdictOf(day, ids)) +
+          bars.join('') +
+          blindHours(day, foot, (_look, i) => winds[i] !== null) +
+          limitLine(foot - tall(limit), w),
         number: numberOf(day, y + high / 2, ids, words, small === undefined ? {} : { small })
       };
     }

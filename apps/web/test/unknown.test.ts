@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 /** Hours and winds a forecast lacks: no screen may read them as calm, dry or fine. */
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Hour } from '@av/sky';
+import { sayDay } from '../src/core/bar.ts';
+import { launchBars } from '../src/core/bars.ts';
 import { S } from '../src/core/state.ts';
 import { connect } from '../src/core/world.ts';
+import { checksChart } from '../src/launch/checks/index.ts';
+import { launchShot } from '../src/share/shot/index.ts';
 import { openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
@@ -53,4 +58,63 @@ it('a glide in air without a wind is not known, wherever it starts', async () =>
     await phone.walk(acts);
     expect(head(), S.glide.from.kind).toBe('unknown');
   }
+});
+
+const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
+const DRY = { rain: 0, storm: 0, risks: QUIET, cover: { all: 0, low: 0, mid: 0, high: 0 }, rough: false } as const;
+/** The same dry week with some of its numbers changed, from an hour of the day on. */
+const dryBut = (more: Partial<Hour>, from = 0) =>
+  connect(withHours(feed, (hour, t) => hour && { ...hour, ...DRY, ...(t % 24 >= from ? more : {}) }));
+
+describe('the page for the driver', () => {
+  const note = async (more: Partial<Hour>, from = 0): Promise<string | undefined> => {
+    dryBut(more, from);
+    await phone.walk(['open:elfer', 'show:driver']);
+    return root.querySelector('p.driver-note')?.textContent;
+  };
+  it('promises a dry day only where every hour was checked', async () => {
+    expect(await note({})).toBe('Dry all day');
+    for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
+      expect(await note(more), JSON.stringify(more)).toBeUndefined();
+  });
+  it('tells of showers and storms close by as the launch does', async () => {
+    expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 17:00');
+    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 13:00. The flight may end earlier, somewhere else');
+    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms close from 13:00/);
+    expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 14:00/);
+  });
+});
+
+describe('words about hours that were not checked', () => {
+  const said = async (more: Partial<Hour>): Promise<readonly [string, string]> => {
+    dryBut(more);
+    await phone.walk(['open:elfer']);
+    return [sayDay(launchBars(S.site!, 0)), launchShot(S.site!, S.t).words];
+  };
+  it('are not those about checked ones', async () => {
+    const [day, picture] = await said({});
+    expect([day, picture]).toEqual([
+      expect.stringMatching(/^in limits \d+ to \d+$/),
+      expect.stringMatching(/In limits$/)
+    ]);
+    expect(await said({ rough: true })).toEqual([`${day}, unsure`, `${picture}, rough forecast`]);
+    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, `${picture}, storms unchecked`]);
+  });
+});
+
+it('the checks have dots under the hours nobody knows', async () => {
+  /** Hours with dots, row by row. */
+  const dotted = async (more: Partial<Hour> | null): Promise<readonly number[]> => {
+    connect(
+      withHours(feed, (hour, t) =>
+        (t % 24 < 15 || more) && hour ? { ...hour, ...DRY, ...(t % 24 < 15 ? {} : more) } : null
+      )
+    );
+    await phone.walk(['open:elfer']);
+    const rows = checksChart(S.site!, 358).split('stroke="var(--wm-line)"');
+    return rows.map(row => row.split('stroke-dasharray="2 5"').length - 1).slice(0, 3);
+  };
+  expect(await dotted({})).toEqual([0, 0, 0]);
+  expect(await dotted({ rain: null })).toEqual([0, 0, 6]);
+  expect(await dotted(null)).toEqual([6, 6, 6]);
 });

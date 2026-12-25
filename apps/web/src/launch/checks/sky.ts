@@ -8,7 +8,7 @@ import { HOURS } from '../../core/time.ts';
 import { heightText, U, type Look } from '../../core/world.ts';
 import { checkOf, EDGE, GUTTER, limitLine, sign, verdictFill } from '../../paint/chart.ts';
 import { weather } from '../../paint/weather.ts';
-import { dot, numberOf, verdictOf, type Day, type Row } from './row.ts';
+import { blindHours, dot, isChecked, numberOf, verdictOf, type Day, type Row } from './row.ts';
 
 const CLOUD: readonly CheckId[] = ['cloud'];
 /** Heights of the row around the launch, m. */
@@ -61,6 +61,7 @@ export function cloudRow(day: Day): Row {
         art:
           sign('cloud', y, high, 'Cloud above launch', verdictOf(day, CLOUD)) +
           looks.map((look, i) => cloudsIn(look, hours.at(HOURS[i]!), hours.wide, yAt)).join('') +
+          blindHours(day, y + high, look => isChecked(look, CLOUD)) +
           `<path d="M${GUTTER} ${ground}H${w - EDGE}" stroke="var(--wm-ground)" stroke-width="3"/><circle cx="${GUTTER}" cy="${ground}" r="4.200" fill="var(--wm-on-strong)" stroke="var(--wm-on-care)" stroke-width="2"/>`,
         number: number(y + high / 2 - 2)
       };
@@ -83,7 +84,7 @@ export function rainRow(day: Day): Row {
   const hour = (look: Look, i: number, y: number): string => {
     const x = hours.at(HOURS[i]!);
     if (hasStorm(look) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
-    return wet[i]!.sky ? '' : dot(x, y);
+    return wet[i]!.sky || !isChecked(look, WET) ? '' : dot(x, y);
   };
   const number = (y: number): string => {
     const rain = here.facts?.rain ?? null;
@@ -99,7 +100,8 @@ export function rainRow(day: Day): Row {
       art:
         sign('rain', y, high, 'Rain and storms', verdictOf(day, WET)) +
         weather(wet, GUTTER, hours.wide, y, y + high + 1, true) +
-        looks.map((look, i) => hour(look, i, y)).join(''),
+        looks.map((look, i) => hour(look, i, y)).join('') +
+        blindHours(day, y + high, look => isChecked(look, WET)),
       number: number(y + high / 2)
     })
   };
@@ -149,6 +151,7 @@ export function climbRow(day: Day): Row {
           sign('lift', y, high, 'Climb rate. Dotted: your limit', verdictOf(day, CLIMB)) +
           `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${GUTTER}" x2="${w - EDGE}" y1="0" y2="0">${colours}</linearGradient></defs>` +
           `<path d="${hillPath(points, ground)}V${f(ground)}H${f(points[0]![0])}Z" fill="url(#${id})"/>` +
+          blindHours(day, ground, look => isChecked(look, CLIMB)) +
           (limit < STRONGEST ? limitLine(ground - (limit / STRONGEST) * high, w) : ''),
         number: numberOf(day, y + high / 2, CLIMB, say(here.facts?.climb))
       };

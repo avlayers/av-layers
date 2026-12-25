@@ -1,10 +1,9 @@
 /** The page for the driver: one job, where and when. */
 import { valueOf } from '@av/feed';
-import { boxAround, distance, latLon, lengthOf, type Pos } from '@av/pilot';
+import { boxAround, distance, latLon, lengthOf, NO_CALL, rainCall, REASONS, warns, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
-import { wetOf } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, HOURS } from '../core/time.ts';
 import { feed, hourAt, landingAt, U } from '../core/world.ts';
@@ -52,20 +51,19 @@ interface Note {
 /** Weather from this long before the landing matters, and up to this long after it may end the flight, h. */
 const BEFORE = 3;
 const AFTER = 1.5;
-/** Rain or a storm at the landing around an hour, in the words of somebody who does not fly; null where the forecast leaves that open. */
+/** Rain or storms at the landing around an hour; null where the forecast leaves that open. */
 function weatherNote(at: Pos, t: number): Note | null {
   const midnight = dayOf(t) * 24;
-  const hours = HOURS.filter(hour => midnight + hour >= t - BEFORE).map(hour => ({
-    hour,
-    air: hourAt(latLon(at), midnight + hour) ?? null
-  }));
-  const isKnown = hours.every(({ air }) => air !== null && air.rain !== null);
-  const wet = hours.find(({ air }) => wetOf(air) > 0);
+  const hours = HOURS.filter(hour => midnight + hour >= t - BEFORE).map(hour => {
+    const air = hourAt(latLon(at), midnight + hour);
+    return { hour, call: air ? rainCall(air) : NO_CALL };
+  });
+  const isKnown = hours.every(({ call }) => !call.soft);
+  const wet = hours.find(({ call }) => warns(call.verdict));
   if (!wet) return isKnown ? { icon: 'sun', words: 'Dry all day' } : null;
-  const isStorm = wetOf(wet.air) === 3;
+  const { icon, name } = REASONS[wet.call.reason!];
   const from = U().clock(wet.hour);
-  const falls = `${isStorm ? 'Storms' : 'Rain'} from ${from}`;
-  const icon = isStorm ? 'storm' : 'rain';
+  const falls = `${name} from ${from}`;
   if (midnight + wet.hour < t + AFTER) return { icon, words: `${falls}. The flight may end earlier, somewhere else` };
   return { icon, words: isKnown ? `Dry until ${from}` : falls };
 }

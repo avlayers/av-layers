@@ -3,8 +3,10 @@ import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
+import { HOURS } from '../../core/time.ts';
 import type { Look } from '../../core/world.ts';
 import { BAR, checkOf, EDGE, GUTTER, pill, sign, type Hours } from '../../paint/chart.ts';
+import { dots } from '../../paint/hills.ts';
 
 export interface Day {
   readonly spot: Spot;
@@ -46,3 +48,14 @@ export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
 });
 /** An hour with nothing to say. */
 export const dot = (x: number, y: number): string => `<circle cx="${f(x)}" cy="${f(y + 19)}" r="1.600" fill="${BAR}"/>`;
+/** Dots along the foot of a row, under every hour nobody knows. */
+export const blindHours = ({ looks, hours }: Day, foot: number, isKnown: (look: Look, i: number) => boolean): string =>
+  looks
+    .map((look, i) => {
+      const left = hours.at(HOURS[i]!) - hours.wide / 2;
+      return look.call.waiting || isKnown(look, i) ? '' : dots(left, left + hours.wide, foot - 3, 3);
+    })
+    .join('');
+/** Whether somebody could make a check. */
+export const isChecked = ({ call }: Look, ids: readonly CheckId[]): boolean =>
+  (checkOf(call, ids) ?? 'unknown') !== 'unknown';
