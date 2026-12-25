@@ -55,26 +55,17 @@ export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number
 
 type AirAt = (lat: number, lon: number) => SlopeAir | null;
 async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Hold): Promise<AirAt | Blank> {
-  const { frame, view } = mapView;
-  const { build } = frame.run;
-  const source = maps.wind(hold);
-  const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
-    if ((await source.load(request)) !== 'ready') return false;
-    await source.loadHeights([LAUNCH_AGL], signal);
-    return true;
-  };
-  const [gusts, base, hasWinds] = await Promise.all([
+  const [gusts, base, winds] = await Promise.all([
     maps.layer('wind-gust-10m', mapView, signal, hold),
     maps.layer('surface-lcl-msl', mapView, signal, hold),
-    loadWinds()
+    maps.surfaceWinds(mapView, { heights: [LAUNCH_AGL] }, signal, hold)
   ]);
-  const grid = nativeGrid(build);
-  if (!hasWinds || !grid) return blank('failed');
+  const grid = nativeGrid(mapView.frame.run.build);
+  if (!winds || !grid) return blank('failed');
   if (!gusts) return unserved('layer');
   const gust = numbers(gusts, grid);
   const stability = base ? bits(base, grid, STABLE_MASK, STABLE_SHIFT) : NOTHING;
-  const [low, high] = [windReader(source, 'surface'), windReader(source, LAUNCH_AGL)];
+  const [low, high] = [windReader(winds, 'surface'), windReader(winds, LAUNCH_AGL)];
   return (lat, lon) => {
     const [a, b] = [low(lat, lon), high(lat, lon)];
     if (!a || !b) return null;

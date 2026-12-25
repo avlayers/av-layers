@@ -72,7 +72,7 @@ export function windAtHeight(
     key: `${frame.name}|${datum}${low}-${high}*${share.toFixed(3)}`,
     view,
     load: async (signal, hold) => {
-      const source = maps.wind(hold);
+      const source = maps.winds(hold);
       const { build } = frame.run;
       const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: low, reference: datum, signal };
       if ((await source.load(request)) !== 'ready') return blank('failed');

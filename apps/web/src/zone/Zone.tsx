@@ -3,7 +3,7 @@ import type { Airspace } from '@av/feed';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
+import { LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -62,15 +62,8 @@ function Zone({ w }: { readonly w: number }) {
   );
 }
 const Top = () => (
-  <>
-    <div class="corner" data-side="left">
-      <Fab act="close" icon="close" label="Close" />
-    </div>
-    <div class="corner" data-side="right">
-      <ReliefButton />
-      <ReliefTools />
-      <Fab act="over:airspace" icon="air" label="Airspace" on />
-    </div>
-  </>
+  <LineCorners back={<Fab act="close" icon="close" label="Close" />}>
+    <Fab act="over:airspace" icon="air" label="Airspace" on />
+  </LineCorners>
 );
 export const zonePane: PaneView = { Body: Zone, Top, Low: () => null, hidesLegend: true, weekRows: true };

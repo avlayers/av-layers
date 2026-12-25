@@ -71,7 +71,7 @@ export function Reading() {
   const top = Math.max(TOP, y - OVER_FINGER);
   return (
     <>
-      <div class="reading" style={{ '--x': `${f(left)}px`, '--y': `${f(top)}px` }}>
+      <div class="callout reading" style={{ '--x': `${f(left)}px`, '--y': `${f(top)}px` }}>
         <AirValues air={airOf(spot, t)} z={z} spot={spot} />
       </div>
       <i class="reading-ring" style={{ '--x': `${f(ringX)}px`, '--y': `${f(ringY)}px` }} />

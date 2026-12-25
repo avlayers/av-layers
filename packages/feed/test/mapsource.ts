@@ -55,7 +55,7 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
     },
     source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
   });
-  /** Counts requests and releases. */
+  /** Numbers of requests and releases. */
   const held = { taken: 0, back: 0 };
   const source = {
     load: async () => state,
@@ -68,10 +68,10 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
       }
     })
   } as unknown as WindDataSource;
-  const take = <T>(thing: T, hold: (free: () => void) => void): T => {
+  const take = <T>(value: T, hold: (release: () => void) => void): T => {
     held.taken++;
     hold(() => held.back++);
-    return thing;
+    return value;
   };
   const noon = { id: 'f012', at, shown: true };
   const frame = {
@@ -83,7 +83,11 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
   const own: MapSource = {
     ...maps,
     viewAt: box => ready({ view: viewOf(box), frame }),
-    wind: hold => take(source, hold),
+    winds: hold => take(source, hold),
+    surfaceWinds: async (_view, _heights, _signal, hold) => {
+      const winds = take(source, hold);
+      return state === 'ready' ? winds : null;
+    },
     layer: async (layer, _look, _signal, hold) => (layers[layer] ? take(layers[layer], hold) : null)
   };
   return { maps: own, requests, held };

@@ -3,6 +3,13 @@ import { Cache } from '@av/sky/cache';
 import type { Lettering, Stroke } from '@av/tokens';
 
 type Pen = CanvasRenderingContext2D;
+/** Adds a line through points to a path. */
+export function trace(path: CanvasPath, points: readonly (readonly [x: number, y: number])[]): void {
+  points.forEach(([x, y], i) => {
+    if (i) path.lineTo(x, y);
+    else path.moveTo(x, y);
+  });
+}
 /** Without a line it strokes the current path. `k` is the scale of the canvas, px for each of its units. */
 export function strokeOn(c: Pen, { color, width, halo, haloWidth }: Stroke, line?: Path2D, k = 1): void {
   for (const [ink, wide] of [

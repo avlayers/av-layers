@@ -1,7 +1,7 @@
 /** Saved places, in the format of v1. */
 import { bareSpot, type Spot } from '@av/pilot';
 import { S } from '../state.ts';
-import { fieldsOf, listIn, type Entry } from './storage.ts';
+import { fieldsOf, Rows, type Entry } from './storage.ts';
 
 /** Longest name, characters. */
 const LONGEST = 60;
@@ -14,11 +14,12 @@ interface Place {
   /** Any place on the map, not a listed launch. */
   readonly own?: true;
 }
-const isPlace = (value: unknown): value is Place => {
-  const { name, lat, lon } = fieldsOf(value);
+function placeIn(row: unknown): Place | null {
+  const { name, lat, lon } = fieldsOf(row);
   const isNumber = typeof lat === 'number' && typeof lon === 'number';
-  return typeof name === 'string' && isNumber && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
-};
+  const isValid = typeof name === 'string' && isNumber && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
+  return isValid ? (row as Place) : null;
+}
 const idOf = ({ lat, lon }: Pick<Place, 'lat' | 'lon'>): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 /** A saved place whose launch or ground has not loaded yet. */
 const placeholder = (place: Place): Spot =>
@@ -38,22 +39,17 @@ const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
   ...(kind === 'pin' ? { own: true } : {})
 });
 
-/** Stored places with all their fields, and rows in an unknown format. Both are written back unchanged. */
+const rows = new Rows(placeIn);
+/** Stored places with all their fields, which are written back unchanged. */
 let stored = new Map<string, Place>();
-let unreadable: readonly unknown[] = [];
 export const PLACES: Entry = {
   key: 'av.places.v1',
   formerKey: 'preview-favorite-sites',
   isShared: true,
   isUserData: true,
-  write() {
-    const rows = S.saved.map(spot => ({ ...stored.get(idOf(spot)), ...placeOf(spot) }));
-    return rows.length || stored.size || unreadable.length ? JSON.stringify([...rows, ...unreadable]) : null;
-  },
+  write: () => rows.write(S.saved.map(spot => ({ ...stored.get(idOf(spot)), ...placeOf(spot) }))),
   read(text) {
-    const rows = listIn(text);
-    const places = rows.filter(isPlace);
-    unreadable = rows.filter(row => !isPlace(row));
+    const places = rows.read(text);
     stored = new Map(places.map(place => [idOf(place), place]));
     const known = new Map(S.saved.map(spot => [idOf(spot), spot]));
     S.saved = places.map(place => {

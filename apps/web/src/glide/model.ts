@@ -97,9 +97,8 @@ const LOW_M = 250;
 export function lowPlace({ ok, lowest, arrivalHeight }: Glide) {
   if (!lowest || lowest.height >= Math.min(LOW_M, arrivalHeight)) return null;
   const { goalHeight } = S.glide;
-  const failsHere = !ok && arrivalHeight >= goalHeight;
-  const verdict = failsHere ? 'no' : lowest.height < goalHeight ? 'care' : null;
-  return { ...lowest, verdict } as const;
+  if (!ok && arrivalHeight >= goalHeight) return { ...lowest, verdict: 'no' } as const;
+  return { ...lowest, verdict: lowest.height < goalHeight ? 'care' : null } as const;
 }
 
 /** A place this close to the start is not a goal, m. */

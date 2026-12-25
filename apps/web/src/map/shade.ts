@@ -1,6 +1,6 @@
 /** Offline, the map outside of the saved areas is shaded. */
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
-import type { Stage } from '@av/map';
+import { trace, type Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
@@ -15,7 +15,10 @@ let sheet: HTMLCanvasElement | null = null;
 function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): void {
   shade.beginPath();
   if ('line' in extent) {
-    for (const at of extent.line) shade.lineTo(...stage.at(...at));
+    trace(
+      shade,
+      extent.line.map(at => stage.at(...at))
+    );
     shade.lineWidth = BESIDE * 2 * stage.view.k;
     shade.stroke();
     return;

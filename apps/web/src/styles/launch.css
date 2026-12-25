@@ -95,10 +95,6 @@
   }
 
   .reading {
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: var(--wm-z-tip);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -106,14 +102,8 @@
     max-width: 300px;
     padding: 6px 11px;
     border-radius: var(--wm-radius-lg);
-    background: var(--wm-strap);
-    color: var(--wm-on-strong);
-    font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
-    pointer-events: none;
-    transform: translate(calc(var(--x) - 50%), calc(var(--y) - 100%));
-    box-shadow: var(--wm-shadow);
   }
   .reading b {
     font-size: var(--wm-text-lg);

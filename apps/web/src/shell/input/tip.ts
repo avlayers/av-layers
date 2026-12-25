@@ -8,7 +8,7 @@ type Place = { readonly x: number; readonly y: number };
 let tip: HTMLElement | null = null;
 
 function makeTip(): HTMLElement {
-  const el = Object.assign(document.createElement('div'), { className: 'tip', role: 'tooltip' });
+  const el = Object.assign(document.createElement('div'), { className: 'callout tip', role: 'tooltip' });
   document.body.append(el);
   return el;
 }

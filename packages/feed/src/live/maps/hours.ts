@@ -157,18 +157,10 @@ async function loadReaders(
   signal: AbortSignal,
   hold: Hold
 ): Promise<Loaded | Blank> {
-  const { frame, view } = mapView;
-  const { build } = frame.run;
+  const { build } = mapView.frame.run;
   const [native, fine] = [nativeGrid(build)!, fineGrid(build)!];
-  const source = maps.wind(hold);
-  const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
-    if ((await source.load(request)) !== 'ready') return false;
-    await Promise.all([source.loadHeights(WIND_HEIGHTS, signal), source.warmTerrain(signal)]);
-    return true;
-  };
   const layer = (id: LayerId): Promise<FieldMosaic | null> => maps.layer(id, mapView, signal, hold);
-  const [rain, thermal, gust, cloud, cover, lowCover, tops, hasWinds] = await Promise.all([
+  const [rain, thermal, gust, cloud, cover, lowCover, tops, winds] = await Promise.all([
     layer('precip-rate'),
     layer('thermal-velocity'),
     layer('wind-gust-10m'),
@@ -176,18 +168,18 @@ async function loadReaders(
     layer('cloud-cover-total'),
     layer('cloud-cover-low'),
     maps.lift(mapView, signal, hold),
-    loadWinds()
+    maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true }, signal, hold)
   ]);
   /* without winds there is no assessment */
-  if (!hasWinds) return blank('failed');
+  if (!winds) return blank('failed');
   const read = (mosaic: FieldMosaic | null): Reader => (mosaic ? numbers(mosaic, native) : NOTHING);
   const share = (mosaic: FieldMosaic | null): Reader => converted(read(mosaic), percent => percent / 100);
   return {
-    key: view.key,
+    key: mapView.view.key,
     read: {
-      ground: (lat, lon) => source.groundAt(lat, lon),
-      wind10m: windReader(source, 'surface'),
-      winds: WIND_HEIGHTS.map(height => [height, windReader(source, height)] as const),
+      ground: (lat, lon) => winds.groundAt(lat, lon),
+      wind10m: windReader(winds, 'surface'),
+      winds: WIND_HEIGHTS.map(height => [height, windReader(winds, height)] as const),
       gust: read(gust),
       rain: read(rain),
       storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,

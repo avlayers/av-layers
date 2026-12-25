@@ -9,10 +9,11 @@ import { S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
 import { GUTTER } from '../paint/sheet.ts';
-import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
+import { LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
+import { Tabs } from '../parts/Tabs.tsx';
 import './commands.ts';
 import { awaited, landsAt, reliefOf, routeNow, zonesOf } from './flight.ts';
 import { groupChart } from './group.ts';
@@ -105,13 +106,7 @@ function Route({ w }: { readonly w: number }) {
       {(!open || isWide()) && <Tools />}
       {open && (
         <>
-          <div class="page-names" role="tablist">
-            {PAGES.map(({ id, name }) => (
-              <button key={id} role="tab" aria-selected={open.id === id} data-act={`route-page:${id}`}>
-                {name}
-              </button>
-            ))}
-          </div>
+          <Tabs of={PAGES} open={open.id} act="route-page" />
           <section key={open.id} class="over">
             <open.Body flown={flown} w={w} />
           </section>
@@ -121,16 +116,9 @@ function Route({ w }: { readonly w: number }) {
   );
 }
 const Top = () => (
-  <>
-    <div class="corner" data-side="left">
-      <Fab act="close" icon="close" label="Close the route" />
-    </div>
-    <div class="corner" data-side="right">
-      <ReliefButton />
-      <ReliefTools />
-      {S.relief && <Fab act="ride" icon="play" label="Fly the route" />}
-      <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
-    </div>
-  </>
+  <LineCorners back={<Fab act="close" icon="close" label="Close the route" />}>
+    {S.relief && <Fab act="ride" icon="play" label="Fly the route" />}
+    <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
+  </LineCorners>
 );
 export const routePane: PaneView = { Body: Route, Top, Low: () => null, hidesLegend: true, weekRows: true };

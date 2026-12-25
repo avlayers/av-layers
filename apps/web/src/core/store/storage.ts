@@ -40,12 +40,28 @@ function parsed(text: string | null): unknown {
     return null;
   }
 }
-/** Parses an object or a list. Any other text counts as empty. */
+/** Parses an object. Any other text counts as empty. */
 export const fieldsIn = (text: string | null): Fields => fieldsOf(parsed(text));
-export const listIn = (text: string | null): readonly unknown[] => {
-  const list = parsed(text);
-  return Array.isArray(list) ? list : [];
-};
+/** A stored list. Rows in an unknown format are written back unchanged. */
+export class Rows<T> {
+  private readonly rowIn: (row: unknown) => T | null;
+  private unknown: readonly unknown[] = [];
+  private isStored = false;
+  constructor(rowIn: (row: unknown) => T | null) {
+    this.rowIn = rowIn;
+  }
+  read(text: string | null): readonly T[] {
+    const list = parsed(text);
+    const all: readonly unknown[] = Array.isArray(list) ? list : [];
+    this.isStored = text !== null;
+    this.unknown = all.filter(row => !this.rowIn(row));
+    return all.flatMap(row => this.rowIn(row) ?? []);
+  }
+  /** Null while there was never a row. */
+  write(rows: readonly object[]): string | null {
+    return rows.length || this.isStored ? JSON.stringify([...rows, ...this.unknown]) : null;
+  }
+}
 
 /** An entry of the storage, and the part of the state that it contains. */
 export interface Entry {

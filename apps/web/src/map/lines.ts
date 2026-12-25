@@ -1,6 +1,6 @@
 /** Airspace, isobars and convergence lines. */
 import { bordersOf, valueOf, type Airspace, type LineId } from '@av/feed';
-import { edges, strokeOn, writeOn, type Room, type Stage } from '@av/map';
+import { edges, strokeOn, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
@@ -17,11 +17,7 @@ interface Shape {
 const shapes = new WeakMap<Airspace, Shape>();
 function pathOf(lines: readonly (readonly Pos[])[]): Path2D {
   const path = new Path2D();
-  for (const line of lines)
-    line.forEach(([x, y], i) => {
-      if (i) path.lineTo(x, y);
-      else path.moveTo(x, y);
-    });
+  for (const line of lines) trace(path, line);
   return path;
 }
 /** The area and the border of an airspace in world units. */
@@ -75,11 +71,11 @@ export function drawPressure(
     return isIn && room.free([x - halfW, y - halfH, x + halfW, y + halfH]);
   };
   for (const { value, points } of linesNow('pressure')) {
-    const line = points.map(([x, y]): Screen => stage.at(x, y));
+    const line = points.map((at): Screen => stage.at(...at));
     c.strokeStyle = isobar.color;
     c.lineWidth = isobar.width;
     c.beginPath();
-    for (const at of line) c.lineTo(...at);
+    trace(c, line);
     c.stroke();
     const spot = minBy(line.filter(isFree), ([x]) => Math.abs(x - right * COLUMN));
     if (!spot || value === null) continue;
@@ -91,7 +87,7 @@ export function drawPressure(
 }
 
 /** A smooth line with the points as its control points. */
-function trace(c: CanvasRenderingContext2D, line: readonly Screen[]): void {
+function traceSmooth(c: CanvasRenderingContext2D, line: readonly Screen[]): void {
   c.beginPath();
   line.forEach(([x, y], i) => {
     const before = line[i - 1];
@@ -107,9 +103,9 @@ export function drawConvergence(stage: Stage, c: CanvasRenderingContext2D): void
   c.globalAlpha = drawn.convergence.opacity;
   for (const { points } of linesNow('meeting')) {
     if (!points.length) continue;
-    trace(
+    traceSmooth(
       c,
-      points.map(([x, y]) => stage.at(x, y))
+      points.map(at => stage.at(...at))
     );
     strokeOn(c, drawn.convergence);
   }

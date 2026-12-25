@@ -1,5 +1,5 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
-import type { MapDrag, Stage } from '@av/map';
+import { trace, type MapDrag, type Stage } from '@av/map';
 import { reasonText, simplified, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
@@ -61,11 +61,10 @@ function drawLine(stage: Stage, c: CanvasRenderingContext2D, points: readonly Po
   c.strokeStyle = color;
   c.lineWidth = width;
   c.beginPath();
-  points.forEach((at, i) => {
-    const [x, y] = stage.at(...at);
-    if (i) c.lineTo(x, y);
-    else c.moveTo(x, y);
-  });
+  trace(
+    c,
+    points.map(at => stage.at(...at))
+  );
   c.stroke();
 }
 

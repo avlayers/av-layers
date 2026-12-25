@@ -452,22 +452,25 @@
     color: var(--wm-outline);
   }
 
-  .tip {
+  /* text above a finger: --x and --y are the middle of its lower edge */
+  .callout {
     position: fixed;
     top: 0;
     left: 0;
     z-index: var(--wm-z-tip);
-    max-width: 260px;
-    padding: 8px 12px;
-    border-radius: var(--wm-radius-md);
     background: var(--wm-strap);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
-    font-weight: var(--wm-weight-text);
-    line-height: 1.3;
     pointer-events: none;
     transform: translate(calc(var(--x) - 50%), calc(var(--y) - 100%));
     box-shadow: var(--wm-shadow);
+  }
+  .tip {
+    max-width: 260px;
+    padding: 8px 12px;
+    border-radius: var(--wm-radius-md);
+    font-weight: var(--wm-weight-text);
+    line-height: 1.3;
   }
 
   .story > .over {

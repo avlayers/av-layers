@@ -13,6 +13,7 @@ import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, isTight, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
+import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
@@ -84,13 +85,7 @@ function Launch({ w }: { readonly w: number }) {
     <>
       <PhoneHead spot={spot} />
       {/* hidden until a page is open */}
-      <div class="page-names" role="tablist" inert={!S.page}>
-        {pages.map(({ id, name, label }) => (
-          <button key={id} role="tab" aria-selected={id === open.id} aria-label={label} data-act={`page:${id}`}>
-            {name}
-          </button>
-        ))}
-      </div>
+      <Tabs of={pages} open={open.id} act="page" inert={!S.page} />
       <Pages spot={spot} w={w} pages={pages} open={open} />
       <Reading />
     </>

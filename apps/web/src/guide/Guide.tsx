@@ -1,9 +1,10 @@
 /** The guide: symbols, numbers, accuracy and controls. Its pictures are drawn by the code of the app from example skies. */
 import type { ComponentType } from 'preact';
 import { lackOf } from '@av/feed';
-import { Icon } from '@av/ui';
 import { S, type GuidePage } from '../core/state.ts';
+import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
+import { Tabs } from '../parts/Tabs.tsx';
 import './commands.ts';
 import { AccuracyPage } from './pages/AccuracyPage.tsx';
 import { ControlsPage } from './pages/ControlsPage.tsx';
@@ -33,18 +34,9 @@ export function Guide() {
   const lack = hasSkies ? lackOf(skies()) : null;
   return (
     <>
-      <header class="page-head">
-        <button class="icon-button" data-act="shut" aria-label="Back">
-          <Icon id="back" size="lg" bold />
-        </button>
-        <div class="page-names" role="tablist">
-          {TABS.map(({ id, name }) => (
-            <button key={id} role="tab" aria-selected={id === open} data-act={`guide:${id}`}>
-              {name}
-            </button>
-          ))}
-        </div>
-      </header>
+      <PageHead>
+        <Tabs of={TABS} open={open} act="guide" />
+      </PageHead>
       <div class="guide" data-scroll key={open}>
         {lack ? <Nothing of={lack} /> : <Page />}
       </div>

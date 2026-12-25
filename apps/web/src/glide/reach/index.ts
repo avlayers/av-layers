@@ -1,5 +1,5 @@
 /** The reach of a glide on the map, and the path to the goal. */
-import { strokeOn, type Stage } from '@av/map';
+import { strokeOn, trace, type Stage } from '@av/map';
 import type { Glide } from '@av/pilot';
 import { drawn, fade } from '@av/tokens';
 import { glideNow, lowPlace, reachNow } from '../model.ts';
@@ -24,11 +24,10 @@ function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D)
   c.lineCap = 'round';
   c.setLineDash(ok ? [] : dash);
   c.beginPath();
-  path.forEach((at, i) => {
-    const [x, y] = stage.at(...at);
-    if (i) c.lineTo(x, y);
-    else c.moveTo(x, y);
-  });
+  trace(
+    c,
+    path.map(at => stage.at(...at))
+  );
   strokeOn(c, ok ? WAY : { ...WAY, color: SHORT });
   c.setLineDash([]);
 }

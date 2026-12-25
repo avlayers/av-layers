@@ -4,7 +4,7 @@ import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
+import { LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -120,14 +120,9 @@ const ReachKey = () => (
 );
 const Top = () => (
   <>
-    <div class="corner" data-side="left">
-      <Fab act="glide-back" icon="back" label="Back" />
-    </div>
-    <div class="corner" data-side="right">
-      <ReliefButton />
-      <ReliefTools />
+    <LineCorners back={<Fab act="glide-back" icon="back" label="Back" />}>
       {S.relief && <Fab act="ride" icon="play" label="Fly the glide" />}
-    </div>
+    </LineCorners>
     {!S.relief && <ReachKey />}
   </>
 );

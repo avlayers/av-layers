@@ -1,5 +1,5 @@
 /** Buttons over the map that several panes share: layers and the 3D view. */
-import type { ComponentType } from 'preact';
+import type { ComponentChildren, ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { OVERLAYS, S } from '../core/state.ts';
@@ -40,3 +40,23 @@ export function ReliefTools() {
     </>
   );
 }
+
+interface CornersProps {
+  /** The button in the left corner. */
+  readonly back: ComponentChildren;
+  /** Buttons below those of the 3D view. */
+  readonly children?: ComponentChildren;
+}
+/** The upper corners of the map for a pane with a line. */
+export const LineCorners = ({ back, children }: CornersProps) => (
+  <>
+    <div class="corner" data-side="left">
+      {back}
+    </div>
+    <div class="corner" data-side="right">
+      <ReliefButton />
+      <ReliefTools />
+      {children}
+    </div>
+  </>
+);
