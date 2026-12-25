@@ -50,8 +50,9 @@ export function zoneBetween(from: Pos, to: Pos, ground: number, top: number, zon
 export const zoneOnGround = (at: Pos, ground: number, zones: readonly AirZone[]): AirZone | null =>
   worstZone(zones.filter(zone => meetsGround(zone, ground) && isUnder(zone, at)));
 
-/** Headwind that costs time, m/s. */
 const HEADWIND = kmh(13);
+/** Whether the wind along a route is a headwind that costs time. */
+export const isHeadwind = (tailwind: number): boolean => tailwind < -HEADWIND;
 /** Climb rates that are weak, and too weak for a route, m/s. */
 const WEAK = 0.5;
 const NONE = 0.25;
@@ -91,7 +92,7 @@ export function judge(
   const checks = [
     ...airChecks(over, ground + LOW, wind, limits),
     zoneCheck(zone),
-    tailwind < -HEADWIND ? care('headwind') : FINE,
+    isHeadwind(tailwind) ? care('headwind') : FINE,
     isFinalGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground),
     landing === null ? FINE : landingCheck(windOnLanding(hour, landing)?.speed ?? null, limits)
   ];

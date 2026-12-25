@@ -1,5 +1,5 @@
 /** Heights of the terrain. */
-import { bilinear } from '@av/sky/math';
+import { bilinear, compass } from '@av/sky/math';
 import { metresPerUnit, step, type Pos } from './geo.ts';
 
 /** Heights at world positions, m above the sea; null if they are not known or not loaded. */
@@ -80,7 +80,7 @@ export function slope(relief: Relief, at: Pos): { readonly faces: number; readon
       weight += i * i * w;
     }
   const units = metresPerUnit(at[1]);
-  return { faces: (Math.atan2(-sx, sy) / (Math.PI / 180) + 360) % 360, grade: Math.hypot(sx, sy) / weight / units };
+  return { faces: compass(-sx, sy), grade: Math.hypot(sx, sy) / weight / units };
 }
 
 /** The foot of a slope is searched up to this distance, m. */

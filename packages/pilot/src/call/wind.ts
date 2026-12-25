@@ -1,5 +1,6 @@
 /** Checks for the wind at launch, above it, along a tow line and at the landing. */
 import { rises, RULES, type Strain } from '@av/sky';
+import { angleBetween } from '@av/sky/math';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
 import { care, compare, FINE, no, strain, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
@@ -8,6 +9,8 @@ import { care, compare, FINE, no, strain, unchecked, unknown, worse, type Judgem
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
 const MIN_WIND = kmh(5);
 const CROSS_WIND = kmh(10);
+/** Angle to the direction of the slope from which a wind is a tailwind, degrees. */
+const TAILWIND = 101.5;
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 const ROUGH = kmh(35);
 const GALE = kmh(50);
@@ -43,7 +46,7 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   if (!wind) return unknown('missing');
   const strong = compare(wind.speed, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return no('wind-far');
-  const behind = faces !== null && Math.cos(((wind.from - faces) * Math.PI) / 180) < -0.2;
+  const behind = faces !== null && angleBetween(wind.from, faces) > TAILWIND;
   const wrong = direction(facts, behind);
   const side = behind ? 'behind' : 'across';
   /* a direction derived from the terrain can be a care, but not a no */

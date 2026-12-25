@@ -9,6 +9,7 @@ import {
   type Reading,
   type WindField
 } from '@av/feed';
+import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
 import { fullHour, msOf } from '../core/clock.ts';
 import { shownT } from '../core/clockwork.ts';
@@ -24,25 +25,13 @@ export function heightKey(): string {
   const { height } = S.map;
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
-/** Requests each hour of a view once and keeps the last few answers. */
-function createCache<T>(max: number): (key: string, load: () => Reading<T>) => Reading<T> {
-  const held = new Map<string, Reading<T>>();
-  return (key, ask) => {
-    const full = `${key}|${dataKey()}|${viewBox().map(Math.round).join()}`;
-    const known = held.get(full);
-    if (known) return known;
-    const reading = ask();
-    if (held.size > max) held.clear();
-    held.set(full, reading);
-    return reading;
-  };
-}
-const winds = createCache<WindField>(12);
-const fields = createCache<Field>(40);
+const winds = new Cache<string, Reading<WindField>>(12);
+const fields = new Cache<string, Reading<Field>>(40);
+const viewKey = (): string => `${dataKey()}|${viewBox().map(Math.round).join()}`;
 const windField = (t: number): Reading<WindField> =>
-  winds(`${heightKey()}|${t}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
+  winds.of(`${heightKey()}|${t}|${viewKey()}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
 export const fieldAt = (id: FieldId, t: number): Reading<Field> =>
-  fields(`${id}|${t}`, () => feed().field(id, msOf(t), viewBox(), chosen()));
+  fields.of(`${id}|${t}|${viewKey()}`, () => feed().field(id, msOf(t), viewBox(), chosen()));
 
 type WindAt = WindField['at'];
 const speedOf =

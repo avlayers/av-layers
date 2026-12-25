@@ -1,6 +1,7 @@
 /** The weather of the days in view, and the nights between them. */
 import type { Spot } from '@av/pilot';
-import { paintDay, type Day, type Frame, type Place } from '@av/sky';
+import { paintDay, type Frame } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
 import { circle, rect } from '@av/sky/svg';
 import { hourAt, landingWind } from '../../core/forecast.ts';
@@ -32,28 +33,16 @@ export function frameOf(
   return valley ? { ...base, valley } : base;
 }
 
-interface Painted {
-  readonly air: Day;
-  readonly place: Place;
-  readonly art: string;
-}
 /** Days painted at rest, cached for scrubbing. */
-const painted = new Map<string, Painted>();
-const MAX_PAINTED = 60;
+const painted = new Cache<string, string>(30);
 /** Everything the picture of a frame depends on. */
 const keyOf = ({ id, detail, x, y, from, to, lo, hi, valley }: Frame): string =>
   [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, JSON.stringify(limitsNow()), valley].join('|');
 function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): string {
   const air = airOfDay(spot, day);
   const place = placeOf(spot);
-  if (!isStill) return paintDay(air, place, frame);
-  const key = keyOf(frame);
-  const held = painted.get(key);
-  if (held?.air === air && held.place === place) return held.art;
-  const art = paintDay(air, place, frame);
-  if (painted.size > MAX_PAINTED) painted.clear();
-  painted.set(key, { air, place, art });
-  return art;
+  const paint = (): string => paintDay(air, place, frame);
+  return isStill ? painted.of(keyOf(frame), paint, [air, place]) : paint();
 }
 
 /** Days farther outside than this are not painted, px. */

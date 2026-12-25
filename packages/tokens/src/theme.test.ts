@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { rgb } from './color.ts';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
 import { scales, type Scale } from './scales.ts';
@@ -10,10 +11,7 @@ const channel = (byte: number): number => {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 };
 const luminance = (hex: string): number =>
-  [1, 3, 5].reduce(
-    (sum, at, i) => sum + channel(parseInt(hex.slice(at, at + 2), 16)) * [0.2126, 0.7152, 0.0722][i]!,
-    0
-  );
+  rgb(hex).reduce((sum, byte, i) => sum + channel(byte) * [0.2126, 0.7152, 0.0722][i]!, 0);
 const contrast = (a: string, b: string): number => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);

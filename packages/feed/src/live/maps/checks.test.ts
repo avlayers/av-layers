@@ -93,8 +93,8 @@ it('uses storms of the frame that ends the hour, and the visibility of the neare
 });
 it('requests an hour again after it was removed', async () => {
   const checks = start(served());
-  /* more hours than the cache keeps */
-  for (let i = 0; i < 40; i++) await answered(checks, frame(`f${i}`));
+  /* more hours than the cache holds */
+  for (let i = 0; i < 70; i++) await answered(checks, frame(`f${i}`));
   expect(checks(frame('f0'), [place(47)]).of(place(47))).toBeUndefined();
   expect(await answered(checks, frame('f0'))).toMatchObject({ risks: { storm: 0 } });
 });

@@ -1,5 +1,6 @@
 /** Airspace over a view, from the tiles of the site. */
 import type { Box } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import type { Airspace } from '../../feed.ts';
 import { blank, lackOf, ready, unserved, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
@@ -18,7 +19,6 @@ const ACROSS = 2 ** ZOOM;
 /** Greatest number of tiles of a view. The longest route fits. */
 const MAX_TILES = 16;
 const KEPT_TILES = 32;
-const KEPT_LISTS = 12;
 
 interface Tiles {
   readonly x0: number;
@@ -74,14 +74,11 @@ export function createAirspace({ requests, base, release, fetchImpl }: AirspaceO
       { max: KEPT_TILES }
     );
   /* returns the same list for the same tiles, so drawings can compare it by identity */
-  const lists = new Map<string, readonly Airspace[]>();
-  const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] => {
-    const key = `${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`;
-    const list = lists.get(key) ?? joined(answers.flatMap(answer => valueOf(answer) ?? []));
-    if (lists.size > KEPT_LISTS) lists.clear();
-    lists.set(key, list);
-    return list;
-  };
+  const lists = new Cache<string, readonly Airspace[]>(12);
+  const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] =>
+    lists.of(`${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`, () =>
+      joined(answers.flatMap(answer => valueOf(answer) ?? []))
+    );
   return view => {
     /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');

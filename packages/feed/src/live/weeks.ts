@@ -1,6 +1,7 @@
 /** The forecast of a place for all days of its runs. */
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
@@ -12,10 +13,6 @@ import { MAX_SERIES, type Series, type SeriesOf } from './series.ts';
 
 /** The series of all runs, in their order. */
 type Parts = ReadonlyMap<LiveRun, Reading<Series>>;
-interface Held {
-  readonly parts: Parts;
-  readonly week: Reading<LiveWeek>;
-}
 /** A week with the build of each hour. */
 export interface LiveWeek extends Week {
   run(ms: number): LiveRun | null;
@@ -87,37 +84,26 @@ function readingOf(sources: Sources): Reading<LiveWeek> {
   return lacks.find(lack => lack?.state === 'loading') ?? worstLack(lacks)!;
 }
 
-const isSame = (a: readonly unknown[], b: readonly unknown[]): boolean =>
-  a.length === b.length && a.every((one, i) => one === b[i]);
 /** Rounded to about a metre, as in the list of launches, so the forecasts of saved areas have the same key. */
 const round5 = (v: number): number => Math.round(v * 1e5) / 1e5;
 export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLon) => Clock) {
   const hourOf = createHourOf();
-  const weeks = new Map<string, Held>();
+  /* returns the same week for the same answers, so drawings can compare it by identity */
+  const weeks = new Cache<string, Reading<LiveWeek>>(MAX_SERIES);
   /** `first` is the current moment, which is loaded first. */
-  function weekAt(asked: LatLon, choice: Choice, first?: number): Reading<Held> {
+  function week(asked: LatLon, choice: Choice, first?: number): Reading<LiveWeek> {
     const place = { lat: round5(asked.lat), lon: round5(asked.lon) };
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     if (!chain.value.length) return blank('outside');
     const clock = clockOf(place);
-    const repeat = (): unknown => weekAt(asked, choice, first);
+    const repeat = (): unknown => week(asked, choice, first);
     const parts: Parts = new Map(chain.value.map(run => [run, series(run, place, first ?? null, repeat)]));
-    /* returns the same week for the same answers, so drawings can compare it by identity */
     const lack = lackOf(chain);
     const builds = chain.value.map(({ build }) => build.manifest.buildId);
     const key = [place.lat, place.lon, ...builds, clock.zone, clock.date(0), lack?.state].join('|');
-    const cached = weeks.get(key);
-    if (cached && isSame([...cached.parts.values()], [...parts.values()])) return ready(cached);
-    const made = { parts, week: readingOf({ parts, lack, clock, hourOf }) };
-    if (weeks.size >= MAX_SERIES) weeks.clear();
-    weeks.set(key, made);
-    return ready(made);
+    return weeks.of(key, () => readingOf({ parts, lack, clock, hourOf }), [...parts.values()]);
   }
-  const week = (place: LatLon, choice: Choice, first?: number): Reading<LiveWeek> => {
-    const cached = weekAt(place, choice, first);
-    return cached.state === 'ready' ? cached.value.week : cached;
-  };
   return {
     week,
     /** The week once all of it has loaded. */

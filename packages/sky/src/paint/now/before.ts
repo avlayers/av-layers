@@ -1,7 +1,7 @@
 /** In front of the hill: cloud layers, fog, rain, storms, haze and the freezing level. */
 import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
-import { bolt, fall, flake, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
+import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
 import { number, type Scene } from './scene.ts';
 
@@ -10,12 +10,8 @@ export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line
 /** Layers to draw. A middle one in a wave is drawn as a lens cloud, with the wave. */
 const shown = ({ layers, storm, geo, air }: Scene): Scene['layers'] =>
   storm ? [] : layers.filter(({ lo, level }) => geo.y(lo) >= -4 && !(level === 'mid' && air.wave[0]));
-/** From edge to edge, at one height on the paper. */
-const across = (w: number, y: number): Pt[] => [
-  [-8, y],
-  [w / 2, y],
-  [w + 8, y]
-];
+/** From edge to edge. */
+const across = (w: number, y: number): readonly Pt[] => flat(-8, w + 8, y);
 export function clouds(scene: Scene): string {
   const { geo, frame, tall } = scene;
   const { id, w } = frame;

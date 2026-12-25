@@ -3,14 +3,13 @@
  * file connects camera, input and painter.
  */
 import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
 import { Animation, linear } from './animation.ts';
 import {
   between,
   blend,
-  DEG,
   flatOrbit,
   gazeTurned,
   gazeZoomed,
@@ -396,7 +395,7 @@ export class ReliefView {
     painter.flat(free, shared, true);
     scene.drawLabels(context);
     this.setLive(!this.isClosing);
-    this.host.drawn(this.yaw * DEG);
+    this.host.drawn(this.yaw / RAD);
     if (moves && !this.host.isStill()) this.redraw();
   }
   private contextFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): FrameContext {

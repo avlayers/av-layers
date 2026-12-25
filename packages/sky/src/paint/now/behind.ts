@@ -1,7 +1,7 @@
 /** Behind the hill: the sky, cirrus, wave, inversions, cumulus and the climbs below them. */
 import { liftStep } from '@av/tokens';
 import { clamp, f } from '../../math.ts';
-import { cirrus, climbArrows, cloud, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
+import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
 import { number, type Scene } from './scene.ts';
 
@@ -46,10 +46,7 @@ export function wave({ air, storm, geo, launchY, frame, tall }: Scene): string {
 
 export function inversions({ air, storm, geo, frame: { id, w, h }, tall }: Scene): string {
   if (storm) return '';
-  const across = (y: number): readonly Pt[] => [
-    [-4, y],
-    [w + 4, y]
-  ];
+  const across = (y: number): readonly Pt[] => flat(-4, w + 4, y);
   return air.inversions
     .filter(({ lo }) => lo < geo.hi)
     .map(({ lo, hi, strength, onGround }, n) => {

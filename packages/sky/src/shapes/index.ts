@@ -7,4 +7,4 @@ export { arrow, barb, barbPath, windMark } from './wind.ts';
 export { airspace, climbArrows, inversion, sinking, updraft, waves } from './air.ts';
 export { plate, plateWidth, ROOM, type PlateLook } from './plate.ts';
 export { widthOf } from '../svg.ts';
-export { heightOn, polyline, smooth, through, type Pt } from './line.ts';
+export { flat, heightOn, polyline, smooth, through, type Pt } from './line.ts';

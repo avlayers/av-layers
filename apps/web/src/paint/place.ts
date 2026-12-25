@@ -1,7 +1,8 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, groundCut, latLon, limitsOver, strainOver, type Relief, type Spot } from '@av/pilot';
-import { read, readDay, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
+import { boxAround, groundCut, latLon, limitsOver, strainOver, type Spot } from '@av/pilot';
+import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
@@ -24,8 +25,7 @@ const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
     [900, alt]
   ]
 });
-const MAX_PLACES = 60;
-const places = new Map<string, { readonly key: string; readonly relief: Relief | null; readonly value: Place }>();
+const places = new Cache<string, Place>(60);
 export function placeOf(spot: Spot): Place {
   const landing = valueOf(landingAt(spot));
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
@@ -36,22 +36,17 @@ export function placeOf(spot: Spot): Place {
     return { name: zone.name, kind: zone.kind, from, to };
   });
   const key = [name, alt, faces, flat, landing?.name, landing?.alt, JSON.stringify(airspace)].join('|');
-  const held = places.get(spot.id);
-  if (held?.key === key && held.relief === relief) return held.value;
-  const cut = relief && !flat ? groundCut(relief, spot, landing?.at ?? null) : null;
-  const value: Place = {
+  const make = (): Place => ({
     name,
     ...latLon(spot.at),
     kind: flat ? 'field' : 'slope',
     launch: alt,
     landing: flat ? null : (landing?.alt ?? null),
     faces,
-    ...(cut ?? level(alt)),
+    ...((relief && !flat && groundCut(relief, spot, landing?.at ?? null)) || level(alt)),
     airspace
-  };
-  if (places.size > MAX_PLACES) places.clear();
-  places.set(spot.id, { key, relief, value });
-  return value;
+  });
+  return places.of(spot.id, make, [key, relief]);
 }
 
 /* ---- the air ---- */
@@ -79,8 +74,7 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
   levels: []
 });
 function missing(spot: Spot, t: number): Hour {
-  const valley = Math.min(...placeOf(spot).front.map(([, z]) => z));
-  return noHour(msOf(t), hourOf(t), Math.round(valley));
+  return noHour(msOf(t), hourOf(t), Math.round(valleyOf(placeOf(spot))));
 }
 /** Whether the forecast reaches the middle of a day. */
 export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noonOf(day));

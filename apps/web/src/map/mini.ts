@@ -3,6 +3,7 @@ import { valueOf, whole } from '@av/feed';
 import { landPicture } from '@av/map';
 import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { circle, path, placed, rect } from '@av/sky/svg';
 import { feed } from '../core/feed.ts';
 
@@ -13,7 +14,6 @@ const PLAIN_SCALE = 2.6;
 const MAX_SCALE = 3;
 /** Free space around a line: both sides, and top and bottom, px. */
 const ROOM = [70, 56] as const;
-const MAX_PICTURES = 6;
 interface View {
   readonly middle: Pos;
   readonly w: number;
@@ -22,13 +22,12 @@ interface View {
 }
 const cornerOf = ({ middle: [x, y], w, h, scale }: View): Pos => [x - w / 2 / scale, y - h / 2 / scale];
 
-const pictures = new Map<string, string>();
+const pictures = new Cache<string, string>(40);
 /** The land as a data URL. Null while its heights load, and in tests without a canvas. */
-function landUrl(view: View): string | null {
+const landUrl = (view: View): string | null =>
+  pictures.of([...view.middle, view.w, view.h, view.scale].join(), () => paintLand(view));
+function paintLand(view: View): string | null {
   const { middle, w, h, scale } = view;
-  const key = [...middle, w, h, scale].join();
-  const cached = pictures.get(key);
-  if (cached) return cached;
   const [x0, y0] = cornerOf(view);
   const cell = CELL_PX / scale;
   const metres = cell * metresPerUnit(middle[1]);
@@ -41,10 +40,7 @@ function landUrl(view: View): string | null {
     (_, n) => relief.at(x0 + ((n % cols) + 0.5) * cell, y0 + (Math.floor(n / cols) + 0.5) * cell) ?? 0
   );
   const land = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, 'stone');
-  const url = land.toDataURL('image/jpeg', 0.86);
-  if (pictures.size > MAX_PICTURES) pictures.clear();
-  pictures.set(key, url);
-  return url;
+  return land.toDataURL('image/jpeg', 0.86);
 }
 function landArt(view: View): string {
   const { w, h } = view;

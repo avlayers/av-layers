@@ -2,7 +2,7 @@
 import { mapReading, ready, unserved, type Choice, type Feed, type Week } from '@av/feed';
 import type { Box, LatLon, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { Kept } from './kept.ts';
+import { Cache } from '@av/sky/cache';
 import type { Maps } from './maps.ts';
 import { isInside, type Outside } from './outside.ts';
 import type { Places } from './places.ts';
@@ -19,9 +19,9 @@ interface Sources {
 }
 
 export function createLaunchHours({ outside, maps, places, weeks }: Sources): Doors & { clear(): void } {
-  const inView = new Kept<ReadonlyMap<string, Hour | null>>(MAX);
-  const ofList = new Kept<readonly (Hour | null)[]>(MAX);
-  const weeksInView = new Kept<readonly { readonly spot: Spot; readonly week: Week }[]>(MAX);
+  const inView = new Cache<string, ReadonlyMap<string, Hour | null>>(MAX);
+  const ofList = new Cache<string, readonly (Hour | null)[]>(MAX);
+  const weeksInView = new Cache<string, readonly { readonly spot: Spot; readonly week: Week }[]>(MAX);
   const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
     isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
   const { clock } = outside;

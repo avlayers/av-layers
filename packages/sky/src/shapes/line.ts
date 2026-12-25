@@ -23,6 +23,12 @@ export function strip(above: readonly Pt[], below: readonly Pt[]): string {
   const back = [...below].reverse();
   return `${through(above)}L${f(back[0][0])} ${f(back[0][1])}${smooth(back)}Z`;
 }
+/** A horizontal line. */
+export const flat = (x0: number, x1: number, y: number): readonly Pt[] => [
+  [x0, y],
+  [(x0 + x1) / 2, y],
+  [x1, y]
+];
 /** Straight lines from point to point. */
 export const polyline = (points: readonly Pt[]): string =>
   points.map(([x, y], i) => `${i ? 'L' : 'M'}${f(x)} ${f(y)}`).join('');

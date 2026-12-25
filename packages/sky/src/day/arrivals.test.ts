@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { hour, levelsAt } from '../../test/make.ts';
 import type { Hour } from '../hour.ts';
+import { vector } from '../math.ts';
 import { read } from '../read/index.ts';
 import { arrivals } from './arrivals.ts';
 
-const RAD = Math.PI / 180;
 interface Air {
   readonly from: number;
   readonly speed?: number;
@@ -17,7 +17,7 @@ interface Air {
 }
 const GROUND = 600;
 function hourOf(at: number, { from, speed = 4, temp, deep = 0, high = 5, storm = 0 }: Air): Hour {
-  const [u, v] = [-Math.sin(from * RAD) * speed, -Math.cos(from * RAD) * speed];
+  const [u, v] = vector({ speed, from });
   const heights = Array.from({ length: 32 }, (_, i) => 100 + i * 100);
   const levels = levelsAt(
     ...heights.map(z => {

@@ -4,6 +4,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { cellOf } from '../cells.ts';
 import type { RequestCache } from '../requests.ts';
 import { checksIn, starsIn } from '../risks.ts';
@@ -58,16 +59,9 @@ function checkedIn({ run: { build }, moment }: MapFrame, frames: readonly FrameS
 
 /** Launches in the same cell of the model share an answer. One request loads all missing cells. */
 export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestCache, leaveOut: Runs['leaveOut']) {
-  const cache = new Map<string, HourChecks>();
+  const sheets = new Cache<string, HourChecks>(MAX);
   let made = 0;
-  const sheetOf = (about: string): HourChecks => {
-    const sheet = cache.get(about) ?? { id: ++made, cells: new Map(), since: {} };
-    /* keeps the order of the last use */
-    cache.delete(about);
-    if (cache.size >= MAX) cache.delete(cache.keys().next().value!);
-    cache.set(about, sheet);
-    return sheet;
-  };
+  const sheetOf = (about: string): HourChecks => sheets.of(about, () => ({ id: ++made, cells: new Map(), since: {} }));
   const load = async (
     frame: MapFrame,
     layers: readonly LayerId[],

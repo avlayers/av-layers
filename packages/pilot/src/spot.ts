@@ -1,5 +1,5 @@
 /** Creates a spot from a position and a name: its height, its direction, and its wind directions. */
-import { angleBetween } from '@av/sky/math';
+import { angleBetween, compass, towards } from '@av/sky/math';
 import { isClosedByName } from './bare.ts';
 import type { Fit, Spot } from './facts.ts';
 import { metresPerUnit, xy, type LatLon, type Pos } from './geo.ts';
@@ -22,7 +22,6 @@ export interface Listed extends LatLon {
   readonly page?: string;
 }
 
-const RAD = Math.PI / 180;
 /** Greatest gradient, and greatest difference in height within 900 m, of flat ground. */
 const FLAT_GRADE = 0.07;
 const FLAT_RISE = 130;
@@ -32,10 +31,11 @@ export function facing(sectors: readonly Fit[]): number | null {
   let east = 0;
   let north = 0;
   sectors.forEach((fit, i) => {
-    east += Math.sin(i * 45 * RAD) * fit * fit;
-    north += Math.cos(i * 45 * RAD) * fit * fit;
+    const [x, y] = towards(i * 45, fit * fit);
+    east += x;
+    north += y;
   });
-  return Math.hypot(east, north) > 0.5 ? (Math.atan2(east, north) / RAD + 360) % 360 : null;
+  return Math.hypot(east, north) > 0.5 ? compass(east, north) : null;
 }
 /** Suitability of a wind direction, by its difference from the direction of the slope, degrees. */
 function fitFor(off: number): Fit {

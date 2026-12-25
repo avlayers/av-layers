@@ -2,12 +2,11 @@
  * Sunlight on the terrain at a moment, including the shadows of mountains. One pass over the grid from the sunny side, fast enough to run
  * while the time is dragged.
  */
-import { smoothstep } from '@av/sky/math';
+import { RAD, smoothstep, towards } from '@av/sky/math';
 import type { Ground } from './glide.ts';
 
 /** Full sun. */
 const OPEN = -1e9;
-const RAD = Math.PI / 180;
 
 /** The height of the shadow at a cell, interpolated in the row before. */
 function lineAt(row: Float32Array, at: number): number {
@@ -28,8 +27,8 @@ export function sunlight(ground: Ground, sun: { readonly height: number; readonl
   const { n, cell, z } = ground;
   const out = new Uint8Array(n * n);
   if (sun.height <= 0) return out;
-  const east = Math.sin(sun.from * RAD);
-  const south = -Math.cos(sun.from * RAD);
+  const [east, north] = towards(sun.from);
+  const south = -north;
   const up = Math.sin(sun.height * RAD);
   const flat = Math.cos(sun.height * RAD);
   /* walk along the axis closest to the direction of the sun, line by line, from the sunny side */

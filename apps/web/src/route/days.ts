@@ -3,6 +3,7 @@
  * so the open day comes first, the others follow one by one, and none is calculated while the line is dragged.
  */
 import { LOADING, ready, type Reading } from '@av/feed';
+import { Cache } from '@av/sky/cache';
 import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { dataVersion } from '../core/feed.ts';
@@ -20,8 +21,7 @@ function barAt(start: number): Bar {
   return barFrom(flown, tallFor(room), skyIn(flown.stretches[0]!.air?.hour ?? null));
 }
 
-const MAX_DAYS = 80;
-const days = new Map<string, Bars>();
+const days = new Cache<string, Bars>(40);
 /** The last bars of each day, shown until new ones are ready. */
 const shown = new Map<number, Bars>();
 /** Days to calculate, by key. */
@@ -32,10 +32,8 @@ const keyOf = (day: number): string => {
 };
 function make(day: number): Bars {
   const bars = HOURS.map(hour => barAt(day * 24 + hour));
-  if (days.size > MAX_DAYS) days.clear();
-  days.set(keyOf(day), bars);
   shown.set(day, bars);
-  return bars;
+  return days.put(keyOf(day), bars);
 }
 /** Pause before the other days, so that the open day is on the screen first, ms. */
 const PAUSE_MS = 30;

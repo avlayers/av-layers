@@ -2,7 +2,7 @@
  * The air over a place and its pictures: `Hour` → `read` (the air of one hour) → `readDay` (things with a duration) → `paint…` (SVG text,
  * styled by sky.css). Without network and DOM.
  */
-export type { Hour, Level, Place, Risks, Storm, Zone } from './hour.ts';
+export { valleyOf, type Hour, type Level, type Place, type Risks, type Storm, type Zone } from './hour.ts';
 export { airAt, jump, read, strongestWind, windAt, type Air, type Deck } from './read/index.ts';
 export { readDay, type Day, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';

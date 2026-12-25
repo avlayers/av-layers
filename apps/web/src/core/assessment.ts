@@ -13,9 +13,11 @@ import {
   type Facts,
   type Pos,
   type Settled,
-  type Spot
+  type Spot,
+  type Wind
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import type { MarkKind } from '@av/ui';
 import { airspaceAt } from './airspace.ts';
 import { fullHour } from './clock.ts';
@@ -34,39 +36,22 @@ const NO_DATA: Assessment = { call: NO_CALL, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
 
-/** Greatest number of cached assessments. */
-const MAX = 6000;
-let version = -1;
-let byMoment = new Map<string, Assessment>();
-let byHour = new WeakMap<Hour, Map<string, Assessment>>();
-function clearIfOutdated(): void {
-  if (version === dataVersion()) return;
-  version = dataVersion();
-  byMoment = new Map();
-  byHour = new WeakMap();
+const assessments = new Cache<string, Assessment>(4000);
+/** Without a value for `landing` the wind there is not part of the call. */
+function assessmentOf(spot: Spot, hour: Hour, landing?: Wind | null): Assessment {
+  const values = facts(hour, spot);
+  const around = { airspace: airspaceAt(spot), ...(landing !== undefined && { landing: landing?.speed ?? null }) };
+  return { facts: values, call: call(values, spot, limitsNow(), around) };
 }
-
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
   if (isBare(spot)) return NO_DATA;
-  clearIfOutdated();
-  const key = [spot.id, ms, choice.model, choice.before ?? 0, limitsKey()].join('|');
-  const cached = byMoment.get(key);
+  const key = [spot.id, ms, choice.model, choice.before ?? 0, limitsKey(), dataVersion()].join('|');
+  const cached = assessments.get(key);
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
-  const values = facts(hour, spot);
-  const landing = landingWindAtMs(spot, ms, choice);
-  const made: Assessment = {
-    facts: values,
-    call: call(values, spot, limitsNow(), {
-      airspace: airspaceAt(spot),
-      ...(landing === undefined ? {} : { landing: landing?.speed ?? null })
-    })
-  };
-  if (byMoment.size > MAX) byMoment.clear();
-  byMoment.set(key, made);
-  return made;
+  return assessments.put(key, assessmentOf(spot, hour, landingWindAtMs(spot, ms, choice)));
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
   assessAt(spot, fullHour(t), choice);
@@ -74,15 +59,8 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (hour === undefined) return IS_LOADING;
   if (!hour || isBare(spot)) return NO_DATA;
-  clearIfOutdated();
-  const ofHour = byHour.get(hour) ?? new Map<string, Assessment>();
-  const key = `${spot.id}|${limitsKey()}`;
-  const cached = ofHour.get(key);
-  if (cached) return cached;
-  const values = facts(hour, spot);
-  const made: Assessment = { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceAt(spot) }) };
-  byHour.set(hour, ofHour.set(key, made));
-  return made;
+  const key = ['map', spot.id, hour.at, limitsKey()].join('|');
+  return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
 }
 /** The assessment at the current time. It comes from map data while the forecast of the launch is loading. */
 export function assessNow(spot: Spot): Assessment {

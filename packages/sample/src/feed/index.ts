@@ -4,6 +4,7 @@
  */
 import { LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
 import { latLon, xy, type Pos } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { createAreas } from '../areas.ts';
 import { reliefFrom, type SampleAssets } from '../ground.ts';
 import { AIRSPACE } from '../region.ts';
@@ -11,7 +12,6 @@ import { waveCut } from '../wave.ts';
 import type { Version } from '../weather/days.ts';
 import { Weather } from '../weather/index.ts';
 import { terrainOf } from '../weather/terrain.ts';
-import { Kept } from './kept.ts';
 import { createLaunchHours } from './launches.ts';
 import { createMaps } from './maps.ts';
 import { isInside, Outside, type Conditions } from './outside.ts';
@@ -52,7 +52,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const { clock } = outside;
   const relief = reliefFrom(assets.heights);
   const terrain = terrainOf(relief);
-  const tellings = new Kept<Weather>(MAX_TELLINGS);
+  const tellings = new Cache<string, Weather>(MAX_TELLINGS);
   const weather = (version: Version): Weather =>
     tellings.of(version, () => new Weather(terrain, assets.valleys, version));
 
@@ -66,7 +66,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
   const stations = createStations(outside, () => weather(''));
-  const cuts = new Kept<readonly AirColumn[]>(MAX_CUTS);
+  const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
   const forget = (): void => {
     weeks.clear();
     forgetHours();

@@ -11,6 +11,7 @@ import {
   cloud,
   fall,
   flake,
+  flat,
   fog,
   inversion,
   layer,
@@ -64,10 +65,7 @@ function fieldOf(air: Air, place: Place, frame: FieldFrame): Field {
     y: metres => foot - 2 - clamp(metres / roof, 0, 1.4) ** 0.82 * (foot - 14)
   };
 }
-const across = (w: number, y: number): readonly Pt[] => [
-  [-8, y],
-  [w + 8, y]
-];
+const across = (w: number, y: number): readonly Pt[] => flat(-8, w + 8, y);
 
 const horizon = ({ frame: { w }, foot, dark }: Field): string =>
   dark
@@ -132,11 +130,10 @@ function strip({ frame, foot, roof, y }: Field): string {
   const pilot = wing ? placed({ x: glider.x, y: glider.y + 2 }, wing) : '';
   return path('tow-line', line) + grass + placed({ x: winch, y: foot }, machine) + pilot;
 }
-const DEGREES = 57.3;
 /** Wind over the field and the side it blows to: 1 right, -1 left. */
 function windOver({ air, ground }: Field) {
   const wind = windAt(air.hour, ground + 50);
-  return wind && { speed: wind.speed, side: Math.sin(wind.from / DEGREES) > 0 ? (-1 as const) : (1 as const) };
+  return wind && { speed: wind.speed, side: wind.from < 180 ? (-1 as const) : (1 as const) };
 }
 function chimney(field: Field): string {
   const { air, frame, dark, foot, y, ground } = field;

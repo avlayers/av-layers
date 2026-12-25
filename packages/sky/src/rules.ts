@@ -20,6 +20,8 @@ export const RULES = {
   groundFull: 0.95,
   /** Least cover of a cloud layer. (av) */
   coverMin: 0.05,
+  /** Within this distance below its base a pilot is in the cloud, m. (new) */
+  baseMargin: 25,
   /** Cover of more than a few clouds, two eighths. */
   coverFew: 0.25,
   coverBroken: 0.5,

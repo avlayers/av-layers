@@ -1,9 +1,16 @@
 /** Colours by purpose, for the light and the dark look. `pnpm tokens` writes them to tokens.css; code for canvases reads them here. */
+import { fade } from './color.ts';
+
 type Pair = readonly [light: string, dark: string];
 const both = (color: string): Pair => [color, color];
 
 const NAVY = '#15304f';
+const NIGHT = '#101e30';
+const MIDNIGHT = '#0b1826';
 const WHITE = '#ffffff';
+const BLACK = '#000000';
+const BLUE = '#2f6fe4';
+const PALE_BLUE = '#8fb4ff';
 
 /** Text, surfaces and lines. */
 const surface = {
@@ -11,7 +18,7 @@ const surface = {
   'ink-soft': ['#4b5c70', '#a9b9ca'],
   line: ['#d3dbe4', '#2c425b'],
   tile: ['#e9eff5', '#1f344d'],
-  paper: [WHITE, '#101e30'],
+  paper: [WHITE, NIGHT],
   /** Text and outlines on fills that are bright, and on fills that are strong, in both looks. */
   outline: both(NAVY),
   'on-strong': both(WHITE),
@@ -19,8 +26,8 @@ const surface = {
   strap: [NAVY, '#2c4866'],
   'strap-care': both('#ffda80'),
   'strap-no': both('#ff9a90'),
-  veil: ['rgb(21 48 79 / .38)', 'rgb(0 0 0 / .5)'],
-  halo: ['rgb(255 255 255 / .94)', 'rgb(16 30 48 / .9)']
+  veil: [fade(NAVY, 0.38), fade(BLACK, 0.5)],
+  halo: [fade(WHITE, 0.94), fade(NIGHT, 0.9)]
 } as const satisfies Record<string, Pair>;
 
 /** The verdicts: in limits, care, no. Each has a strong fill, a darker edge for lines on white, a text colour for paper, and a tint. */
@@ -42,17 +49,17 @@ const verdict = {
 /** Colours with a fixed meaning. */
 const meaning = {
   time: both('#f97316'),
-  'on-time': both('#101e30'),
+  'on-time': both(NIGHT),
   /** Lines of the pilot: routes, glides, and areas to save. */
   plan: both('#1d5bd6'),
   'plan-edge': both('#0f3e9e'),
   /** Also links and the focus ring. */
-  'plan-text': ['#1d5bd6', '#8fb4ff'],
+  'plan-text': ['#1d5bd6', PALE_BLUE],
   airspace: both('#5a3e9b'),
   notam: both('#2b7a78'),
   convergence: both('#b5397f'),
-  here: ['#2f6fe4', '#8fb4ff'],
-  'here-glow': ['rgb(47 111 228 / .22)', 'rgb(143 180 255 / .25)']
+  here: [BLUE, PALE_BLUE],
+  'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
 } as const satisfies Record<string, Pair>;
 
 /** The five steps of lift: fills, and text on paper. */
@@ -80,9 +87,9 @@ const scene = {
   'sky-storm-low': both('#8996a6'),
   'sky-dawn': both('#f2b27c'),
   'sky-dusk': both('#f3d3b4'),
-  'sky-night-top': both('#0b1826'),
+  'sky-night-top': both(MIDNIGHT),
   'sky-night-low': both('#24405e'),
-  night: ['#1b3049', '#0b1826'],
+  night: ['#1b3049', MIDNIGHT],
   moon: both('#f3e6b3'),
   sun: both('#ffd54a'),
   ground: ['#476659', '#5e8172'],
@@ -125,15 +132,15 @@ const weather = {
 
 const shadow = {
   'shadow-up': [
-    '0 -1px 0 rgb(21 48 79 / .14), 0 -5px 18px rgb(21 48 79 / .12)',
-    '0 -1px 0 rgb(0 0 0 / .5), 0 -5px 18px rgb(0 0 0 / .4)'
+    `0 -1px 0 ${fade(NAVY, 0.14)}, 0 -5px 18px ${fade(NAVY, 0.12)}`,
+    `0 -1px 0 ${fade(BLACK, 0.5)}, 0 -5px 18px ${fade(BLACK, 0.4)}`
   ],
   shadow: [
-    '0 1px 2px rgb(21 48 79 / .32), 0 3px 10px rgb(21 48 79 / .14)',
-    '0 1px 2px rgb(0 0 0 / .6), 0 3px 12px rgb(0 0 0 / .4)'
+    `0 1px 2px ${fade(NAVY, 0.32)}, 0 3px 10px ${fade(NAVY, 0.14)}`,
+    `0 1px 2px ${fade(BLACK, 0.6)}, 0 3px 12px ${fade(BLACK, 0.4)}`
   ],
   /** Of marks on the map and of small parts. */
-  'shadow-mark': ['0 1px 4px rgb(21 48 79 / .38)', '0 1px 4px rgb(0 0 0 / .5)']
+  'shadow-mark': [`0 1px 4px ${fade(NAVY, 0.38)}`, `0 1px 4px ${fade(BLACK, 0.5)}`]
 } as const satisfies Record<string, Pair>;
 
 const theme = { ...surface, ...verdict, ...meaning, ...lift, ...scene, ...weather, ...shadow } as const;

@@ -11,6 +11,7 @@ import {
   type RouteAir,
   type Settled
 } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { knownZones } from '../core/airspace.ts';
 import { assess } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';
@@ -37,30 +38,26 @@ function launchCall(at: Pos, t: number): Settled | null | undefined {
 
 /** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
-const MAX_FLIGHTS = 500;
-const flights = new Map<string, Flight>();
+const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number, speed = S.route.speed): Flight | null {
   if (points.length < 2) return null;
   const { overGround } = S.route;
   const way = [lineKey(points), start.toFixed(2), speed.toFixed(2), overGround];
   const key = [...way, S.model, limitsKey(), dataVersion()].join('|');
-  const cached = flights.get(key);
-  if (cached) return cached;
-  const relief = valueOf(reliefOf(points));
-  const air = valueOf(airOf(points));
-  const launch = launchCall(points[0]!, start);
-  if (!relief || !air || launch === undefined) return null;
-  const airAt = (at: Pos, t: number): RouteAir | null => {
-    const hour = air.at(at, fullHour(t));
-    const ground = relief.at(...at);
-    return hour && ground !== null ? { ...airOver(hour, latLon(at)), ground } : null;
-  };
-  const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
-  const made = flyRoute(points, start, options, airAt);
-  if (flights.size > MAX_FLIGHTS) flights.clear();
-  flights.set(key, made);
-  return made;
+  return flights.of(key, () => {
+    const relief = valueOf(reliefOf(points));
+    const air = valueOf(airOf(points));
+    const launch = launchCall(points[0]!, start);
+    if (!relief || !air || launch === undefined) return null;
+    const airAt = (at: Pos, t: number): RouteAir | null => {
+      const hour = air.at(at, fullHour(t));
+      const ground = relief.at(...at);
+      return hour && ground !== null ? { ...airOver(hour, latLon(at)), ground } : null;
+    };
+    const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
+    return flyRoute(points, start, options, airAt);
+  });
 }
 /** The open route from the current time. */
 export const routeNow = (): Flight | null => flight(S.route.points, S.t);

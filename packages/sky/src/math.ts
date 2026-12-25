@@ -34,10 +34,17 @@ export const KNOTS = 1.943844;
 export const angleBetween = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** Radians in a degree. */
 export const RAD = Math.PI / 180;
-/** Wind from its components: speed and the direction it comes from, degrees. */
+/** Direction of a vector, degrees clockwise from north. */
+export const compass = (east: number, north: number): number => (Math.atan2(east, north) / RAD + 360) % 360;
+/** A vector in a direction, degrees clockwise from north. */
+export const towards = (degrees: number, length = 1): readonly [east: number, north: number] => [
+  Math.sin(degrees * RAD) * length,
+  Math.cos(degrees * RAD) * length
+];
+/** Wind from its components: speed and the direction it comes from. */
 export const polar = (east: number, north: number): { speed: number; from: number } => ({
   speed: Math.hypot(east, north),
-  from: (Math.atan2(-east, -north) * 57.29578 + 360) % 360
+  from: compass(-east, -north)
 });
 /** The components of a wind to the east and north. */
 export const vector = ({
@@ -46,10 +53,7 @@ export const vector = ({
 }: {
   readonly speed: number;
   readonly from: number;
-}): readonly [east: number, north: number] => [
-  Math.sin((from + 180) * RAD) * speed,
-  Math.cos((from + 180) * RAD) * speed
-];
+}): readonly [east: number, north: number] => towards(from + 180, speed);
 /** Pseudo-random number from 0 to 1, the same for the same seed. */
 export const seededRandom = (seed: number): number => {
   const s = Math.sin(seed * 127.1 + 11.7) * 43758.5453;

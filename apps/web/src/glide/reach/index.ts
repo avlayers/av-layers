@@ -1,9 +1,8 @@
 /** The reach of a glide on the map, and the path to the goal. */
 import { strokeOn, type Stage } from '@av/map';
 import type { Glide } from '@av/pilot';
-import { drawn } from '@av/tokens';
-import { S } from '../../core/state.ts';
-import { glideNow, reachNow } from '../model.ts';
+import { drawn, fade } from '@av/tokens';
+import { glideNow, lowPlace, reachNow } from '../model.ts';
 import { pictureOf } from './picture.ts';
 
 export { reachKey } from './picture.ts';
@@ -19,7 +18,7 @@ export function reachPicture() {
   return map && { picture: pictureOf(map).bare, ...squareOf(map) };
 }
 
-const { dash, edge: EDGE, short: SHORT, tight, way: WAY } = drawn.glide;
+const { dash, edge: EDGE, short: SHORT, low, way: WAY } = drawn.glide;
 function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
   c.lineJoin = 'round';
   c.lineCap = 'round';
@@ -33,16 +32,15 @@ function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D)
   strokeOn(c, ok ? WAY : { ...WAY, color: SHORT });
   c.setLineDash([]);
 }
-/** The lowest place on the way has a mark if it is lower than this above the ground, m. */
-const TIGHT = 200;
-function drawTight({ lowest, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
-  if (!ok || !lowest || lowest.height >= TIGHT) return;
+function drawLowPlace(line: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
+  const place = lowPlace(line);
+  if (!place) return;
   c.beginPath();
-  c.arc(...stage.at(...lowest.at), 5, 0, 2 * Math.PI);
-  c.fillStyle = lowest.height < S.glide.goalHeight ? tight.below : tight.above;
+  c.arc(...stage.at(...place.at), 5, 0, 2 * Math.PI);
+  c.fillStyle = low[place.verdict ?? 'plain'];
   c.fill();
-  c.lineWidth = tight.width;
-  c.strokeStyle = tight.rim;
+  c.lineWidth = low.width;
+  c.strokeStyle = low.rim;
   c.stroke();
 }
 export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
@@ -57,7 +55,7 @@ export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
   const wide = square.size * k;
   c.imageSmoothingQuality = 'high';
   c.drawImage(picture, x, y, wide, wide);
-  c.fillStyle = drawn.reach.veil;
+  c.fillStyle = fade(drawn.reach.veil.color, drawn.reach.veil.opacity);
   c.fillRect(0, 0, w, Math.max(0, y));
   c.fillRect(0, y + wide, w, Math.max(0, h - y - wide));
   c.fillRect(0, y, Math.max(0, x), wide);
@@ -74,5 +72,5 @@ export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
   c.restore();
   if (!line) return;
   drawWay(line, stage, c);
-  drawTight(line, stage, c);
+  drawLowPlace(line, stage, c);
 }

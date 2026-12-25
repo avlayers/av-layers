@@ -1,7 +1,7 @@
 /** Airspace from the side: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
 import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { f, minBy, vector } from '@av/sky/math';
+import { f, minBy, towards } from '@av/sky/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';
@@ -127,7 +127,7 @@ const NEEDLE = 19;
 function compassArt({ w, h }: Paper): string {
   const { azimuth } = S.zone!;
   const [there, back] = [pointName(azimuth), pointName(azimuth + 180)];
-  const [east, north] = vector({ speed: NEEDLE, from: azimuth + 180 });
+  const [east, north] = towards(azimuth, NEEDLE);
   const art =
     circle('compass', 0, 0, 26) +
     path('compass-north', 'M0 -25l4.5 7h-9z') +

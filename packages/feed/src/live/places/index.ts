@@ -12,6 +12,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { blank, lackOf, ready, valueOf, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import { createFind } from './find.ts';
@@ -28,8 +29,6 @@ interface PlacesOptions {
 const COARSE = 110;
 const FINE = 30;
 const CLOSE = 60;
-const MAX_SPOTS = 4000;
-const MAX_LISTS = 40;
 
 /** The view, enlarged by the terrain that a single place needs around it. */
 function around([x0, y0, x1, y1]: Box): Box {
@@ -42,25 +41,18 @@ export function createPlaces({ requests, base, fetchImpl, relief }: PlacesOption
   const load = sitesFrom(base, fetchImpl);
   const rowsIn = createSquares(requests, load);
   /* a launch has its listed height, or only its name until the terrain has loaded; its spot is kept until finer terrain has loaded */
-  const spots = new Map<string, { readonly cell: number; readonly spot: Spot }>();
+  const spots = new Cache<string, { readonly cell: number; readonly spot: Spot }>(4000);
   const spotFor = (row: Row, ground: Relief | null, cell: number): Spot => {
     const cached = spots.get(row.id);
     const isFiner = !cached || (ground !== null && cell < cached.cell);
     const spot = isFiner ? spotOn(ground, row) : null;
     if (!spot) return cached?.spot ?? bareSpot(row);
-    if (spots.size > MAX_SPOTS) spots.clear();
-    spots.set(row.id, { cell: ground ? cell : Infinity, spot });
-    return spot;
+    return spots.put(row.id, { cell: ground ? cell : Infinity, spot }).spot;
   };
   /* returns the same list for the same launches, so views can compare it by identity */
-  const lists = new Map<string, readonly Spot[]>();
-  const listOf = (all: readonly Spot[]): readonly Spot[] => {
-    const key = all.map(spot => `${spot.id}:${isBare(spot) ? '' : spot.alt}`).join();
-    const list = lists.get(key) ?? all;
-    if (lists.size > MAX_LISTS) lists.clear();
-    lists.set(key, list);
-    return list;
-  };
+  const lists = new Cache<string, readonly Spot[]>(20);
+  const listOf = (all: readonly Spot[]): readonly Spot[] =>
+    lists.of(all.map(spot => `${spot.id}:${isBare(spot) ? '' : spot.alt}`).join(), () => all);
   /* lists that wait for no more terrain */
   const groundless = new WeakSet<readonly Spot[]>();
   return {

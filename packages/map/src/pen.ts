@@ -1,4 +1,5 @@
 /** Lines and text on a canvas, each on a wider halo. */
+import { Cache } from '@av/sky/cache';
 import type { Lettering, Stroke } from '@av/tokens';
 
 type Pen = CanvasRenderingContext2D;
@@ -24,15 +25,9 @@ export function writeOn(c: Pen, { font, color, halo, haloWidth }: Lettering, tex
   c.fillText(text, x, y);
 }
 
-const MAX_WIDTHS = 4000;
-const widths = new Map<string, number>();
-export function textWidth(c: Pen, text: string, font: string): number {
-  const key = font + text;
-  const cached = widths.get(key);
-  if (cached !== undefined) return cached;
-  c.font = font;
-  const { width } = c.measureText(text);
-  if (widths.size > MAX_WIDTHS) widths.clear();
-  widths.set(key, width);
-  return width;
-}
+const widths = new Cache<string, number>(2000);
+export const textWidth = (c: Pen, text: string, font: string): number =>
+  widths.of(font + text, () => {
+    c.font = font;
+    return c.measureText(text).width;
+  });

@@ -1,13 +1,11 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
-import { distance, kmh, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
+import { distance, isHeadwind, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 
-/** A headwind has a care colour from this speed on, m/s. */
-const HEADWIND = kmh(13);
 /** The first of these on a leg is its verdict. */
 const WORST: readonly Verdict[] = ['no', 'unknown', 'care'];
 /** Mean of the known values; null without any. */
@@ -45,7 +43,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
       </b>
-      <span data-verdict={push !== null && push < -HEADWIND ? 'care' : undefined}>
+      <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
         <Icon id="gust" size="sm" />
         {push === null ? '?' : signed(push, wind)}
       </span>

@@ -12,10 +12,10 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { ORIGIN, pointsOf, type SampleMap } from '../ground.ts';
 import { LANDINGS, LAUNCHES, sectorsOf } from '../region.ts';
-import { Kept } from './kept.ts';
 import { isInside, local, type Outside } from './outside.ts';
 
 /** Greatest difference in height and distance between a launch and its landing, m. */
@@ -67,7 +67,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
     const below = landings.filter(({ alt }) => spot.alt - alt > MIN_DROP);
     return nearest(below, spot.at, LANDING_REACH);
   };
-  const views = new Kept<readonly Spot[]>(80);
+  const views = new Cache<string, readonly Spot[]>(80);
   const inView = (view: Box): readonly Spot[] => {
     const list = launches.filter(inBox(view));
     return views.of(list.map(({ id }) => id).join(), () => list);

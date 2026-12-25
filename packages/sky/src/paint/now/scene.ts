@@ -106,14 +106,12 @@ function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFra
   };
 }
 
-/** A cloud base this little above a launch hides it, m. */
-const FRAYED = 25;
 /** Layers that reach into the picture. Cumulus with their base below launch surround it like one. */
 function layersOf({ decks, cumulus, thermalCloud }: Air, { launch }: Place, geo: NowGeo): readonly Layer[] {
   const layers = decks.flatMap(({ lo, hi, cover, level }) =>
     level !== 'high' && hi > geo.lo ? [{ lo, hi, cover, level }] : []
   );
-  if (cumulus === null || launch <= cumulus - FRAYED) return layers;
+  if (cumulus === null || launch <= cumulus - RULES.baseMargin) return layers;
   return [{ lo: cumulus, hi: Math.max(thermalCloud?.hi ?? 0, launch + 150), cover: 1, level: 'low' }, ...layers];
 }
 export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
@@ -131,7 +129,7 @@ export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
     grey: air.unplaced.length > 0 || layers.some(({ cover }) => cover > 0.8),
     layers,
     inCloud:
-      layers.some(({ cover, lo, hi }) => cover > RULES.coverBroken && launch > lo - FRAYED && launch < hi) ||
+      layers.some(({ cover, lo, hi }) => cover > RULES.coverBroken && launch > lo - RULES.baseMargin && launch < hi) ||
       (air.fog !== null && launch < air.fog),
     wind: launchWindOf(air, place, frame)
   };

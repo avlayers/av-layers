@@ -1,4 +1,6 @@
 /** The five looks of the land: colours by height, and colours of water, roads, borders and hill shading. */
+import { fade } from './color.ts';
+
 export type LandName = 'stone' | 'classic' | 'chart' | 'slate' | 'sat';
 /** Colours at heights in metres above sea level, blended in between. */
 type HeightRamp = readonly (readonly [height: number, color: string])[];
@@ -94,7 +96,7 @@ export const land: Readonly<Record<LandName, LandTheme>> = {
     shore: '#2c4f66',
     river: '#53809b',
     road: '#d8d2be',
-    roadEdge: 'rgb(20 28 20 / .5)',
+    roadEdge: fade('#141c14', 0.5),
     border: '#c9d6e3',
     aerialway: '#c9d6e3',
     shadow: '#0b1826',

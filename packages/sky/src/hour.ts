@@ -103,3 +103,5 @@ export interface Place {
   readonly back: readonly (readonly [number, number])[];
   readonly airspace?: readonly Zone[];
 }
+/** The lowest ground in front of the launch, m above the sea. */
+export const valleyOf = ({ front }: Pick<Place, 'front'>): number => Math.min(...front.map(([, z]) => z));

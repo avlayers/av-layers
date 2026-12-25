@@ -1,5 +1,5 @@
 /** Where things are in the picture of one hour. The day view starts from it when it opens. */
-import type { Place } from '../../hour.ts';
+import { valleyOf, type Place } from '../../hour.ts';
 import type { Air } from '../../read/index.ts';
 import { heightOn, type Pt } from '../../shapes/index.ts';
 
@@ -32,7 +32,7 @@ export function nowGeo(place: Place, air: Air, w: number, h: number): NowGeo {
   const deep = -place.front[0][0];
   const back = place.back.at(-1)![0];
   const launchX = w * 0.56;
-  const low = Math.min(...place.front.map(([, z]) => z));
+  const low = valleyOf(place);
   const need = ceiling(place, air, tall);
   /* launch is never lower than this share of the picture */
   const share = tall ? 0.3 : 0.4;

@@ -2,6 +2,7 @@
  * Colours, line widths in px and fonts for the canvases of the map and for the 3D view, which cannot use stylesheets.
  * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
  */
+import { fade } from './color.ts';
 import { fontFamily, typeScale, weights, type TypeSize } from './sizes.ts';
 import { light } from './theme.ts';
 
@@ -22,11 +23,12 @@ export interface Lettering {
 const font = (weight: keyof typeof weights, size: TypeSize): string =>
   `${weights[weight]} ${typeScale[size]}px ${fontFamily}`;
 
+const { outline: NAVY, 'on-strong': WHITE, 'sky-night-top': MIDNIGHT } = light;
 /** Halos on pale and on dark land. */
-const PALE = 'rgb(255 255 255 / .87)';
-const DEEP = 'rgb(11 24 38 / .75)';
+const PALE = fade(WHITE, 0.87);
+const DEEP = fade(MIDNIGHT, 0.75);
 /** Lines on a coloured layer have a thinner edge. */
-const DEEP_SOFT = 'rgb(21 48 79 / .6)';
+const DEEP_SOFT = fade(NAVY, 0.6);
 
 const wind = (color: string, halo: string) => ({
   barb: { color, width: 1.6, halo, haloWidth: 4 },
@@ -51,20 +53,20 @@ const isobar = (color: string, ground: string) => ({
 
 export const mapStyle = {
   light: {
-    ...wind(light.outline, PALE),
-    flow: trails('rgb(21 48 79 / .86)', 'rgb(255 255 255 / .7)'),
+    ...wind(NAVY, PALE),
+    flow: trails(fade(NAVY, 0.86), fade(WHITE, 0.7)),
     names: lettering('#43566a', PALE, '#5b5148'),
-    number: { font: font('strong', 'xs'), color: light.outline, halo: PALE, haloWidth: 3.4 },
+    number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 },
     ...isobar('#33475c', '#eff1ea'),
     shade: '#41536a'
   },
   dark: {
-    ...wind(light['on-strong'], DEEP_SOFT),
-    flow: trails(light['on-strong'], 'rgb(21 48 79 / .42)'),
+    ...wind(WHITE, DEEP_SOFT),
+    flow: trails(WHITE, fade(NAVY, 0.42)),
     names: lettering('#c9d6e3', DEEP, '#afc0d1'),
-    number: { font: font('strong', 'xs'), color: light['on-strong'], halo: DEEP, haloWidth: 3.4 },
+    number: { font: font('strong', 'xs'), color: WHITE, halo: DEEP, haloWidth: 3.4 },
     ...isobar('#dce6f0', '#1b2b3c'),
-    shade: '#0b1826'
+    shade: MIDNIGHT
   }
 } as const;
 export type MapStyle = (typeof mapStyle)['light' | 'dark'];
@@ -78,14 +80,14 @@ export const markFonts = {
 
 /** The same on every ground. */
 export const drawn = {
-  halo: light['on-strong'],
+  halo: WHITE,
   /** The coloured layer. A scale can set its own. */
   layer: { opacity: 0.8 },
   verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
-  cloud: { fill: 'rgb(255 255 255 / .96)', edge: '#8fa3b8', width: 1.3, shadow: 'rgb(21 48 79 / .16)' },
+  cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
   rain: {
-    near: { color: '#1f62a8', width: 2, halo: 'rgb(255 255 255 / .55)', haloWidth: 3.8 },
-    far: { color: '#4f97d1', width: 1.7, halo: 'rgb(255 255 255 / .55)', haloWidth: 3.5 }
+    near: { color: '#1f62a8', width: 2, halo: fade(WHITE, 0.55), haloWidth: 3.8 },
+    far: { color: '#4f97d1', width: 1.7, halo: fade(WHITE, 0.55), haloWidth: 3.5 }
   },
   storm: {
     cloud: '#7c8b9c',
@@ -94,10 +96,10 @@ export const drawn = {
     width: 1.4,
     bolt: light.lightning,
     dryBolt: light.paper,
-    boltEdge: light.outline,
+    boltEdge: NAVY,
     boltWidth: 1.6
   },
-  convergence: { color: light.convergence, width: 7.4, halo: 'rgb(255 255 255 / .75)', haloWidth: 12, opacity: 0.85 },
+  convergence: { color: light.convergence, width: 7.4, halo: fade(WHITE, 0.75), haloWidth: 12, opacity: 0.85 },
   /** Airspace by its rules: solid for a clearance, dashed for a radio call or a notice. */
   airspace: {
     ctl: { color: light.airspace, dash: [] },
@@ -114,34 +116,34 @@ export const drawn = {
   },
   peak: {
     font: font('heavy', 'md'),
-    ink: light.outline,
-    paper: light['on-strong'],
+    ink: NAVY,
+    paper: WHITE,
     high: light.lightning,
     low: light.rain,
     width: 1.8
   },
   route: { width: 5.4, haloWidth: 9 },
   glide: {
-    way: { color: light['plan-edge'], width: 4, halo: light['on-strong'], haloWidth: 7 },
+    way: { color: light['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
     short: light.no,
     dash: [7, 7],
     edge: { color: light.plan, width: 2.6 },
-    /** Points of a glide close to the ground: fill below and above the least height at the goal. */
-    tight: { below: light.care, above: light['on-strong'], rim: light.outline, width: 2.4 }
+    /** The lowest place on the way. */
+    low: { plain: WHITE, care: light.care, no: light.no, rim: NAVY, width: 2.4 }
   },
   /** The range of a glide: opacity of its colours on the map and in the 3D view, and the veil over the area out of range. */
-  reach: { opacity: 0.52, opacity3d: 0.69, veil: 'rgb(21 48 79 / .33)', veilColor: '#15304f', veilOpacity: 0.33 },
-  cut: { color: light.outline, width: 3, halo: PALE, haloWidth: 7, paper: light['on-strong'], rim: 2.5 },
-  frame: { color: light.plan, width: 4, corner: 8, veil: 'rgb(21 48 79 / .42)' }
+  reach: { opacity: 0.52, opacity3d: 0.69, veil: { color: NAVY, opacity: 0.33 } },
+  cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5 },
+  frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
 } as const;
 
 /** Lines on the slopes in the 3D view. The guide explains them in the same colours. */
 export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;
 /** Objects in the 3D view. */
 export const objects3d = {
-  mast: light.outline,
-  halo: light['on-strong'],
-  wind: { ok: light.outline, care: '#c77700', no: light.no, unknown: light.outline },
+  mast: NAVY,
+  halo: WHITE,
+  wind: { ok: NAVY, care: '#c77700', no: light.no, unknown: NAVY },
   flight: light.plan,
   rain: '#336194'
 } as const;

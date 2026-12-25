@@ -1,7 +1,7 @@
 /** The value of each layer at a place, in SI units. */
 import type { FieldId } from '@av/feed';
 import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
-import { clamp, KMH } from '@av/sky/math';
+import { clamp, KMH, towards } from '@av/sky/math';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
@@ -35,8 +35,8 @@ type Value = (weather: Weather, x: number, y: number, t: number) => number;
 export const VALUES: Readonly<Record<FieldId, Value>> = {
   climb(weather, x, y, t) {
     const [east, south] = slopeAt(weather, x, y);
-    const azimuth = ((hourOfDay(t) - 12) * 15 + 180) / 57.3;
-    const sun = clamp(0.5 - (east * Math.sin(azimuth) - south * Math.cos(azimuth)) * 1.1);
+    const [sunEast, sunNorth] = towards((hourOfDay(t) - 12) * 15 + 180);
+    const sun = clamp(0.5 - (east * sunEast - south * sunNorth) * 1.1);
     const high = clamp((weather.ground(x, y) - 700) / 1500);
     return weather.climb(x, y, t) * (0.56 + 0.3 * sun + 0.3 * high);
   },

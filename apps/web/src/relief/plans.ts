@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import type { Pos, Spot } from '@av/pilot';
 import { landingAt } from '../core/forecast.ts';
 import { lazy, loaded } from '../core/lazy.ts';
-import { S } from '../core/state.ts';
+import { openPlace, S } from '../core/state.ts';
 import type { FlightPoint } from './objects/index.ts';
 
 const glideParts = lazy(async () => {
@@ -61,5 +61,6 @@ export const landingOf = (spot: Spot): Pos | null => valueOf(landingAt(spot))?.a
 /** The goal of the open glide, or the landing of the open launch. */
 export function landingNow(): Pos | null {
   if (S.pane === 'glide') return glideEnds()?.goal ?? null;
-  return S.pane === 'launch' && S.site ? landingOf(S.site) : null;
+  const open = openPlace(S);
+  return open && landingOf(open);
 }

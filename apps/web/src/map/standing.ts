@@ -4,7 +4,7 @@ import { iconSvg, markSvg } from '@av/ui';
 import { assessNow, markOf } from '../core/assessment.ts';
 import { momentText } from '../core/clock.ts';
 import { landingAt } from '../core/forecast.ts';
-import { hasPosition, S } from '../core/state.ts';
+import { hasPosition, openPlace, S } from '../core/state.ts';
 import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {
@@ -17,7 +17,7 @@ export function standingMarks(): readonly Extra[] {
       : ({ kind: 'was', name: `You were here at ${momentText(ms)}` } as const);
     marks.push({ id: 'me', at, act: opening(at), ...how });
   }
-  const open = S.pane === 'launch' ? S.site : null;
+  const open = openPlace(S);
   if (!open) return marks;
   const landing = valueOf(landingAt(open));
   if (landing)

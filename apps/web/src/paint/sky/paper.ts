@@ -1,5 +1,6 @@
 /** The scale of heights of a sky. It is the same for the whole week, so days can be compared. */
 import type { Spot } from '@av/pilot';
+import { valleyOf } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { hourAt } from '../../core/forecast.ts';
 import { DAYS } from '../../core/time.ts';
@@ -28,8 +29,8 @@ export interface Paper {
 }
 
 export function scaleOf(spot: Spot): Scale {
-  const { landing, front } = placeOf(spot);
-  const valley = landing ?? Math.min(...front.map(([, z]) => z));
+  const place = placeOf(spot);
+  const valley = place.landing ?? valleyOf(place);
   const lo = spot.flat ? spot.alt : Math.min(valley, spot.alt - 150);
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
   const tops = days.flatMap(midnight => MIDDAY.map(hour => hourAt(spot, midnight + hour)?.lift.top ?? 0));

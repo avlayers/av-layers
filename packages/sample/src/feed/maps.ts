@@ -14,12 +14,12 @@ import {
   type WindHeight
 } from '@av/feed';
 import { xy, type Pos } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { KMH, mix } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 import { dayOf, pressureAt, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { HEIGHT, WIDTH } from '../weather/terrain.ts';
-import { Kept } from './kept.ts';
 import { local, type Outside } from './outside.ts';
 import { LAST_MAP, modelOn, versionOf } from './runs.ts';
 import { HEIGHTS, MIN_HEIGHT, SLOPES, VALUES } from './values.ts';
@@ -62,7 +62,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
     if (!id) return blank('outside');
     return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, choice)));
   };
-  const grids = new Kept<Map<number, unknown>>(MAX_GRIDS);
+  const grids = new Cache<string, Map<number, unknown>>(MAX_GRIDS);
   /** Values on a grid of cells, calculated when they are read. */
   const gridded = <T>(key: string, size: number, value: (x: number, y: number) => T): Place<T> => {
     const cells = grids.of(key, () => new Map()) as Map<number, T>;

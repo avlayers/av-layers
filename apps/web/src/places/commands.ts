@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { distance, latLon, xy, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { openPlace, S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -46,7 +46,7 @@ define({
   pin(id) {
     const spot = spotById(id);
     if (!spot) return;
-    const isOpen = S.pane === 'launch' && S.site?.id === id && !S.full;
+    const isOpen = openPlace(S)?.id === id && !S.full;
     if (!isOpen) openSpot(spot);
     else if (inSight(spot.at)) close();
     else flyTo(spot.at);

@@ -6,7 +6,7 @@ import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { openPlace, S } from '../core/state.ts';
 import { setView } from '../core/view.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
@@ -105,7 +105,7 @@ function placeLaunches(
   open: string | undefined
 ): readonly LaunchMark[] {
   const { view, size } = stage;
-  const shown = S.map.launches ? all : all.filter(({ spot }) => S.pane === 'launch' && spot.id === S.site?.id);
+  const shown = S.map.launches ? all : all.filter(({ spot }) => spot.id === openPlace(S)?.id);
   const valueAt = valueFormatter();
   const representativeId = representative()?.id;
   const saved = new Set(S.saved.map(({ id }) => id));

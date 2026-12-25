@@ -1,6 +1,7 @@
 /** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
-import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
+import { distance, latLon, lengthOf, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import type { Clock } from '../../clock.ts';
 import type { Along, Choice } from '../../feed.ts';
@@ -17,7 +18,6 @@ const MAX_STOPS = 10;
 const USUAL_KM = 7;
 /** Local hours of a flight. */
 const FLYING_HOURS = [5, 22] as const;
-const MAX_KEPT = 8;
 
 /** Points on a line, `every` metres apart, including both ends. */
 function stopsOn(points: readonly Pos[], every: number): Pos[] {
@@ -66,13 +66,9 @@ interface AlongOptions {
   readonly packs: Packs;
   readonly clockOf: (place: LatLon) => Clock;
 }
-interface Kept {
-  readonly answers: readonly unknown[];
-  readonly reading: Reading<Along>;
-}
 export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
   /** Results by line. The same result is returned while all answers behind it are unchanged. */
-  const kept = new Map<string, Kept>();
+  const results = new Cache<string, Reading<Along>>(8);
   const hoursOn = (place: LatLon, ms: number): readonly number[] => {
     const clock = clockOf(place);
     const midnight = Math.floor(clock.t(ms) / 24) * 24;
@@ -85,9 +81,8 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const start = latLon(points[0]!);
     const chain = runs.chain(start, choice);
     if (chain.state !== 'ready') return chain;
-    const length = points.slice(1).reduce((sum, to, i) => sum + distance(points[i]!, to), 0);
     const cell = (chain.value[0]?.gridKm ?? USUAL_KM) * 1000;
-    const stops = stopsOn(points, Math.max(cell, length / (MAX_STOPS - 1), 1));
+    const stops = stopsOn(points, Math.max(cell, lengthOf(points) / (MAX_STOPS - 1), 1));
     const answers = stops.map(at => weeks.whole(latLon(at), choice));
     if (answers.some(({ state }) => state === 'loading')) return LOADING;
     const missing = worstLack(answers.map(lackOf));
@@ -99,15 +94,11 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, repeat)]));
     const lack = worstLack([missing, ...[...cells.values()].map(one => one.lack)]);
     const behind = [...answers, ...[...cells.values()].flatMap(one => one.answers)];
-    const key = `${points.join(';')}|${hours[0]}`;
-    const cached = kept.get(key);
-    if (cached?.answers.length === behind.length && cached.answers.every((one, i) => one === behind[i]))
-      return cached.reading;
-    const places = answers.map((answer, i): Stop => ({ at: stops[i]!, week: valueOf(answer) }));
-    const reading = ready<Along>({ at: readerOf(places, cells) }, lack);
-    if (kept.size >= MAX_KEPT) kept.clear();
-    kept.set(key, { answers: behind, reading });
-    return reading;
+    const make = (): Reading<Along> => {
+      const places = answers.map((answer, i): Stop => ({ at: stops[i]!, week: valueOf(answer) }));
+      return ready({ at: readerOf(places, cells) }, lack);
+    };
+    return results.of(`${points.join(';')}|${hours[0]}`, make, behind);
   }
   return along;
 }

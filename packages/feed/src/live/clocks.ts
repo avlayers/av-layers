@@ -1,16 +1,16 @@
 /** Local time of places. Places in the same time zone share a clock, which is replaced every minute. */
 import type { LatLon } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { clockAt, type Clock } from '../clock.ts';
 
 const MINUTE_MS = 60_000;
-const MAX_PLACES = 500;
 type ZoneOf = (lat: number, lon: number) => string;
 
 export class Clocks {
   private readonly now: () => number;
   /** Time zones by place, rounded to about a kilometre. */
-  private readonly zones = new Map<string, string>();
-  private readonly cached = new Map<string, { readonly minute: number; readonly clock: Clock }>();
+  private readonly zones = new Cache<string, string>(500);
+  private readonly clocks = new Cache<string, Clock>(20);
   /** Until the time zones have loaded, every place has the time zone of the device. */
   private zoneOf: ZoneOf | null = null;
   constructor(now: () => number) {
@@ -21,19 +21,12 @@ export class Clocks {
   }
   at(place: LatLon): Clock {
     const zone = this.zoneAt(place);
-    const minute = Math.floor(this.now() / MINUTE_MS);
-    const cached = this.cached.get(zone);
-    if (cached?.minute === minute) return cached.clock;
-    const clock = clockAt(zone, this.now());
-    this.cached.set(zone, { minute, clock });
-    return clock;
+    const now = this.now();
+    return this.clocks.of(zone, () => clockAt(zone, now), [Math.floor(now / MINUTE_MS)]);
   }
   private zoneAt({ lat, lon }: LatLon): string {
-    if (!this.zoneOf) return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const place = `${lat.toFixed(2)},${lon.toFixed(2)}`;
-    const zone = this.zones.get(place) ?? this.zoneOf(lat, lon);
-    if (this.zones.size > MAX_PLACES) this.zones.clear();
-    this.zones.set(place, zone);
-    return zone;
+    const { zoneOf } = this;
+    if (!zoneOf) return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    return this.zones.of(`${lat.toFixed(2)},${lon.toFixed(2)}`, () => zoneOf(lat, lon));
   }
 }

@@ -6,7 +6,7 @@ import { liftStep } from '@av/tokens';
 import { clamp, f } from '../math.ts';
 import { airAt, type Air } from '../read/index.ts';
 import { RULES as R } from '../rules.ts';
-import { climbArrows, flake, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
+import { climbArrows, flake, flat, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
 import { group, path, words } from '../svg.ts';
 
 interface ColumnFrame {
@@ -73,11 +73,7 @@ const inside = ({ x0, x1 }: ColumnFrame, x: number): number => clamp(x, x0, x1);
 
 function clouds({ air, frame, foot }: Sounding): string {
   const { id, x0, x1, y, hi } = frame;
-  const across = (z: number): readonly Pt[] => [
-    [x0, y(z)],
-    [(x0 + x1) / 2, y(z)],
-    [x1, y(z)]
-  ];
+  const across = (z: number): readonly Pt[] => flat(x0, x1, y(z));
   const banks = (band: { readonly lo: number; readonly hi: number }, cover: number, seed: number) =>
     flock(
       x0,
@@ -131,10 +127,7 @@ const inversions = ({ air, frame, foot }: Sounding): string =>
       if (lo > frame.hi) return '';
       const base = y(Math.max(lo, foot));
       const top = Math.min(y(Math.min(hi, frame.hi)), base - 6);
-      const across = (at: number): readonly Pt[] => [
-        [x0, at],
-        [x1, at]
-      ];
+      const across = (at: number): readonly Pt[] => flat(x0, x1, at);
       const [edge, above, below] = onGround
         ? [across(top), across(top - 12), across(base)]
         : [across(base), across(top), undefined];

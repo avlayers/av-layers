@@ -1,5 +1,6 @@
 /** The button back to the open place, with an arrow to it, while the place is outside of the map. */
 import { edges } from '@av/map';
+import { compass } from '@av/sky/math';
 import { Fab, Icon } from '@av/ui';
 import { S } from '../core/state.ts';
 import { inSight } from '../map/camera.ts';
@@ -14,7 +15,7 @@ export function Away() {
   const [x, y] = stage.at(...spot.at);
   const [w, h] = edges(stage.size);
   if (x > RIM && x < w - RIM && y > RIM && y < h - RIM) return null;
-  const turn = Math.round((Math.atan2(y - h / 2, x - w / 2) * 180) / Math.PI + 90);
+  const turn = Math.round(compass(x - w / 2, h / 2 - y));
   return (
     <Fab act={`open:${spot.id}`} label={`Back to ${spot.name}`}>
       <span class="direction" style={{ '--turn': `${turn}deg` }}>

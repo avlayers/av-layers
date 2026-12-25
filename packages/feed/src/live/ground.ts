@@ -1,5 +1,6 @@
 /** Terrain heights, from the same tiles as the shading of the map. */
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { mix4 } from '@av/sky/math';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { createPairCache } from './paircache.ts';
@@ -12,7 +13,6 @@ const COARSEST = 2;
 const FINEST = 12;
 const MAX_TILES = 20;
 const KEPT_TILES = 48;
-const KEPT_RELIEFS = 10;
 const SEA = new Int16Array(TILE * TILE);
 /** The tile does not exist: open sea, or the server has only coarser ones. */
 const NONE = new Int16Array(0);
@@ -119,17 +119,9 @@ export function createGround(
     );
   };
   /* returns the same relief for the same tiles, so results that depend on it stay valid */
-  const made = new Map<string, { readonly parts: readonly Part[]; readonly relief: Relief }>();
-  const keep = (parts: readonly Part[], tiles: Tiles): Relief => {
-    const key = Object.values(tiles).join();
-    const cached = made.get(key);
-    const isSame = cached?.parts.every((part, i) => part === parts[i]);
-    const relief = cached && isSame ? cached.relief : reliefOf(parts, tiles);
-    made.delete(key);
-    if (made.size >= KEPT_RELIEFS) made.delete(made.keys().next().value!);
-    made.set(key, { parts, relief });
-    return relief;
-  };
+  const reliefs = new Cache<string, Relief>(8);
+  const reliefIn = (parts: readonly Part[], tiles: Tiles): Relief =>
+    reliefs.of(Object.values(tiles).join(), () => reliefOf(parts, tiles), parts);
   /** Heights in a box, once all tiles are loaded or have failed. Failed ones are gaps. */
   return (view: Box, cell: number): Reading<Relief> => {
     const tiles = tilesFor(view, cell);
@@ -141,7 +133,7 @@ export function createGround(
     if (answers.some(({ state }) => state === 'loading')) return LOADING;
     const lack = worstLack(answers.map(lackOf));
     if (lack && !answers.some(({ state }) => state === 'ready')) return lack;
-    return ready(keep(answers.map(valueOf), tiles), lack);
+    return ready(reliefIn(answers.map(valueOf), tiles), lack);
   };
 }
 

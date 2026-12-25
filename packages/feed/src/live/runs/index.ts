@@ -2,6 +2,7 @@
 import { rankCatalogModels, type ApiClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
@@ -18,33 +19,20 @@ function joined(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> 
   return lack && !known.length ? lack : ready(known, lack);
 }
 
-/** Greatest number of places for which the models are cached. */
-const MAX_PLACES = 2000;
 /** The models for a place, finest first and outdated ones last, at the time the list was loaded. A phone can cache the list for hours. */
-function createModels() {
-  const byList = new WeakMap<ModelList, Map<string, readonly ModelId[]>>();
-  return (listed: ModelList, { lat, lon }: LatLon): readonly ModelId[] => {
-    const places = byList.get(listed) ?? new Map<string, readonly ModelId[]>();
-    byList.set(listed, places);
-    const key = `${lat},${lon}`;
-    const held = places.get(key);
-    if (held) return held;
-    const models = rankCatalogModels({ models: listed.entries, lat, lon, nowMs: listed.at })
-      .filter(({ tier }) => tier === 0)
-      .map(({ model }) => model.model as ModelId);
-    if (places.size >= MAX_PLACES) places.clear();
-    places.set(key, models);
-    return models;
-  };
-}
+const rank = ({ entries, at }: ModelList, { lat, lon }: LatLon): readonly ModelId[] =>
+  rankCatalogModels({ models: entries, lat, lon, nowMs: at })
+    .filter(({ tier }) => tier === 0)
+    .map(({ model }) => model.model as ModelId);
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * 3_600_000;
 export function createRuns(api: ApiClient, requests: RequestCache, now: () => number) {
   const { listed, run, renew } = createCatalogue(api, requests, now);
   const reach = createReach(api, requests);
-  const modelsAt = createModels();
-  const models = (place: LatLon): Reading<readonly ModelId[]> => mapReading(listed(), list => modelsAt(list, place));
+  const ranked = new Cache<string, readonly ModelId[]>(1000);
+  const models = (place: LatLon): Reading<readonly ModelId[]> =>
+    mapReading(listed(), list => ranked.of(`${place.lat},${place.lon}`, () => rank(list, place), [list]));
   /** All models for a place. */
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {
     const ids = models(place);

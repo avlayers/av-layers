@@ -1,8 +1,7 @@
 /** A small compass: the directions a launch works in, and the wind. */
-import { f } from '../../math.ts';
+import { f, towards } from '../../math.ts';
 import { circle, path, placed } from '../../svg.ts';
 
-const DEGREES = 57.29578;
 const CALM = 0.85;
 interface Rose {
   /** Eight sectors from north: 2 good, 1 possible, 0 no. */
@@ -13,7 +12,10 @@ interface Rose {
   readonly wind: { readonly speed: number; readonly from: number } | null;
 }
 export function rose(cx: number, cy: number, r: number, { sectors, guessed = false, wind }: Rose): string {
-  const rim = (angle: number) => `${f(cx + Math.sin(angle / DEGREES) * r)} ${f(cy - Math.cos(angle / DEGREES) * r)}`;
+  const rim = (angle: number): string => {
+    const [east, north] = towards(angle, r);
+    return `${f(cx + east)} ${f(cy - north)}`;
+  };
   const arc = (_: number, i: number) => `M${rim(i * 45 - 20)}A${r} ${r} 0 0 1 ${rim(i * 45 + 20)}`;
   const arcs = [1, 2].map(rating => {
     const d = sectors.map((own, i) => (own === rating ? arc(own, i) : '')).join('');

@@ -2,7 +2,7 @@
 import type { Airspace } from '@av/feed';
 import { bearing, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { clamp, f, RAD } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import { assess } from '../core/assessment.ts';
@@ -11,7 +11,7 @@ import { S } from '../core/state.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong } from '../paint/zones.ts';
-import { lineTone } from './model.ts';
+import { lineTone, lowPlace } from './model.ts';
 import type { Start } from './start.ts';
 
 /** Width of the ground beyond the goal, and of the ground behind the start with the handle, px. */
@@ -129,7 +129,7 @@ function wingArt({ air, x, y }: Paper): string {
   const at = Math.min(air.length - 1, Math.floor(air.length * WING_AT));
   const here = air[at]!;
   const next = air[Math.min(air.length - 1, at + 2)]!;
-  const lean = (Math.atan2(y(next.z) - y(here.z), x(here.metres) - x(next.metres) || 1) * -180) / Math.PI;
+  const lean = -Math.atan2(y(next.z) - y(here.z), x(here.metres) - x(next.metres) || 1) / RAD;
   return placed({ x: x(here.metres), y: y(here.z) - 4, turn: clamp(lean, -24, 8) }, wing(1.15));
 }
 
@@ -140,26 +140,13 @@ const tag = (x: number, y: number, text: string, verdict: Tone): string =>
 /** Where the path meets the ground before the goal. */
 const hitArt = ({ metres, at }: NonNullable<Glide['contact']>, { air, relief, x, y }: Paper): string =>
   markAt('no', x(metres), y(relief.at(...at) ?? air.at(-1)!.ground) - 2);
-/** The lowest place on the way has a number if it is lower than this above the ground, m. */
-const TIGHT = 260;
-function toneOfLow({ ok, arrivalHeight }: Glide, height: number): Tone {
-  const { goalHeight } = S.glide;
-  /* high enough at the goal and still not possible: this place is the reason */
-  if (!ok && arrivalHeight >= goalHeight) return 'no';
-  return height < goalHeight ? 'care' : null;
-}
-function tightArt({ line, w, h, x, y }: Paper): string {
-  const { lowest, arrivalHeight, steps } = line;
-  if (!lowest || lowest.height >= arrivalHeight || lowest.height >= TIGHT) return '';
-  const near = steps.find(({ metres }) => metres >= lowest.metres)!;
-  const at = x(lowest.metres);
+function lowPlaceArt({ line, w, h, x, y }: Paper): string {
+  const place = lowPlace(line);
+  if (!place) return '';
+  const near = line.steps.find(({ metres }) => metres >= place.metres)!;
+  const at = x(place.metres);
   const foot = y(near.ground);
-  const number = tag(
-    clamp(at, 96, w - 74),
-    Math.min(foot + 22, h - 8),
-    plain(lowest.height),
-    toneOfLow(line, lowest.height)
-  );
+  const number = tag(clamp(at, 96, w - 74), Math.min(foot + 22, h - 8), plain(place.height), place.verdict);
   return path('height-line', `M${f(at)} ${f(y(near.z) + 3)}V${f(foot)}`) + number;
 }
 const flagArt = ({ end, y }: Paper): string => placed({ x: LEFT, y: y(end.ground), side: -1 }, shapes.flag(0, 0));
@@ -191,7 +178,7 @@ export function glideProfile(line: Glide, { start, relief, zones }: Land, w: num
     handleArt(paper),
     contact ? '' : flagArt(paper),
     wingArt(paper),
-    ...(contact ? [hitArt(contact, paper)] : [tightArt(paper), arriveArt(paper)])
+    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
   ];
   const result = line.ok ? `arrives ${format().altitude(line.arrivalHeight)} above the ground` : 'too low';
   return drawing('cut', { width: w, height: h, label: `The glide from the side: ${result}` }, parts.join(''));

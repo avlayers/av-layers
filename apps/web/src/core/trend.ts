@@ -1,5 +1,6 @@
 /** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
 import type { Spot } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
 import { launchBars, type BarId } from './bars.ts';
 import { clockNow } from './clock.ts';
@@ -16,15 +17,13 @@ const MIN_CHANGE = 3;
 /** Delay of the first day, and between two days, ms. */
 const FIRST_MS = 420;
 const NEXT_MS = 14;
-/** Greatest number of cached trends. */
-const MAX = 200;
 
 interface Job {
   readonly key: string;
   readonly spot: Spot;
   readonly day: number;
 }
-const trends = new Map<string, Trend>();
+const trends = new Cache<string, Trend>(100);
 const jobs: Job[] = [];
 let onChange: () => void = () => {};
 export const onTrend = (listener: () => void): void => {
@@ -47,8 +46,7 @@ function work(): void {
   if (!job) return;
   const change = changeOn(job);
   if (change !== null) {
-    if (trends.size > MAX) trends.clear();
-    trends.set(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
+    trends.put(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
     onChange();
   }
   if (jobs.length) setTimeout(work, NEXT_MS);

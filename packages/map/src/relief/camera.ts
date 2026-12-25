@@ -1,6 +1,6 @@
 /** The camera of the 3D view: around the mountains, on launch, or behind a flight. */
 import { bearing, metresPerUnit, type Pos } from '@av/pilot';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix, RAD } from '@av/sky/math';
 import { axes, type Axes, type Vec3 } from './gl.ts';
 import type { ReliefScene } from './scene.ts';
 import type { World } from './world.ts';
@@ -45,7 +45,6 @@ const LAUNCH_EYE = 26;
 const CLEARANCE = 160;
 const CHASE_CLEARANCE = 90;
 export const TURN = Math.PI * 2;
-export const DEG = 180 / Math.PI;
 
 export const blend = (a: Vec3, b: Vec3, share: number): Vec3 => [
   mix(a[0], b[0], share),
@@ -62,7 +61,7 @@ export const between = (a: Orbit, b: Orbit, share: number): Orbit => ({
 });
 /** The yaw for a compass direction, the shorter way from the current one. */
 export function yawTowards(degrees: number, now: number): number {
-  const yaw = -degrees / DEG;
+  const yaw = -degrees * RAD;
   return yaw + TURN * Math.round((now - yaw) / TURN);
 }
 
@@ -154,7 +153,7 @@ export function pathOf(points: readonly Vec3[]): (share: number) => { readonly a
     const far = share * all;
     const [ax, ay] = spot(Math.max(0, far - BEHIND_M));
     const [bx, by] = spot(Math.min(all, far + AHEAD_M));
-    return { at: spot(far), course: bearing([ax, ay], [bx, by]) / DEG };
+    return { at: spot(far), course: bearing([ax, ay], [bx, by]) * RAD };
   };
 }
 /** Turns part of the way towards a course, on the shorter side. */

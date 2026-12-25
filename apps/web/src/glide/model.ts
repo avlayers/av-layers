@@ -21,6 +21,7 @@ import {
   type WindAt
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { minBy, vector } from '@av/sky/math';
 import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
@@ -67,8 +68,7 @@ export const setDragged = (is: boolean): void => {
 };
 /** While the start or the time is dragged a coarser grid is used. */
 const isRough = (): boolean => isDragged || S.scrub;
-const MAX_MAPS = 30;
-const maps = new Map<string, GlideMap>();
+const maps = new Cache<string, GlideMap>(15);
 /** Null while the ground is loading. */
 export function reachNow(): GlideMap | null {
   const start = glideStart();
@@ -79,29 +79,28 @@ export function reachNow(): GlideMap | null {
   const rough = isRough();
   const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, goalHeight, rough];
   const key = [...way, ratio, speed.toFixed(2), sink, S.model, dataVersion()].join();
-  const held = maps.get(key);
-  if (held) return held;
-  const relief = valueOf(reliefAround(at));
-  const wind = windOn(start, S.t) ?? still;
-  const made = relief && glideMap(relief, at, alt, S.wing, wind, goalHeight, rough);
-  if (!made) return null;
-  if (maps.size > MAX_MAPS) maps.delete(maps.keys().next().value!);
-  maps.set(key, made);
-  return made;
+  return maps.of(key, () => {
+    const relief = valueOf(reliefAround(at));
+    return relief && glideMap(relief, at, alt, S.wing, windOn(start, S.t) ?? still, goalHeight, rough);
+  });
 }
-const lines = new WeakMap<GlideMap, Map<string, Glide | null>>();
+/** Holds the paths to all landing fields in reach. */
+const lines = new Cache<string, Glide>(200);
 /** The best path to a goal; null if it is outside of the grid. */
-export function lineTo(map: GlideMap, goal: Pos): Glide | null {
-  const own = lines.get(map) ?? new Map<string, Glide | null>();
-  lines.set(map, own);
-  const key = goal.map(v => v.toFixed(1)).join();
-  const held = own.get(key);
-  if (held !== undefined) return held;
-  const made = glideTo(map, goal);
-  own.set(key, made);
-  return made;
-}
+export const lineTo = (map: GlideMap, goal: Pos): Glide | null =>
+  lines.of(goal.map(v => v.toFixed(1)).join(), () => glideTo(map, goal), [map]);
 export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => arrivalVerdict(line, S.glide.goalHeight);
+
+/** The lowest place on the way has a mark if it is lower than this above the ground, m. */
+const LOW_M = 250;
+/** The marked place. It is a no if the glide fails there, and a care if it is lower than the height wanted at the goal. */
+export function lowPlace({ ok, lowest, arrivalHeight }: Glide) {
+  if (!lowest || lowest.height >= Math.min(LOW_M, arrivalHeight)) return null;
+  const { goalHeight } = S.glide;
+  const failsHere = !ok && arrivalHeight >= goalHeight;
+  const verdict = failsHere ? 'no' : lowest.height < goalHeight ? 'care' : null;
+  return { ...lowest, verdict } as const;
+}
 
 /** A place this close to the start is not a goal, m. */
 const AT_START_M = 100;

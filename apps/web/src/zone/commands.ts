@@ -1,5 +1,6 @@
 /** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
+import { compass } from '@av/sky/math';
 import { render } from '../core/frames.ts';
 import { openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
@@ -35,7 +36,7 @@ const turnTo = (degrees: number): void => {
 };
 slider('azimuth', {
   move({ x, y }) {
-    turnTo((Math.atan2(x - 0.5, 0.5 - y) * 180) / Math.PI);
+    turnTo(compass(x - 0.5, 0.5 - y));
     render();
   },
   step: by => turnTo((S.zone?.azimuth ?? 0) + by * TURN)

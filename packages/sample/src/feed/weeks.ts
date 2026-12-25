@@ -2,10 +2,10 @@
 import { covers, reaches, type Areas, type Choice, type Week } from '@av/feed';
 import { xy, type LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { sampleHour } from '../hours.ts';
 import { dayOf, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
-import { Kept } from './kept.ts';
 import { local, type Outside } from './outside.ts';
 import { isOutlook, modelOn, versionOf, type Runs } from './runs.ts';
 
@@ -52,7 +52,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
       }
     };
   };
-  const kept = new Kept<Week>(MAX);
+  const kept = new Cache<string, Week>(MAX);
   return {
     at(place: LatLon, choice: Choice): Week {
       const { model, before = 0 } = choice;

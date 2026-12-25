@@ -1,5 +1,5 @@
 /** Lines on the map: the limits of a route, and simplification of lines drawn by hand. */
-import { distance, type Pos } from './geo.ts';
+import { distance, lengthOf, type Pos } from './geo.ts';
 
 /** The greatest number of points and length of a link, the same as in v1. */
 export const MAX_POINTS = 30;
@@ -17,10 +17,8 @@ export function withoutRepeats(points: readonly Pos[]): readonly Pos[] {
   return line;
 }
 /** Whether a line is short enough to be saved and shared. */
-export function isSendable(points: readonly Pos[]): boolean {
-  const metres = points.slice(1).reduce((sum, at, i) => sum + distance(points[i]!, at), 0);
-  return points.length <= MAX_POINTS && metres <= MAX_LENGTH_M;
-}
+export const isSendable = (points: readonly Pos[]): boolean =>
+  points.length <= MAX_POINTS && lengthOf(points) <= MAX_LENGTH_M;
 
 /** Keeps the points that are more than `off` units away from the simplified line. */
 function simplify(points: readonly Pos[], off: number): readonly Pos[] {

@@ -11,8 +11,8 @@
   --wm-strap: #15304f;
   --wm-strap-care: #ffda80;
   --wm-strap-no: #ff9a90;
-  --wm-veil: rgb(21 48 79 / .38);
-  --wm-halo: rgb(255 255 255 / .94);
+  --wm-veil: rgb(21 48 79 / 0.38);
+  --wm-halo: rgb(255 255 255 / 0.94);
   --wm-ok: #0b6b3a;
   --wm-ok-edge: #06492a;
   --wm-ok-text: #0b6b3a;
@@ -34,7 +34,7 @@
   --wm-notam: #2b7a78;
   --wm-convergence: #b5397f;
   --wm-here: #2f6fe4;
-  --wm-here-glow: rgb(47 111 228 / .22);
+  --wm-here-glow: rgb(47 111 228 / 0.22);
   --wm-lift-1: #ffda80;
   --wm-lift-2: #fbae5c;
   --wm-lift-3: #f07a56;
@@ -90,9 +90,9 @@
   --wm-front: #1d5bd6;
   --wm-breeze: #0b7f93;
   --wm-no-data: #7d8fa3;
-  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / .14), 0 -5px 18px rgb(21 48 79 / .12);
-  --wm-shadow: 0 1px 2px rgb(21 48 79 / .32), 0 3px 10px rgb(21 48 79 / .14);
-  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / .38);
+  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / 0.14), 0 -5px 18px rgb(21 48 79 / 0.12);
+  --wm-shadow: 0 1px 2px rgb(21 48 79 / 0.32), 0 3px 10px rgb(21 48 79 / 0.14);
+  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / 0.38);
   --wm-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --wm-tracking: -.015em;
   --wm-tracking-tight: -.03em;
@@ -146,8 +146,8 @@
   --wm-tile: #e9eff5;
   --wm-paper: #ffffff;
   --wm-strap: #15304f;
-  --wm-veil: rgb(21 48 79 / .38);
-  --wm-halo: rgb(255 255 255 / .94);
+  --wm-veil: rgb(21 48 79 / 0.38);
+  --wm-halo: rgb(255 255 255 / 0.94);
   --wm-ok-text: #0b6b3a;
   --wm-ok-tint: #e2f1e8;
   --wm-care-text: #7d4c00;
@@ -156,7 +156,7 @@
   --wm-no-tint: #fbe8e6;
   --wm-plan-text: #1d5bd6;
   --wm-here: #2f6fe4;
-  --wm-here-glow: rgb(47 111 228 / .22);
+  --wm-here-glow: rgb(47 111 228 / 0.22);
   --wm-lift-text-1: #8a5a00;
   --wm-lift-text-2: #ac4a0c;
   --wm-lift-text-3: #bc4214;
@@ -171,9 +171,9 @@
   --wm-map: #e6ebdf;
   --wm-map-line: #9db3a2;
   --wm-ice: #2b6cb0;
-  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / .14), 0 -5px 18px rgb(21 48 79 / .12);
-  --wm-shadow: 0 1px 2px rgb(21 48 79 / .32), 0 3px 10px rgb(21 48 79 / .14);
-  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / .38);
+  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / 0.14), 0 -5px 18px rgb(21 48 79 / 0.12);
+  --wm-shadow: 0 1px 2px rgb(21 48 79 / 0.32), 0 3px 10px rgb(21 48 79 / 0.14);
+  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / 0.38);
 }
 [data-look='dark'] {
   --wm-ink: #eaf1f8;
@@ -182,8 +182,8 @@
   --wm-tile: #1f344d;
   --wm-paper: #101e30;
   --wm-strap: #2c4866;
-  --wm-veil: rgb(0 0 0 / .5);
-  --wm-halo: rgb(16 30 48 / .9);
+  --wm-veil: rgb(0 0 0 / 0.5);
+  --wm-halo: rgb(16 30 48 / 0.9);
   --wm-ok-text: #66d19a;
   --wm-ok-tint: #113b29;
   --wm-care-text: #ffc94d;
@@ -192,7 +192,7 @@
   --wm-no-tint: #451c1a;
   --wm-plan-text: #8fb4ff;
   --wm-here: #8fb4ff;
-  --wm-here-glow: rgb(143 180 255 / .25);
+  --wm-here-glow: rgb(143 180 255 / 0.25);
   --wm-lift-text-1: #ffd470;
   --wm-lift-text-2: #ffb274;
   --wm-lift-text-3: #ff9682;
@@ -207,9 +207,9 @@
   --wm-map: #22303c;
   --wm-map-line: #4f6a72;
   --wm-ice: #cfe3f5;
-  --wm-shadow-up: 0 -1px 0 rgb(0 0 0 / .5), 0 -5px 18px rgb(0 0 0 / .4);
-  --wm-shadow: 0 1px 2px rgb(0 0 0 / .6), 0 3px 12px rgb(0 0 0 / .4);
-  --wm-shadow-mark: 0 1px 4px rgb(0 0 0 / .5);
+  --wm-shadow-up: 0 -1px 0 rgb(0 0 0 / 0.5), 0 -5px 18px rgb(0 0 0 / 0.4);
+  --wm-shadow: 0 1px 2px rgb(0 0 0 / 0.6), 0 3px 12px rgb(0 0 0 / 0.4);
+  --wm-shadow-mark: 0 1px 4px rgb(0 0 0 / 0.5);
 }
 [data-verdict='ok'] {
   --verdict: var(--wm-ok);

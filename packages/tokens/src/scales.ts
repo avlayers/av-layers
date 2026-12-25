@@ -64,7 +64,3 @@ export function liftBlend(climb: number): { readonly lift: string; readonly blen
   return { lift: String(next), blend: Math.round((100 * (climb - from)) / (to - from)) };
 }
 export const liftColor = (climb: number): string => LIFT[Number(liftStep(climb)) - 1]!;
-
-/** `#rrggbb` as three bytes, for canvases and shaders. */
-export const rgb = (hex: string): [number, number, number] =>
-  [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];

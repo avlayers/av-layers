@@ -1,7 +1,7 @@
 /** Values of the coloured layer, or of the wind, as numbers: on a grid, and the highest and lowest in view. */
 import type { Field } from '@av/feed';
 import { edges, peaks, spread, writeOn, writePeak, type Rect, type Room, type Stage, type Value } from '@av/map';
-import { clamp, polar, RAD } from '@av/sky/math';
+import { clamp, polar, towards } from '@av/sky/math';
 import type { MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -55,8 +55,8 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
 /** Beside a wind mark, on the side without feathers. */
 function behind(blow: readonly [number, number] | null, half: number): readonly [dx: number, dy: number] {
   if (!blow) return [0, 0];
-  const from = polar(...blow).from * RAD;
-  return [-Math.sin(from) * (half + 5), 0.5 + Math.cos(from) * 13];
+  const [east, north] = towards(polar(...blow).from);
+  return [-east * (half + 5), 0.5 + north * 13];
 }
 
 /* ---- highest and lowest in view, found when the map is at rest ---- */

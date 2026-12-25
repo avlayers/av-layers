@@ -38,7 +38,7 @@ function paint(blues: Int8Array, { colors }: Scale, { inside, outside }: Look): 
   const pen = canvas.getContext('2d')!;
   const image = pen.createImageData(size, size);
   const inks = colors.map(rgb);
-  const veil = rgb(drawn.reach.veilColor);
+  const veil = rgb(drawn.reach.veil.color);
   blues.forEach((blue, i) => {
     const [red, green, dark] = inks[blue] ?? veil;
     const at = i * 4;
@@ -70,10 +70,10 @@ export function pictureOf(map: GlideMap): ReachPicture {
     edge.lineTo(...to);
   }
   const blues = stepsIn(shape, unit);
-  const { opacity, opacity3d, veilOpacity } = drawn.reach;
+  const { opacity, opacity3d, veil } = drawn.reach;
   const made = {
     unit,
-    picture: paint(blues, SCALES[unit], { inside: opacity, outside: veilOpacity }),
+    picture: paint(blues, SCALES[unit], { inside: opacity, outside: veil.opacity }),
     bare: paint(blues, SCALES[unit], { inside: opacity3d, outside: 0 }),
     edge
   };

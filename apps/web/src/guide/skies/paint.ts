@@ -1,6 +1,7 @@
 /** Example skies as pictures, and the air at a place in one. */
 import { strainOver, type Limits } from '@av/pilot';
 import { paintDay, paintWind, type Air, type Frame, type Strain } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { clamp, minBy } from '@av/sky/math';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
@@ -71,18 +72,12 @@ function paint(id: string, paper: Paper): string {
     rect('thumb-ground', { y: frame.floor, width: w, height: h - frame.floor + 1 })
   );
 }
-const MAX = 160;
-const drawn = new Map<string, string>();
+const drawn = new Cache<string, string>(160);
 /** The content of a drawing, `w` by `h` px. */
 export function paintSky(id: string, paper: Paper): string {
   const { w, h, barbs, detail, limits, key = id } = paper;
   const name = [key, w, h, detail, barbs, format().units.wind, limits ? limitsKey() : ''].join('|');
-  const cached = drawn.get(name);
-  if (cached !== undefined) return cached;
-  const art = paint(id, paper);
-  if (drawn.size > MAX) drawn.clear();
-  drawn.set(name, art);
-  return art;
+  return drawn.of(name, () => paint(id, paper));
 }
 
 /** The air at a position in a picture: `u` across, `v` down, from 0 to 1. */
