@@ -1,5 +1,5 @@
 /** The hazard checks of the forecast: thunderstorms nearby, conditions for thunderstorms, and wind above. A single column of air does not show them. */
-import { assessHour, type FrameSample, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
+import { assessHour, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
 import type { Hour, Risks } from '@av/sky';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import type { Pair } from './frames.ts';
@@ -34,23 +34,18 @@ function risksOf({
     lowCloud
   };
 }
-/** The star rating of a frame; none with a hazard. */
-export function starsIn({ layers }: Pick<FrameSample, 'layers'>): number | null {
-  const rating = layers['star-rating'];
-  if (rating?.status === 'hazard') return 0;
-  return rating?.status === 'valid' ? rating.value : null;
-}
-/** Thunderstorms and showers count until the next frame; strong wind, low cloud and possible thunderstorms at the nearest frame. */
+/** Thunderstorms and showers count until the next frame, everything else at the nearest frame. An hour with a hazard has no stars. */
 export function checksIn(
   { now, next }: Pair<Parameters<typeof assessHour>[0]>,
   build: PinnedBuild
-): Pick<Hour, 'storm' | 'risks'> {
-  const coming = assessHour(next, build);
-  const { stormLevel } = coming;
-  const risks = risksOf(coming);
-  const here = now === next ? risks : risksOf(assessHour(now, build));
+): Pick<Hour, 'storm' | 'risks' | 'stars'> {
+  const later = assessHour(next, build);
+  const here = now === next ? later : assessHour(now, build);
+  const { stormLevel } = later;
+  const [risks, laterRisks] = [risksOf(here), risksOf(later)];
   return {
     storm: stormLevel.kind === 'level' ? stormLevel.level : null,
-    risks: here && risks && { ...here, storm: risks.storm, showers: risks.showers }
+    risks: risks && laterRisks && { ...risks, storm: laterRisks.storm, showers: laterRisks.showers },
+    stars: here.status === 'hazard' ? 0 : here.stars
   };
 }

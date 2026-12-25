@@ -44,7 +44,7 @@ function star(x: number, isLit: boolean): string {
   return path('thumb-star', `M${points.join('L')}Z`, { lit: isLit });
 }
 export const starsThumb: Draw = ({ facts }) => {
-  const count = Math.round(facts?.hour.stars ?? 0);
+  const count = Math.floor(facts?.hour.stars ?? 0);
   return { art: HILL + FOUR.map(i => star(9.5 + i * 13.6, i < count)).join(''), value: '' };
 };
 /** Wind up a ridge. */

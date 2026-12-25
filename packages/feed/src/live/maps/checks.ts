@@ -7,7 +7,7 @@ import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { cellOf } from '../cells.ts';
 import type { RequestCache } from '../requests.ts';
-import { checksIn, starsIn } from '../risks.ts';
+import { checksIn } from '../risks.ts';
 import type { Runs } from '../runs/index.ts';
 import { isExcluded } from '../runs/reach.ts';
 import type { MapFrame } from './source.ts';
@@ -49,10 +49,11 @@ function checkedIn({ run: { build }, moment }: MapFrame, frames: readonly FrameS
     return cell?.status === 'valid' ? cell.value : null;
   };
   const mid = read('cloud-cover-mid');
+  const { risks, stars } = checksIn({ now, next }, build);
   return {
-    risks: checksIn({ now, next }, build).risks,
+    risks,
+    stars,
     sight: read('visibility'),
-    stars: starsIn(now),
     mid: mid === null ? null : mid / 100
   };
 }

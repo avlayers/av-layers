@@ -92,14 +92,15 @@ describe('an hour from the API', () => {
       readonly flags?: number;
       readonly checks?: number;
     }
-    const risksOf = ({ stars, factor, flags = 0, checks = 0 }: Rating) => {
+    const hourWith = ({ stars, factor, flags = 0, checks = 0 }: Rating, more = {}) => {
       const reason = starReasonCode({ status: 'valid', stars: 0, factor, flags, checks })!;
       const layers = {
         'star-rating': stars === null ? { ...valid(0), status: 'hazard' } : valid(stars),
         'star-rating-reason': valid(reason),
-        'storm-level': valid(0)
+        'storm-level': valid(0),
+        ...more
       };
-      return hourOf(frameOf('f1', layers), rated)!.risks;
+      return hourOf(frameOf('f1', layers), rated)!;
     };
     const NONE = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false };
     it.each<readonly [string, Rating, Partial<typeof NONE>]>([
@@ -115,7 +116,17 @@ describe('an hour from the API', () => {
       ['strong wind above', { stars: 3, factor: 'climb', checks: STAR_CHECK_WIND_LOW }, { wind: 1 }],
       ['gusts, which the call checks itself', { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS }, {}]
     ])('%s', (_name, rating, risks) => {
-      expect(risksOf(rating)).toEqual({ ...NONE, ...risks });
+      expect(hourWith(rating).risks).toEqual({ ...NONE, ...risks });
+    });
+    it('has half stars, and none with a hazard, strong gusts or rain', () => {
+      const good = { stars: 2.75, factor: 'climb' } as const;
+      const stars = [
+        hourWith(good),
+        hourWith({ stars: null, factor: 'rain' }),
+        hourWith(good, { 'wind-gust-10m': valid(15) }),
+        hourWith(good, { 'precip-rate': valid(3) })
+      ].map(hour => hour.stars);
+      expect(stars).toEqual([2.5, 0, 0, 0]);
     });
     it('has null for hazard checks that were not made', () => {
       expect(hourOf(frameOf('f1'), rated)!.risks).toBeNull();

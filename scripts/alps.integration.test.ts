@@ -134,8 +134,9 @@ describe('a week at one place', () => {
         hour: 12,
         rough: false
       });
+      const { stars } = assessHour(frame, build);
       /* the charts of v1 have no visibility and no storms nearby */
-      expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual(before);
+      expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual({ ...before, stars });
     });
     series.dispose();
   });
