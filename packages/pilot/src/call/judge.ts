@@ -16,6 +16,8 @@ export const worse = (a: Known, b: Known): Known => (RANK[a] > RANK[b] ? a : b);
 export interface Judgement {
   readonly verdict: Verdict;
   readonly reason: Reason | null;
+  /** What decides, if it is known: the height of a cloud, m above the sea, or a wind, m/s. */
+  readonly value?: number;
 }
 export const FINE: Judgement = { verdict: 'ok', reason: null };
 export const care = (reason: Reason): Judgement => ({ verdict: 'care', reason });
@@ -69,7 +71,7 @@ export const isOver = (value: number, limit: number, { steps }: Limits, what: ke
 };
 /** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
-/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. `max` is a no for every pilot. */
+/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. Any speed over the limit that is over `max` is one. */
 export function strain(speed: number, limit: number, { steps }: Limits, max = Infinity): number {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;

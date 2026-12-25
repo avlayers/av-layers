@@ -1,6 +1,6 @@
 /** The rows of the checks chart. */
-import type { CheckId, Spot } from '@av/pilot';
-import { circle } from '@av/sky/svg';
+import { REASONS, type CheckId, type Reason, type Spot } from '@av/pilot';
+import { circle, rect } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
@@ -24,6 +24,11 @@ export type Value =
   { readonly text: string; readonly small?: string } | { readonly icon: IconName; readonly said?: string };
 export const UNKNOWN: Value = { text: '?' };
 export const PASSED: Value = { icon: 'check' };
+/** The sign of a check, in place of a number that does not explain it. */
+export const signOf = (reason: Reason): Value => {
+  const { icon, name } = REASONS[reason];
+  return { icon, said: name.toLowerCase() };
+};
 
 export interface Row {
   readonly high: number;
@@ -47,6 +52,17 @@ export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
   value: null,
   draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 }, icon)
 });
+/** The hours that failed as boxes, with their upper edge at `y`. */
+export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: number): string {
+  const { assessments, hours } = day;
+  const boxes = assessments.map((_, i) => {
+    const verdict = verdictAt(day, i, ids);
+    const left = hours.at(HOURS[i]!) - hours.wide / 2 + 1;
+    const box = { x: left, y: y + 1, width: hours.wide - 2, height: high - 2, round: 4 };
+    return verdict ? rect('hour-box', box, { verdict }) : '';
+  });
+  return boxes.join('');
+}
 /** An hour with nothing to show. */
 export const dot = (x: number, y: number): string => circle('no-value', x, y + 19, 1.6);
 /** Dots below the hours without data. */

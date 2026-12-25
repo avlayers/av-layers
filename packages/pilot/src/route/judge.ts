@@ -1,10 +1,11 @@
 /** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
 import { by } from '@av/sky/math';
 import { isClosed, isCrossed, isUnder, limitsOver, meetsGround, type AirZone } from '../airspace.ts';
-import { airChecks, zoneCheck, type AirAt } from '../call/air.ts';
+import { airChecks } from '../call/checks.ts';
 import { care, FINE, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
 import { landingCheck } from '../call/wind.ts';
-import { windOnLanding, type Wind } from '../facts.ts';
+import { zoneCheck } from '../call/zone.ts';
+import { windOnLanding, type AirAt, type Wind } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 
@@ -15,7 +16,7 @@ export interface RouteAir extends AirAt {
 }
 
 /** The height range in which a wing flies: least height above the ground, and distance below the top of the lift, m. */
-const LOW = 200;
+export const LOW = 200;
 const UNDER_TOP = 100;
 /** Least free height between airspaces, m. */
 const MIN_FREE = 320;
@@ -90,7 +91,7 @@ export function judge(
   const { ground } = over;
   const { hour } = over.air;
   const checks = [
-    ...airChecks(over, ground + LOW, wind, limits),
+    ...airChecks({ at: over, z: ground + LOW, wind, limits }),
     zoneCheck(zone),
     isHeadwind(tailwind) ? care('headwind') : FINE,
     isFinalGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground),

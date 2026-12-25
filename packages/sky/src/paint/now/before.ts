@@ -3,7 +3,7 @@ import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
-import { number, type Scene } from './scene.ts';
+import { cloudVerdict, number, type Scene } from './scene.ts';
 
 export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line, w, h);
 
@@ -42,19 +42,24 @@ export function unknownCloud({ air, storm, frame: { id, w } }: Scene): string {
   if (!air.missing.has('cloud')) return '';
   return hatching(`${id}m`, 7, 45) + rect('', { width: w, height: 13 }, { fill: `${id}m` });
 }
+/** The edge of the layer that decided the check, or else the base of the lowest layer. */
 export function cloudNumber(scene: Scene): string {
-  const { air, storm, geo, frame } = scene;
+  const { air, storm, geo, layers, frame } = scene;
   const { w, h, marks, bare } = frame;
-  const look = { verdict: marks.cloud, anchor: 'end' } as const;
   if (bare || storm) return '';
-  if (air.unplaced.length) return number(scene, w - 14, 32, '?', look);
   const [first] = shown(scene);
-  if (!first || first !== scene.layers[0] || first.cover <= 0.35) return '';
-  const y = Math.min(h - 8, Math.max(20, geo.y(first.lo) - 9));
-  return number(scene, w - 14, y, frame.height(first.lo), {
-    ...look,
-    on: first.cover >= R.coverFull ? 'cloud' : undefined
-  });
+  const heightAt = (z: number, on?: 'cloud'): string => {
+    const y = Math.min(h - 8, Math.max(20, geo.y(z) - 9));
+    return number(scene, w - 14, y, frame.height(z), { verdict: cloudVerdict(scene, z), anchor: 'end', on });
+  };
+  const value = marks.cloud?.value;
+  if (value !== undefined && shown(scene).some(({ lo, hi }) => lo === value || hi === value)) return heightAt(value);
+  if (air.unplaced.length) {
+    const verdict = value === undefined ? marks.cloud?.verdict : undefined;
+    return number(scene, w - 14, 32, '?', { verdict, anchor: 'end' });
+  }
+  if (!first || first !== layers[0] || first.cover <= 0.35) return '';
+  return heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined);
 }
 
 export function fogs({ air, geo, frame: { id, w, h } }: Scene): string {
@@ -76,7 +81,7 @@ export function fogNumber(scene: Scene): string {
   return number(scene, frame.w - 14, Math.max(16, geo.y(top) - 6), frame.height(top), {
     anchor: 'end',
     size: 'md',
-    verdict: frame.marks.cloud
+    verdict: cloudVerdict(scene, top)
   });
 }
 

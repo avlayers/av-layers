@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /** Numbers and words on the pages, against a forecast with known values. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { ready, valueOf, type Extent, type Feed } from '@av/feed';
+import { LOWEST_WIND, ready, valueOf, type Extent, type Feed } from '@av/feed';
 import { distance, kmh, type Box, type Pos } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { assess } from '../src/core/assessment.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -27,11 +28,12 @@ afterEach(() => {
   connect(feed);
 });
 /** The sample with one wind at every height, m/s to the east and to the north. */
-const inWind = (u: number, v: number): Feed =>
-  withHours(
-    feed,
-    hour => hour && { ...hour, u, v, gust: Math.hypot(u, v), levels: hour.levels.map(level => ({ ...level, u, v })) }
-  );
+const blown = (hour: Hour, u: number, v: number): Hour => ({
+  ...hour,
+  ...{ u, v, gust: Math.hypot(u, v) },
+  levels: hour.levels.map(level => ({ ...level, u, v }))
+});
+const inWind = (u: number, v: number): Feed => withHours(feed, hour => hour && blown(hour, u, v));
 async function show(source: Feed, acts: readonly string[]): Promise<void> {
   connect(source);
   await phone.walk(acts);
@@ -53,7 +55,7 @@ describe('a route to the east', () => {
   });
   it('marks the hours with too much wind for a landing', async () => {
     const { land } = limitsNow();
-    const windy = withHours(feed, (hour, t) => hour && { ...hour, u: t % 24 >= 16 ? land * 1.1 : 1, v: 0, storm: 0 });
+    const windy = withHours(feed, (hour, t) => hour && { ...blown(hour, t % 24 >= 16 ? land * 1.1 : 1, 0), storm: 0 });
     await show(windy, [...drawn.slice(0, 3), 'route-page:group']);
     expect(root.querySelectorAll('.warning[data-verdict=care]')).toHaveLength(HOURS.filter(hour => hour >= 16).length);
   });
@@ -223,7 +225,7 @@ describe('the height of the wind on the map', () => {
     await phone.go('above');
     expect(S.map.height).toEqual({ kind: 'sea', metres: expect.closeTo(alt + 700, -2) as number });
   });
-  it('is the top of the lift at the top of the ruler, and launch height at its foot', async () => {
+  it('is the top of the lift at the top of the ruler, and the lowest wind at its foot', async () => {
     await phone.walk([]);
     Object.assign(S.map, { wind: true });
     await phone.settle();
@@ -232,8 +234,12 @@ describe('the height of the wind on the map', () => {
     const heightAt = async (y: number) => {
       finger(ruler).down(20, 200).to(20, y).up();
       await phone.settle();
-      return S.map.height.kind;
+      return S.map.height;
     };
-    expect([await heightAt(101), await heightAt(200), await heightAt(289)]).toEqual(['top', 'sea', 'launch']);
+    expect([await heightAt(101), await heightAt(200), await heightAt(289)]).toEqual([
+      { kind: 'top' },
+      { kind: 'sea', metres: expect.any(Number) as number },
+      LOWEST_WIND
+    ]);
   });
 });

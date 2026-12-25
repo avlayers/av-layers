@@ -1,10 +1,9 @@
 /** On the ground: the landing field, and launch with its wind. */
 import { clamp, f, KMH } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
-import { RULES } from '../../rules.ts';
 import { arrow, flag, launchDot, plate, smoke, windsock } from '../../shapes/index.ts';
 import { path, words } from '../../svg.ts';
-import { number, type Scene } from './scene.ts';
+import { isLee, number, type Scene } from './scene.ts';
 
 /** m/s */
 const CALM = 0.8;
@@ -22,7 +21,7 @@ export function chimney(scene: Scene): string {
 export function landing(scene: Scene): string {
   const { air, geo, place, frame } = scene;
   if (place.landing === null) return '';
-  const verdict = frame.marks.land;
+  const verdict = frame.marks.land?.verdict;
   const x = landingX(scene);
   const y = geo.ground(x);
   const field = flag(x, y, { verdict });
@@ -33,7 +32,7 @@ export function landing(scene: Scene): string {
 
 /** Right edge of the number of the climbs, px. */
 function takenLeft({ air: { lift }, storm, geo, frame }: Scene): number {
-  if (!lift || storm || frame.marks.wind === 'no') return 6;
+  if (!lift || storm || frame.marks.wind?.verdict === 'no') return 6;
   return geo.launchX - 122 + frame.height(lift.top).length * 4.3 + 7;
 }
 /** Height of the arrow: beside the windsock, or above the ground if the wind comes from behind. */
@@ -48,7 +47,7 @@ function arrowY({ wind, geo, launchY }: Scene, long: number): number {
 function launchWind(scene: Scene): string {
   const { geo, frame, wind } = scene;
   const { launchX } = geo;
-  const verdict = frame.marks.wind;
+  const verdict = frame.marks.wind?.verdict;
   const way = wind.isUphill ? -1 : 1;
   const room = launchX - 20 - wind.width - takenLeft(scene);
   const long = wind.isUphill ? Math.min(wind.arrowLength, Math.max(13, room)) : wind.arrowLength;
@@ -70,7 +69,7 @@ function launchWind(scene: Scene): string {
 export function launch(scene: Scene): string {
   const { geo, launchY, frame, wind, inCloud } = scene;
   const x = geo.launchX;
-  const hasNumbers = !frame.bare && frame.marks.lee !== 'no';
+  const hasNumbers = !frame.bare && !isLee(scene);
   const blowing =
     wind.own && !inCloud ? { speed: wind.speed, side: wind.isUphill ? (1 as const) : (-1 as const) } : null;
   const sock = windsock(x, launchY, blowing, { data: { hidden: inCloud } });
@@ -84,19 +83,19 @@ export function launch(scene: Scene): string {
 
 /** Wind that comes over the ridge and falls onto launch. */
 export function lee(scene: Scene): string {
-  const { air, place, geo, launchY, frame, storm, inCloud } = scene;
-  if (frame.marks.lee !== 'no' || storm || inCloud) return '';
-  const { w } = frame;
+  const { place, geo, launchY, frame, storm, inCloud } = scene;
+  if (!isLee(scene) || storm || inCloud) return '';
+  const { w, bare } = frame;
+  const value = frame.marks.lee?.value;
   const x = geo.launchX + 24;
   const y = launchY - 17;
   const crest = geo.y(Math.max(...place.back.map(([, z]) => z)));
   const top = Math.max(14, Math.min(crest, launchY) - 40);
   const bend = geo.launchX + 78;
   const d = `M${w + 4} ${f(top)}C${f(w - 40)} ${f(top - 4)} ${f(bend + 24)} ${f(top - 2)} ${f(bend)} ${f((top + y) / 2 - 4)}S${f(x + 16)} ${f(y - 9)} ${f(x)} ${f(y)}M${f(x + 3)} ${f(y - 15)}L${f(x)} ${f(y)}l15 1`;
-  const above = windAt(air.hour, place.launch + RULES.aloft);
   const speed =
-    above && !frame.bare
-      ? number(scene, w - 14, top + 24, frame.speed(above.speed), { verdict: 'no', anchor: 'end' })
-      : '';
+    value === undefined || bare
+      ? ''
+      : number(scene, w - 14, top + 24, frame.speed(value), { verdict: 'no', anchor: 'end' });
   return path('lee', d) + speed;
 }

@@ -29,7 +29,7 @@ export function nowOn(w: number): { readonly i: number; readonly x: number; read
 
 /** The failed verdict of some checks, for the colour of a row. */
 export function failed(call: Call, ids: readonly CheckId[]): 'care' | 'no' | null {
-  const verdict = checkOf(call, ids);
+  const verdict = checkOf(call, ids)?.verdict;
   return isWarning(verdict) ? verdict : null;
 }
 

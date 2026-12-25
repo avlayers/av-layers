@@ -41,6 +41,15 @@ const isValid = (flags: number): boolean => (flags & STATUS_MASK) === STATUS_VAL
 /** A reader for a served layer. */
 export const numbers = (mosaic: FieldMosaic, grid: Grid): Reader =>
   between(mosaic, grid, i => fieldValue(mosaic, i), true);
+/** The lower one of the interpolated value and the one of the cell, for cloud heights: they follow the ground of the cell. */
+export function lowestOf(mosaic: FieldMosaic, grid: Grid): Reader {
+  const own = between(mosaic, grid, i => fieldValue(mosaic, i), false);
+  const around = numbers(mosaic, grid);
+  return (lat, lon) => {
+    const [a, b] = [own(lat, lon), around(lat, lon)];
+    return a === null || b === null ? null : Math.min(a, b);
+  };
+}
 /** The meaning of the flag bits of a layer. */
 export const bits = (mosaic: FieldMosaic, grid: Grid, mask: number, shift: number): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.flags[i]!) ? (mosaic.flags[i]! & mask) >> shift : null), false);

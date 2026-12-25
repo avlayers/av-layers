@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Hour, Risks } from '@av/sky';
-import { CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
+import { blow, CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { isFlyable, isWarning, longest, RANK, REASONS, type Verdict } from './index.ts';
+import { checkOf, isFlyable, isWarning, longest, RANK, REASONS, type CheckId, type Verdict } from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
@@ -32,7 +32,7 @@ describe('the call', () => {
     ['no showers', { showers: true, grows: true }],
     ['no aloft', { wind: 2 }],
     ['care aloft', { wind: 1 }],
-    ['no gust-far', { gust: 2 }],
+    ['no gust-near', { gust: 2 }],
     ['care gust-near', { gust: 1 }],
     ['care low-cloud', { lowCloud: true }]
   ])('hears what the forecast itself warns of: %s', (said, risks) => {
@@ -54,6 +54,39 @@ describe('the call', () => {
   });
   it('has at most four words for every reason', () => {
     for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('the value of a check', () => {
+  type Judged = Parameters<typeof judge>[1];
+  const VALLEY = { around: { ...CLEAR, landing: kmh(30) } };
+  it.each<readonly [CheckId, number, Hour, Judged?]>([
+    ['wind', 30, noon({ speed: 30 })],
+    ['gust', 45, noon({ gust: kmh(45) })],
+    ['aloft', 55, noon({ aloft: 55 })],
+    ['lee', 40, noon({ aloftFrom: 225, aloft: 40 })],
+    ['land', 30, noon(), VALLEY],
+    [
+      'shear',
+      30,
+      noon({
+        speed: 0,
+        aloft: 0,
+        levels: noon().levels.map(level => ({ ...level, ...blow(45, level.z > 1200 ? 30 : 0) }))
+      }),
+      { at: field({ alt: 1000 }) }
+    ]
+  ])('%s is the wind that decided', (id, wind, hour, judged) => {
+    const { verdict, value } = checkOf(judge(hour, judged), [id])!;
+    expect(isWarning(verdict)).toBe(true);
+    expect(value).toBeCloseTo(kmh(wind));
+  });
+  it('is missing for a warning of the forecast, which is about the area', () => {
+    const warned = judge(noon({ risks: { ...QUIET, gust: 2, wind: 2 } }));
+    for (const id of ['gust', 'aloft'] as const) {
+      const check = checkOf(warned, [id])!;
+      expect([check.verdict, 'value' in check], id).toEqual(['no', false]);
+    }
   });
 });
 

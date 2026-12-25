@@ -1,6 +1,6 @@
 /** Three wings of different speeds that start together, on the hours of the day, with the weather along the route. */
 import { valueOf } from '@av/feed';
-import { landingVerdict, type Flight } from '@av/pilot';
+import { landingVerdict, windOnLanding, type Flight, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { circle, group, path, placed, rect, words } from '@av/sky/svg';
@@ -14,7 +14,7 @@ import { chart, type Hours } from '../paint/chart.ts';
 import { dots } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
-import { airOf, flight, landsAt } from './flight.ts';
+import { airOf, flight, landsAt, reliefOf } from './flight.ts';
 
 const HIGH = 172;
 /** The first of the three lines, and the distance to the next one, px. */
@@ -36,16 +36,18 @@ interface Hour {
 function hoursAlong({ stretches }: Flight): readonly Hour[] {
   const { points } = S.route;
   const air = valueOf(airOf(points));
+  const end = points.at(-1)!;
+  const ground = valueOf(reliefOf(points))?.at(...end) ?? null;
   const midnight = dayOf(S.t) * 24;
   return HOURS.map(hour => {
-    const at = (place: (typeof points)[number]) => air?.at(place, fullHour(midnight + hour)) ?? null;
+    const at = (place: Pos) => air?.at(place, fullHour(midnight + hour)) ?? null;
     const airs = stretches.map(({ middle }) => at(middle));
-    const { u = null, v = null } = at(points.at(-1)!) ?? {};
-    const wind = u === null || v === null ? null : Math.hypot(u, v);
+    const last = at(end);
+    const wind = last && ground !== null ? windOnLanding(last, ground) : null;
     return {
       bar: { ...NO_BAR, sky: Math.max(...airs.map(wetOf)) as Bar['sky'] },
       isUnknown: wind === null || airs.includes(null),
-      isWindy: wind !== null && landingVerdict(limitsNow(), wind) !== 'ok'
+      isWindy: wind !== null && landingVerdict(limitsNow(), wind.speed) !== 'ok'
     };
   });
 }

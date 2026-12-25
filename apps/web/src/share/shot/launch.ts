@@ -1,5 +1,5 @@
 /** A launch at one hour as a shared picture, with its day below. */
-import { reasonText, VERDICTS, type Spot } from '@av/pilot';
+import { callText, reasonText, VERDICTS, type Spot } from '@av/pilot';
 import { placed } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { capital, dayVerdictText } from '../../core/bar.ts';
@@ -25,9 +25,9 @@ function dayArt(spot: Spot, t: number, y: number): string {
 /** Without `hasDay` it has no strip and no foot, for a page with a time bar. */
 export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
   const now = assess(spot, t);
-  const { verdict, soft, reason } = now.call;
-  const line = reasonText(now.call);
-  const text = { verdict, soft, title: VERDICTS[verdict], line, place: spot.name, time: timeText(t) };
+  const { verdict, soft } = now.call;
+  const [place, time] = [spot.name, timeText(t)];
+  const text = { verdict, soft, title: VERDICTS[verdict], line: reasonText(now.call), place, time };
   const top = headHeight(text);
   const under = top + PICTURE_H;
   const content =
@@ -35,9 +35,5 @@ export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
     placed({ y: top }, picture(spot, t, now, { w: SHOT_W, h: PICTURE_H, id: 'shot' })) +
     (hasDay ? dayArt(spot, t, under) : '');
   const h = under + (hasDay ? STRIP_H + FOOT_H + 10 : 0);
-  return card(
-    content,
-    h,
-    `${spot.name}, ${timeText(t)}: ${VERDICTS[verdict]}${reason ? `, ${line.toLowerCase()}` : ''}`
-  );
+  return card(content, h, `${place}, ${time}: ${callText(now.call)}`);
 }

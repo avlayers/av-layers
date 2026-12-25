@@ -166,7 +166,7 @@ describe('an hour without data', () => {
     expect(note()).toBeUndefined();
   });
   it('has daylight but no passed checks', async () => {
-    const passed = (): number => Object.entries(checksOf(root)).filter(row => row.join().includes('in limits')).length;
+    const passed = (): number => Object.values(checksOf(root)).filter(row => row.endsWith('in limits')).length;
     await phone.walk(['open:elfer', 'page:why']);
     expect(passed()).toBeGreaterThan(4);
     connect(withHours(feed, () => null));

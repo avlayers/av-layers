@@ -3,7 +3,7 @@ import { liftStep } from '@av/tokens';
 import { clamp, f } from '../../math.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
-import { number, type Scene } from './scene.ts';
+import { cloudVerdict, isLee, number, type Scene } from './scene.ts';
 
 const STARS = [
   [0.18, 22],
@@ -33,14 +33,15 @@ export function ridges({ frame: { w, h }, air, dark, grey }: Scene): string {
 export const highCloud = ({ air, storm, frame: { w }, tall }: Scene): string =>
   air.highCloud > 0.3 && !storm ? cirrus(w * 0.24, w, 5, tall ? 26 : 15, air.highCloud) : '';
 
-export function wave({ air, storm, geo, launchY, frame, tall }: Scene): string {
+export function wave(scene: Scene): string {
+  const { air, storm, geo, launchY, frame, tall } = scene;
   const [band] = air.wave;
   if (!band || storm) return '';
-  const { w, marks } = frame;
+  const { w } = frame;
   const top = Math.max(6, geo.y(Math.min(band.hi, geo.hi)));
   const foot = Math.max(top + 26, Math.min(launchY - 34, geo.y(band.lo)));
   /* a small picture needs the room for the lee warning */
-  const lines = marks.lee === 'no' && !tall ? '' : waves(w * 0.3, w, top, foot, clamp(band.value / 2.5));
+  const lines = isLee(scene) && !tall ? '' : waves(w * 0.3, w, top, foot, clamp(band.value / 2.5));
   return lines + lens(w * 0.8, top + 16, tall ? 62 : 48);
 }
 
@@ -90,9 +91,9 @@ export function cumulus(scene: Scene): string {
 export function cumulusNumber(scene: Scene): string {
   const { air, geo, launchY, layers, wind, frame } = scene;
   const { thermalCloud } = air;
-  const { w, h, marks } = frame;
+  const { w, h } = frame;
   const base = cumulusBase(scene);
-  if (!thermalCloud || base === null || frame.bare || marks.lee === 'no') return '';
+  if (!thermalCloud || base === null || frame.bare || isLee(scene)) return '';
   if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const isBeside = (x: number) =>
@@ -102,9 +103,10 @@ export function cumulusNumber(scene: Scene): string {
     [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
   const text = frame.height(thermalCloud.lo);
   const x = [0.8, 0.92, 0.7].map(share => w * share).find(isFree);
-  if (x !== undefined) return number(scene, x, y, text, { verdict: marks.cloud, anchor: 'middle', size: 'md' });
+  const look = { verdict: cloudVerdict(scene, thermalCloud.lo), anchor: 'middle', size: 'md' } as const;
+  if (x !== undefined) return number(scene, x, y, text, look);
   const under = Math.max(y, geo.ground(w * 0.86) + 17);
-  return under < h - 5 ? number(scene, w * 0.86, under, text, { anchor: 'middle', size: 'md', on: 'ground' }) : '';
+  return under < h - 5 ? number(scene, w * 0.86, under, text, { ...look, on: 'ground' }) : '';
 }
 
 interface Climb {
@@ -141,11 +143,11 @@ export function climbs(scene: Scene): string {
 export function climbNumber(scene: Scene): string {
   const it = climbOf(scene);
   const { frame, geo, launchY } = scene;
-  if (!it || frame.bare || frame.marks.wind === 'no') return '';
+  if (!it || frame.bare || frame.marks.wind?.verdict === 'no') return '';
   /* one line higher where the wind on launch needs the room */
   const isCrowded = it.x > geo.launchX - 112 && Math.abs(it.top - 3 - (launchY - 14)) < 21;
   return number(scene, it.x, Math.max(14, isCrowded ? launchY - 36 : it.top - 3), frame.height(it.height), {
-    verdict: frame.marks.lift,
+    verdict: frame.marks.lift?.verdict,
     anchor: 'middle',
     size: 'md',
     lift: liftStep(it.climb)

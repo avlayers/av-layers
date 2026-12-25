@@ -1,31 +1,39 @@
 /** Wind on launch, at the landing and above, and its change along a tow line. */
-import type { Landing } from '@av/feed';
-import { checkOf, type CheckId } from '@av/pilot';
+import { valueOf, type Landing } from '@av/feed';
+import { checkOf, isWarning, type CheckId } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { rect } from '@av/sky/svg';
-import { landingWind } from '../../core/forecast.ts';
+import { landingAt, landingWind } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { HOURS } from '../../core/time.ts';
 import { barsRow } from './bars.ts';
-import { dot, PASSED, UNKNOWN, verdictAt, type Day, type Row } from './row.ts';
+import { blankRow, dot, hourBoxes, PASSED, signOf, UNKNOWN, type Day, type Row, type Value } from './row.ts';
 
 const LIMIT = 'Dotted: your limit';
 const speed = (metres: number | null | undefined): string => (metres == null ? '?' : format().wind(metres));
-export const launchWind = (day: Day): Row =>
+/** The sign of a warning for the area, which no number of the launch explains; null without one. */
+function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
+  const check = checkOf(here.call, ids);
+  return check?.reason && isWarning(check.verdict) && check.value === undefined ? signOf(check.reason) : null;
+}
+const WIND: readonly CheckId[] = ['wind', 'gust'];
+export const windRow = (day: Day): Row =>
   barsRow(day, {
     high: 46,
     icon: 'sock',
-    ids: ['wind', 'gust'],
+    ids: WIND,
     name: 'Wind on launch',
     legend: `Lighter: gusts. ${LIMIT}`,
     limit: S.limits.gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
-    textOf: wind => ({ text: speed(wind?.mean), small: speed(day.here.facts?.gust) })
+    textOf: wind => warningOf(day, WIND) ?? { text: speed(wind?.mean), small: speed(day.here.facts?.gust) }
   });
-export const windShear = (day: Day): Row =>
-  barsRow(day, {
+/** Only over flat ground, for a tow line through the lowest air. */
+export function shearRow(day: Day): Row | null {
+  if (!day.spot.flat) return null;
+  return barsRow(day, {
     high: 38,
     icon: 'shear',
     ids: ['shear'],
@@ -35,7 +43,8 @@ export const windShear = (day: Day): Row =>
     windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
     textOf: jump => ({ text: speed(jump?.mean) })
   });
-export const valleyWind = (day: Day, { name }: Landing): Row =>
+}
+const valleyWind = (day: Day, { name }: Landing): Row =>
   barsRow(day, {
     high: 38,
     icon: 'flag',
@@ -49,30 +58,37 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
     },
     textOf: wind => ({ text: speed(wind?.mean) })
   });
+/** Flat ground has no valley to land in. */
+export function landingRow(day: Day): Row | null {
+  if (day.spot.flat) return null;
+  const landing = landingAt(day.spot);
+  if (landing.state === 'blank') return blankRow(day, 'flag', 'Wind at the landing');
+  const field = valueOf(landing);
+  return field && valleyWind(day, field);
+}
 
 const ABOVE: readonly CheckId[] = ['aloft', 'lee'];
 /** Filled where the wind above launch is too strong or comes over the ridge from behind, dashed where it is not known. */
-export function windAbove(day: Day): Row {
+export function aboveRow(day: Day): Row {
   const { spot, assessments, here, hours } = day;
   const high = 22;
-  const box = (i: number, y: number): string => {
+  const open = (i: number, y: number): string => {
     const x = hours.at(HOURS[i]!);
-    const left = x - hours.wide / 2 + 1;
-    const verdict = verdictAt(day, i, ABOVE);
-    const full = { x: left, y: y + 1, width: hours.wide - 2, height: high - 2, round: 4 };
-    if (verdict) return rect('hour-box', full, { verdict });
-    if (checkOf(assessments[i]!.call, ABOVE) !== 'unknown') return dot(x, y);
-    return rect('hour-box unknown', { x: left + 1.5, y: y + 3, width: hours.wide - 5, height: high - 6, round: 4 });
+    const verdict = checkOf(assessments[i]!.call, ABOVE)?.verdict;
+    if (isWarning(verdict)) return '';
+    if (verdict !== 'unknown') return dot(x, y);
+    const box = { x: x - hours.wide / 2 + 2.5, y: y + 3, width: hours.wide - 5, height: high - 6, round: 4 };
+    return rect('hour-box unknown', box);
   };
-  const above = here.facts?.above ?? null;
-  const known = above === null ? UNKNOWN : { text: speed(above) };
+  const { verdict, value } = checkOf(here.call, ABOVE) ?? {};
+  const known = value === undefined ? UNKNOWN : { text: speed(value) };
   return {
     high,
     ...(spot.flat
       ? { icon: 'gust', name: 'Wind above' }
       : { icon: 'lee', name: 'Wind above, or over the ridge from behind' }),
     ids: ABOVE,
-    value: checkOf(here.call, ABOVE) === 'ok' ? PASSED : known,
-    draw: y => assessments.map((_, i) => box(i, y)).join('')
+    value: verdict === 'ok' ? PASSED : (warningOf(day, ABOVE) ?? known),
+    draw: y => hourBoxes(day, ABOVE, y, high) + assessments.map((_, i) => open(i, y)).join('')
   };
 }

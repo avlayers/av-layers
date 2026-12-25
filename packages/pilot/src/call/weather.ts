@@ -1,11 +1,18 @@
-/** Checks for rain, storms and climb rates, at a launch and in the air. */
+/** Checks for the launch itself, daylight, storms, rain and climb rates. */
 import { isWet, type Hour } from '@av/sky';
+import type { Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { care, FINE, isOver, no, settle, unchecked, unknown, type Judgement, type Settled } from './judge.ts';
 
+/** Null for an open launch. */
+export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
+  if (closed === null) return unknown('unlisted');
+  return closed ? no('closed') : null;
+}
+export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
+
 /** Rain is a no from this rate on, mm/h. */
 const RAIN = 1;
-
 /** Storms here and nearby. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
   if (storm) return no('storm');

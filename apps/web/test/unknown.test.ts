@@ -98,8 +98,8 @@ describe('texts for hours that were not checked in full', () => {
       expect.stringMatching(/^in limits \d+ to \d+$/),
       expect.stringMatching(/In limits$/)
     ]);
-    expect(await said({ rough: true })).toEqual([`${day}, unsure`, `${picture}, rough forecast`]);
-    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, `${picture}, storms unchecked`]);
+    expect(await said({ rough: true })).toEqual([`${day}, unsure`, `${picture}, Rough forecast`]);
+    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, `${picture}, Storms unchecked`]);
   });
 });
 

@@ -41,6 +41,7 @@ export {
   type WingId
 } from './limits.ts';
 export {
+  airOver,
   closedDeck,
   facts,
   isDark,
@@ -56,7 +57,6 @@ export { bareSpot, isBare } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
   airCall,
-  airOver,
   call,
   checkOf,
   isFlyable,
@@ -66,6 +66,7 @@ export {
   NO_CALL,
   rainCall,
   RANK,
+  reachCheck,
   REASONS,
   verdictText,
   callText,
@@ -96,7 +97,7 @@ export {
 } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
 export { freshness, medianDifference, closeness, type Observation, type Station, type StationKind } from './live.ts';
-export { flyRoute, isHeadwind, type Flight, type RouteAir } from './route/index.ts';
+export { flyRoute, isHeadwind, LOW, type Flight, type RouteAir } from './route/index.ts';
 export { withoutRepeats, isSendable, simplified } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

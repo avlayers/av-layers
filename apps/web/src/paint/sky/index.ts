@@ -2,7 +2,7 @@
  * The sky over a launch at three zoom levels of one drawing: an hour (0), the day by height (1), the week (2). @av/sky draws the weather. This
  * folder adds the hill, the scale of heights and everything along the time line.
  */
-import { REASONS, VERDICTS, type Spot } from '@av/pilot';
+import { callText, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
 import { mix, smoothstep } from '@av/sky/math';
 import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
@@ -92,9 +92,8 @@ export function sky(spot: Spot, { zoom, t, w, h: full, pan }: SkyView): string {
   }
   parts.push(fading(paper, whole, zoom));
   if (zoom > 0.98 && !isWeek && !spot.flat) parts.push(axisButton(paper, GUTTER - 3));
-  const { verdict, reason } = assess(spot, whole).call;
   const span = isWeek ? 'the week' : dayLabel(day).long;
-  const label = `${spot.name}, ${span}: ${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
+  const label = `${spot.name}, ${span}: ${callText(assess(spot, whole).call)}`;
   return drawing('sky-art', { width: w, height: h, label }, parts.join(''));
 }
 

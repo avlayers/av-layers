@@ -179,7 +179,7 @@ function freezing({ air: { freezingLevel }, ground, roof, y, frame: { w } }: Fie
 }
 /** Wind that changes along the tow line. */
 const change = ({ y, frame: { w, marks } }: Field): string =>
-  marks.shear ? path('wind-change', `M${w - 74} ${f(y(300))}V${f(y(50))}`, { verdict: marks.shear }) : '';
+  marks.shear ? path('wind-change', `M${w - 74} ${f(y(300))}V${f(y(50))}`, { verdict: marks.shear.verdict }) : '';
 
 function winds({ air, ground, y, frame, rungs: heights }: Field): string {
   const { w, strain, speed, bare } = frame;

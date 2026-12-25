@@ -1,6 +1,6 @@
 /** The open route as a shared picture: on the map and from the side. */
 import { valueOf } from '@av/feed';
-import { latLon, REASONS } from '@av/pilot';
+import { callText, latLon, REASONS } from '@av/pilot';
 import { drawing, placed } from '@av/sky/svg';
 import { capital } from '../../core/bar.ts';
 import { dayLabel } from '../../core/clock.ts';
@@ -25,9 +25,8 @@ export function routeShot(): Shot | null {
   const { distance, clock } = format();
   const { verdict, soft, reason, metres } = flown;
   const title = `${distance(metres)}, start ${clock(hourOf(S.t))}`;
-  const why = reason ? `. ${REASONS[reason].name}` : '';
-  const line = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}${why}`;
-  const text = { verdict, soft, title, line };
+  const landing = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}`;
+  const text = { verdict, soft, title, line: reason ? `${landing}. ${REASONS[reason].name}` : landing };
   const top = headHeight(text);
   const map = drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H));
   const side = routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H);
@@ -37,5 +36,5 @@ export function routeShot(): Shot | null {
     placed({ y: top }, map) +
     placed({ y: top + MAP_H }, side) +
     foot(under + 18, capital(`${limitsName()} limits`), runAt(latLon(points[0]!), S.t));
-  return card(content, under + FOOT_H, `${title}. ${line}`);
+  return card(content, under + FOOT_H, `${callText(flown)}. ${title}. ${landing}`);
 }

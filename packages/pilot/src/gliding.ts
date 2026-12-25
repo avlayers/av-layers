@@ -1,8 +1,8 @@
 /** A glide on the map: the range from a point, the arrival height at a goal, and the obstacles on the way. */
 import { isClosed, isRestrictive, isUnder, limitsOver, type AirZone } from './airspace.ts';
-import { zoneCheck } from './call/air.ts';
 import { care, FINE, no, settle, type Known, type Settled } from './call/judge.ts';
 import { LANDING, landingCheck } from './call/wind.ts';
+import { zoneCheck } from './call/zone.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
 import { fly, isReached, pathTo, reach, type GlideSetup, type Ground, type Reach, type WindAt } from './glide.ts';
 import type { Limits } from './limits.ts';

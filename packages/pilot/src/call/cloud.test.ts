@@ -42,6 +42,12 @@ describe('a cloud layer', () => {
     expect(say(damp(0.2), at(1300))).toBe('ok');
   });
 });
+it('fog is cloud up to its top', () => {
+  const foggy = noon({ wet: [[1000, 1500]], temp: 14, dew: 14, sight: 100, cover: cover(1) });
+  const { fog } = read(foggy);
+  expect(fog).toBeGreaterThan(1300);
+  expect([say(foggy, at(1200)), say(foggy, at(fog! + 100))]).toEqual(['no in-cloud', 'care over-cloud']);
+});
 describe('cumulus', () => {
   it.each([
     ['above', 2600, 'ok'],
@@ -80,9 +86,9 @@ describe('low cloud without a known height', () => {
   });
 });
 it('returns the height that decided', () => {
-  const heightAt = (hour: Hour, alt: number): number | null => cloudCheck(read(hour), alt, 150).z;
+  const heightAt = (hour: Hour, alt: number): number | undefined => cloudCheck(read(hour), alt, 150).value;
   expect(heightAt(noon({ lift: cumulus(2600) }), 1780)).toBe(2600);
   expect(heightAt(layer, 2600)).toBeCloseTo(facts(layer, slope()).deck!.hi);
   expect(heightAt(noon({ wet: [[5000, 6000]], cover: cover(0.1, 0.9), lift: cumulus(1650) }), 1780)).toBe(1650);
-  expect(heightAt(noon(), 1780)).toBeNull();
+  expect(heightAt(noon(), 1780)).toBeUndefined();
 });

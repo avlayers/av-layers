@@ -24,7 +24,7 @@ import { viewOf } from '../view.ts';
 import type { Checked, Checks } from './checks.ts';
 import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView } from './source.ts';
-import { bits, converted, isEmptyIn, liftTops, NOTHING, numbers, type Reader } from './tiles.ts';
+import { bits, converted, isEmptyIn, liftTops, lowestOf, NOTHING, numbers, type Reader } from './tiles.ts';
 import { windReader, type WindReader } from './winds.ts';
 
 /** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
@@ -225,7 +225,7 @@ async function loadReaders(
       velocity: read(thermal),
       top: tops ? liftTops(tops, fine) : NOTHING,
       isNone: tops ? isEmptyIn(tops, tops.mslFlags, fine) : () => false,
-      base: read(cloud),
+      base: cloud ? lowestOf(cloud, native) : NOTHING,
       tier: cloud ? bits(cloud, native, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT) : NOTHING
     }
   };

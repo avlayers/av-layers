@@ -1,72 +1,35 @@
 /** The call: whether a pilot can launch at a place in an hour. Map, pages, lists and shared pictures all use it. */
-import type { AirZone } from '../airspace.ts';
-import type { Facts, Spot } from '../facts.ts';
+import { minBy } from '@av/sky/math';
+import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
-import { zoneCheck } from './air.ts';
-import { cloudCheck } from './cloud.ts';
-import { no, settle, unknown, type Judgement, type Settled, type Verdict } from './judge.ts';
+import { airChecks, launchChecks, type Around, type Check, type CheckId } from './checks.ts';
+import { settle, type Settled, type Verdict } from './judge.ts';
 import { REASONS } from './reasons.ts';
-import { climbCheck, rainCheck, stormCheck } from './weather.ts';
-import { aloftCheck, gustCheck, landingCheck, leeCheck, shearCheck, windCheck } from './wind.ts';
 
-export { airCall, airOver } from './air.ts';
+export type { Around, Check, CheckId } from './checks.ts';
 export { isFlyable, RANK, settle, isWarning, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';
 export { landingVerdict, HARD_LIMITS, strainOver, windVerdict } from './wind.ts';
+export { reachCheck } from './zone.ts';
 
-export interface Around {
-  /** Wind at the landing, m/s; undefined without a known landing. */
-  readonly landing?: number | null;
-  /** Airspace that starts at the ground at the launch; undefined if it is not known. */
-  readonly airspace?: Pick<AirZone, 'kind'> | null;
-}
-
-function siteCheck({ closed }: Spot): Judgement | null {
-  if (closed === null) return unknown('unlisted');
-  return closed ? no('closed') : null;
-}
-
-/** Null if the check does not apply at the place. */
-type Judge = (facts: Facts, spot: Spot, limits: Limits, around: Around) => Judgement | null;
-const CHECKS = {
-  site: (_, spot) => siteCheck(spot),
-  light: ({ dark }) => (dark ? no('dark') : null),
-  storm: stormCheck,
-  rain: rainCheck,
-  air: (_facts, _spot, _limits, { airspace }) => zoneCheck(airspace),
-  cloud: ({ air }, { alt }, { gap }) => cloudCheck(air, alt, gap),
-  gust: (facts, _, limits) => gustCheck(facts, limits),
-  wind: windCheck,
-  aloft: aloftCheck,
-  shear: (facts, { flat }) => (flat ? shearCheck(facts) : null),
-  lee: (facts, spot) => (spot.flat ? null : leeCheck(facts, spot)),
-  land: (_, { flat }, limits, { landing }) => (flat || landing === undefined ? null : landingCheck(landing, limits)),
-  lift: ({ climb }, _, limits) => climbCheck(climb, limits)
-} as const satisfies Record<string, Judge>;
-export type CheckId = keyof typeof CHECKS;
-
-export interface Check extends Judgement {
-  readonly id: CheckId;
-  /** Of the cloud check: the height that decides, m above the sea. */
-  readonly z?: number | null;
-}
 export interface Call extends Settled {
   readonly checks: readonly Check[];
 }
-
 export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
-  const checks = (Object.entries(CHECKS) as [CheckId, Judge][]).flatMap(([id, judge]): Check[] => {
-    const judged = judge(facts, spot, limits, around);
-    return judged ? [{ id, ...judged }] : [];
-  });
+  const checks = launchChecks({ facts, spot, limits, around });
   return { ...settle(checks, facts.hour.rough), checks };
+}
+/** The call for a pilot in the air, `z` m above the sea. */
+export function airCall(at: AirAt, z: number, limits: Limits): Settled {
+  const { hour } = at.air;
+  return settle(airChecks({ at, z, wind: windOver(hour, z), limits }), hour.rough);
 }
 /** For several checks in one row: the worst one, and an open check before a passed one. */
 const WORST: readonly Verdict[] = ['no', 'care', 'unknown', 'ok'];
-export function checkOf({ checks }: Call, ids: readonly CheckId[]): Verdict | undefined {
+export function checkOf({ checks }: Call, ids: readonly CheckId[]): Check | undefined {
   const own = checks.filter(({ id }) => ids.includes(id));
-  return WORST.find(verdict => own.some(check => check.verdict === verdict));
+  return minBy(own, ({ verdict }) => WORST.indexOf(verdict)) ?? undefined;
 }
 
 /** Without a forecast, and while it is loading. */

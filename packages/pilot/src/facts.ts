@@ -39,9 +39,14 @@ export interface Wind {
   readonly from: number;
 }
 
-export interface Facts {
-  readonly hour: Hour;
+/** The air over a place in one hour. */
+export interface AirAt {
   readonly air: Air;
+  /** After the end of civil twilight. */
+  readonly dark: boolean;
+}
+export interface Facts extends AirAt {
+  readonly hour: Hour;
   /** Wind at launch. */
   readonly wind: Wind | null;
   /** Gusts at the ground of the model. Null if they are weaker than the wind at launch, because they do not apply there. */
@@ -63,7 +68,6 @@ export interface Facts {
   readonly rain: number | null;
   readonly storm: Hour['storm'];
   readonly risks: Hour['risks'];
-  readonly dark: boolean;
   /** Wind change within the height of a tow line; null at slopes. */
   readonly jump: number | null;
 }
@@ -74,6 +78,11 @@ const LEE = kmh(20);
 const TWILIGHT_DEG = -6;
 export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
   !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
+/** `ms` is the moment, if it is not the one of the hour. */
+export const airOver = (hour: Hour, place: LatLon, ms = hour.at): AirAt => ({
+  air: read(hour),
+  dark: isDark(place, ms)
+});
 /** The lowest closed cloud layer. */
 export const closedDeck = ({ decks }: Air): Deck | null =>
   minBy(
@@ -92,7 +101,7 @@ const OVER_LANDING = 40;
 export const windOnLanding = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + OVER_LANDING);
 
 export function facts(hour: Hour, spot: Spot): Facts {
-  const air = read(hour);
+  const { air, dark } = airOver(hour, spot);
   const deck = closedDeck(air);
   const wind = windAt(hour, spot.alt + RULES.overLaunch);
   /* the ground of a coarse model can be above the launch */
@@ -117,7 +126,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,
-    dark: isDark(spot, hour.at),
+    dark,
     jump: spot.flat ? jump(hour, ground) : null
   };
 }

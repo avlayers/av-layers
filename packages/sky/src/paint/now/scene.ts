@@ -11,6 +11,11 @@ import { widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
 type Failed = 'care' | 'no';
+/** A check that failed, with the value that decided if it is known: a height, m above the sea, or a speed, m/s. */
+interface Mark {
+  readonly verdict: Failed;
+  readonly value?: number | undefined;
+}
 export interface NowFrame {
   readonly id: string;
   readonly w: number;
@@ -20,14 +25,7 @@ export interface NowFrame {
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
   /** Checks that failed. Their numbers are on a plate. */
-  readonly marks: {
-    readonly wind?: Failed;
-    readonly cloud?: Failed;
-    readonly lift?: Failed;
-    readonly land?: Failed;
-    readonly lee?: Failed;
-    readonly shear?: Failed;
-  };
+  readonly marks: { readonly [name in 'wind' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
   /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
   readonly sectors?: readonly number[];
   readonly guessed?: boolean;
@@ -152,3 +150,8 @@ export function number({ frame: { w } }: Scene, at: number, y: number, text: str
   if (verdict) return plate(x, y, text, { verdict, size });
   return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' });
 }
+/** The arrow over the ridge takes the room of other numbers. A lee that is only possible has none. */
+export const isLee = ({ frame: { marks } }: Pick<Scene, 'frame'>): boolean => marks.lee?.verdict === 'no';
+/** The verdict of a cloud height: only the height that decided has one. */
+export const cloudVerdict = ({ frame: { marks } }: Scene, z: number): Failed | undefined =>
+  marks.cloud?.value === z ? marks.cloud.verdict : undefined;

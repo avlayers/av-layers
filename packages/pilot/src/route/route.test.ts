@@ -136,6 +136,9 @@ describe('thresholds', () => {
         zones: [zoneOn(square(NEDER, 20), { floor: sea(low + metres), ceiling: sea(high) })]
       });
     expect([left(320), left(319)]).toEqual(['ok', 'care airspace']);
+    /* low lift leaves little height by itself, but not because of a zone far above it */
+    const above = [zoneOn(square(NEDER, 20), { floor: sea(4000), ceiling: sea(5000) })];
+    expect(say(over(lift(GROUND + 520, 2)), { zones: above })).toBe('ok');
   });
 });
 

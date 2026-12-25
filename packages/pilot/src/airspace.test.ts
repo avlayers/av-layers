@@ -12,6 +12,14 @@ it('has holes', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   expect([isUnder(zone, [1, 1]), isUnder(zone, [5, 5]), isUnder(zone, [11, 5])]).toEqual([true, false, false]);
 });
+it('covers the area inside its line, not the box around it', () => {
+  const triangle: readonly Pos[] = [
+    [0, 0],
+    [10, 0],
+    [0, 10]
+  ];
+  expect([isUnder({ rings: [triangle] }, [2, 2]), isUnder({ rings: [triangle] }, [9, 9])]).toEqual([true, false]);
+});
 it('is crossed by a line through a corner, and by one that stays inside', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   const lines: readonly (readonly [Pos, Pos, boolean])[] = [

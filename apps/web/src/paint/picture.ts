@@ -1,5 +1,5 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { callText, isWarning, limitsOver, type Call, type Spot } from '@av/pilot';
+import { callText, checkOf, isWarning, limitsOver, type Call, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
@@ -42,9 +42,25 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
   });
 }
 
-/** Checks that failed are marked in the picture. */
-const marksOf = ({ checks }: Call): NowFrame['marks'] =>
-  Object.fromEntries(checks.flatMap(({ id, verdict }) => (isWarning(verdict) ? [[id, verdict]] : [])));
+type Marks = NowFrame['marks'];
+/** The checks behind each number of the picture. */
+const MARKED: Readonly<Record<keyof Marks, readonly CheckId[]>> = {
+  wind: ['wind', 'gust'],
+  cloud: ['cloud'],
+  lift: ['lift'],
+  land: ['land'],
+  lee: ['lee'],
+  shear: ['shear']
+};
+function marksOf(call: Call): Marks {
+  /* the number is the wind on launch, which can be within the limits with gusts nearby */
+  const checks = call.checks.filter(({ reason }) => reason !== 'gust-near');
+  const marks = Object.entries(MARKED).flatMap(([name, ids]) => {
+    const { verdict, value } = checkOf({ ...call, checks }, ids) ?? {};
+    return isWarning(verdict) ? [[name, { verdict, value }]] : [];
+  });
+  return Object.fromEntries(marks);
+}
 function frameOf(spot: Spot, t: number, { call, facts }: Assessment, w: number, h: number): Omit<NowFrame, 'id'> {
   const landing = landingWind(spot, t);
   return {

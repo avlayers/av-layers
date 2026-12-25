@@ -1,16 +1,6 @@
 /** The verdict of the airspace page: the air at the place, and whether its lift reaches into the zone. */
 import { mapReading, type Reading } from '@av/feed';
-import {
-  isClosed,
-  isRestrictive,
-  latLon,
-  limitsOver,
-  meetsGround,
-  NO_CALL,
-  settle,
-  type Reason,
-  type Settled
-} from '@av/pilot';
+import { latLon, LOW, reachCheck, settle, type Settled } from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
 import { airCallAt } from '../core/assessment.ts';
 import { barFrom, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
@@ -34,30 +24,13 @@ export function liftAt(t: number): Lift | null {
   if (!rises(climb)) return { top: null, climb };
   return top === null ? null : { top: read(hour).lift?.top ?? null, climb };
 }
-const callOf = (verdict: Settled['verdict'], reason: Reason | null = null): Settled => ({
-  verdict,
-  reason,
-  soft: false
-});
-/** Lift that ends this close below a zone counts as reaching it, m. */
-const NEAR = 100;
-/** OK if the lift stays below the zone, care if it reaches it or the zone starts at the ground, no if the zone is closed. */
-function zoneCall(cut: Cut, lift: Lift | null): Settled {
-  const one = zoneIn(cut);
-  if (!one || !isRestrictive(one.zone)) return callOf('ok');
-  const { zone, pieces } = one;
-  if (isClosed(zone)) return callOf('no', 'airspace');
-  const places = pieces.flat();
-  if (places.some(({ ground }) => meetsGround(zone, ground))) return callOf('care', 'airspace');
-  if (!lift) return NO_CALL;
-  const floor = Math.min(...places.map(({ ground }) => limitsOver(zone, ground)[0]));
-  return lift.top !== null && lift.top > floor - NEAR ? callOf('care', 'airspace') : callOf('ok');
-}
-/** The air is checked at this height above the ground, m. */
-const LOW = 200;
+/** The call for a pilot low over the place, and for one in the lift below the selected zone. */
 export function callAt(cut: Cut, t: number): Settled {
   const { at, ground } = cut.middle;
-  return settle([airCallAt(at, ground + LOW, t), zoneCall(cut, liftAt(t))]);
+  const one = zoneIn(cut);
+  const grounds = one?.pieces.flatMap(piece => piece.map(place => place.ground)) ?? [];
+  const reach = one ? [reachCheck(one.zone, grounds, liftAt(t)?.top)] : [];
+  return settle([airCallAt(at, ground + LOW, t), ...reach]);
 }
 
 function barAt(cut: Cut, t: number): Bar {

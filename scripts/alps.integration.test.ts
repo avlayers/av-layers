@@ -120,6 +120,7 @@ describe('the map', () => {
       expect(Math.abs(wind(mark) - wind(own)), spot.name).toBeLessThan(1.5);
       expect(Math.abs(mark.gust! - own.gust!), spot.name).toBeLessThan(1.2);
       expect(Math.abs(mark.lift.climb! - own.lift.climb!), spot.name).toBeLessThan(0.7);
+      expect(mark.lift.base! - own.lift.base!, spot.name).toBeLessThan(40);
       const [onPage, onMap] = [verdictOf(own), verdictOf(mark)];
       if (onPage !== onMap) different.push(`${spot.name}: ${onPage} and ${onMap}`);
     }

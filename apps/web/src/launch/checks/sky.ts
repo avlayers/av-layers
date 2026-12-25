@@ -1,5 +1,5 @@
 /** Cloud above launch, rain and storms, and the climb rate. */
-import { checkOf, isWarning, type Check, type CheckId } from '@av/pilot';
+import { checkOf, isWarning, type CheckId } from '@av/pilot';
 import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
@@ -16,45 +16,44 @@ import { dot, PASSED, UNKNOWN, unknownHours, type Day, type Row, type Value } fr
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
-  (checkOf(call, ids) ?? 'unknown') !== 'unknown';
+  (checkOf(call, ids)?.verdict ?? 'unknown') !== 'unknown';
 
 const CLOUD: readonly CheckId[] = ['cloud'];
 /** Heights of the row around the launch, m. */
 const BELOW = 450;
 const ABOVE = 1500;
-const cloudCheckOf = ({ call }: Assessment): Check | undefined => call.checks.find(({ id }) => id === 'cloud');
 /** The clouds of an hour around the launch. The one that decides the check has its colour. */
 function cloudsIn(assessment: Assessment, x: number, wide: number, yAt: (z: number) => number): string {
   const { air } = assessment.facts ?? {};
-  const { verdict, z } = cloudCheckOf(assessment) ?? {};
+  const { verdict, value } = checkOf(assessment.call, CLOUD) ?? {};
   if (!air) return '';
   const { fog, layers, thermalCloud } = air;
   const failed = isWarning(verdict) ? verdict : null;
   const layer = (lo: number, hi: number, cover: number): string => {
     const top = yAt(hi);
     const box = { x: x - wide / 2, y: top, width: wide + 0.4, height: Math.max(3, yAt(lo) - top) };
-    return rect('cloud-cover', box, { cover, verdict: z === lo || z === hi ? failed : null });
+    return rect('cloud-cover', box, { cover, verdict: value === lo || value === hi ? failed : null });
   };
   const size = clamp((thermalCloud?.cover ?? 0) * 1.5);
   const cumulus = thermalCloud ? shapes.cloud(x, yAt(thermalCloud.lo), 12 + 9 * size, 6 + 5 * size, { seed: x }) : '';
   return (
     (fog === null ? '' : layer(-Infinity, fog, 1)) +
     layers.map(({ lo, hi, cover }) => layer(lo, hi, cover)).join('') +
-    group('check-cloud', cumulus, { verdict: z === thermalCloud?.lo ? failed : null })
+    group('check-cloud', cumulus, { verdict: value !== undefined && value === thermalCloud?.lo ? failed : null })
   );
 }
 export function cloudRow(day: Day): Row {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
   const share = (z: number): number => clamp((z - spot.alt + BELOW) / (ABOVE + BELOW));
-  const { verdict, z = null } = cloudCheckOf(here) ?? {};
-  const base = z === null ? null : { text: heightText(z, spot) };
+  const { verdict, value } = checkOf(here.call, CLOUD) ?? {};
+  const known = value === undefined ? null : { text: heightText(value, spot) };
   return {
     high,
     icon: 'cloud',
     name: 'Cloud above launch',
     ids: CLOUD,
-    value: base ?? (verdict === 'ok' ? PASSED : UNKNOWN),
+    value: known ?? (verdict === 'ok' ? PASSED : UNKNOWN),
     draw(y) {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);
       const ground = yAt(spot.alt);
@@ -69,11 +68,11 @@ export function cloudRow(day: Day): Row {
 }
 
 const WET: readonly CheckId[] = ['storm', 'rain'];
-const hasStorm = ({ call }: Assessment): boolean => isWarning(checkOf(call, ['storm']));
-function rainValue({ call, facts }: Assessment): Value {
-  const rain = facts?.rain ?? null;
-  const verdict = checkOf(call, WET);
-  if (isWarning(checkOf(call, ['storm']))) return { icon: 'storm', said: 'storm' };
+const hasStorm = ({ call }: Assessment): boolean => isWarning(checkOf(call, ['storm'])?.verdict);
+function rainValue(assessment: Assessment): Value {
+  const rain = assessment.facts?.rain ?? null;
+  const verdict = checkOf(assessment.call, WET)?.verdict;
+  if (hasStorm(assessment)) return { icon: 'storm', said: 'storm' };
   if (isWet(rain)) return { text: rain.toFixed(1) };
   if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
   return verdict === 'ok' ? PASSED : UNKNOWN;

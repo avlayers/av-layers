@@ -7,7 +7,7 @@ import { distance, type Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 import { judge, zoneBetween, zoneOnGround, type RouteAir } from './judge.ts';
 
-export { isHeadwind, type RouteAir } from './judge.ts';
+export { isHeadwind, LOW, type RouteAir } from './judge.ts';
 
 type RouteAirAt = (at: Pos, t: number) => RouteAir | null;
 

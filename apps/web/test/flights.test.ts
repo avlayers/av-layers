@@ -200,6 +200,32 @@ describe('a route', () => {
     for (const aside of [0, 3]) expect((await fly(aside)).reason).toBe('gust-far');
     expect(bars().some(isGreen)).toBe(false);
   });
+  it('has the wind of its verdict at the landing on the page of the group', async () => {
+    const warnings = async (speed: number): Promise<number> => {
+      weather({});
+      const quiet = currentFeed();
+      const windy = (hour: Hour): Hour => ({
+        ...hour,
+        levels: hour.levels.map(level => ({ ...level, ...blow(45, speed) }))
+      });
+      connect(
+        changed(quiet, {
+          along: (...how) =>
+            mapReading(quiet.along(...how), ({ at }) => ({
+              at(place, ms) {
+                const hour = at(place, ms);
+                return hour && windy(hour);
+              }
+            }))
+        })
+      );
+      await fly();
+      await phone.go('route-page:group');
+      return root.querySelectorAll('.chart .warning').length;
+    };
+    /* the wind at 10 m stays at 3 km/h */
+    expect([await warnings(3), await warnings(30)]).toEqual([0, HOURS.length]);
+  });
   it('has the weather and the light of the minute it is flown', async () => {
     /* rain from 13:00 to 14:00, the value of 14:00 */
     const rainAt = (t: number): number => (t % 24 > 13 && t % 24 <= 14 ? 3 : 0);

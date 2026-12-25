@@ -4,7 +4,7 @@ import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
-import { windVerdict } from './wind.ts';
+import { LANDING, strainOver, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -40,6 +40,29 @@ describe('wind and gusts at launch', () => {
   });
 });
 
+describe('a wind that is not at launch', () => {
+  const limits = { ...PILOTS.local, wind: kmh(28), land: kmh(18) };
+  it('is a no for its gusts alone', () => {
+    const { gust } = limits;
+    expect([gust - 1, gust + 1, gust + kmh(20)].map(gusts => windVerdict(limits, 0, gusts))).toEqual([
+      'ok',
+      'care',
+      'no'
+    ]);
+  });
+  it('is compared with the limit for landing in the valley, and with the one for launching above it', () => {
+    const [launch, field] = [1780, 1000];
+    const speed = (limits.land + limits.wind) / 2;
+    const isOver = (z: number, landing: number | null = field): boolean =>
+      strainOver(limits, launch, landing)(z, speed) >= 1;
+    expect([field, field + LANDING.above - 1, field + LANDING.above].map(z => isOver(z))).toEqual([true, true, false]);
+    expect(isOver(field, null)).toBe(false);
+    /* a launch just above its landing */
+    const near = launch - 200;
+    expect([launch - LANDING.below - 1, launch - LANDING.below].map(z => isOver(z, near))).toEqual([true, false]);
+  });
+});
+
 describe('a wind is compared as it is displayed', () => {
   it.each([
     ['km/h', METRIC, 25.4, 25.6],
@@ -66,7 +89,7 @@ describe('wind above launch', () => {
     expect(say(windFrom(2400, 45, 36))).toBe('care aloft');
     expect(say(windFrom(2400, 45, 52))).toBe('no aloft');
   });
-  it('is the strongest one up to the top of the lift', () => {
+  it('is the strongest one up to 750 m above it', () => {
     const jet = noon();
     const levels = jet.levels.map(level => (level.z === 2100 ? { ...level, ...blow(45, 55) } : level));
     expect(say({ ...jet, levels })).toBe('no aloft');
