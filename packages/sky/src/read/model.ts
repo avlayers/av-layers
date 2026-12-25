@@ -45,7 +45,8 @@ interface Lift {
 }
 /** Cloud of the forecast that no level shows, so its height is not known. */
 interface Unplaced {
-  readonly band: 'low' | 'mid';
+  /** `any` if the forecast has only the total cover. */
+  readonly band: 'low' | 'mid' | 'any';
   /** Cover, 0 to 1. */
   readonly cover: number;
 }

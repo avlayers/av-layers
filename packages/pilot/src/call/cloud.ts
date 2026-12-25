@@ -27,11 +27,10 @@ function judge({ lo, hi, cover }: Cloud, z: number, gap: number): CloudJudgement
     return { ...(isBroken ? no('in-cloud') : care('in-cloud')), z: Number.isFinite(lo) ? lo : hi };
   return { ...(lo - z < gap ? care('cloud-close') : FINE), z: lo };
 }
-/** Cover of cloud without a known height that can be near this one, 0 to 1. Null if the forecast has no cloud cover. */
-function openCover({ hour: { cover, bands }, unplaced }: Air, z: number, gap: number): number | null {
+/** Cloud without a known height that can be near this one. Null if the forecast has no cloud cover. */
+function unplacedNear({ hour: { cover, bands }, unplaced }: Air, z: number, gap: number): Air['unplaced'] | null {
   if (cover.low === null && cover.all === null) return null;
-  const near = unplaced.filter(({ band }) => band === 'low' || z + gap > bands.low);
-  return Math.max(0, ...near.map(cloud => cloud.cover));
+  return unplaced.filter(({ band }) => band !== 'mid' || z + gap > bands.low);
 }
 
 /** Worst first. Of two equal ones the layer that contains the pilot comes first, then the one above. */
@@ -45,9 +44,11 @@ export function cloudCheck(air: Air, z: number, gap: number): CloudJudgement {
   const clouds = cloudsIn(air);
   const [first] = clouds.map(cloud => judge(cloud, z, gap)).sort(by(weight, ({ z: height }) => height ?? Infinity));
   if (first && first.verdict !== 'ok') return first;
-  const open = openCover(air, z, gap);
-  if (open === null) return { ...unknown('missing'), z: null };
-  if (open > RULES.coverBroken || air.hour.risks?.lowCloud) return { ...care('low-cloud'), z: null };
-  if (open > 0) return { ...unchecked('cloud-unchecked'), z: null };
+  const unplaced = unplacedNear(air, z, gap);
+  if (unplaced === null) return { ...unknown('missing'), z: null };
+  /* a total cover without a value for low cloud can be high cloud */
+  const isLow = unplaced.some(({ band, cover }) => band !== 'any' && cover > RULES.coverBroken);
+  if (isLow || air.hour.risks?.lowCloud) return { ...care('low-cloud'), z: null };
+  if (unplaced.length) return { ...unchecked('cloud-unchecked'), z: null };
   return first ?? { ...FINE, z: null };
 }

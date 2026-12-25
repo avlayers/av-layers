@@ -60,16 +60,19 @@ describe('low cloud without a known height', () => {
     expect(say(noon({ cover: cover(0.9) }))).toBe('care low-cloud');
     expect(say(noon({ levels: dry }))).toBe('ok');
   });
-  it('leaves the call open with some clouds', () => {
-    const some = cover(0.4);
-    expect(say(noon({ cover: some }))).toBe('ok? cloud-unchecked');
-    expect(say(noon({ cover: some, lift: cumulus(2600) }))).toBe('ok');
-    /* the total can be low cloud where the forecast has no value for it */
-    expect(say(noon({ cover: { ...some, low: null } }))).toBe('ok? cloud-unchecked');
+  it('leaves the call open if there is little of it, or if only the total cover is known', () => {
+    expect(say(noon({ cover: cover(0.4) }))).toBe('ok? cloud-unchecked');
+    for (const share of [0.4, 0.9])
+      expect(say(noon({ cover: { ...cover(share), low: null } })), `${share}`).toBe('ok? cloud-unchecked');
   });
   it('is explained by cumulus, but not by a layer far above', () => {
-    expect(say(noon({ cover: cover(0.9), levels: dry, lift: cumulus(2600) }))).toBe('ok');
+    const heaps = { lift: cumulus(2600) };
+    expect(say(noon({ cover: cover(0.9), ...heaps }))).toBe('ok');
     expect(say(noon({ cover: cover(0.9, 0.9), wet: [[5000, 6000]] }))).toBe('care low-cloud');
+    /* without humidity there can be more cloud than the cumulus */
+    expect(say(noon({ cover: cover(0.4), levels: dry, ...heaps }))).toBe('ok');
+    expect(say(noon({ cover: cover(0.9), levels: dry, ...heaps }))).toBe('care low-cloud');
+    expect(say(noon({ cover: { ...cover(0.9), low: null }, levels: dry, ...heaps }))).toBe('ok? cloud-unchecked');
   });
   it('counts for a launch at its height', () => {
     const middle = noon({ cover: cover(0, 0.9) });

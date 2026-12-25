@@ -35,7 +35,7 @@ describe('an hour from the tiles', () => {
   /* ground at 1,500 m with 2 m/s from the west, 6 m/s at 100 m above it, and 1 m/s more per 100 m above that */
   const TILES: Readers = {
     ground: () => 1500,
-    lowestWind: () => 100,
+    windStart: () => [0, 100],
     bands: ground => ({ low: ground + 2000, mid: ground + 6000 }),
     wind10m: () => [2, 0],
     winds: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
@@ -94,10 +94,12 @@ describe('an hour from the tiles', () => {
   });
   it('starts at the ground of the model where that is above the real one', () => {
     const winds = TILES.winds.map(([height, wind]) => [height, height < 500 ? () => null : wind] as const);
-    const hour = read({ winds, lowestWind: () => 310 }, { alt: 1580 })!;
+    const hour = read({ winds, windStart: () => [306, 310] }, { alt: 1580 })!;
     expect([hour.ground, hour.levels.map(({ z }) => z), hour.rough]).toEqual([1800, [2000], false]);
     /* only the 10 m wind reaches the launch */
-    expect(windAt(hour, 1610)).toMatchObject({ u: 2, v: 0 });
+    expect(windAt(hour, 1610)).toMatchObject({ speed: 2, from: 270 });
+    /* tiles of a wide view do not have its height */
+    expect(read({ winds, windStart: () => [250, 500] })).toMatchObject({ ground: 1990, rough: true });
   });
   it('uses the type of cloud from the API', () => {
     const lift = (more: Partial<Readers>) => read(more)!.lift;
@@ -117,13 +119,6 @@ describe('an hour from the tiles', () => {
   it('has no lift if the model has none', () => {
     expect(read({ isNone: () => true })!.lift).toMatchObject({ top: null, climb: 0 });
     expect(read({ velocity: () => null })!.lift).toMatchObject({ top: 2700, climb: null });
-  });
-  it('is rough if there is more low cloud than the cumulus explain', () => {
-    const isRough = (low: number | null, base: number | null = 2700) =>
-      read({ lowCover: () => low, base: () => base })!.rough;
-    expect([isRough(0.51), isRough(0.5), isRough(null), isRough(0.9, null)]).toEqual([true, false, false, true]);
-    /* without a value for low cloud all of the cover can be low */
-    expect(read({ lowCover: () => null, cover: () => 0.9 })!.rough).toBe(true);
   });
 });
 
@@ -145,21 +140,23 @@ describe('the hours of a view', () => {
     expect(hour).toMatchObject({ ground: 1200, u: 4, rain: 1, cover: { all: null, low: 0.3 }, lift: { base: 2100 } });
     expect(hour!.levels.map(({ z, u }) => [z, u])).toEqual([1300, 1450, 1700, 2200, 2700, 3200, 4200].map(z => [z, 9]));
   });
-  it('find the ground of the model between two served heights, above which the winds begin', async () => {
-    const wind = (from: number) => (height: number | string) => {
-      if (height === 'surface') return [2, 0] as const;
-      return Number(height) >= from ? ([9, 0] as const) : null;
-    };
-    const groundFor = async (from: number): Promise<number> => {
-      const { maps } = mapSourceWith({ ground: 1200, wind: wind(from) });
+  it('find the ground of the model, above which the winds begin', async () => {
+    const hourOver = async (none: number, isWide = false) => {
+      const wind = (height: number | string) => {
+        if (height === 'surface') return [2, 0] as const;
+        return Number(height) > none ? ([9, 0] as const) : null;
+      };
+      const { maps } = mapSourceWith({ ground: 1200, wind, isWide });
       const hours = createHours(maps, () => ({ of: () => null, since: {} }));
       const box = [195_000, 129_000, 196_000, 130_000] as const;
       const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
       const answer = await answerOf(() => hours({ box, frame, places: [], isFine: false, repeat() {} }));
-      return valueOf(answer)!(latLon([195_400, 129_400]))!.ground;
+      return valueOf(answer)!(latLon([195_400, 129_400]));
     };
-    expect([await groundFor(100), await groundFor(1)]).toEqual([1200, 1200]);
-    expect(Math.abs((await groundFor(620)) - 1810)).toBeLessThan(10);
+    expect(await hourOver(0)).toMatchObject({ ground: 1200, rough: false });
+    expect(await hourOver(620)).toMatchObject({ ground: expect.closeTo(1814, -1) as number, rough: false });
+    /* the served heights are 500 and 1,000 m */
+    expect(await hourOver(620, true)).toMatchObject({ ground: 2190, rough: true });
   });
 });
 
@@ -172,7 +169,7 @@ function tilesOf(hour: Hour): Readers {
   };
   return {
     ground: () => hour.ground,
-    lowestWind: () => 100,
+    windStart: () => [0, 100],
     bands: () => hour.bands,
     wind10m: () => [hour.u!, hour.v!],
     winds: [100, 250, 500, 1000, 1500, 2000, 3000].map(height => [height, () => at(hour.ground + height)]),

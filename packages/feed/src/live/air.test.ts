@@ -13,7 +13,7 @@ import {
 } from '@av/soaring';
 import type { Risks } from '@av/sky';
 import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
-import { climbOf, hourFrom } from './air.ts';
+import { bandsFrom, climbOf, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';
 
 /** Hourly frames, then every three hours. */
@@ -73,6 +73,27 @@ describe('an hour from the API', () => {
     const hour = hourOf(frameOf('f1', none))!;
     expect([hour.gust, hour.sight, hour.cape]).toEqual([null, null, null]);
     expect(hourOf(frameOf('f1', {}, { profile: undefined }))).toBeNull();
+  });
+  it('has the cloud heights of its model, or usual ones', () => {
+    const bandsOf = (model: string, ground: number, pressure?: number) => {
+      const { low, mid } = bandsFrom(buildOf({ model, id: 'b', cycle: CYCLE, hours: [1] }), ground, pressure);
+      return [low, mid].map(z => Math.round(z / 100) * 100);
+    };
+    /* 642 and 350 hPa, also over a high ground */
+    expect([bandsOf('gfs', 500), bandsOf('gfs', 4100)]).toEqual([
+      [3700, 8100],
+      [3700, 8100]
+    ]);
+    /* 0.8 and 0.4 of the pressure at the ground */
+    expect([bandsOf('icon-eu', 0, 1013), bandsOf('icon-eu', 0), bandsOf('icon-eu', 2000)]).toEqual([
+      [1800, 7100],
+      [1800, 7100],
+      [3800, 8800]
+    ]);
+    expect([bandsOf('hrdps', 800), bandsOf('hrdps', 2300)]).toEqual([
+      [2800, 6800],
+      [4300, 8300]
+    ]);
   });
   it('has the rain and the gusts of the interval that the next frame ends', () => {
     const now = frameOf('f3', { 'precip-rate': valid(2), 'wind-gust-10m': valid(4), 'sfc-temp-c': valid(18) });

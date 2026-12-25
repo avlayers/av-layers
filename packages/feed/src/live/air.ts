@@ -81,13 +81,13 @@ export function usable({ velocity, top, depth, isNone, base }: Thermals): Pick<H
 function thermalsIn(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Omit<Thermals, 'base'> {
   const { msl, mslM, aglM } = pointMapLift(frame, build);
   const velocity = read('thermal-velocity');
-  const air = {
+  const column = {
     terrainM: ground,
     thermalTopM: read('thermal-top-msl'),
     thermalVelocityMps: velocity,
     effectiveCloudLimitM: frame.derived?.effectiveCloudLimitM ?? null
   };
-  const top = mslM ?? usableLiftTopM(air, SINK_RATE_MPS, true);
+  const top = mslM ?? usableLiftTopM(column, SINK_RATE_MPS, true);
   const depth = aglM ?? (top === null ? null : top - ground);
   return { velocity, top, depth, isNone: msl?.status === 'no-usable-lift' };
 }

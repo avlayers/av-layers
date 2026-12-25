@@ -17,18 +17,18 @@ function over(ground: number, { wet = [], ...change }: Parameters<typeof noon>[0
     lift: { ...hour.lift, top: hour.lift.top! + up }
   };
 }
+/** A layer at the height of many launches. */
 const cloudy = (low: number) => ({ wet: [[1650, 2300]], cover: { all: low, low, mid: 0, high: 0 } }) as const;
-/** Gusts of 65 km/h in every other row of cells, m/s. */
-const squalls = ({ row }: Cell): number => (row % 2 ? 5 : 18);
-/** A plateau above most launches, as in a coarse model, and a wind from the south-west that begins 400 m above it. */
+/** Humid enough for cumulus above that layer. */
+const HUMID = { dew: 12 };
+/** Gusts of 54 km/h in every other cell, m/s. Between the cells they are weaker. */
+const squalls = ({ column, row }: Cell): number => ((column + row) % 2 ? 5 : 15);
+/** A plateau above most launches, as in a coarse model. The wind from the south-west is strong from 400 m above it on. */
 const PLATEAU = 2300;
 function overPlateau(): Hour {
-  const hour = over(PLATEAU);
-  const southWest = blow(225, 28);
-  return {
-    ...hour,
-    levels: hour.levels.map(level => (level.z < PLATEAU + 400 ? level : { ...level, ...southWest }))
-  };
+  const hour = over(PLATEAU, { from: 225, speed: 8 });
+  const strong = blow(225, 28);
+  return { ...hour, levels: hour.levels.map(level => (level.z < PLATEAU + 400 ? level : { ...level, ...strong })) };
 }
 interface Weather {
   readonly hour: (ground: number, cell: Cell) => Hour;
@@ -38,7 +38,7 @@ interface Weather {
 const WEATHER: Readonly<Record<number, Weather>> = {
   9: { hour: ground => over(ground), reason: null },
   10: { hour: ground => over(ground, cloudy(0.45)), reason: 'in-cloud' },
-  11: { hour: ground => over(ground, cloudy(0.9)), reason: 'in-cloud' },
+  11: { hour: ground => over(ground, { ...cloudy(0.9), ...HUMID }), reason: 'in-cloud' },
   12: { hour: (ground, cell) => over(ground, { gust: squalls(cell) }), reason: 'gust-far' },
   13: { hour: overPlateau, reason: 'lee' }
 };

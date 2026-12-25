@@ -45,22 +45,22 @@ function highCloudOf({ ground, bands, cover }: Hour, levels: readonly Level[], d
 }
 
 type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus'>;
-function unplacedOf({ cover, bands }: Hour, { fog, layers, cumulus }: Cloud): Air['unplaced'] {
+function unplacedOf({ cover, bands, levels }: Hour, { fog, layers, cumulus }: Cloud): Air['unplaced'] {
   const known = [
     ...(fog === null ? [] : [{ lo: -Infinity, hi: fog }]),
-    ...layers.filter(deck => deck.cover > R.coverFew),
-    ...(cumulus === null ? [] : [{ lo: cumulus, hi: Infinity }])
+    ...layers.filter(deck => deck.cover > R.coverFew)
   ];
-  const unplaced = (band: 'low' | 'mid', share: number | null, from: number, to: number): Air['unplaced'] => {
-    if ((share ?? 0) <= R.coverFew || known.some(({ lo, hi }) => lo < to && hi > from)) return [];
-    return [{ band, cover: share! }];
+  /* without the humidity of the levels, which would show other clouds, the cumulus explain at most a broken sky */
+  const isHumidityKnown = levels.some(({ dew }) => dew !== null);
+  const isCumulus = (share: number, below: number): boolean =>
+    cumulus !== null && cumulus < below && (isHumidityKnown || share <= R.coverBroken);
+  type Unplaced = Air['unplaced'][number];
+  const unplaced = (band: Unplaced['band'], share: number | null, from: number, to: number): Air['unplaced'] => {
+    if (share === null || share <= R.coverFew || isCumulus(share, to)) return [];
+    return known.some(({ lo, hi }) => lo < to && hi > from) ? [] : [{ band, cover: share }];
   };
-  /* without a value for low cloud all of the cover can be low */
-  if (cover.low === null) return unplaced('low', cover.all, -Infinity, Infinity);
-  return [
-    ...unplaced('low', cover.low, -Infinity, bands.low),
-    ...unplaced('mid', cover.mid, bands.low, bands.mid)
-  ];
+  if (cover.low === null) return unplaced('any', cover.all, -Infinity, Infinity);
+  return [...unplaced('low', cover.low, -Infinity, bands.low), ...unplaced('mid', cover.mid, bands.low, bands.mid)];
 }
 
 /** A layer closer to the ground than this is fog and does not limit the lift, m. */
