@@ -1,0 +1,83 @@
+/** Weather that the sample week does not have, one kind for each hour: what the map says about a launch, compared with its page and with v1. */
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { assessHour } from '@av/client';
+import type { Hour } from '@av/sky';
+import { GROUND, judge, noon, say } from '../packages/pilot/test/noon.ts';
+import { openAlps, type Alps } from './fixtures/alps-feed.js';
+import type { Cell } from './fixtures/alps.js';
+
+/** The calm noon of the tests of `@av/pilot`, moved to another ground. Heights of clouds are above the sea. */
+function over(ground: number, { wet = [], ...change }: Parameters<typeof noon>[0] = {}): Hour {
+  const up = ground - GROUND;
+  const hour = noon({ wet: wet.map(([lo, hi]) => [lo - up, hi - up]), ...change });
+  return {
+    ...hour,
+    ground,
+    levels: hour.levels.map(level => ({ ...level, z: level.z + up })),
+    lift: { ...hour.lift, top: hour.lift.top! + up }
+  };
+}
+const cloudy = (low: number) => ({ wet: [[1650, 2300]], cover: { all: low, low, mid: 0, high: 0 } }) as const;
+/** Cells with gusts of 65 km/h, along a line from west to east through the launches. */
+const isSquall = ({ row }: Cell): boolean => row === 14;
+/** A plateau above most launches, as in a coarse model. */
+const PLATEAU = 2300;
+const FROM_BEHIND = 225;
+interface Weather {
+  readonly hour: (ground: number, cell: Cell) => Hour;
+  /** A reason that some page has. */
+  readonly reason: string | null;
+}
+const WEATHER: Readonly<Record<number, Weather>> = {
+  9: { hour: ground => over(ground), reason: null },
+  10: { hour: ground => over(ground, cloudy(0.45)), reason: 'in-cloud' },
+  11: { hour: ground => over(ground, cloudy(0.9)), reason: 'in-cloud' },
+  12: { hour: (ground, cell) => over(ground, { gust: isSquall(cell) ? 18 : 5 }), reason: 'gust-far' },
+  13: { hour: () => over(PLATEAU, { aloftFrom: FROM_BEHIND, aloft: 28 }), reason: 'lee' }
+};
+/** At 11:00 the forecast has only the total cover, like the Canadian model. */
+const TOTAL_ONLY = 24 + 11;
+
+let alps: Alps;
+beforeAll(async () => {
+  alps = await openAlps({
+    hour: (hour, cell) => WEATHER[cell.t - 24]?.hour(hour.ground, cell) ?? hour,
+    isMissing: (field, { t }) => t === TOTAL_ONLY && /^cloud(Low|Mid|High)/.test(field)
+  });
+}, 180_000);
+afterAll(() => alps?.close());
+
+it.each(Object.entries(WEATHER))('the map knows what the page of a launch knows, %s:00', async (hour, { reason }) => {
+  const at = alps.tomorrow(Number(hour));
+  const spots = await alps.launches();
+  const marks = await alps.marksOf(spots, at);
+  const reasons = new Set<string | null>();
+  const wrong: string[] = [];
+  for (const [i, spot] of spots.entries()) {
+    const own = (await alps.weekAt(spot)).at(at)!;
+    const [page, map] = [say(own, { at: spot }), say(marks[i]!, { at: spot })];
+    reasons.add(judge(own, { at: spot }).reason);
+    if (page !== 'ok' && map === 'ok') wrong.push(`${spot.name}: ${page}, map ${map}`);
+  }
+  expect(wrong).toEqual([]);
+  expect([...reasons]).toContain(reason);
+});
+it('a hazard of v1 is never in limits, on the page or on the map', async () => {
+  const at = alps.tomorrow(12);
+  const spots = await alps.launches();
+  const marks = await alps.marksOf(spots, at);
+  let hazards = 0;
+  for (const [i, spot] of spots.entries()) {
+    const frame = (await alps.framesAt(spot)).find(({ validTime }) => Date.parse(validTime) === at)!;
+    if (assessHour(frame, alps.build).status !== 'hazard') continue;
+    hazards++;
+    for (const own of [(await alps.weekAt(spot)).at(at)!, marks[i]!])
+      expect(judge(own, { at: spot }).verdict, spot.name).toBe('no');
+  }
+  expect(hazards).toBeGreaterThan(0);
+});
+it('a storm check that ends at the edge of the grid leaves the call open', async () => {
+  const at = alps.tomorrow(9);
+  const stormAt = async (lon: number) => (await alps.weekAt({ lat: 47.4, lon })).at(at)!.risks!.storm;
+  expect([await stormAt(11.4), await stormAt(10.9)]).toEqual([0, null]);
+});

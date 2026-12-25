@@ -8,7 +8,7 @@ const integration = [
 ];
 // v2 and the packages that only v2 uses. Their failures do not stop a deploy (docs/swap.md).
 const web = ['{apps/web,packages/{tokens,sky,pilot,feed,map,ui,sample}}/**/*.test.{ts,tsx}', 'scripts/skies.test.ts'];
-const webIntegration = ['scripts/alps.integration.test.ts'];
+const webIntegration = ['scripts/alps*.integration.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 
 export default defineConfig({

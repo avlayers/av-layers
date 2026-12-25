@@ -35,6 +35,21 @@ const CP = 1005;
 /** Age of the run, h. */
 const AGE = 9;
 
+/** A cell of the grid at an hour, counted from the start of today. */
+export interface Cell {
+  readonly lat: number;
+  readonly lon: number;
+  readonly column: number;
+  readonly row: number;
+  readonly t: number;
+}
+/** Changes to the weather of the sample week. */
+export interface Changes {
+  readonly hour?: (hour: Hour, cell: Cell) => Hour;
+  /** Whether a surface field has no value. */
+  readonly isMissing?: (field: string, cell: Cell) => boolean;
+}
+
 const assets = sampleAssets();
 const relief = reliefFrom(assets.heights);
 const weather = new Weather(terrainOf(relief), assets.valleys);
@@ -98,6 +113,7 @@ function heating({ lift, ground, temp, pressure }: Hour & { readonly pressure: n
 
 /** An hour at one place. */
 interface Sample {
+  readonly cell: Cell;
   readonly air: Hour;
   readonly column: Column;
   /** Pressure at sea level, Pa. */
@@ -125,9 +141,9 @@ const AUXILIARY = {
   gust10mMps: ({ air }) => air.gust!,
   pblHeightM: ({ air }) => Math.max(120, (air.lift.top ?? air.ground) - air.ground),
   capeJkg: ({ air }) => air.cape ?? 0,
-  cloudTotalPct: ({ air: { cover } }) => 100 * Math.max(cover.low ?? 0, cover.high ?? 0),
+  cloudTotalPct: ({ air: { cover } }) => 100 * Math.max(cover.low ?? 0, cover.mid ?? 0, cover.high ?? 0),
   cloudLowPct: ({ air }) => 100 * (air.cover.low ?? 0),
-  cloudMidPct: () => 0,
+  cloudMidPct: ({ air }) => 100 * (air.cover.mid ?? 0),
   cloudHighPct: ({ air }) => 100 * (air.cover.high ?? 0),
   visibilityM: ({ air }) => Math.min(60_000, air.sight ?? 30_000)
 } satisfies Values;
@@ -137,24 +153,28 @@ const planesOf = <T extends Values>(values: T, samples: readonly Sample[]) =>
     Object.entries(values).map(([name, read]) => [name, Float32Array.from(samples, read)])
   ) as Readonly<Record<keyof T, Float32Array>>;
 
-function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): ForecastProvider {
+function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid, changes: Changes): ForecastProvider {
   const geometry = prepareGridGeometry(grid);
   const cycle = new Date(cycleMs).toISOString();
   const iso = (hour: number) => new Date(cycleMs + hour * HOUR_MS).toISOString();
-  const placeOf = (index: number) => {
-    const { lat, lon } = geometry.gridToGeographic(index % grid.width, Math.floor(index / grid.width))!;
-    const [x, y] = near(lat, lon);
-    return { x: x - ORIGIN[0], y: y - ORIGIN[1] };
+  const cellOf = (index: number, t: number): Cell => {
+    const [column, row] = [index % grid.width, Math.floor(index / grid.width)];
+    return { ...geometry.gridToGeographic(column, row)!, column, row, t };
   };
   const frameAt = (hour: number, activeIndices: Uint32Array): IsobaricFrame => {
     const at = cycleMs + hour * HOUR_MS;
     const t = tOf(at);
     const samples = Array.from(activeIndices, (index): Sample => {
-      const place = placeOf(index);
-      const air = sampleHour(weather, { ...place, t, at, rough: false });
-      return { air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
+      const cell = cellOf(index, t);
+      const [x, y] = near(cell.lat, cell.lon);
+      const place = { x: x - ORIGIN[0], y: y - ORIGIN[1] };
+      const hour = sampleHour(weather, { ...place, t, at, rough: false });
+      const air = changes.hour?.(hour, cell) ?? hour;
+      return { cell, air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
     });
     const noGaps = () => new Uint8Array(samples.length);
+    const gapsOf = (name: string) =>
+      Uint8Array.from(samples, ({ cell }) => Number(changes.isMissing?.(name, cell) ?? false));
     const noGapsByLevel = () => LEVELS.map(noGaps);
     const levels = (read: (column: Column) => readonly number[]) =>
       LEVELS.map((_, k) => Float32Array.from(samples, ({ column }) => read(column)[k]!));
@@ -172,7 +192,7 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
       hgtM: levels(({ z }) => z),
       tempK: levels(({ temp }) => temp),
       auxSurface: Object.fromEntries(
-        Object.entries(planesOf(AUXILIARY, samples)).map(([name, values]) => [name, field(values)])
+        Object.entries(planesOf(AUXILIARY, samples)).map(([name, values]) => [name, { values, missing: gapsOf(name) }])
       ),
       auxLevels: {
         rhPercent: levels(({ rh }) => rh).map(field),
@@ -242,7 +262,7 @@ async function domain(out: string) {
   return { fine, terrain };
 }
 
-export async function prepareAlpsData() {
+export async function prepareAlpsData(changes: Changes = {}) {
   const root = await mkdtemp(join(tmpdir(), 'av-alps-'));
   const out = join(root, 'output');
   const now = Date.now();
@@ -252,7 +272,7 @@ export async function prepareAlpsData() {
     out,
     product: ALPS_PRODUCT,
     mask: denseFixtureMask(ALPS_PRODUCT, ALPS_PRODUCT.grid),
-    provider: provider(cycleMs, clock.t, ALPS_PRODUCT.grid),
+    provider: provider(cycleMs, clock.t, ALPS_PRODUCT.grid, changes),
     wholeDomain: await domain(out),
     deriveOptions: { daylightOnly: false },
     numericWind: true
