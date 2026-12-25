@@ -6,9 +6,9 @@ import { ACROSS, readIndex, readTile, SIDE, ZOOM, type Face, type Stock, type Ti
 
 /** The files the batch wrote. The old app reads the same ones. */
 export const RELEASE = 'ridge-v2-fa356a37-20261219T0000Z';
-/** A view over more tiles than this is too wide to tell one ridge from the next. */
-const MOST_TILES = 24;
-const KEPT_TILES = 32;
+/** A view over more tiles than this is too wide to tell one ridge from the next. A big screen needs 35 for what a phone sees on 15. */
+const MOST_TILES = 36;
+const KEPT_TILES = 48;
 /** Side of a tile in world units, and pixels in one unit. */
 const WIDE = WORLD / ACROSS;
 const PIXELS = SIDE / WIDE;

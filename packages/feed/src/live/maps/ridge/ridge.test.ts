@@ -91,7 +91,7 @@ describe('the land over a view', () => {
   });
   it('is not told for a view that is too wide, nor from an API without the files', async () => {
     const { facesOver } = facesFrom(FILES);
-    const wide: Box = [X * WIDE, Y * WIDE, (X + 6) * WIDE, (Y + 5) * WIDE];
+    const wide: Box = [X * WIDE, Y * WIDE, (X + 6) * WIDE, (Y + 6) * WIDE];
     facesOver(wide);
     await settle();
     expect(facesOver(wide)).toEqual(blank('outside'));
