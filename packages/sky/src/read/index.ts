@@ -80,8 +80,7 @@ function missingFrom({ u, v, gust, cover, rain, storm, levels, lift }: Hour): Ai
 
 /** Lids are looked for up to this far above the mixed air, taken as at least this deep, m. */
 const LIDS = { over: 2500, mixed: 600 };
-/** Everything one hour of air has to say. */
-export function read(hour: Hour): Air {
+function readAfresh(hour: Hour): Air {
   const { ground, lift, sight, storm } = hour;
   const levels = column(hour);
   const mixed = lift.top !== null && rises(lift.climb) ? lift.top : ground;
@@ -111,4 +110,11 @@ export function read(hour: Hour): Air {
     haze: sight === null ? 0 : clamp(1 - sight / R.haze),
     missing: missingFrom(hour)
   };
+}
+const airs = new WeakMap<Hour, Air>();
+/** Everything one hour of air has to say. An hour never changes, so it is read once. */
+export function read(hour: Hour): Air {
+  const air = airs.get(hour) ?? readAfresh(hour);
+  airs.set(hour, air);
+  return air;
 }

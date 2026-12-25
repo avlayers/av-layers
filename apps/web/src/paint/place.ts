@@ -82,16 +82,8 @@ function missing(spot: Spot, t: number): Hour {
 /** Whether the forecast reaches the middle of a day. */
 export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noonOf(day));
 
-const airs = new WeakMap<Hour, Air>();
 /** What the air does in one hour; an hour without a forecast reads as all gaps. */
-export function airOf(spot: Spot, t: number): Air {
-  const hour = hourAt(spot, t) ?? missing(spot, t);
-  const held = airs.get(hour);
-  if (held) return held;
-  const made = read(hour);
-  airs.set(hour, made);
-  return made;
-}
+export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? missing(spot, t));
 
 /** Days as read out of one week of one place; a new week starts over. */
 let days: { readonly week: unknown; readonly read: Map<string, Day> } = { week: null, read: new Map() };
