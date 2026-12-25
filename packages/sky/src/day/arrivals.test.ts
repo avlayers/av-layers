@@ -49,6 +49,8 @@ describe('arrival of new air', () => {
     const cool = { from: 60, temp: 20, deep: 500 };
     expect(day(...WARM, cool, cool)).toMatchObject([{ kind: 'breeze', hi: [GROUND + 500] }]);
     expect(kinds(...WARM, { ...cool, deep: 1500 }, cool)).toEqual([]);
+    const drawn = (deep: number) => day(...WARM, { ...cool, deep }, cool)[0]!.hi[0]! - GROUND;
+    expect([drawn(100), drawn(1300)]).toEqual([250, 1100]);
     expect(kinds(...WARM, { ...cool, temp: 22.1 }, { ...cool, temp: 22.1 })).toEqual([]);
   });
   it('is the outflow of a storm nearby, and ends soon', () => {
@@ -69,6 +71,7 @@ describe('arrival of new air', () => {
     expect(arrivals(apart)).toEqual([]);
     const back = { from: 180, temp: 18, deep: 500 };
     expect(kinds(...WARM, cool, back, back)).toEqual(['breeze']);
+    expect(kinds(...WARM, cool, warm, warm, warm, cool, cool)).toEqual(['breeze', 'breeze']);
   });
   it('is not reported without wind data', () => {
     const [before, now] = [hourOf(10, warm), hourOf(11, { from: 60, temp: 20, deep: 500 })];

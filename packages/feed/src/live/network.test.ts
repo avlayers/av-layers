@@ -85,9 +85,10 @@ it('does not wait for the server for data of a run from the phone', async () => 
   const [tile, point, stopped] = await Promise.all(asked);
   expect([tile, isNoResponse(point), stopped]).toEqual([expect.objectContaining({ status: 404 }), true, 'moved on']);
   expect(missedTiles()).toBe(1);
-  /* the server has answered with the same run */
-  setStored('b', false);
+  /* the data of another run, and of the same one once the server has answered with it */
   const done = vi.fn();
+  void ask(async () => new Promise<Response>(() => {}), TILE.replace('/runs/b/', '/runs/c/')).then(done);
+  setStored('b', false);
   void ask(async () => new Promise<Response>(() => {}), TILE).then(done);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(done).not.toHaveBeenCalled();

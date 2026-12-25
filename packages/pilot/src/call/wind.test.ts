@@ -4,7 +4,7 @@ import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
-import { strainOver, windVerdict } from './wind.ts';
+import { flyingWindCheck, strainOver, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -42,6 +42,12 @@ describe('wind and gusts at launch', () => {
 
 describe('a wind that is not at launch', () => {
   const limits = { ...PILOTS.local, wind: kmh(28), land: kmh(18) };
+  it('may be stronger in the air: 8 km/h over the limit for wind, 4 km/h over the one for gusts', () => {
+    const own = { ...limits, wind: kmh(25), gust: kmh(32) };
+    const flying = (speed: number) => flyingWindCheck({ speed: kmh(speed), from: 0 }, own).verdict;
+    expect([32.9, 33.1, 35.9, 36.1].map(flying)).toEqual(['ok', 'care', 'care', 'no']);
+    expect(flyingWindCheck(null, own).verdict).toBe('unknown');
+  });
   it('is a no for its gusts alone', () => {
     const { gust } = limits;
     expect([gust - 1, gust + 1, gust + kmh(20)].map(gusts => windVerdict(limits, 0, gusts))).toEqual([

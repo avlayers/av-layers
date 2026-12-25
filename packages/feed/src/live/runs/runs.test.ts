@@ -10,7 +10,7 @@ import { blank, lackOf, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isBehind, isNewer } from './newer.ts';
-import { runsWith, type LiveRun } from './run.ts';
+import { runFrom, runsWith, type LiveRun } from './run.ts';
 
 const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
 const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): CatalogModelEntry => {
@@ -211,6 +211,11 @@ describe('comparison of runs', () => {
   });
 });
 
+it('a run has the name and the grid of its model, also of one that the app does not know', () => {
+  const run = (model: string) => runFrom(buildOf({ model, id: 'a', cycle: CYCLE, hours: [] }), () => NOW);
+  expect(run('av-wrf')).toMatchObject({ name: 'WRF Caucasus', gridKm: 3, cycle: CYCLE, end: CYCLE });
+  expect(run('new-1')).toMatchObject({ name: 'NEW-1', gridKm: 28 });
+});
 describe('the runs for a moment', () => {
   const clock = clockAt('UTC', CYCLE);
   const until = (gridKm: number, end: number) =>
@@ -226,7 +231,7 @@ describe('the runs for a moment', () => {
   const dayAt = (hour: number): number => clock.ms(Math.floor(clock.t(CYCLE) / 24) * 24 + 24 + hour);
   it('come with the whole day before those that end around noon, finest first', () => {
     const [noon, evening, late] = [until(2, dayAt(12)), until(7, dayAt(20)), until(25, dayAt(40))];
-    expect(order(10, noon, evening, late)).toEqual([7, 25, 2]);
+    expect(order(5, noon, evening, late)).toEqual([7, 25, 2]);
     expect(order(10, until(2, dayAt(14)), evening, late)).toEqual([2, 7, 25]);
   });
 });
