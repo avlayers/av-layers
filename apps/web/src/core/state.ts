@@ -63,8 +63,9 @@ export interface MapState extends Record<Overlay, boolean> {
   y: number;
   k: number;
   layer: LayerId;
-  /** `bare` hides the colours; `fade` is their opacity. */
+  /** Shows the calls while `layer` keeps the selection. */
   hidesLayer: boolean;
+  /** Opacity of the colours. */
   opacity: number;
   height: WindHeight;
   /** Styles of the wind: moving lines, marks and numbers. */
@@ -179,7 +180,8 @@ export interface State {
   query: string;
   message: Message | null;
   showsNames: boolean;
-  hidesColours: boolean;
+  /** The colours of the map are hidden while a key is held. */
+  isPeeking: boolean;
   /** Heights above the launch or the ground, not above the sea. */
   above: boolean;
   /** Kept in view while the pane changes its height, until the map is moved. */
@@ -231,7 +233,7 @@ const initial = (): State => ({
   query: '',
   message: null,
   showsNames: false,
-  hidesColours: false,
+  isPeeking: false,
   above: false,
   frame: null,
   glide: { from: { kind: 'site' }, goal: null, startHeight: 10, goalHeight: 50, still: false, back: null },

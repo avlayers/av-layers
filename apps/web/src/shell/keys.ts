@@ -77,8 +77,8 @@ define({
 });
 /** Hides the colours of the map while the space bar is held. */
 function peek(on: boolean): void {
-  if (on === S.hidesColours || (on && S.map.hidesLayer)) return;
-  S.hidesColours = on;
+  if (on === S.isPeeking || (on && S.map.hidesLayer)) return;
+  S.isPeeking = on;
   S.map.hidesLayer = on;
   render();
 }

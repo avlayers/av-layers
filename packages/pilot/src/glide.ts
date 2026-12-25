@@ -50,7 +50,7 @@ export const isReached = (height: number): boolean => height > OUT_OF_RANGE;
 export interface Reach {
   readonly ground: Ground;
   readonly start: number;
-  /** Greatest arrival height of every cell, m above the sea; `NOWHERE` out of range. */
+  /** Greatest arrival height of every cell, m above the sea; `OUT_OF_RANGE` for the others. */
   readonly height: Float32Array;
   /** The previous cell of the path to every cell. */
   readonly from: Int32Array;

@@ -2,7 +2,7 @@
 import { bearing, metresPerUnit, type Pos } from '@av/pilot';
 import { clamp, mix, RAD } from '@av/sky/math';
 import { axes, type Axes, type Vec3 } from './gl.ts';
-import type { ReliefScene } from './scene.ts';
+import type { ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
 
 /** Looks at a point from `d` km away, turned by yaw and pitch. */
@@ -63,6 +63,11 @@ export const between = (a: Orbit, b: Orbit, share: number): Orbit => ({
 export function yawTowards(degrees: number, now: number): number {
   const yaw = -degrees * RAD;
   return yaw + TURN * Math.round((now - yaw) / TURN);
+}
+/** The orbit around a subject, seen from the current one. */
+export function orbitOf({ at, far, along, pitch, up = 0 }: Subject, world: World, now: Orbit): Orbit {
+  const [x, y, z] = world.toPoint(...at, world.land(...at));
+  return { yaw: along === null ? now.yaw : yawTowards(along, now.yaw), pitch, d: far, x, y: y + up, z };
 }
 
 /** A point `far` behind the subject, at least `room` metres above the ground. */

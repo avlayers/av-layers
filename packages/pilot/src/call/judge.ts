@@ -69,7 +69,7 @@ export const isOver = (value: number, limit: number, { steps }: Limits, what: ke
 };
 /** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
-/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. `most` is a no for every pilot. */
+/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. `max` is a no for every pilot. */
 export function strain(speed: number, limit: number, { steps }: Limits, max = Infinity): number {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;

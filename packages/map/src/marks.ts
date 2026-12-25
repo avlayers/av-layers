@@ -40,7 +40,7 @@ const BESIDE_RING = 28;
 const MARGIN = 2;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-/** `wishes`: most important first. */
+/** `requests`: most important first. */
 export function placeMarks(
   requests: readonly MarkRequest[],
   size: Size,

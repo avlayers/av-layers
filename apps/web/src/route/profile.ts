@@ -50,7 +50,7 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     });
   });
 }
-/** The picture reaches at least this high, and with high lift this far over it, but no higher than `most`, m. */
+/** The picture reaches at least this high, and with high lift this far over it, but no higher than `max`, m. */
 const CEILING = { min: 3300, over: 420, max: 4400 };
 const CELLAR = 90;
 function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: number, h: number): Paper {

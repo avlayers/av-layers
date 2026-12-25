@@ -15,7 +15,7 @@ const SCALE = { min: 12, max: 24, beyond: 1.15 };
 /** Closer to the right edge than this, px, a number is on the left. */
 const NUMBER = 74;
 const ratio = (value: number): string => (value > 99 || !Number.isFinite(value) ? '–' : value.toFixed(1));
-/** The number of a sign, `right` or `left` px beside it. */
+/** The number of a sign, on its right, or `left` px before it near the right edge. */
 function numberAt(x: number, w: number, y: number, value: number, left: number, short = false): string {
   const isLeft = x > w - NUMBER;
   const look = { size: 'lg', verdict: short ? 'no' : null, anchor: isLeft ? 'end' : undefined } as const;

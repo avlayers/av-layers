@@ -54,6 +54,7 @@ const STYLE_RULES = STYLES.flatMap(pattern =>
 const V2 = ['apps/web/**/*.{ts,tsx}', 'packages/{tokens,sky,pilot,feed,map,ui,sample}/**/*.{ts,tsx}'];
 const READABLE = {
   complexity: ['error', 20],
+  eqeqeq: ['error', 'always', { null: 'ignore' }],
   'max-depth': ['error', 3],
   'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
   'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
@@ -63,6 +64,7 @@ const READABLE = {
   'no-return-assign': ['error', 'always'],
   'no-sequences': 'error',
   'no-unneeded-ternary': 'error',
+  'object-shorthand': ['error', 'properties'],
   'one-var': ['error', 'never'],
   '@typescript-eslint/no-shadow': 'error'
 };

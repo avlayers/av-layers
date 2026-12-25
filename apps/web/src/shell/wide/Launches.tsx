@@ -20,7 +20,7 @@ import { YouButton } from '../YouButton.tsx';
 const WEEK_W = BIG.list - 8;
 /** Least height of a row, px. */
 const ROW_H = 58;
-/** With fewer saved launches than `below`, launches on the map fill the list up to `most`. */
+/** With fewer saved launches than `below`, launches on the map fill the list up to `max`. */
 const FILL = { below: 6, max: 12 };
 /** The launches on the map when it last rested. Each one in the list loads a week. */
 let onMap: readonly Spot[] = [];
