@@ -8,6 +8,7 @@ import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { openPlace, S } from '../core/state.ts';
 import { setView } from '../core/view.ts';
+import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
@@ -142,7 +143,8 @@ export function paint(stage: Stage): void {
   const launches = placeLaunches(stage, room, inView, open);
   const pins = launches.map(({ placed }) => placed);
   const others = placeExtras(stage, room, [...stationMarks(stage, pins, room), ...standingMarks()]);
-  renderInto(<Marks launches={launches} extras={[...others, ...added]} open={open} />, stage.marks);
+  const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;
+  keepFocus(() => renderInto(marks, stage.marks));
 
   const top = stage.clear('top');
   if (isFlowing()) drawWindMarks(stage, top, onColours);

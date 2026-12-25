@@ -185,6 +185,8 @@ export class Gestures<T> {
     if (!before) return;
     const at = this.placeOf(event);
     if (this.isStill && distance(at, this.start) <= TAP_PX) return;
+    /* a button keeps the pointer for its tap, but not for a drag */
+    if (this.isStill && this.isButton) this.capture(event.pointerId);
     this.isStill = false;
     clearTimeout(this.holdTimer);
     this.touches.set(event.pointerId, at);
@@ -240,8 +242,10 @@ export class Gestures<T> {
     const { mode, mark, handlers } = this;
     if (this.isHeld || this.isButton) return;
     if (mode === 'zoom') handlers.doubleTap(at);
-    else if (mark) handlers.pressMark?.(mark);
-    else this.tap(at);
+    else if (mark) {
+      clearTimeout(this.firstTap?.timer);
+      handlers.pressMark?.(mark);
+    } else this.tap(at);
   }
   /** Outside of marks a tap waits, because it can become a double tap. */
   private tap(at: Point): void {

@@ -117,19 +117,12 @@ export class Stage {
       {
         placeAt: at => this.toWorld(...at),
         touchStart: () => this.stop(),
-        drag: (dx, dy) => {
-          this.takeOver();
+        drag: (dx, dy) => this.pan(dx, dy),
+        pinch: (by, middle, dx, dy) => {
           this.pan(dx, dy);
+          this.zoom(by, ...middle);
         },
-        pinch: (by, [x, y], dx, dy) => {
-          this.takeOver();
-          this.pan(dx, dy);
-          this.zoom(by, x, y);
-        },
-        zoom: (by, at) => {
-          this.takeOver();
-          this.zoom(by, ...(at ?? []));
-        },
+        zoom: (by, at) => this.zoom(by, ...(at ?? [])),
         tap: at => hands.tap(at),
         pressMark: mark => hands.pressMark(mark),
         doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),
@@ -251,6 +244,7 @@ export class Stage {
     setTimeout(() => copy.remove(), CROSS_FADE_MS + 200);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
+    this.takeOver();
     zoomAt(this.view, this.size, this.range, px, py, factor);
     this.rest();
     this.redraw();
@@ -264,11 +258,12 @@ export class Stage {
 
   /* ---- movement ---- */
   private pan(dx: number, dy: number): void {
+    this.takeOver();
     this.view.x -= dx / this.view.k;
     this.view.y -= dy / this.view.k;
     this.redraw();
   }
-  /** Stops all animations of the camera. */
+  /** Reports the start of a movement, so animations of the camera end. */
   private takeOver(): void {
     if (this.busy) return;
     this.busy = true;

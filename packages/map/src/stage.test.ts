@@ -75,3 +75,31 @@ it('does not continue after a release with reduced motion', () => {
   vi.advanceTimersByTime(1000);
   expect(view.x).toBe(released);
 });
+it('ends an animation of the camera with every zoom and drag, and once for each movement', () => {
+  const { handlers, stage, finger } = openMap();
+  const tap = (): void => {
+    finger('down', 200);
+    finger('up', 200);
+  };
+  const movements: readonly (() => void)[] = [
+    () => stage.zoom(1.35),
+    () => {
+      tap();
+      vi.advanceTimersByTime(80);
+      tap();
+    },
+    () => void stage.el.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true })),
+    () => {
+      finger('down', 200);
+      finger('move', 220);
+      finger('move', 240);
+      finger('up', 240);
+    }
+  ];
+  movements.forEach((move, i) => {
+    move();
+    expect([handlers.moved.mock.calls.length, stage.busy], `movement ${i}`).toEqual([i + 1, true]);
+    vi.advanceTimersByTime(600);
+    expect(stage.busy).toBe(false);
+  });
+});

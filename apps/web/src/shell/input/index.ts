@@ -7,14 +7,15 @@ import { act, isCommand } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
+import { isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
 import { endHold, hideSoon, moveHold, startHold, wasHold } from './hold.ts';
 import { PaneGesture } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 
 let gesture: Gesture | null = null;
-/** The last gesture was a drag. The click after it is ignored, even if it is late. */
-let wasDrag = false;
+/** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */
+let isIgnored = false;
 
 /** The icons left of a chart are not part of its slider. */
 function isOnIcons({ clientX }: PointerEvent, slide: HTMLElement): boolean {
@@ -36,12 +37,13 @@ function finish(event: PointerEvent | null): void {
   gesture = null;
   if (!last) return;
   last.end(event);
-  wasDrag = last.isDrag;
+  isIgnored = last.isDrag;
 }
 function down(event: PointerEvent): void {
   if (event.button > 0) return;
   finish(null);
-  wasDrag = false;
+  isIgnored = isStray(event);
+  if (isIgnored) return;
   startHold(event);
   const slide = slideAt(event);
   const isOnPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
@@ -67,10 +69,11 @@ function click(event: MouseEvent): void {
     event.preventDefault();
     return;
   }
-  if (isFinger && wasDrag) return;
+  if (isFinger && isIgnored) return;
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
   if (!text || !isCommand(text)) return;
+  if (isFinger) rememberTap(event, text);
   act(text);
   drawNow();
 }

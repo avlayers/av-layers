@@ -26,7 +26,7 @@
     mix-blend-mode: multiply;
     opacity: var(--fade);
   }
-  .app[data-look='dark'] .map-stage > canvas[data-sheet='colours'] {
+  .map[data-look='dark'] .map-stage > canvas[data-sheet='colours'] {
     mix-blend-mode: normal;
   }
   /* wind trails behind barbs or numbers */

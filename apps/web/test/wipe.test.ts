@@ -11,6 +11,22 @@ writeBack(phone.root, store);
 /** Longer than the delay before data are stored, ms. */
 const PAUSE_MS = 300;
 
+it('asks at another place, so a double tap deletes nothing', async () => {
+  await phone.walk(['show:privacy']);
+  const buttons = (): readonly HTMLButtonElement[] => [
+    ...phone.root.querySelectorAll<HTMLButtonElement>('.words .button')
+  ];
+  const texts = (): readonly (string | null)[] => buttons().map(({ textContent }) => textContent);
+  const tap = async (): Promise<void> => {
+    buttons()[0]!.click();
+    await phone.settle();
+  };
+  await tap();
+  expect(texts()).toEqual(['Keep data', 'Delete permanently']);
+  expect(buttons()[1]!.dataset['act']).toBe('wipe');
+  await tap();
+  expect(texts()).toEqual(['Delete all data']);
+});
 it.each([
   { databases: async () => [{ name: 'packs' }], expected: 'packs' },
   /* a browser that cannot list its databases */

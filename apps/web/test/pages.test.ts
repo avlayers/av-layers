@@ -222,7 +222,7 @@ describe('the run of a forecast', () => {
     await show(changed(feed, { week }), ['open:elfer', 'page:info']);
     expect(find('[data-hold="Forecast model"]').textContent).toContain('Wed 06:00');
     await phone.go('page:runs');
-    expect(labelOf('[data-section=runs] .hour-row')).toContain('Wed 06:00');
+    expect(find('[data-section=runs] .hour-row').dataset['hold']).toBe('Newest run, Wed 06:00');
   });
 });
 describe('the height of the wind on the map', () => {

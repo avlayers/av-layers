@@ -25,11 +25,13 @@ const Tools = () => (
   </div>
 );
 export function Wide() {
+  const { pane } = S;
   const { Top = Tools } = sidePane() ?? {};
   const isLarge = S.isLarge && !sidePane() && S.site !== null;
+  const isBeside = pane !== null && pane !== 'board' && pane !== 'layers';
   return (
     <div class="wide" data-big={isLarge ? '' : undefined}>
-      <aside class="wide-list">
+      <aside class="wide-list" data-pane-page={pane === 'board' ? pane : undefined}>
         <Safe>
           <Launches />
         </Safe>
@@ -37,8 +39,8 @@ export function Wide() {
       <main>
         <Signal />
         <Top />
-        {S.pane === 'layers' && (
-          <div class="wide-layers">
+        {pane === 'layers' && (
+          <div class="wide-layers" data-pane-page={pane}>
             <layersPane.Body w={BIG.layers} />
           </div>
         )}
@@ -48,7 +50,7 @@ export function Wide() {
         </div>
         <Credit />
       </main>
-      <aside class="wide-side">
+      <aside class="wide-side" data-pane-page={isBeside ? pane : undefined}>
         <Safe>
           <Side />
         </Safe>

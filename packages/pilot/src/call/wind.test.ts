@@ -51,12 +51,12 @@ describe('a wind that is not at launch', () => {
     ]);
   });
   it('is compared with the limit for landing in the valley, and with the one for launching above it', () => {
-    const [launch, field] = [1780, 1000];
+    const [launch, valley] = [1780, 1000];
     const speed = (limits.land + limits.wind) / 2;
-    const isOver = (z: number, landing: number | null = field): boolean =>
+    const isOver = (z: number, landing: number | null = valley): boolean =>
       strainOver(limits, launch, landing)(z, speed) >= 1;
-    expect([field, field + 299, field + 300].map(z => isOver(z))).toEqual([true, true, false]);
-    expect(isOver(field, null)).toBe(false);
+    expect([valley, valley + 299, valley + 300].map(z => isOver(z))).toEqual([true, true, false]);
+    expect(isOver(valley, null)).toBe(false);
     /* a launch just above its landing */
     expect([launch - 81, launch - 80].map(z => isOver(z, launch - 200))).toEqual([true, false]);
   });

@@ -58,13 +58,13 @@ describe('the call', () => {
 });
 
 describe('the value of a check', () => {
-  type Judged = Parameters<typeof judge>[1];
+  type Judged = Parameters<typeof judge>[1] & object;
   const VALLEY = { around: { ...CLEAR, landing: kmh(30) } };
-  it.each<readonly [CheckId, number, Hour, Judged?]>([
-    ['wind', 30, noon({ speed: 30 })],
-    ['gust', 45, noon({ gust: kmh(45) })],
-    ['aloft', 55, noon({ aloft: 55 })],
-    ['lee', 40, noon({ aloftFrom: 225, aloft: 40 })],
+  it.each<readonly [CheckId, number, Hour, Judged]>([
+    ['wind', 30, noon({ speed: 30 }), {}],
+    ['gust', 45, noon({ gust: kmh(45) }), {}],
+    ['aloft', 55, noon({ aloft: 55 }), {}],
+    ['lee', 40, noon({ aloftFrom: 225, aloft: 40 }), {}],
     ['land', 30, noon(), VALLEY],
     [
       'shear',

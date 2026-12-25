@@ -10,21 +10,22 @@ const LINES = [
   'Page views are counted with Cloudflare Web Analytics.',
   CONTACT
 ];
-/** Needs a second tap, because deleted data cannot be restored. */
+/** Deleted data cannot be restored, so a second tap at the same place keeps them. */
 function Clear() {
-  const [isSure, ask] = useState(false);
-  if (!isSure)
-    return (
-      <button class="button" data-wide type="button" onClick={() => ask(true)}>
-        <Icon id="trash" />
-        Delete all data
-      </button>
-    );
+  const [isAsked, ask] = useState(false);
   return (
-    <Button act="wipe" label="Delete launches, limits, routes and saved areas" tone="strong" wide>
-      <Icon id="trash" />
-      Delete permanently
-    </Button>
+    <>
+      <button class="button" data-wide type="button" onClick={() => ask(!isAsked)}>
+        <Icon id={isAsked ? 'undo' : 'trash'} />
+        {isAsked ? 'Keep data' : 'Delete all data'}
+      </button>
+      {isAsked && (
+        <Button act="wipe" label="Delete launches, limits, routes and saved areas" tone="strong" wide>
+          <Icon id="trash" />
+          Delete permanently
+        </Button>
+      )}
+    </>
   );
 }
 export const Privacy = () => (

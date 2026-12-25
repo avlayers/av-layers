@@ -34,6 +34,32 @@ it('shows the requested page above the day, from a link or a wind station', asyn
   await phone.go('back');
   expect(pages()).toEqual(['sky', 'why', 'models']);
 });
+it('moves the focus into a pane that a shortcut opens, and leaves it in the list of launches', async () => {
+  const press = async (key: string): Promise<void> => {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await phone.settle();
+  };
+  const place = (): string | undefined =>
+    document.activeElement?.closest<HTMLElement>('.wide-list,.wide-layers,.wide-side')?.className;
+  for (const [key, where] of [
+    ['g', 'wide-side'],
+    ['x', 'wide-side'],
+    ['l', 'wide-layers'],
+    ['b', 'wide-list']
+  ] as const) {
+    await phone.walk([]);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await press(key);
+    expect(place(), key).toBe(where);
+  }
+  await phone.walk([]);
+  root.querySelector<HTMLElement>('.wide-list [data-act^="open:"]')!.focus();
+  await phone.go(document.activeElement!.getAttribute('data-act')!);
+  expect([S.pane, place()]).toEqual(['launch', 'wide-list']);
+  /* one stop for each week */
+  const stops = root.querySelectorAll('.wide-list .seven button:not([tabindex="-1"])');
+  expect(stops).toHaveLength(root.querySelectorAll('.wide-list .seven').length);
+});
 it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);
   expect(root.querySelector('.wide-side h1')!.textContent).toBe('46.100°, 11.406°');

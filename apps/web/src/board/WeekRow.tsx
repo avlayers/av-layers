@@ -24,6 +24,7 @@ interface SevenDaysProps {
   readonly bars: (day: number) => Bars | null;
   readonly act: (day: number) => string;
 }
+/** The Tab key stops at the open day only. PageUp and PageDown change it. */
 export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
   const own = (w - 8) / DAYS;
   const pattern = `seven-${id.replace(/\W/g, '')}`;
@@ -38,6 +39,7 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
         return (
           <button
             key={i}
+            tabIndex={day === open ? undefined : -1}
             aria-pressed={day === open}
             data-act={act(day)}
             aria-label={`${name}, ${dayLabel(day).long}: ${dayText}`}

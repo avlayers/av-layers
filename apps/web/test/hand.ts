@@ -26,7 +26,8 @@ export function finger(on: Element, pointerId = 1) {
     },
     up() {
       send('pointerup');
-      on.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      const [clientX, clientY] = at;
+      on.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX, clientY }));
     }
   };
   return hand;

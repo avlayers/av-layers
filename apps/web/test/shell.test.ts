@@ -82,23 +82,50 @@ describe('the keyboard focus', () => {
     await phone.settle();
     expect(S.pane).toBe('glide');
   });
-  it('moves any slider in both directions', async () => {
-    const dead: string[] = [];
-    const seen = (): string => JSON.stringify([S.t, S.map, S.wing, S.glide, S.zone, S.guide]);
-    for (const name of ['map', 'glide', 'layers', 'zone', 'guide topic']) {
+  it.each(['map', 'glide', 'layers', 'zone', 'guide topic'])(
+    'stays on each slider of the screen "%s" while keys move it',
+    async name => {
+      const seen = (): string => JSON.stringify([S.map, S.wing, S.glide, S.zone, S.guide, S.t]);
       await phone.walk(SCREENS[name]!);
-      for (const { dataset } of root.querySelectorAll<HTMLElement>('[role=slider][tabindex="0"]')) {
-        const slide = `[data-slide="${dataset['slide']}"]`;
-        const before = seen();
-        press('ArrowUp', find(slide)!);
-        await phone.settle();
-        const after = seen();
-        press('ArrowDown', find(slide)!);
-        await phone.settle();
-        if (after === before) dead.push(`${name}: ${dataset['slide']}`);
+      const part = find('.page') ?? root;
+      const slides = [...part.querySelectorAll<HTMLElement>('[role=slider][tabindex="0"]')].map(
+        ({ dataset }) => `[data-slide="${dataset['slide']}"]`
+      );
+      expect(slides).not.toEqual([]);
+      for (const slide of slides) {
+        focus(slide);
+        for (const key of ['ArrowUp', 'ArrowUp', 'ArrowDown']) {
+          const before = seen();
+          press(key);
+          await phone.settle();
+          const hasFocus = document.activeElement === find(slide);
+          expect({ moved: seen() !== before, hasFocus }, `${slide} ${key}`).toEqual({ moved: true, hasFocus: true });
+        }
       }
     }
-    expect(dead).toEqual([]);
+  );
+  it('stays on a launch of the map and of a list when the hour changes their order', async () => {
+    const orderOf = (query: string, id: string): readonly string[] =>
+      [...root.querySelectorAll<HTMLElement>(query)].map(({ dataset }) => dataset[id]!);
+    const cases = [
+      { acts: [], query: '.map-marks > button', id: 'mark' },
+      { acts: ['list:view', 'board'], query: '.board-row', id: 'act' }
+    ] as const;
+    for (const { acts, query, id } of cases) {
+      await phone.walk(acts);
+      const first = orderOf(query, id);
+      for (const name of first.slice(0, 6)) {
+        const own = `${query}[data-${id}="${name}"]`;
+        await phone.walk(acts);
+        focus(own);
+        for (let hour = 1; hour <= 5 && find(own); hour++) {
+          expect(document.activeElement === find(own), `${name} after ${hour - 1} h`).toBe(true);
+          press('ArrowRight');
+          await phone.settle();
+        }
+      }
+      expect(orderOf(query, id)).not.toEqual(first);
+    }
   });
 });
 

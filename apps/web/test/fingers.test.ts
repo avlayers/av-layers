@@ -72,6 +72,33 @@ it('ignores the click after a drag, also a late one', async () => {
   off();
   expect(acts).toEqual(['page']);
 });
+describe('the second tap of a double tap', () => {
+  const LATE_MS = 400;
+  /** Taps on an element, and right after it at the same place on what is there then. */
+  async function twice(first: string, second: string, pause = 0): Promise<void> {
+    await wait(LATE_MS);
+    finger(find(first)).down(200, 700).up();
+    if (pause) await wait(pause);
+    finger(find(second)).down(200, 700).up();
+    await phone.settle();
+  }
+  it('does not count for what the first one brought under the finger', async () => {
+    await phone.walk(['open:elfer']);
+    await twice('.head [data-act=step]', '.page-names [data-act="page:why"]');
+    expect(S.page).toBe('sky');
+    await phone.walk(['list:view']);
+    await twice('[data-act=board]', '.board-row');
+    expect(S.pane).toBe('board');
+    await phone.walk(['list:view']);
+    await twice('[data-act=board]', '.board-row', LATE_MS);
+    expect(S.pane).toBe('launch');
+  });
+  it('counts for the same button', async () => {
+    await phone.walk([]);
+    await twice('[data-act=board]', '[data-act=board]');
+    expect(S.pane).toBeNull();
+  });
+});
 it('accepts a tap that moves by a few pixels', async () => {
   await phone.walk(['layer:climb']);
   finger(find('.key')).down(80, 700).to(86, 704).up();

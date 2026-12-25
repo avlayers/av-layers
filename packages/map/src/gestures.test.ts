@@ -8,9 +8,11 @@ interface Picture {
   readonly takes?: boolean;
   /** The map is still moving when the finger touches it. */
   readonly isMoving?: boolean;
+  /** The page handles the taps on the mark. */
+  readonly hasButton?: boolean;
 }
 /** A map of 400 by 400 px with a mark, and a log of its gestures. */
-function picture({ takes = false, isMoving = false }: Picture = {}) {
+function picture({ takes = false, isMoving = false, hasButton = false }: Picture = {}) {
   const el = document.createElement('div');
   el.innerHTML = '<b data-mark></b>';
   Object.defineProperty(el, 'clientWidth', { value: 400 });
@@ -36,14 +38,14 @@ function picture({ takes = false, isMoving = false }: Picture = {}) {
       startDrag: () => (takes ? { move: hear('take'), end: hear('leave') } : null),
       release: hear('release')
     },
-    { marks: '[data-mark]' }
+    { marks: '[data-mark]', ...(hasButton ? { buttons: '[data-mark]' } : {}) }
   );
   const send =
     (on: Element): Say =>
     (type, [clientX, clientY], pointerId = 1) => {
       on.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerId, clientX, clientY, bubbles: true }));
     };
-  return { heard, say: send(el), onMark: send(el.firstElementChild!), mark: el.firstElementChild! };
+  return { el, heard, say: send(el), onMark: send(el.firstElementChild!), mark: el.firstElementChild! };
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -73,6 +75,25 @@ it('reports a mark for a tap and for the Enter key', () => {
   mark.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   mark.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
   expect(heard).toEqual(['press', 'press']);
+});
+it('drops a tap that is followed at once by a tap on a mark', () => {
+  const { heard, say, onMark } = picture();
+  say('down', [50, 50]);
+  say('up', [50, 50]);
+  vi.advanceTimersByTime(150);
+  onMark('down', [10, 10]);
+  onMark('up', [10, 10]);
+  vi.advanceTimersByTime(600);
+  expect(heard).toEqual(['press']);
+});
+it('captures the pointer on a button only once it is dragged', () => {
+  const { el, onMark } = picture({ hasButton: true });
+  const capture = vi.spyOn(el, 'setPointerCapture');
+  onMark('down', [10, 10]);
+  expect(capture).not.toHaveBeenCalled();
+  onMark('move', [40, 10]);
+  onMark('move', [60, 10]);
+  expect(capture.mock.calls).toEqual([[1]]);
 });
 it('does not report a mark after a long press', () => {
   for (const takes of [false, true]) {
