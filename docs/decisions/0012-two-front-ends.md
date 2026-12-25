@@ -1,52 +1,51 @@
-# 0012: Ship v2 beside v1 until the swap
-
-**Status:** proposed, 2026-12-24
+# 0012: Build the redesign as a second web app
 
 ## Context
 
-The redesign replaces every view of the web app. The app of today
-([apps/preview](../../apps/preview/README.md), v1) is what CI, the deploy, the
-service worker, saved links and pilots' phones depend on, and work on it goes
-on. Rebuilding it view by view inside its own tree would hold both designs in
-one bundle and one set of styles for months.
+The redesign changes every view of the web app. The current app, v1
+([apps/preview](../../apps/preview/README.md)), is under development, and CI, the
+deploy, the service worker, saved links and installed copies depend on it. A
+rewrite inside `apps/preview` would keep two designs in one bundle and one set
+of stylesheets for months.
 
 ## Decision
 
-- v2 is a second app, [apps/web](../../apps/web/README.md), over new packages
-  with one direction of imports: `tokens` → `sky` → `pilot` → `feed` →
-  `map`, `ui` → `web`. `apps/preview/src` stays as it is.
-- One Pages deployment carries both. One word in
-  [fronts.ts](../../scripts/fronts.ts) names the app at `/`; the other answers
-  at `/v1/` or `/v2/`. [The swap](../swap.md) owns the steps.
-- Both read the same API, launch files, airspace release and icons, speak the
-  same links and remember places, routes, view and units under the same keys.
-  [Parity tests](../../apps/web/test/parity/links.test.ts) hold them to it.
-- The [feed](../../packages/feed/README.md) answers every question with
-  `ready`, `loading` or `blank`. What no server supplies yet has a name in
-  [`GAPS`](../../packages/feed/src/gaps.ts) and stays on the screen as a blank
-  spot.
-- Prettier lays out v2 and its packages, and the linter keeps them readable:
-  one declaration a line, no nested ternaries, functions under 80 lines,
-  folders that import in one direction
-  ([eslint.config.mjs](../../eslint.config.mjs)).
-- Libraries: MapLibre draws the land, Preact the page. Four pieces are our
-  own. `Stage` paints colours, wind and marks on canvases over the land, so a
-  theme never touches them. `ReliefView` draws sheets of air, cloud and sun
-  over the 3D ground, which MapLibre's terrain has no layer for. `asks`
-  replaces a query library: map answers arrive in parts, have to be released,
-  and hours a finger passes are never requested. `core/run` holds one plain
-  state and named commands, so markup, keys, links and tests say the same
-  words.
+- v2 is a separate app, [apps/web](../../apps/web/README.md), on new packages.
+  `apps/preview/src` does not change. Imports go in one direction: `tokens` →
+  `sky` → `pilot` → `feed` → `map`, `ui` → `web`.
+- One Pages deployment contains both apps. `FRONT` in
+  [fronts.ts](../../scripts/fronts.ts) selects the one at `/`; the other is at
+  `/v1/` or `/v2/`. [swap.md](../swap.md) has the steps.
+- Both apps use the same API, launch files, airspace release, link format and
+  storage keys. [Tests](../../apps/web/test/parity/links.test.ts) compare them.
+- Every method of the [feed](../../packages/feed/README.md) returns `ready`,
+  `loading` or `blank`. Data that no server supplies are listed in
+  [`GAPS`](../../packages/feed/src/gaps.ts), and the screen shows their place as
+  empty.
+- [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and fonts.
+  Stylesheets set the look; TypeScript sets geometry, class names and data. Lint
+  rules enforce both, the order of imports, functions below 80 lines and one
+  declaration per line ([eslint.config.mjs](../../eslint.config.mjs)). Prettier
+  formats v2 and its packages.
+- MapLibre draws the land and Preact the page. Four parts are custom:
+  - `Stage` draws layers, wind and marks on canvases above the land, so a change
+    of the map theme does not redraw them.
+  - `ReliefView` draws the 3D view, because the terrain of MapLibre has no
+    volumes for cloud, lift and airspace.
+  - `RequestCache` loads data, because map answers arrive in parts, need an
+    explicit release, and are not requested for hours that a drag passes.
+  - `core/run.ts` has named commands, shared by markup, keyboard shortcuts, links
+    and tests.
 
 ## Consequences
 
-- Two apps to lint, type check, test and build until v1 goes.
-- A build of v2 that fails in the deploy step is left out of that deploy; v1
-  ships.
-- A changed link word, storage key or wire field has to pass the parity tests.
-- Offline areas can be downloaded in v1 only. Its worker serves what they hold
-  to both apps.
+- CI checks, tests and builds two apps until v1 is deleted.
+- If the build of v2 fails during a deploy, v1 deploys without it.
+- A change of a link parameter, storage key or API field has to pass the
+  comparison with v1.
+- Only v1 can save offline areas. Its service worker serves them to both apps.
 
 ## Revisit when
 
-`FRONT` has been `v2` for a month. [Then v1 goes](../swap.md#after-the-swap).
+`FRONT` has been `'v2'` for a month and v1 can be
+[deleted](../swap.md#after-the-swap).

@@ -18,4 +18,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0009](0009-ridge-tiles-are-r2-objects.md) | Store Ridge responses per tile and zoom in R2, with a write-once manifest per build |
 | [0010](0010-mcp-server.md) | Serve assistant tools from a separate MCP Worker under a spend cap |
 | [0011](0011-satellite-tile-proxy.md) | Route satellite imagery through a separate tile Worker |
-| [0012](0012-two-front-ends.md) | Ship the redesigned web app beside today's from one deployment, and swap them with one word |
+| [0012](0012-two-front-ends.md) | Build the redesign as a second web app and deploy both until the swap |

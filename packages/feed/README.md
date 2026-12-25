@@ -6,7 +6,7 @@ terrain, airspace and stations.
 ```ts
 import { createLiveFeed } from '@av/feed/live';
 
-const feed = createLiveFeed({ api: 'http://localhost:8787' });
+const feed = createLiveFeed({ api: 'http://localhost:8787', airspace: 'airspace-2026-12-14-1' });
 feed.subscribe(draw);
 const week = feed.week(place, { model: null });
 if (week.state === 'ready') week.value.at(Date.now()); // the air at this moment

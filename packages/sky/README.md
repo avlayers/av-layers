@@ -26,5 +26,7 @@ Drawings leave a gap for `null` or hatch it.
 - [words.ts](src/words.ts): the name and explanation of every symbol.
 - [svg.ts](src/svg.ts): helpers for SVG text. Drawings set geometry, class names
   and data attributes. [sky.css](sky.css) sets their colours, lines and fonts.
+- [math.ts](src/math.ts), [cache.ts](src/cache.ts): interpolation, wind vectors,
+  directions, and a cache with a limited size. Also used by the other packages.
 - [test/skies.ts](test/skies.ts): the example days, from
   [`@av/windgram`](../windgram/README.md).

@@ -1,51 +1,78 @@
 # `@av/web`
 
-The redesigned web app (v2): a map, a bar of time, and one pane between them.
-It ships beside [v1](../preview/README.md) until [the swap](../../docs/swap.md).
+The redesigned web app (v2): a map, a time bar, and one pane for launches,
+glides, routes, airspace and layers. It is deployed with
+[v1](../preview/README.md) until [the swap](../../docs/swap.md).
 
 ```sh
-AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live, /demo.html an invented week
-pnpm test apps/web                                            # every screen, links, memory, parity with v1
-TAPS=400 ROUNDS=12 pnpm test apps/web/test/taps.test.ts       # a long hunt with random taps
-pnpm smoke:web                                                # the built site in a browser
+AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /demo.html sample week
+pnpm test apps/web
+TAPS=400 ROUNDS=12 pnpm test apps/web/test/taps.test.ts       # a longer run of random taps
+pnpm verify:web                                               # build, tests and browser checks
 ```
 
-`/demo.html` needs no server: [`@av/sample`](../../packages/sample/README.md)
-answers instead. `?gaps` leaves blank what no server supplies today,
-`?net=off`, `late` or `failed` plays a bad connection.
+`/demo.html` uses the [sample week](../../packages/sample/README.md) and needs no
+server. `?gaps` leaves out the data that no server supplies yet. `?net=off`,
+`?net=late` and `?net=failed` simulate a bad connection.
 
-## How it works
+## Structure
 
-- [core/state.ts](src/core/state.ts) holds everything the app knows in one
-  plain object, `S`.
-- [core/run.ts](src/core/run.ts) holds the commands: a name and one text
-  argument, `open:<id>`. Markup says `data-act="layers"`; keys, links and tests
-  use the same words.
-- [core/frames.ts](src/core/frames.ts) is the one loop: once a frame every
-  motion takes its step, then the page is drawn from `S`.
-- [core/world.ts](src/core/world.ts) asks the [feed](../../packages/feed/README.md)
-  for the state on the screen. An answer is ready, loading or blank.
-- A pane or page registers in [app.ts](src/app.ts) and loads on first use.
-  `ownHours` gives it its own bar of hours, `tool` its own fingers on the map.
+- [core/state.ts](src/core/state.ts): the state of the app, `S`, a plain object.
+- [core/run.ts](src/core/run.ts): commands, as `name:argument`. Markup
+  (`data-act="layers"`), keyboard shortcuts, links and tests use the same ones.
+- [core/frames.ts](src/core/frames.ts): the render loop. In every frame it
+  advances the animations and then draws the page from `S`.
+- [core/feed.ts](src/core/feed.ts): the open [feed](../../packages/feed/README.md).
+  A reading is ready, loading or blank.
+- [core/assessment.ts](src/core/assessment.ts): the call for a launch and an hour,
+  from [`@av/pilot`](../../packages/pilot/README.md).
+- [app.ts](src/app.ts): registers panes, full pages and commands. Their code loads
+  on first use.
 - [shell/firstlook.ts](src/shell/firstlook.ts): the launches in view and their
-  calls load first; the land, the other parts and the worker wait for them.
-- Pictures are functions that return SVG as text; `Svg` puts it on the page.
-  Text from outside goes through `escapeText`.
+  calls load first. The land, the other parts and the service worker follow.
 
-A folder imports from the ones above it, never the other way; the linter holds
-the list (`WEB_FOLDERS` in [eslint.config.mjs](../../eslint.config.mjs)).
+Folders of `src`, lowest layer first. A folder imports only from those above it
+(`WEB_FOLDERS` in [eslint.config.mjs](../../eslint.config.mjs)).
 
-| Folder | |
+| Folder | Content |
 |---|---|
-| `core` | state, commands, time, the feed, links, what the phone remembers |
-| `paint` | the pictures of launches, days and weeks |
-| `parts` | the pane, heads, rows and buttons that several screens share |
-| `live`, `map`, `places` | measured wind; layers and marks on the stage; opening and naming places |
-| `timebar`, `layers` | the bar of time; the picker of layers |
-| `launch`, `glide`, `route`, `zone`, `board` | one pane each, unknown to each other |
-| `relief`, `share` | the view from the side; pictures and links that leave the phone |
-| `pages`, `guide`, `offline` | pages over the map |
-| `shell` | the screen around all of it: phone, big screen, fingers, keys |
+| `core` | State, commands, time, feed, links, storage |
+| `paint` | Pictures of launches, days and weeks |
+| `parts` | Pane, headers, rows and buttons used by several screens |
+| `live` | Measured wind |
+| `map` | Layers, wind and marks on the map |
+| `places` | Opening, saving and naming places |
+| `timebar`, `layers` | Time bar, layer picker |
+| `launch`, `glide`, `route`, `zone`, `board` | One pane each |
+| `relief` | 3D view |
+| `share` | Links and shared pictures |
+| `pages`, `guide`, `offline` | Full pages |
+| `shell` | Page layout for phones and wide screens, gestures, keyboard |
 
-Styles are cascade layers over [`@av/tokens`](../../packages/tokens/README.md):
-`tokens, base, ui, app`. A stylesheet reads colours from tokens only.
+## Style
+
+Drawings are SVG text with class names, data attributes and custom properties.
+Stylesheets in [styles/](src/styles) and `@av/sky/sky.css` set colours, lines and
+fonts from [`@av/tokens`](../../packages/tokens/README.md). Canvases read the same
+tokens in TypeScript. Text from users, links or servers goes through `escapeText`.
+
+## Add a pane
+
+1. Add its name to `Pane` in [core/state.ts](src/core/state.ts).
+2. Export a `PaneView` ([parts/panes.ts](src/parts/panes.ts)) from its folder and
+   register it in [app.ts](src/app.ts), with the commands that open it.
+3. Optional: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
+   time bar, and `tool` ([map/tools.ts](src/map/tools.ts)) for its drawings and
+   gestures on the map.
+4. Add its screens to [test/screens.ts](test/screens.ts).
+
+## Add a map layer
+
+1. Add it to `FieldId` in [`@av/feed`](../../packages/feed/src/feed.ts) and to
+   `RECIPES` in [live/maps/fields.ts](../../packages/feed/src/live/maps/fields.ts).
+2. Add its colour scale to
+   [scales.ts](../../packages/tokens/src/scales.ts) and its name and unit to
+   `LAYERS` in [map/layers.ts](src/map/layers.ts). `MAIN` puts it into the picker.
+3. The compiler then asks for its name in links
+   ([core/link/names.ts](src/core/link/names.ts)), its picture in the picker and
+   its text in the guide.
