@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { Feature } from '../day/index.ts';
 import {
   paintColumn,
   paintDay,
@@ -75,6 +76,30 @@ it('every day can be drawn at every size with valid numbers', () => {
         );
     }
   }
+});
+it('a cumulus that can pull a glider in has arrows below it, at its hour', () => {
+  const pulled = (hours: readonly number[]) => {
+    const day = readDay([12, 13, 14, 15].map(at => fairHour(at)));
+    const [cloud] = day.features.filter(({ kind }) => kind === 'cumulus') as readonly Feature<'cumulus'>[];
+    const layers = cloud!.layers.map((layer, i) => ({ ...layer, cloudSuck: hours.includes(cloud!.hours[i]!) }));
+    const frame = {
+      id: 'x',
+      x: (t: number) => t * 100,
+      y: (z: number) => H - z / 20,
+      from: 11.5,
+      to: 15.5,
+      lo: 600,
+      hi: 5000,
+      floor: H,
+      detail: 'full' as const,
+      strain
+    };
+    const svg = paintDay({ ...day, features: [{ ...cloud!, layers }] }, hill(600), frame);
+    return Number(/class="updraft"[^>]* d="M([\d.]+)/.exec(svg)?.[1] ?? 0);
+  };
+  expect(pulled([])).toBe(0);
+  expect(pulled([14, 15])).toBeGreaterThan(1450);
+  expect(pulled([12])).toBeLessThan(1250);
 });
 it('every hour can be drawn as a picture, a field and a sounding', () => {
   for (const [id, hours] of all)

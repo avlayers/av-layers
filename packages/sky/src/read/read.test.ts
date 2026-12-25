@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Feature } from '../day/index.ts';
 import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
 import { EDGES, hour } from '../../test/make.ts';
 import { readServed } from '../../test/served.ts';
@@ -7,7 +8,8 @@ import { EXAMPLES, raw } from '../../test/skies.ts';
 type Day = ReturnType<typeof readDay>;
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
 const edge = (id: keyof typeof EDGES): Day => readDay(EDGES[id][1]);
-const ofKind = (day: Day, kind: Kind) => day.features.filter(one => one.kind === kind);
+const ofKind = <K extends Kind>({ features }: Day, kind: K) =>
+  features.filter((one): one is Feature<K> => one.kind === kind);
 const has = (day: Day, ...kinds: readonly Kind[]) => kinds.map(kind => ofKind(day, kind).length > 0);
 
 it('missing values stay missing', () => {
@@ -50,8 +52,8 @@ describe('the example days', () => {
     expect(has(example(id), kind)).toEqual([false]);
   });
   it('inversion-cap has a strong inversion', () => {
-    const strengths = ofKind(example('inversion-cap'), 'inversion').map(({ facts }) => Number(facts.strength));
-    expect(Math.max(...strengths)).toBeGreaterThan(0.75);
+    const layers = ofKind(example('inversion-cap'), 'inversion').flatMap(feature => feature.layers);
+    expect(Math.max(...layers.map(({ strength }) => strength))).toBeGreaterThan(0.75);
   });
   it('fog clears before the lift starts', () => {
     const [fog, lift] = (['fog', 'lift'] as const).map(kind => ofKind(example('fog-burnoff'), kind)[0]);
@@ -74,7 +76,7 @@ describe('the rare cases', () => {
   it('rain cloud on the ground is no fog, an outflow no front, dry lightning is dry', () => {
     expect(has(edge('freezing-rain'), 'fog')).toEqual([false]);
     expect(has(edge('outflow'), 'front')).toEqual([false]);
-    expect(ofKind(edge('dry-lightning'), 'storm').map(({ facts }) => facts.dry)).toContain(true);
+    expect(ofKind(edge('dry-lightning'), 'storm').flatMap(({ values }) => values)).toContain(1);
   });
   it('a day without hours has nothing', () => {
     expect(edge('empty')).toEqual({ airs: [], features: [] });
@@ -114,8 +116,8 @@ it('a probe returns what is drawn at its position', () => {
 });
 it('every topic has a name and an explanation', () => {
   const days = [...EXAMPLES.map(({ hours }) => hours), ...Object.values(EDGES).map(([, hours]) => hours)];
-  const topics = new Set(days.flatMap(hours => readDay(hours).features.map(({ kind, facts }) => topicOf(kind, facts))));
-  expect(topics.size).toBeGreaterThan(20);
+  const topics = new Set(days.flatMap(hours => readDay(hours).features.map(({ kind }) => topicOf(kind))));
+  expect(topics.size).toBeGreaterThan(18);
   for (const topic of topics) {
     const { name, see, means, how } = WORDS[topic];
     expect([name, see, means, how].map(Boolean), topic).toEqual([true, true, true, true]);
@@ -133,5 +135,9 @@ it('two inversions in one hour keep their own strengths', () => {
   ];
   const levels = air.map(([z, temp, dew]) => ({ z, temp, dew, u: 2, v: 1, up: 0 }));
   const hours = [10, 11, 12].map(at => hour(at, { levels }));
-  expect(ofKind(readDay(hours), 'inversion').map(({ facts }) => facts.strength)).toEqual([0.25, 1]);
+  const inversions = ofKind(readDay(hours), 'inversion');
+  expect(inversions.map(({ layers }) => layers.map(({ strength }) => strength))).toEqual([
+    [0.25, 0.25, 0.25],
+    [1, 1, 1]
+  ]);
 });

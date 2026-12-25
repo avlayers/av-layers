@@ -29,15 +29,14 @@ export function lift(paper: Paper): string {
   return gradient(`${id}l`, stops, { x1: left, x2: right }) + features.map(feature => hill(paper, feature)).join('');
 }
 
-export function climbs({ airs, all, big, x, y, hourWide, left, right, floor }: Paper): string {
+export function climbs({ all, big, x, y, hourWide, left, right, floor }: Paper): string {
   if (!big) return '';
   const every = Math.max(1, Math.round(56 / hourWide));
-  const arrows = (feature: Feature, i: number): string => {
-    const climb = feature.values[i];
+  const arrows = (feature: Feature<'lift'>, i: number): string => {
+    const { climb, top, torn } = feature.layers[i];
     const at = x(feature.hours[i]);
     if (!rises(climb) || at < left + 8 || at > right - 8) return '';
-    const isTorn = airs.find(({ hour }) => hour.hour === feature.hours[i])?.lift?.torn;
-    return climbArrows(at, Math.max(16, y(feature.hi[i]) + 19), floor, climb, isTorn);
+    return climbArrows(at, Math.max(16, y(top) + 19), floor, climb, torn);
   };
   let out = '';
   for (const feature of all('lift'))

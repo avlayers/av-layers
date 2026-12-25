@@ -13,10 +13,11 @@ export function falling({ airs, all, start, end, y, floor, small }: Paper): stri
   return FALLING.flatMap(kind =>
     all(kind).map(feature => {
       const hardest = feature.values.indexOf(Math.max(...feature.values));
-      return fall(start(feature) + 3, end(feature), Math.max(4, y(feature.hi[hardest])) + 4, floor - 1, {
+      const { hi, value, melts } = feature.layers[hardest];
+      return fall(start(feature) + 3, end(feature), Math.max(4, y(hi)) + 4, floor - 1, {
         kind,
-        rate: feature.values[hardest],
-        melt: feature.facts.melts ? y(Number(feature.facts.melts)) : null,
+        rate: value,
+        melt: melts === null ? null : y(melts),
         dark: isInStorm(feature),
         gap: small ? 6 : 11
       });

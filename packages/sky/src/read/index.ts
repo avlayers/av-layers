@@ -10,7 +10,7 @@ import { icingOf, inversionsOf, shearOf, waveAndSink } from './motion.ts';
 import { freezingHeight, lowCloudsOf, precipitationOf, warmNoseOf } from './water.ts';
 
 export { airAt, jump, strongestWind, windAt } from './column.ts';
-export type { Air, Band, Deck, Inversion } from './model.ts';
+export type { Air, Band, Deck, Inversion, Lift, Precipitation, ThermalCloud } from './model.ts';
 
 /** Cumulus are part of a layer that starts at most this far above their base and reaches at least this far above it, m. */
 const ABSORBED = { lo: 250, hi: 300 };

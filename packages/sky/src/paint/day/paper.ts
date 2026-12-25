@@ -40,7 +40,7 @@ export interface Paper extends Frame {
   start(feature: Feature): number;
   end(feature: Feature): number;
   /** Features of one kind that are on the sheet. */
-  all(kind: Kind): readonly Feature[];
+  all<K extends Kind>(kind: K): readonly Feature<K>[];
   /** A line of heights through the hours of a feature, extended to its edges. */
   along(feature: Feature, heights: readonly number[]): Pt[];
 }
@@ -75,10 +75,11 @@ export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Pa
     at,
     start,
     end,
-    all: kind =>
-      features.filter(
-        feature => feature.kind === kind && feature.hours.at(-1)! + half > from && feature.hours[0] - half < to
-      ),
+    all<K extends Kind>(kind: K) {
+      const isShown = (feature: Feature): feature is Feature<K> =>
+        feature.kind === kind && feature.hours.at(-1)! + half > from && feature.hours[0] - half < to;
+      return features.filter(isShown);
+    },
     along: (feature, heights) => {
       const line = feature.hours.map((hour, i): Pt => [at(hour), y(heights[i])]);
       return [[start(feature), line[0][1]], ...line, [end(feature), line.at(-1)![1]]];

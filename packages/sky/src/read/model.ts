@@ -35,7 +35,7 @@ export interface Precipitation {
   readonly melts: number | null;
   readonly from: number;
 }
-interface Lift {
+export interface Lift {
   readonly top: number;
   readonly climb: number;
   /** Thermals without clouds. */

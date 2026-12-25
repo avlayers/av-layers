@@ -4,9 +4,9 @@ import type { Hour } from '../hour.ts';
 import { angleBetween, clamp, isNum, polar } from '../math.ts';
 import { windAt, type Air } from '../read/index.ts';
 import { isStormy, RULES as R } from '../rules.ts';
-import type { Feature } from './model.ts';
+import { featureOf } from './follow.ts';
+import type { Arrival, Feature } from './model.ts';
 
-type Arrival = 'front' | 'outflow' | 'breeze';
 interface Wind {
   readonly u: number;
   readonly v: number;
@@ -80,8 +80,8 @@ const APART = { max: 1.5, again: 4 };
 /** Drawn heights above the ground: at least this for a front, between the other two for other air, m. */
 const HEIGHT = { front: 1800, min: 250, max: 1100 };
 
-export function arrivals(airs: readonly Air[]): Feature[] {
-  const found: Feature[] = [];
+export function arrivals(airs: readonly Air[]): Feature<Arrival>[] {
+  const found: Feature<Arrival>[] = [];
   for (let i = 1; i < airs.length; i++) {
     const before = airs[i - 1].hour;
     const now = airs[i].hour;
@@ -97,19 +97,11 @@ export function arrivals(airs: readonly Air[]): Feature[] {
       stays: stays(before, is, (airs[i + 3] ?? airs.at(-1)!).hour)
     });
     if (!kind || found.some(feature => feature.kind === kind && now.hour - feature.hours[0] < APART.again)) continue;
-    const wetter = isNum(now.dew) && isNum(before.dew) ? now.dew - before.dew : 0;
-    found.push({
-      kind,
-      hours: [(before.hour + now.hour) / 2],
-      lo: [now.ground],
-      hi: [
-        kind === 'front'
-          ? Math.max(top, now.ground + HEIGHT.front)
-          : clamp(top, now.ground + HEIGHT.min, now.ground + HEIGHT.max)
-      ],
-      values: [is.speed],
-      facts: { was: was.from, now: is.from, wasSpeed: was.speed, speed: is.speed, cooler, wetter }
-    });
+    const hi =
+      kind === 'front'
+        ? Math.max(top, now.ground + HEIGHT.front)
+        : clamp(top, now.ground + HEIGHT.min, now.ground + HEIGHT.max);
+    found.push(featureOf(kind, [(before.hour + now.hour) / 2], [{ lo: now.ground, hi, value: is.speed }]));
   }
   return found;
 }

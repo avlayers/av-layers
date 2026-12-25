@@ -19,13 +19,13 @@ function lenses({ start, end, y, small }: Paper, feature: Feature): string {
 }
 /** A layer this deep hides the sun, m. */
 const THICK = 1000;
-function deck(paper: Paper, feature: Feature, n: number): string {
+function deck(paper: Paper, feature: Feature<'deck'>, n: number): string {
   const { y, hi, floor, top, small, id, start, end, along } = paper;
-  const { level, ice } = feature.facts;
+  const { level } = feature.layers.at(-1)!;
   if (feature.lo.every(z => z > hi)) return '';
   if (level !== 'low' && feature.hi[0] - feature.lo[0] < 700 && inWave(paper, feature)) return lenses(paper, feature);
   const cover = feature.values.reduce((a, b) => a + b, 0) / feature.values.length;
-  if (ice && level === 'high') {
+  if (level === 'high' && feature.layers.some(({ ice }) => ice)) {
     const head = Math.max(3, y(Math.min(hi, feature.hi[0])));
     return cirrus(start(feature), end(feature), head, Math.max(12, y(feature.lo[0]) - head), cover);
   }
@@ -50,11 +50,19 @@ export const decks = (paper: Paper): string =>
     .map((feature, n) => deck(paper, feature, n))
     .join('');
 
-function row(paper: Paper, feature: Feature, n: number): string {
-  const { airs, x, y, hi, right, start, end, small, big } = paper;
+/** Arrows below the cumulus that can pull a glider in. */
+function pull({ airs, x, y }: Paper, { hours, layers, lo }: Feature<'cumulus'>): string {
+  const strong = layers.flatMap(({ cloudSuck }, i) => (cloudSuck ? [i] : []));
+  if (!strong.length) return '';
+  const i = strong[strong.length >> 1];
+  const lift = airs.find(({ hour }) => hour.hour === hours[i])?.lift;
+  return updraft(x(hours[i]), y(lo[i]) + 4, lift?.climb ?? 0);
+}
+function row(paper: Paper, feature: Feature<'cumulus'>, n: number): string {
+  const { x, y, hi, right, start, end, small, big } = paper;
   if (feature.lo.every(z => z > hi + 100)) return '';
   const cover = Math.max(...feature.values);
-  const spread = feature.facts.kind === 'spread';
+  const spread = feature.layers.at(-1)!.kind === 'spread';
   const size = small ? 13 : 30 + 16 * cover;
   const gap = size * (spread ? 0.82 : 0.95 + 1.1 * (1 - cover));
   const places = feature.hours.map(x);
@@ -70,18 +78,16 @@ function row(paper: Paper, feature: Feature, n: number): string {
       { grey: spread && cover > 0.8, seed: i + n * 11 }
     );
   }
-  if (!feature.facts.suck || !big) return out;
-  const middle = Math.floor(places.length / 2);
-  const lift = airs.find(({ hour }) => hour.hour === feature.hours[middle])?.lift;
-  return out + updraft(places[middle], y(feature.lo[middle]) + 4, lift?.climb ?? 0);
+  return big ? out + pull(paper, feature) : out;
 }
+const isTower = ({ layers }: Feature<'cumulus'>): boolean => layers[0].kind === 'tower';
 export const cumulus = (paper: Paper): string =>
   paper
     .all('cumulus')
-    .map((feature, n) => (feature.facts.kind === 'tower' ? '' : row(paper, feature, n)))
+    .map((feature, n) => (isTower(feature) ? '' : row(paper, feature, n)))
     .join('');
 
-const towersOf = ({ all }: Paper): readonly Feature[] => all('cumulus').filter(({ facts }) => facts.kind === 'tower');
+const towersOf = ({ all }: Paper) => all('cumulus').filter(isTower);
 const rising = (a: number, b: number): number => a - b;
 export function towers(paper: Paper): string {
   const { x, y, hi, id, left, right, small, step } = paper;
@@ -98,7 +104,7 @@ export function towers(paper: Paper): string {
         Math.min(right + 4, x1 + grow),
         base,
         Math.max(3, y(top)),
-        !!feature.facts.ice || top > hi,
+        feature.layers.some(({ ice }) => ice) || top > hi,
         `${id}t${n}`
       );
     })

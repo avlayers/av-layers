@@ -3,6 +3,7 @@
  * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated.
  */
 import type { Kind } from './day/index.ts';
+import type { ThermalCloud } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';
@@ -185,9 +186,6 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     how: 'Only the 25 km global model reaches this far, in 3-hour steps. It smears out short showers, and its thermals come out a little weak and about 1.5 hours late.'
   }
 };
-/** The topic of a feature in a picture. */
-export function topicOf(kind: Kind, facts: Readonly<Record<string, unknown>> = {}): Topic {
-  if (kind === 'storm' && facts.dry) return 'dry';
-  if (kind === 'cumulus' && (facts.kind === 'tower' || facts.kind === 'spread')) return facts.kind;
-  return kind;
-}
+/** The topic of a feature in a picture. A cumulus has its kind. */
+export const topicOf = (kind: Kind, cloud?: ThermalCloud['kind']): Topic =>
+  kind === 'cumulus' && cloud ? cloud : kind;

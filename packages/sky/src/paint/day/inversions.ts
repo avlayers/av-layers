@@ -23,7 +23,7 @@ export const haze = ({ all, along, id, floor }: Paper): string =>
     })
     .join('');
 
-function inversionArt({ id, y, hi, floor, small, along }: Paper, feature: Feature, n: number): string {
+function inversionArt({ id, y, hi, floor, small, along }: Paper, feature: Feature<'inversion'>, n: number): string {
   if (feature.lo.every(z => z > hi)) return '';
   const onGround = feature.lo.every(z => y(z) > floor - 6);
   const edge = along(feature, onGround ? feature.hi : feature.lo);
@@ -31,7 +31,8 @@ function inversionArt({ id, y, hi, floor, small, along }: Paper, feature: Featur
     ? edge.map(([x, at]): Pt => [x, at - (small ? 5 : 15)])
     : along(feature, feature.hi).map(([x, at], i): Pt => [x, Math.min(at, edge[i][1] - (small ? 4 : 9))]);
   const below = edge.map(([x, at]): Pt => [x, onGround ? floor + 2 : Math.min(floor, at + (small ? 7 : 24))]);
-  return inversion(`${id}i${n}`, { edge, above, below, strength: Number(feature.facts.strength), onGround });
+  const strength = Math.max(...feature.layers.map(layer => layer.strength));
+  return inversion(`${id}i${n}`, { edge, above, below, strength, onGround });
 }
 export const inversions = (paper: Paper): string =>
   paper

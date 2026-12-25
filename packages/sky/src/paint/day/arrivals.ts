@@ -1,13 +1,12 @@
 /** Fronts, breezes and the outflow of storms. */
-import type { Feature } from '../../day/index.ts';
+import type { Arrival, Feature } from '../../day/index.ts';
 import { clamp, f, mix } from '../../math.ts';
 import type { Pt } from '../../shapes/index.ts';
 import { gradient, path, type Data } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 /** Lead of the upper edge over the lower one, h. */
-const LEAN = { front: 1.5, breeze: 0.9, outflow: 0.9 } as const;
-type Arrival = keyof typeof LEAN;
+const LEAN: Readonly<Record<Arrival, number>> = { front: 1.5, breeze: 0.9, outflow: 0.9 };
 
 /** A cubic curve through its four points, at `share` of its length. */
 function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
@@ -17,8 +16,8 @@ function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
   return [along(0), along(1)];
 }
 
-function arrival({ id, x, y, floor, hourWide, small }: Paper, feature: Feature): string {
-  const kind = feature.kind as Arrival;
+function arrival({ id, x, y, floor, hourWide, small }: Paper, feature: Feature<Arrival>): string {
+  const { kind } = feature;
   const is: Data = { arrival: kind };
   const foot = x(feature.hours[0]);
   const top = Math.max(-6, y(feature.hi[0]));

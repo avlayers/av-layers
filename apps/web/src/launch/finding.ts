@@ -24,5 +24,5 @@ export function findingAt(air: Air, z: number): Finding | null {
   }
   if (kind === 'lift') return { topic: lift?.torn ? 'shear' : 'lift', amount: lift ? climbRate(lift.climb) : '' };
   if (kind === 'wave') return { topic: 'wave', amount: climbRate(Math.max(...wave.map(({ value }) => value))) };
-  return { topic: topicOf(kind, { kind: thermalCloud?.kind }), amount: '' };
+  return { topic: topicOf(kind, thermalCloud?.kind), amount: '' };
 }
