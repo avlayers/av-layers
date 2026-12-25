@@ -5,10 +5,11 @@ import { PageHead } from '../../parts/Head.tsx';
 import { CONTACT } from './contact.ts';
 
 const LINES = [
-  'No cookies, no ads, no account. Launches, limits and routes stay on this device',
-  'Sent to our server: the spot of every forecast, and the page address with the open view when you load or share it',
-  'Sent to OpenFreeMap and Mapterhorn: the area on the map',
-  'Page views counted with Cloudflare Web Analytics, without the details in the address',
+  'No cookies, no ads, no account',
+  'Only on this device: launches, limits, routes',
+  'To our server: places of your forecasts, page address with the open view',
+  'To OpenFreeMap and Mapterhorn: area on the map',
+  'Page views: Cloudflare Web Analytics, without the details in the address',
   CONTACT
 ];
 const GONE = 'Deletes launches, limits, routes and saved areas, in v1 too';

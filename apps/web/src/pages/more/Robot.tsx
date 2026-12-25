@@ -3,7 +3,7 @@ import { Button, Icon } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 
 const ADDRESS = 'mcp.windmark.app/mcp';
-const TEXT = 'MCP address for AI assistants, with the forecast for any launch';
+const TEXT = 'Forecasts for AI assistants (MCP)';
 export const Robot = () => (
   <>
     <PageHead />
