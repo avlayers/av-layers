@@ -19,7 +19,7 @@ const WAKE_FALL = 1 / 5;
 export const UPWIND_M = DESCENT_M + WAKE_M;
 
 /** `face`: on a continuous rise. `lee`: behind a hill, where the air sinks and is turbulent. */
-export type Shelter = 'open' | 'face' | 'lee' | 'unknown';
+type Shelter = 'open' | 'face' | 'lee' | 'unknown';
 
 /** The state at the end of a line of steps with the wind, from the rise of the ground per metre in each step. */
 function atEnd(rises: Float64Array, step: number): Shelter {

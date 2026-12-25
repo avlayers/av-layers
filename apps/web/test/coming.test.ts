@@ -5,15 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
 import { dayBars, viewBars } from '../src/core/bars.ts';
-import { dayLabel, nowT, tick } from '../src/core/clock.ts';
+import { dayLabel, msOf, nowT, tick } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { format } from '../src/core/format.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { hourOf } from '../src/core/time.ts';
+import { hourOf, HOURS } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { airOf } from '../src/paint/place.ts';
+import { airOf, airOfDay } from '../src/paint/place.ts';
 import { follow } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
 import { checksOf } from './checks.ts';
@@ -177,10 +177,11 @@ describe('an hour without data', () => {
 });
 
 describe('an app that stays open', () => {
-  const run = async (from: number, to: number, t: number): Promise<void> => {
+  const run = async (from: number, to: number, t: number, before = async () => {}): Promise<void> => {
     let clock: Clock = clockAt('Europe/Vienna', from);
     change({ clock: () => clock });
     await phone.walk(['open:elfer']);
+    await before();
     S.t = t;
     await phone.settle();
     clock = clockAt('Europe/Vienna', to);
@@ -196,6 +197,15 @@ describe('an app that stays open', () => {
   it('keeps the shown day at midnight', async () => {
     await run(NIGHT, NIGHT + HOUR, 24 + NOON);
     expect([S.t, dayLabel(0).long, dayLabel(0).number]).toEqual([NOON, 'Friday', 14]);
+  });
+  it('draws the weather of the new day', async () => {
+    const firstHour = (): number => airOfDay(S.site!, 0).airs[0]!.hour.at;
+    const before = async (): Promise<void> => {
+      await phone.walk(['open:elfer', 'page:sky']);
+      expect(firstHour()).toBe(msOf(HOURS[0]!));
+    };
+    await run(NIGHT, NIGHT + HOUR, 24 + NOON, before);
+    expect(firstHour()).toBe(msOf(HOURS[0]!));
   });
   it('changes to today when the shown day is over', async () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);

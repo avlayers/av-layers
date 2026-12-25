@@ -23,7 +23,7 @@ function weatherNow(world: World, t: number, { kind }: OpenView): Weather {
   return weathers.of('now', () => weatherFrom(world, t, sources, { hasLines, isShown }), inputs);
 }
 /** What the labels refer to. */
-export interface LabelledScene {
+interface LabelledScene {
   readonly marks: readonly HeightMark[];
   readonly weather: Weather;
   readonly open: OpenView;

@@ -52,7 +52,7 @@ Folders of `src`, lowest layer first. A folder imports only from those above it
 ## Style
 
 Drawings are SVG text with class names, data attributes and custom properties.
-Stylesheets in [styles/](src/styles) and `@av/sky/sky.css` set colours, lines and
+Stylesheets in [styles/](src/styles/index.css) and `@av/sky/sky.css` set colours, lines and
 fonts from [`@av/tokens`](../../packages/tokens/README.md). Canvases read the same
 tokens in TypeScript. Text from users, links or servers goes through `escapeText`.
 

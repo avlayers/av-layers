@@ -83,10 +83,11 @@ export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? mis
 
 const days = new Cache<string, Day>(20);
 export function airOfDay(spot: Spot, day: number): Day {
+  const midnight = day * 24;
   const hourOn = (t: number): Hour => hourAt(spot, t) ?? missing(spot, t);
-  return days.of(`${spot.id}|${day}`, () => readDay(HOURS.map(hour => hourOn(day * 24 + hour))), [
-    valueOf(weekOf(spot))
-  ]);
+  const make = (): Day => readDay(HOURS.map(hour => hourOn(midnight + hour)));
+  /* by date, because the number of a day changes at midnight */
+  return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot))]);
 }
 
 /** Wind at any height over a place beside the pilot's limits. */

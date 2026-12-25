@@ -15,4 +15,5 @@ import { Blank, Fab, Mark } from '@av/ui';
 - [signs.ts](src/signs.ts): icons and marks as SVG text, for drawings.
 - [pane.ts](src/pane.ts): stops, resistance and spring of a pane.
 - [svg.tsx](src/svg.tsx): puts SVG text on the page. The only place that sets HTML.
-- [styles/](src/styles): the stylesheets of the components.
+- [styles/controls.css](src/styles/controls.css), [styles/signs.css](src/styles/signs.css):
+  the stylesheets of the components.
