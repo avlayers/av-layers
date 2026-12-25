@@ -3,8 +3,9 @@ import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { FINE, line, quad, type Corners, type FrameContext } from '@av/map/relief';
 import { limitsOver, type Pos } from '@av/pilot';
 import { mix } from '@av/sky/math';
-import { drawn, objects3d } from '@av/tokens';
+import { objects3d } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
+import { airspaceInks } from '../../map/lines.ts';
 import { inked, type SceneObjects } from './shared.ts';
 
 /** Walls end at this height, m above the sea. */
@@ -14,7 +15,7 @@ const FLOATS = 1000;
 /** Length of one piece of a wall, world units. */
 const PIECE = 14;
 function inksOf({ kind }: Airspace) {
-  const { color } = drawn.airspace[kind];
+  const { color } = airspaceInks()[kind];
   const { area, edge } = objects3d.airspace;
   return { area: inked({ ...area, color }), edge: inked({ ...edge, color }) };
 }

@@ -601,41 +601,18 @@
     stroke-width: 1.5;
   }
 
-  /* ---- airspace: a full line needs permission, a broken one a radio or a look at the notices ---- */
-  [data-zone] {
-    --zone: var(--wm-airspace);
-    --zone-tint: 0.08;
-    --zone-dash: none;
-  }
-  [data-zone='radio'] {
-    --zone-dash: 8 6;
-    --zone-tint: 0.04;
-  }
-  [data-zone='nogo'] {
-    --zone: var(--wm-no);
-    --zone-tint: 0.12;
-  }
-  [data-zone='danger'] {
-    --zone: var(--wm-no);
-    --zone-dash: 8 6;
-    --zone-tint: 0.05;
-  }
-  [data-zone='notice'] {
-    --zone: var(--wm-notam);
-    --zone-dash: 3 6;
-    --zone-tint: 0.03;
-  }
+  /* ---- airspace ---- */
   .airspace-area {
     fill: var(--zone);
     fill-opacity: var(--zone-tint);
   }
   .airspace-band {
-    stroke: var(--zone);
+    stroke: var(--zone-line);
     stroke-opacity: calc(3 * var(--zone-tint));
     stroke-width: 5;
   }
   .airspace-edge {
-    stroke: var(--zone);
+    stroke: var(--zone-line);
     stroke-dasharray: var(--zone-dash);
     stroke-linecap: butt;
     stroke-width: 2;

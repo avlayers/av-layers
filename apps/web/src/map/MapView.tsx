@@ -5,12 +5,12 @@ import type { LandName } from '@av/tokens';
 import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { isDarkMap, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
 import { shownLayer } from './layers.ts';
-import { isDarkMap, paint } from './scene.tsx';
+import { paint } from './scene.tsx';
 import { openTool } from './tools.ts';
 
 type CreateGround = (look: LandName) => Promise<Ground>;

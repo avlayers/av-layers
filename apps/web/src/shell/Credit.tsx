@@ -1,6 +1,6 @@
 import { feed } from '../core/feed.ts';
+import { isDarkMap } from '../core/state.ts';
 import { photoCredits } from '../map/photo.ts';
-import { isDarkMap } from '../map/scene.tsx';
 
 /** Attribution of the map and its data. */
 export const Credit = () => (

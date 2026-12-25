@@ -20,6 +20,7 @@
   --wm-care: #f5b324;
   --wm-care-edge: #a86c00;
   --wm-care-text: #7d4c00;
+  --wm-care-line: #a86c00;
   --wm-care-tint: #fff2d2;
   --wm-no: #b3261e;
   --wm-no-edge: #7e1510;
@@ -31,7 +32,9 @@
   --wm-plan-edge: #0f3e9e;
   --wm-plan-text: #1d5bd6;
   --wm-airspace: #5a3e9b;
+  --wm-airspace-line: #5a3e9b;
   --wm-notam: #2b7a78;
+  --wm-notam-line: #2b7a78;
   --wm-convergence: #b5397f;
   --wm-here: #2f6fe4;
   --wm-here-glow: rgb(47 111 228 / 0.22);
@@ -159,10 +162,13 @@
   --wm-ok-text: #0b6b3a;
   --wm-ok-tint: #e2f1e8;
   --wm-care-text: #7d4c00;
+  --wm-care-line: #a86c00;
   --wm-care-tint: #fff2d2;
   --wm-no-text: #b3261e;
   --wm-no-tint: #fbe8e6;
   --wm-plan-text: #1d5bd6;
+  --wm-airspace-line: #5a3e9b;
+  --wm-notam-line: #2b7a78;
   --wm-here: #2f6fe4;
   --wm-here-glow: rgb(47 111 228 / 0.22);
   --wm-lift-text-1: #8a5a00;
@@ -179,6 +185,10 @@
   --wm-map: #e6ebdf;
   --wm-map-line: #9db3a2;
   --wm-ice: #2b6cb0;
+  --wm-inversion: #7a4423;
+  --wm-wave: #8e3b9e;
+  --wm-front: #1d5bd6;
+  --wm-breeze: #0b7f93;
   --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / 0.14), 0 -5px 18px rgb(21 48 79 / 0.12);
   --wm-shadow: 0 1px 2px rgb(21 48 79 / 0.32), 0 3px 10px rgb(21 48 79 / 0.14);
   --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / 0.38);
@@ -195,10 +205,13 @@
   --wm-ok-text: #66d19a;
   --wm-ok-tint: #113b29;
   --wm-care-text: #ffc94d;
+  --wm-care-line: #ffc94d;
   --wm-care-tint: #3d2f0b;
   --wm-no-text: #ff9a90;
   --wm-no-tint: #451c1a;
   --wm-plan-text: #8fb4ff;
+  --wm-airspace-line: #b9a2f2;
+  --wm-notam-line: #6fc3bf;
   --wm-here: #8fb4ff;
   --wm-here-glow: rgb(143 180 255 / 0.25);
   --wm-lift-text-1: #ffd470;
@@ -215,6 +228,10 @@
   --wm-map: #22303c;
   --wm-map-line: #4f6a72;
   --wm-ice: #cfe3f5;
+  --wm-inversion: #e0996c;
+  --wm-wave: #d892e6;
+  --wm-front: #8fb4ff;
+  --wm-breeze: #5cc4d6;
   --wm-shadow-up: 0 -1px 0 rgb(0 0 0 / 0.5), 0 -5px 18px rgb(0 0 0 / 0.4);
   --wm-shadow: 0 1px 2px rgb(0 0 0 / 0.6), 0 3px 12px rgb(0 0 0 / 0.4);
   --wm-shadow-mark: 0 1px 4px rgb(0 0 0 / 0.5);
@@ -223,7 +240,8 @@
   --verdict: var(--wm-ok);
   --on-verdict: var(--wm-on-strong);
   --verdict-edge: var(--wm-ok-edge);
-  --verdict-line: var(--wm-ok);
+  --verdict-mark: var(--wm-ok);
+  --verdict-line: var(--wm-ok-text);
   --verdict-text: var(--wm-ok-text);
   --verdict-tint: var(--wm-ok-tint);
 }
@@ -231,7 +249,8 @@
   --verdict: var(--wm-care);
   --on-verdict: var(--wm-outline);
   --verdict-edge: var(--wm-care-edge);
-  --verdict-line: var(--wm-care-edge);
+  --verdict-mark: var(--wm-care-edge);
+  --verdict-line: var(--wm-care-line);
   --verdict-text: var(--wm-care-text);
   --verdict-tint: var(--wm-care-tint);
 }
@@ -239,7 +258,8 @@
   --verdict: var(--wm-no);
   --on-verdict: var(--wm-on-strong);
   --verdict-edge: var(--wm-no-edge);
-  --verdict-line: var(--wm-no);
+  --verdict-mark: var(--wm-no);
+  --verdict-line: var(--wm-no-text);
   --verdict-text: var(--wm-no-text);
   --verdict-tint: var(--wm-no-tint);
 }
@@ -247,6 +267,7 @@
   --verdict: var(--wm-tile);
   --on-verdict: var(--wm-ink);
   --verdict-edge: var(--wm-ink-soft);
+  --verdict-mark: var(--wm-ink-soft);
   --verdict-line: var(--wm-ink-soft);
   --verdict-text: var(--wm-ink-soft);
   --verdict-tint: var(--wm-tile);
@@ -275,5 +296,35 @@
   --lift: var(--wm-lift-5);
   --lift-next: var(--wm-lift-5);
   --lift-text: var(--wm-lift-text-5);
+}
+[data-zone='ctl'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: none;
+  --zone-tint: 0.08;
+}
+[data-zone='radio'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: 8 6;
+  --zone-tint: 0.04;
+}
+[data-zone='nogo'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: none;
+  --zone-tint: 0.12;
+}
+[data-zone='danger'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: 8 6;
+  --zone-tint: 0.05;
+}
+[data-zone='notice'] {
+  --zone: var(--wm-notam);
+  --zone-line: var(--wm-notam-line);
+  --zone-dash: 3 6;
+  --zone-tint: 0.03;
 }
 }

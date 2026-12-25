@@ -6,7 +6,7 @@ import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { openPlace, S } from '../core/state.ts';
+import { isDarkMap, openPlace, S } from '../core/state.ts';
 import { setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
@@ -35,7 +35,6 @@ const EXTRA = 16;
 const OUTSIDE = 40;
 const LANDING = 9;
 
-export const isDarkMap = (): boolean => S.theme === 'slate' || S.theme === 'sat';
 /** Areas below buttons, measured after every render of the page. */
 let blocked: readonly Rect[] = [];
 export const setBlocked = (rects: readonly Rect[]): void => {

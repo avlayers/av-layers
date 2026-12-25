@@ -1,5 +1,6 @@
 import { chart, layers, motion, sizes, spaces, typeScale, weights } from './sizes.ts';
 import { dark, light } from './theme.ts';
+import { zones } from './zones.ts';
 
 type Values = Readonly<Record<string, string | number>>;
 const ROOT_PX = 16;
@@ -30,7 +31,9 @@ const verdict = (name: 'ok' | 'care' | 'no'): string =>
       verdict: wm(name),
       'on-verdict': wm(name === 'care' ? 'outline' : 'on-strong'),
       'verdict-edge': wm(`${name}-edge`),
-      'verdict-line': wm(name === 'care' ? 'care-edge' : name),
+      /* on white, in both looks */
+      'verdict-mark': wm(name === 'care' ? 'care-edge' : name),
+      'verdict-line': wm(name === 'care' ? 'care-line' : `${name}-text`),
       'verdict-text': wm(`${name}-text`),
       'verdict-tint': wm(`${name}-tint`)
     },
@@ -42,6 +45,7 @@ const unknown = block(
     verdict: wm('tile'),
     'on-verdict': wm('ink'),
     'verdict-edge': wm('ink-soft'),
+    'verdict-mark': wm('ink-soft'),
     'verdict-line': wm('ink-soft'),
     'verdict-text': wm('ink-soft'),
     'verdict-tint': wm('tile')
@@ -57,6 +61,15 @@ const lift = LIFT_STEPS.map(step =>
       'lift-next': wm(`lift-${Math.min(step + 1, LIFT_STEPS.length)}`),
       'lift-text': wm(`lift-text-${step}`)
     },
+    '--'
+  )
+);
+
+/** The look of elements with `data-zone`, a kind of airspace. */
+const zone = Object.entries(zones).map(([name, { fill, line, dash, tint }]) =>
+  block(
+    `[data-zone='${name}']`,
+    { zone: wm(fill), 'zone-line': wm(line), 'zone-dash': dash.join(' ') || 'none', 'zone-tint': tint },
     '--'
   )
 );
@@ -87,6 +100,7 @@ export const tokensCss = (): string =>
     verdict('no'),
     unknown,
     ...lift,
+    ...zone,
     '}',
     ''
   ].join('\n');

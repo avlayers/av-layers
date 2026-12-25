@@ -56,6 +56,21 @@ it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () 
   );
   expect(weak).toEqual([]);
 });
+it('has a contrast of at least 3 for lines on paper and on the sky, in both looks', () => {
+  const lines: ColorName[] = [
+    ...(['ok-text', 'care-line', 'no-text', 'plan-text', 'airspace-line', 'notam-line'] as const),
+    ...(['inversion', 'wave', 'front', 'breeze'] as const)
+  ];
+  const weak = Object.entries({ light, dark }).flatMap(([name, look]) =>
+    lines.flatMap(line =>
+      (['paper', 'sky-top', 'sky-low'] as const)
+        .map(ground => ({ ground, value: contrast(look[line], look[ground]) }))
+        .filter(({ value }) => value < 3)
+        .map(({ ground, value }) => `${name}: ${line} on ${ground} ${value.toFixed(2)}`)
+    )
+  );
+  expect(weak).toEqual([]);
+});
 it('has one colour per step of a scale, and lift colours of decreasing luminance', () => {
   for (const [name, { steps, colors }] of Object.entries(scales) as [string, Scale][]) {
     expect(colors, name).toHaveLength(steps.length);

@@ -158,7 +158,7 @@ describe('weather', () => {
   });
 });
 
-it('draws low airspace stronger than high airspace', async () => {
+it('draws low airspace stronger than high airspace, in colours for the ground below it', async () => {
   const [zone] = valueOf(feed.airspace([0, 0, 1e6, 1e6]))!;
   const zoneFrom = (kind: Airspace['kind'], metres: number): Airspace => ({
     ...zone!,
@@ -168,9 +168,16 @@ it('draws low airspace stronger than high airspace', async () => {
   await show(changed(feed, { airspace: () => ready([zoneFrom('ctl', 0), zoneFrom('nogo', 3000)]) }), {
     airspace: true
   });
-  const area = (kind: 'ctl' | 'nogo') =>
-    inkIn('lines').find(ink => ink.kind === 'fill' && ink.color === drawn.airspace[kind].color)!.opacity;
+  const area = (kind: 'ctl' | 'nogo', look: 'light' | 'dark' = 'light') =>
+    inkIn('lines').find(ink => ink.kind === 'fill' && ink.color === mapStyle[look].airspace[kind].color)?.opacity;
   expect([area('ctl'), area('nogo')]).toEqual([drawn.zone.low.fill, drawn.zone.high.fill]);
+  S.theme = 'sat';
+  await phone.settle();
+  expect([area('ctl', 'light'), area('ctl', 'dark')]).toEqual([undefined, drawn.zone.low.fill]);
+  /* a coloured layer covers the dark land */
+  S.map.layer = 'climb';
+  await phone.settle();
+  expect([area('ctl', 'light'), area('ctl', 'dark')]).toEqual([drawn.zone.low.fill, undefined]);
 });
 
 it('gives the launches in limits their marks first', async () => {

@@ -4,7 +4,8 @@
  */
 import { fade } from './color.ts';
 import { fontFamily, typeScale, weights, type TypeSize } from './sizes.ts';
-import { light } from './theme.ts';
+import { dark, light } from './theme.ts';
+import { zones, type ZoneName } from './zones.ts';
 
 /** A line with a wider one below it, so it is visible on any ground. */
 export interface Stroke {
@@ -51,8 +52,26 @@ const isobar = (color: string, ground: string) => ({
   isobarNumber: { font: font('strong', 'xs'), color, halo: ground, haloWidth: 5 }
 });
 
+interface ZoneInk {
+  readonly color: string;
+  readonly dash: readonly number[];
+}
+function airspaceIn(look: typeof light): { readonly airspace: Readonly<Record<ZoneName, ZoneInk>> } {
+  const inkOf = (name: ZoneName): ZoneInk => ({ color: look[zones[name].line], dash: zones[name].dash });
+  return {
+    airspace: {
+      ctl: inkOf('ctl'),
+      radio: inkOf('radio'),
+      nogo: inkOf('nogo'),
+      danger: inkOf('danger'),
+      notice: inkOf('notice')
+    }
+  };
+}
+
 export const mapStyle = {
   light: {
+    ...airspaceIn(light),
     ...wind(NAVY, PALE),
     flow: trails(fade(NAVY, 0.86), fade(WHITE, 0.7)),
     names: lettering('#43566a', PALE, '#5b5148'),
@@ -61,6 +80,7 @@ export const mapStyle = {
     shade: '#41536a'
   },
   dark: {
+    ...airspaceIn(dark),
     ...wind(WHITE, DEEP_SOFT),
     flow: trails(WHITE, fade(NAVY, 0.42)),
     names: lettering('#c9d6e3', DEEP, '#afc0d1'),
@@ -100,15 +120,7 @@ export const drawn = {
     boltWidth: 1.6
   },
   convergence: { color: light.convergence, width: 7.4, halo: fade(WHITE, 0.75), haloWidth: 12, opacity: 0.85 },
-  /** Airspace by its rules: solid for a clearance, dashed for a radio call or a notice. */
-  airspace: {
-    ctl: { color: light.airspace, dash: [] },
-    radio: { color: light.airspace, dash: [8, 6] },
-    nogo: { color: light.no, dash: [] },
-    danger: { color: light.no, dash: [8, 6] },
-    notice: { color: light.notam, dash: [3, 6] }
-  },
-  /** Zones close to the ground are stronger, high ones are weaker. */
+  /** Airspace close to the ground is stronger, high airspace is weaker. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },
     high: { fill: 0.05, line: 0.55, width: 1.6 },

@@ -54,9 +54,10 @@ it.each(SIZES.flatMap(size => LISTED.map(key => ({ ...size, key }))))(
   'the listed shortcut "$key" does something at $w × $h',
   async ({ key, ...size }) => {
     Object.assign(frame, size);
+    await phone.walk([]);
     /* a button with the focus handles Enter and Space itself */
     (document.activeElement as HTMLElement | null)?.blur();
-    await phone.walk(['open:elfer']);
+    await phone.go('open:elfer');
     const heard = vi.fn();
     const off = watch(heard);
     const before = seen();

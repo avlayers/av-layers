@@ -310,11 +310,11 @@
   }
   .head[data-soft][data-tone='ok'] {
     background: var(--wm-ok-tint);
-    box-shadow: inset 0 0 0 2px var(--wm-ok);
+    box-shadow: inset 0 0 0 2px var(--wm-ok-text);
   }
   .head[data-soft][data-tone='care'] {
     background: var(--wm-care-tint);
-    box-shadow: inset 0 0 0 2px var(--wm-care-edge);
+    box-shadow: inset 0 0 0 2px var(--wm-care-line);
   }
   .title {
     display: flex;

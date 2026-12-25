@@ -316,6 +316,8 @@ export function reset(change: Partial<State> = {}): void {
   assign(S, { ...rest, ...change, map });
 }
 export const isDark = (): boolean => S.theme === 'slate';
+/** Whether the land on the map is dark. */
+export const isDarkMap = (): boolean => isDark() || S.theme === 'sat';
 /** The place with an open pane. */
 export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
 /** The open page of the launch, null while its first one or another pane is open. */

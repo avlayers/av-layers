@@ -30,7 +30,7 @@ const surface = {
   halo: [fade(WHITE, 0.94), fade(NIGHT, 0.9)]
 } as const satisfies Record<string, Pair>;
 
-/** The verdicts: in limits, care, no. Each has a strong fill, a darker edge for lines on white, a text colour for paper, and a tint. */
+/** The verdicts: in limits, care, no. Each has a strong fill, a darker edge for lines on white, a text colour for paper, and a tint. The text colours of `ok` and `no` are also those of lines. */
 const verdict = {
   ok: both('#0b6b3a'),
   'ok-edge': both('#06492a'),
@@ -39,6 +39,7 @@ const verdict = {
   care: both('#f5b324'),
   'care-edge': both('#a86c00'),
   'care-text': ['#7d4c00', '#ffc94d'],
+  'care-line': ['#a86c00', '#ffc94d'],
   'care-tint': ['#fff2d2', '#3d2f0b'],
   no: both('#b3261e'),
   'no-edge': both('#7e1510'),
@@ -55,8 +56,11 @@ const meaning = {
   'plan-edge': both('#0f3e9e'),
   /** Also links and the focus ring. */
   'plan-text': ['#1d5bd6', PALE_BLUE],
+  /** Fills with white text, and lines. */
   airspace: both('#5a3e9b'),
+  'airspace-line': ['#5a3e9b', '#b9a2f2'],
   notam: both('#2b7a78'),
+  'notam-line': ['#2b7a78', '#6fc3bf'],
   convergence: both('#b5397f'),
   here: [BLUE, PALE_BLUE],
   'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
@@ -120,13 +124,13 @@ const weather = {
   fog: both('#dce5ed'),
   haze: both('#c9c2b4'),
   smog: both('#8c7b6b'),
-  inversion: both('#7a4423'),
+  inversion: ['#7a4423', '#e0996c'],
   'inversion-glow': both('#ebc9a4'),
   'cold-air': both('#5e7fa6'),
   'sinking-air': both('#5f7891'),
-  wave: both('#8e3b9e'),
-  front: both('#1d5bd6'),
-  breeze: both('#0b7f93'),
+  wave: ['#8e3b9e', '#d892e6'],
+  front: ['#1d5bd6', PALE_BLUE],
+  breeze: ['#0b7f93', '#5cc4d6'],
   'no-data': both('#7d8fa3')
 } as const satisfies Record<string, Pair>;
 

@@ -58,13 +58,13 @@
   .mark[data-soft] {
     > .mark-ground {
       fill: var(--wm-on-strong);
-      stroke: var(--verdict-line);
+      stroke: var(--verdict-mark);
       stroke-dasharray: 5.3 3.75;
       stroke-linejoin: round;
       stroke-width: 2.8;
     }
     > .mark-sign {
-      stroke: var(--verdict-line);
+      stroke: var(--verdict-mark);
       stroke-width: 3.7;
     }
   }

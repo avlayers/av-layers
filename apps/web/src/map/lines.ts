@@ -3,11 +3,12 @@ import { bordersOf, valueOf, type Airspace, type LineId } from '@av/feed';
 import { edges, strokeOn, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
-import { drawn, type MapStyle } from '@av/tokens';
+import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { feed } from '../core/feed.ts';
-import { S } from '../core/state.ts';
+import { isDarkMap, S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { linesReading } from './fields.ts';
+import { shownLayer } from './layers.ts';
 
 type Screen = readonly [x: number, y: number];
 interface Shape {
@@ -28,13 +29,17 @@ export function shapeOf(zone: Airspace): Shape {
   shapes.set(zone, shape);
   return shape;
 }
+/** The colours of airspace on the land, or on the coloured layer over it. */
+export const airspaceInks = (): MapStyle['airspace'] =>
+  (isDarkMap() && !shownLayer() ? mapStyle.dark : mapStyle.light).airspace;
 /** An airspace with a lower floor stands out, m. */
 const LOW_M = 1000;
 export function drawAirspace(stage: Stage): void {
   const zones = S.map.airspace ? (valueOf(feed().airspace(viewBox())) ?? []) : [];
+  const inks = airspaceInks();
   stage.world('lines', (c, k) => {
     for (const zone of zones) {
-      const { color, dash } = drawn.airspace[zone.kind];
+      const { color, dash } = inks[zone.kind];
       const { fill, line, width } = zone.floor.metres < LOW_M ? drawn.zone.low : drawn.zone.high;
       const { area, border } = shapeOf(zone);
       c.fillStyle = color;

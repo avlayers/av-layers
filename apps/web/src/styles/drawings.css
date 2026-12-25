@@ -97,7 +97,7 @@
     stroke-width: 2.2;
   }
   .no-hours {
-    stroke: var(--wm-no);
+    stroke: var(--wm-no-text);
     stroke-linecap: butt;
     stroke-width: 3;
   }
@@ -201,7 +201,7 @@
   .zone-cut {
     fill: var(--zone);
     fill-opacity: 0.12;
-    stroke: var(--zone);
+    stroke: var(--zone-line);
     stroke-dasharray: var(--zone-dash);
     stroke-linecap: butt;
     stroke-width: 1.4;
@@ -405,7 +405,7 @@
     stroke-width: 2;
   }
   .arrival-line {
-    stroke: var(--wm-plan);
+    stroke: var(--wm-plan-text);
     stroke-dasharray: 3 3;
     stroke-width: 2.4;
   }
@@ -472,7 +472,7 @@
     fill: var(--wm-on-strong);
   }
   .group-late {
-    stroke: var(--verdict-line);
+    stroke: var(--verdict-mark);
     stroke-width: 2.2;
   }
   .group-late[data-soft] {
@@ -485,7 +485,7 @@
   }
   .group-late-end {
     fill: var(--wm-on-strong);
-    stroke: var(--verdict-line);
+    stroke: var(--verdict-mark);
     stroke-width: 2.4;
   }
 
@@ -498,7 +498,7 @@
     fill: var(--wm-sink);
   }
   .rotor {
-    stroke: var(--wm-no);
+    stroke: var(--wm-no-text);
     stroke-width: 2.8;
   }
   .rotor-plate {
@@ -574,7 +574,7 @@
   }
   /* the circumference of the ring is 88 */
   .progress-done {
-    stroke: var(--wm-plan);
+    stroke: var(--wm-plan-text);
     stroke-dasharray: calc(88 * var(--share)) 100;
     stroke-width: 5;
   }
@@ -582,7 +582,7 @@
     stroke: var(--wm-care);
   }
   .route-thumb {
-    stroke: var(--wm-plan);
+    stroke: var(--wm-plan-text);
     stroke-width: 3;
   }
 
@@ -738,7 +738,7 @@
   .thumb-zone {
     fill: var(--zone);
     fill-opacity: 0.22;
-    stroke: var(--zone);
+    stroke: var(--zone-line);
     stroke-width: 3;
   }
   .height-scale {
@@ -748,7 +748,7 @@
 
   /* ---- the 3D view ---- */
   .north {
-    fill: var(--wm-no);
+    fill: var(--wm-no-text);
   }
   .south {
     fill: currentcolor;

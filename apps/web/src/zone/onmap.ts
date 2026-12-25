@@ -5,7 +5,7 @@ import { step } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { closePane } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
-import { shapeOf } from '../map/lines.ts';
+import { airspaceInks, shapeOf } from '../map/lines.ts';
 import { tool } from '../map/tools.ts';
 import { cutNow, HALF, zoneIn } from './cut.ts';
 
@@ -16,7 +16,7 @@ function drawZone(stage: Stage): void {
   const open = cut && zoneIn(cut);
   if (!open) return;
   const { area, border } = shapeOf(open.zone);
-  const { color } = drawn.airspace[open.zone.kind];
+  const { color } = airspaceInks()[open.zone.kind];
   const { fill, width } = drawn.zone.open;
   stage.world('lines', (pen, k) => {
     pen.fillStyle = color;
