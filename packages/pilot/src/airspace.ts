@@ -6,6 +6,8 @@ import { boxOf, doMeet, inRing, type Box, type Pos } from './geo.ts';
 export interface Bound {
   readonly metres: number;
   readonly overGround: boolean;
+  /** The flight level it is published as. That moves with the air; the metres count it where it takes the most room. */
+  readonly level?: number;
 }
 export interface AirZone {
   readonly name: string;

@@ -43,7 +43,9 @@ const answer = async (url: string | URL | Request): Promise<Response> => {
   const tile = x === undefined ? null : index.getTile(7, x, y!);
   if (String(url).endsWith('tiles.json'))
     return Response.json(
-      [67, 68].flatMap(col => [44, 45].filter(row => index.getTile(7, col, row)).map(row => col * 128 + row))
+      [67, 68].flatMap(col =>
+        [44, 45].filter(row => index.getTile(7, col, row)?.features.length).map(row => col * 128 + row)
+      )
     );
   return tile
     ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer)
@@ -82,6 +84,12 @@ describe('airspace from the tiles of the site', () => {
         .slice(1)
         .forEach((p, i) => expect(Math.abs(p[0] - seam) < 0.01 && Math.abs(edge[i]![0] - seam) < 0.01).toBe(false));
   });
+  it('says so when a tile that has airspace comes without any', async () => {
+    const empty = airspaceFrom(async url => (String(url).endsWith('.pbf') ? new Response(null) : answer(url)));
+    await vi.waitFor(() => {
+      expect(empty(view)).toEqual(blank('failed'));
+    });
+  });
   it('knows holes, heights and what nobody serves', async () => {
     const ring = (await read()).find(({ name }) => name === 'ring')!;
     expect([isUnder(ring, xy(47.35, 11.7)), isUnder(ring, xy(47.45, 11.7))]).toEqual([true, false]);
@@ -115,8 +123,8 @@ describe('airspace from the tiles of the site', () => {
     await vi.waitFor(() => {
       expect(over(view)).toMatchObject({ state: 'ready', rest: blank('failed') });
     });
-    /* the list of tiles, then all four in one go */
-    expect(asked).toHaveLength(5);
+    /* the list of tiles, then all three in one go */
+    expect(asked).toHaveLength(4);
     expect(valueOf(over(view))?.map(({ name }) => name)).toContain('ring');
     isDown = false;
     asks.retry();
@@ -129,7 +137,7 @@ describe('airspace from the tiles of the site', () => {
   });
   it('counts a limit from where it is published, and a flight level at its highest', () => {
     expect(boundOf('UNL').metres).toBe(Infinity);
-    expect(boundOf('95 FL STD').metres).toBeCloseTo(3451, 0);
+    expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });
     expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });
     expect(boundOf('300 m MSL')).toEqual({ metres: 300, overGround: false });
   });

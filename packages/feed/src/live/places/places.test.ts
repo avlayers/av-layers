@@ -95,6 +95,18 @@ describe('launches', () => {
     expect(valueOf(places.launches(close))?.[0]?.alt).toBe(1835);
     expect(valueOf(places.launches(here))?.[0]?.alt).toBe(1835);
   });
+  it('stand at the sea as soon as there is ground under them', async () => {
+    let land: Reading<Relief> = LOADING;
+    const { places } = setUp({ relief: () => land });
+    await vi.waitFor(() => {
+      expect(valueOf(places.launches(here))?.every(isBare)).toBe(true);
+    });
+    land = ready({ at: () => 0 });
+    expect(valueOf(places.launches(here))?.map(spot => [spot.alt, isBare(spot)])).toEqual([
+      [0, false],
+      [0, false]
+    ]);
+  });
   it('are never asked for where the list has none', () => {
     const { places, asked } = setUp();
     const [ox, oy] = xy(-40, -120);

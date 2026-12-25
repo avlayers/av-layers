@@ -55,7 +55,7 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
   /* the same list for the same launches, so a screen can tell that nothing changed */
   const lists = new Map<string, readonly Spot[]>();
   const listOf = (all: readonly Spot[]): readonly Spot[] => {
-    const key = all.map(({ id, alt }) => `${id}:${alt}`).join();
+    const key = all.map(spot => `${spot.id}:${isBare(spot) ? '' : spot.alt}`).join();
     const list = lists.get(key) ?? all;
     if (lists.size > MOST_LISTS) lists.clear();
     lists.set(key, list);

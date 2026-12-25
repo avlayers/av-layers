@@ -1,5 +1,5 @@
 /** The cut from the side: ground, the lift of the hour, every zone at its true heights, and the needle that turns the cut. */
-import { pointName, roomOver } from '@av/pilot';
+import { pointName, roomOver, type Bound } from '@av/pilot';
 import { liftInk, liftTone, shapes } from '@av/sky';
 import { f, leastBy, vector } from '@av/sky/math';
 import { light } from '@av/tokens';
@@ -81,6 +81,9 @@ const NARROW = 170;
 const NUMBER = 56;
 /** Lower than this over the ground the floor of a zone has no number, m. */
 const FLOATS = 150;
+/** A limit as the charts print it. */
+const limitText = ({ level }: Bound, metres: number): string =>
+  level === undefined ? U().height(metres) : `FL ${level}`;
 /** The widest piece of the open zone, and its limits there. */
 function openPiece(paper: Paper) {
   const { open } = paper;
@@ -89,21 +92,25 @@ function openPiece(paper: Paper) {
   const piece = leastBy(pieces, one => one[0]!.metres - one.at(-1)!.metres)!;
   const { ground } = middleOf(piece);
   const [low, high] = roomOver(zone, ground);
-  return { band: bandOver(zone, piece, paper), ground, low, high };
+  const isFloating = low > ground + FLOATS;
+  return {
+    band: bandOver(zone, piece, paper),
+    top: limitText(zone.ceiling, high),
+    floor: isFloating ? limitText(zone.floor, low) : null
+  };
 }
 /** Both limits of the open zone, in or beside its widest piece. */
 function limitsArt(paper: Paper): string {
   const { w } = paper;
   const widest = openPiece(paper);
   if (!widest) return '';
-  const { band, ground, low, high } = widest;
+  const { band, top, floor } = widest;
   const right = band.left + band.wide;
   const isBeside = band.wide < NARROW && right < w - NUMBER;
   const at = isBeside ? right + 7 : Math.min(w - 8, right - 9);
   const style = { ...WORDS, color: INK, align: isBeside ? 'start' : 'end' } as const;
-  const { height } = U();
-  const top = text(at, Math.max(18, band.top + (isBeside ? 5 : 18)), height(high), style);
-  return top + (low > ground + FLOATS ? text(at, band.low - 7, height(low), style) : '');
+  const above = text(at, Math.max(18, band.top + (isBeside ? 5 : 18)), top, style);
+  return above + (floor === null ? '' : text(at, band.low - 7, floor, style));
 }
 /** Lift lower than this over the ground has no number, m. */
 const LOW_LIFT = 60;

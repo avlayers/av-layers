@@ -31,12 +31,12 @@ export function boundOf(text: string): Bound {
   if (text === 'UNL') return { metres: Infinity, overGround: false };
   const [value = '', unit, datum] = text.split(' ');
   const height = Number(value);
-  if (unit === 'FL') return { metres: (height * 100 * FOOT + 300) * 1.08, overGround: false };
+  if (unit === 'FL') return { metres: (height * 100 * FOOT + 300) * 1.08, overGround: false, level: height };
   return { metres: unit === 'ft' ? height * FOOT : height, overGround: datum === 'GND' };
 }
 const floorOf = ({ f, lo }: Props): Bound => {
   const floor = boundOf(f);
-  return floor.overGround ? floor : { metres: lo, overGround: false };
+  return floor.overGround ? floor : { ...floor, metres: lo };
 };
 /** What an airspace asks of a pilot, or null for nothing. New Zealand's files give its open radio zones the letters of controlled classes. */
 function kindOf({ k, c, n }: Props): Pick<Part, 'kind' | 'cls'> | null {
@@ -109,9 +109,12 @@ function partFrom(feature: VectorTileFeature, place: (dot: Dot) => Pos): Part[] 
   ];
 }
 export function partsOf(bytes: ArrayBuffer, x: number, y: number): readonly Part[] {
-  const layer = new VectorTile(new PbfReader(bytes)).layers.area;
+  const { layers } = new VectorTile(new PbfReader(bytes));
+  /* the site lists only tiles that hold something, be it a single name */
+  if (!Object.keys(layers).length) throw new Error(`Nothing in ${x}/${y}`);
+  const { area } = layers;
   const place = (dot: Dot): Pos => [(x + dot.x / EXTENT) * SIDE, (y + dot.y / EXTENT) * SIDE];
-  return Array.from({ length: layer?.length ?? 0 }, (_, i) => layer!.feature(i)).flatMap(feature =>
+  return Array.from({ length: area?.length ?? 0 }, (_, i) => area!.feature(i)).flatMap(feature =>
     partFrom(feature, place)
   );
 }
