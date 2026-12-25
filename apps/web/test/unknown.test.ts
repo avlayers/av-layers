@@ -22,8 +22,14 @@ afterEach(() => {
 });
 type HourOf = Parameters<typeof withHours>[1];
 const WINDLESS = { u: null, v: null, gust: null } as const;
-const windless: HourOf = hour =>
-  hour && { ...hour, ...WINDLESS, levels: hour.levels.map(level => ({ ...level, u: null, v: null })) };
+/** No wind below a height. */
+const windlessBelow =
+  (z: number): HourOf =>
+  hour =>
+    hour && {
+      ...{ ...hour, ...WINDLESS },
+      levels: hour.levels.map(level => (level.z < z ? { ...level, u: null, v: null } : level))
+    };
 const endsAt =
   (last: number): HourOf =>
   (hour, t) =>
@@ -53,14 +59,18 @@ it('a glide without wind data is unknown, from any start', async () => {
     ['open:elfer', 'glide', goal],
     ['open:elfer', 'glide', 'glide-route', 'route-pick:0', 'route-glide', goal]
   ];
+  await phone.walk(['open:elfer']);
+  const nearGround = S.site!.alt - 200;
   for (const acts of PLANS) {
     await phone.walk(acts);
     expect([S.pane, head()]).toEqual(['glide', 'ok']);
   }
-  connect(withHours(feed, windless));
-  for (const acts of PLANS) {
-    await phone.walk(acts);
-    expect(head(), S.glide.from.kind).toBe('unknown');
+  for (const z of [nearGround, Infinity]) {
+    connect(withHours(feed, windlessBelow(z)));
+    for (const acts of PLANS) {
+      await phone.walk(acts);
+      expect(head(), `${S.glide.from.kind}, no wind below ${z} m`).toBe('unknown');
+    }
   }
 });
 

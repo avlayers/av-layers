@@ -56,12 +56,12 @@ function windIn(hour: Hour): WindAt {
   winds.set(hour, made);
   return made;
 }
-/** Null if the wind is not known, undefined while it is loading. */
+/** Null if the wind is not known at the start or at the ground, undefined while it is loading. */
 export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindAt | null | undefined {
   if (S.glide.still) return still;
   const hour = hourAt(latLon(at), t);
   if (!hour) return hour;
-  return windOver(hour, alt) ? windIn(hour) : null;
+  return [alt, hour.ground].every(z => windOver(hour, z)) ? windIn(hour) : null;
 }
 
 /* ---- reach and path ---- */

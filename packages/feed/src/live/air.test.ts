@@ -165,6 +165,15 @@ describe('an hour from the API', () => {
       expect(between(unrated, gusts)).toEqual({ ...NONE, gust: 2 });
       expect(between(wind, unrated)).toEqual({ ...NONE, wind: 2, storm: null });
     });
+    it('keeps a hazard if the next frame has no rating', () => {
+      const storm = frameWith({ stars: null, factor: 'storm-nearby', flags: STAR_FLAG_STORM });
+      const gusts = frameWith({ stars: null, factor: 'gusts', checks: STAR_CHECK_GUSTS });
+      const then = (now: PointFrame) => hourOf(now, rated, frameOf('f1'))!.risks;
+      expect([then(storm), then(gusts)]).toEqual([
+        { ...NONE, storm: 2 },
+        { ...NONE, gust: 2, storm: null }
+      ]);
+    });
     it('has half stars, and none with a hazard, strong gusts or rain', () => {
       const good = { stars: 2.75, factor: 'climb' } as const;
       const stars = [

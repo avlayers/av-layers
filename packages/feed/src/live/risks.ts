@@ -58,7 +58,10 @@ function risksOf(assessment: HourAssessment): Risks | null {
   };
 }
 const NONE: Risks = { storm: null, grows: false, showers: false, gust: 0, wind: 0, lowCloud: false };
-/** Thunderstorms, showers and gusts count until the next frame, everything else at the nearest frame. An hour with a hazard has no stars. */
+/**
+ * Thunderstorms, showers and gusts count until the next frame, everything else at the nearest frame. Without a rating of the next frame
+ * those of the nearest one stay, because nobody knows that they have passed. An hour with a hazard has no stars.
+ */
 export function checksIn(
   { now, next }: Pair<Parameters<typeof assessHour>[0]>,
   build: PinnedBuild
@@ -67,7 +70,7 @@ export function checksIn(
   const here = now === next ? later : assessHour(now, build);
   const { stormLevel } = later;
   const [risks, until] = [risksOf(here), risksOf(later)];
-  const { storm, showers, gust } = until ?? NONE;
+  const { storm, showers, gust } = until ?? { ...(risks ?? NONE), storm: risks?.storm || null };
   return {
     storm: stormLevel.kind === 'level' ? stormLevel.level : null,
     risks: (risks || until) && { ...(risks ?? NONE), storm, showers, gust },
