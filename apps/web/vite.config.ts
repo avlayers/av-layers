@@ -56,9 +56,9 @@ export default defineConfig(({ command }) => ({
     preact(),
     fetchEarly(),
     browserBundleBudget({
-      entry: 85_000,
-      firstForecast: 488_000,
-      lazy: 135_000,
+      entry: 76_000,
+      firstForecast: 482_000,
+      lazy: 146_000,
       firstForecastModules: SECOND,
       worker: { file: MAP_WORKER, limit: 152_000 },
       css: { entry: 11_000, firstForecast: 11_000, lazy: 500 }
