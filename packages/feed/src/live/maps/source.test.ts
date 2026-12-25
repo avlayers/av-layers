@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WindCapacityError } from '@av/client/wind';
 import type { Box } from '@av/pilot';
 import { mapSourceWith } from '../../../test/mapsource.ts';
-import { blank, LOADING, ready, type Reading } from '../../reading.ts';
+import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { viewOf } from '../view.ts';
 import type { Hold } from './retained.ts';
 
@@ -13,16 +13,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
-function openDoor() {
-  const { maps } = mapSourceWith({});
-  const read = (about: string, load: (hold: Hold) => Promise<string>, box = BOX): Reading<string> =>
+function openDoor(missedTiles?: () => number) {
+  const { maps } = mapSourceWith({ missedTiles });
+  const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
+  const read = (what: string, load: (hold: Hold) => Promise<string>, box = BOX): Reading<string> =>
     maps.read({
       kind: 'wind',
-      key: about,
+      frame,
+      what,
       view: viewOf(box),
       load: (_signal, hold) => load(hold),
       max: 10,
-      repeat: () => read(about, load, box)
+      repeat: () => read(what, load, box)
     });
   return read;
 }
@@ -67,4 +69,24 @@ it('returns the answer of a neighbouring view while the exact one is loading', a
   expect(mapView(at(197_000), broken)).toEqual(ready('west', LOADING));
   await vi.advanceTimersByTimeAsync(200);
   expect(mapView(at(197_000), broken)).toEqual(ready('west', blank('failed')));
+});
+it('shows an answer without tiles that the phone does not have, and requests it again', async () => {
+  let missed = 0;
+  let hasSignal = false;
+  const read = openDoor(() => missed);
+  const free = vi.fn();
+  const load = vi.fn(async (hold: Hold) => {
+    hold(free);
+    if (hasSignal) return 'fine';
+    missed++;
+    return 'coarse';
+  });
+  read('one', load);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(read('one', load)).toEqual(ready('coarse', blank('failed')));
+  hasSignal = true;
+  await vi.advanceTimersByTimeAsync(3000);
+  read('one', load);
+  await vi.advanceTimersByTimeAsync(200);
+  expect([read('one', load), load.mock.calls.length, free.mock.calls.length]).toEqual([ready('fine'), 2, 1]);
 });

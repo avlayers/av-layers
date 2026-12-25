@@ -15,7 +15,10 @@ import type { LiveRun } from './run.ts';
 export { runsWith, type LiveRun } from './run.ts';
 
 /** All loaded runs of the models, or the state of the others if there are none. */
-function joined(runs: readonly Reading<LiveRun>[], models: Reading<unknown> | null = null): Reading<readonly LiveRun[]> {
+function joined(
+  runs: readonly Reading<LiveRun>[],
+  models: Reading<unknown> | null = null
+): Reading<readonly LiveRun[]> {
   const known = runs.flatMap(reading => valueOf(reading) ?? []);
   const lack = worstLack([models && lackOf(models), ...runs.map(lackOf)]);
   return lack && !known.length ? lack : ready(known, lack);

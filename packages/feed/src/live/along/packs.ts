@@ -179,8 +179,8 @@ export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: Request
       for (const block of blocks) {
         const key = keyOf(block, day);
         const load = (signal: AbortSignal) => api.routePack(build, block, day, signal);
-        const options = { max: MAX_PACKS, atOnce: AT_ONCE, repeat };
-        packs.set(key, requests.read('route-pack', `${build.manifest.buildId}|${key}`, load, options));
+        const name = `${build.manifest.buildId}|${key}`;
+        packs.set(key, requests.read('route-pack', name, load, { max: MAX_PACKS, atOnce: AT_ONCE, repeat }));
       }
     const answers = [...packs.values()];
     return { lack: worstLack(answers.map(lackOf)), answers, at: readerOf(build, layout, packs) };

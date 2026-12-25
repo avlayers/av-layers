@@ -80,25 +80,22 @@ function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown)
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
   return maps.read<Lines>({
     ...REQUEST,
-    frame,
+    ...mapView,
     what: 'pressure',
-    view,
     load: async signal => ({ lines: isobars(await pressures(maps, mapView, at, signal), at) }),
     repeat
   });
 }
 function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
-  const { frame, view } = mapView;
-  const { build } = frame.run;
+  const { build } = mapView.frame.run;
   const grid = nativeGrid(build);
   /* a coarse model does not resolve them */
   const isFine = grid !== undefined && gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
   if (!isFine || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
   return maps.read<Lines>({
     ...REQUEST,
-    frame,
+    ...mapView,
     what: 'meeting',
-    view,
     load: async (signal, hold) => {
       const mosaic = await maps.layer(MEETING, mapView, signal, hold);
       return mosaic ? { lines: meetings(mosaic, grid) } : blank('failed');

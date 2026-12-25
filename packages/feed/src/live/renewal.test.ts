@@ -1,58 +1,68 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createRenewal } from './renewal.ts';
 
 const MINUTE = 60_000;
+beforeEach(() => {
+  vi.useFakeTimers({ now: 0 });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 /** Checks once a minute, for this many minutes. */
-function start(renew: () => Promise<void>) {
-  let now = 0;
-  const report = vi.fn();
-  const { renewNow, renewIfDue } = createRenewal({ now: () => now, renew, report });
+function start(renew: () => Promise<boolean>) {
+  const { renewNow, renewIfDue } = createRenewal({ now: Date.now, renew });
   return {
     renewNow,
-    report,
     async pass(minutes: number): Promise<void> {
       for (let i = 0; i < minutes; i++) {
-        now += MINUTE;
+        await vi.advanceTimersByTimeAsync(MINUTE);
         renewIfDue();
-        await Promise.resolve();
-        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
       }
-    },
-    set(ms: number): void {
-      now = ms;
     }
   };
 }
+const done = async (): Promise<boolean> => true;
 
-it('runs every five minutes, and one minute after a failure', async () => {
-  const renew = vi.fn(async () => {});
-  const { report, pass } = start(renew);
+it('looks every five minutes, and every minute while something is missing', async () => {
+  const renew = vi.fn(done);
+  const { pass } = start(renew);
   await pass(4);
   expect(renew).not.toHaveBeenCalled();
+  renew.mockResolvedValueOnce(false);
   await pass(1);
-  expect(report.mock.calls).toEqual([[undefined]]);
-  const lost = new TypeError('Failed to fetch');
-  renew.mockRejectedValueOnce(lost);
-  await pass(5);
-  expect(report).toHaveBeenLastCalledWith(lost);
+  expect(renew).toHaveBeenCalledTimes(1);
   await pass(1);
-  expect(renew).toHaveBeenCalledTimes(3);
+  expect(renew).toHaveBeenCalledTimes(2);
+  await pass(4);
+  expect(renew).toHaveBeenCalledTimes(2);
 });
-it('runs at once after the clock of the device was set back', async () => {
-  const renew = vi.fn(async () => {});
-  const { pass, set } = start(renew);
-  set(100 * MINUTE);
+it('looks again a few seconds after the first failure, then every minute', async () => {
+  const renew = vi.fn(async (): Promise<boolean> => Promise.reject(new TypeError('Failed to fetch')));
+  const { renewNow, pass } = start(renew);
+  renewNow();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(renew).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(renew).toHaveBeenCalledTimes(2);
+  await pass(2);
+  expect(renew).toHaveBeenCalledTimes(4);
+});
+it('looks at once after the clock of the device was set back', async () => {
+  const renew = vi.fn(done);
+  const { pass } = start(renew);
+  vi.setSystemTime(100 * MINUTE);
   await pass(1);
-  set(10 * MINUTE);
+  vi.setSystemTime(10 * MINUTE);
   await pass(1);
   expect(renew).toHaveBeenCalledTimes(2);
 });
-it('runs at once on request, but only once at a time', async () => {
-  let done!: () => void;
+it('looks at once on request, but only once at a time', async () => {
+  let finish!: () => void;
   const renew = vi.fn(
     () =>
-      new Promise<void>(end => {
-        done = end;
+      new Promise<boolean>(end => {
+        finish = () => end(true);
       })
   );
   const { renewNow, pass } = start(renew);
@@ -60,7 +70,7 @@ it('runs at once on request, but only once at a time', async () => {
   renewNow();
   await pass(20);
   expect(renew).toHaveBeenCalledTimes(1);
-  done();
+  finish();
   await pass(4);
   renewNow();
   expect(renew).toHaveBeenCalledTimes(2);

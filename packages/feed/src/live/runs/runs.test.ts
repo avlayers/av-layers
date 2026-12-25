@@ -6,7 +6,7 @@ import type { LatLon } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
-import { blank, valueOf } from '../../reading.ts';
+import { blank, lackOf, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isBehind, isNewer } from './newer.ts';
@@ -14,11 +14,16 @@ import { runsWith, type LiveRun } from './run.ts';
 
 const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
 const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): CatalogModelEntry => {
-  const { model, cycle, buildId } = build.manifest;
+  const { model, cycle, buildId, expiresAt } = build.manifest;
   const bounds: CatalogModelEntry['bounds'] = [-180, -90, 180, 90];
   const spacing = { nominalDxMeters: SPACING[model]! };
-  return { ...{ model, cycle, latestBuildId: buildId, available: true, bounds, ...spacing }, ...more };
+  return { ...{ model, cycle, latestBuildId: buildId, expiresAt, available: true, bounds, ...spacing }, ...more };
 };
+/** The entry of a model that the server could not read. */
+const unreadRow = ({ manifest: { model } }: PinnedBuild): CatalogModelEntry => ({
+  ...{ model, available: false, error: 'publication-unavailable', bounds: [-180, -90, 180, 90] },
+  nominalDxMeters: SPACING[model]!
+});
 const buildAt = (model: string, hours = 0, id = `${model}-${100 + hours}`): PinnedBuild =>
   buildOf({ model, id, cycle: CYCLE + hours * HOUR, hours: firstHours(48) });
 
@@ -90,6 +95,14 @@ describe('the runs for a place', () => {
     });
     expect(valueOf(runs.over(PLACE))).toEqual([]);
   });
+  it('are missing, and not outside, if all of them have expired', async () => {
+    const { state, runs } = server(buildAt('icon-eu'));
+    /* also with a clock of the device that is days ahead */
+    state.now = NOW + 72 * HOUR;
+    await vi.waitFor(() => {
+      expect([runs.chain(PLACE, { model: null }), runs.over(PLACE)]).toEqual([blank('failed'), blank('failed')]);
+    });
+  });
   it('are the best ones if the selected model is not available', async () => {
     const chosen: Choice = { model: 'hrdps' };
     const { state, becomes } = server(hrdps, buildAt('gfs'));
@@ -135,9 +148,46 @@ describe('over time', () => {
     state.rows = [rowOf(buildAt('gfs'))];
     await runs.renew();
     expect(best()).toEqual(['icon-eu-100']);
-    state.rows = [rowOf(buildAt('icon-eu'), { available: false }), rows[1]!];
+    state.rows = [rowOf(buildAt('icon-eu'), { available: false, expiresAt: undefined }), rows[1]!];
+    state.now = NOW + 49 * HOUR;
+    await runs.renew();
+    expect(runs.chain(PLACE, { model: null })).toEqual(blank('failed'));
+  });
+  it('a model that the server cannot read keeps its run until that expires', async () => {
+    const [fine, coarse] = [buildAt('icon-eu'), buildAt('gfs')];
+    const { state, best, becomes, runs } = server(fine, coarse);
+    await becomes(['icon-eu-100']);
+    state.rows = [unreadRow(fine), unreadRow(coarse)];
+    expect([await runs.renew(), best()]).toEqual([false, ['icon-eu-100']]);
+    state.now = NOW + 49 * HOUR;
+    state.rows = [unreadRow(fine), rowOf(coarse, { expiresAt: undefined })];
     await runs.renew();
     expect(best()).toEqual(['gfs-100']);
+  });
+  it('a model that is missing in the first list is requested again', async () => {
+    const [fine, coarse] = [buildAt('icon-eu'), buildAt('gfs')];
+    const { state, becomes, runs, requests } = server(fine, coarse);
+    state.rows = [unreadRow(fine), rowOf(coarse)];
+    await becomes(['gfs-100']);
+    expect(lackOf(runs.chain(PLACE, { model: null }))).toEqual(blank('failed'));
+    state.rows = [rowOf(fine), rowOf(coarse)];
+    requests.retry();
+    await becomes(['icon-eu-100']);
+    expect(lackOf(runs.chain(PLACE, { model: null }))).toBeNull();
+  });
+  it('a run from the phone is replaced by the one of the server, also if that is the same', async () => {
+    const stored = { ...buildAt('gfs'), fromDevice: true };
+    const { state, runs, becomes } = server(stored);
+    await becomes(['gfs-100']);
+    const isStored = () => valueOf(runs.chain(PLACE, { model: null }))![0]!.isStored;
+    expect([isStored(), await runs.renew()]).toEqual([true, false]);
+    state.builds = [buildAt('gfs')];
+    expect([await runs.renew(), isStored()]).toEqual([true, false]);
+    /* and never the other way round */
+    state.builds = [{ ...buildAt('gfs', 6), fromDevice: true }];
+    state.rows = [rowOf(buildAt('gfs', 6))];
+    await runs.renew();
+    expect([isStored(), valueOf(runs.over(PLACE))!.length]).toEqual([false, 1]);
   });
 });
 

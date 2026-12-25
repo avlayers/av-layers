@@ -23,8 +23,6 @@ interface ReadOptions<T> {
   readonly wait?: { readonly ms: number; readonly for: string };
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
-  /** Goes to a host other than the forecast API. Its failures do not count as "offline". */
-  readonly isOtherHost?: boolean;
 }
 interface Entry {
   /** The latest version of the request. */
@@ -54,8 +52,6 @@ const FRAME_MS = 16;
 const MAX = 40;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
-/** The app counts as offline after this number of failed requests in a row. */
-const MAX_LOST = 3;
 
 /** A programming error, as opposed to a failed request. */
 const isProgrammingError = (error: unknown): boolean =>
@@ -68,6 +64,7 @@ const pause = (ms: number): Promise<void> =>
 export class RequestCache {
   private readonly kinds = new Map<string, Kind>();
   private readonly listeners = new Set<() => void>();
+  private readonly isOnline: () => boolean;
   private readonly clock: () => number;
   private isNotifying = false;
   /** Start of the current draw. All its reads have this time, however long it takes. Null between two draws. */
@@ -76,26 +73,14 @@ export class RequestCache {
   private lastRead = -Infinity;
   /** Kinds with a new request in this draw, and their greatest number of answers. */
   private readonly toTrim = new Map<Kind, number>();
-  /** Failed requests in a row. */
-  private lostInARow = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
   private readonly pinned = new Set<Entry>();
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
-  constructor(clock = (): number => performance.now()) {
+  constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
+    this.isOnline = isOnline;
     this.clock = clock;
-  }
-
-  /** False while the browser reports no connection, or while all requests fail. */
-  get online(): boolean {
-    return (typeof navigator === 'undefined' || navigator.onLine !== false) && this.lostInARow < MAX_LOST;
-  }
-  /** Reports the result of a request that is not in this cache. It was already repeated once, so one failure is enough. */
-  report(error?: unknown): void {
-    if (error === undefined) this.lostInARow = 0;
-    else if (isNoResponse(error)) this.lostInARow = MAX_LOST;
-    this.notify();
   }
 
   subscribe(listener: () => void): () => void {
@@ -167,7 +152,6 @@ export class RequestCache {
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {
-    this.lostInARow = 0;
     for (const entry of this.allEntries()) {
       if (!entry.failures) continue;
       entry.retryAt = 0;
@@ -279,8 +263,7 @@ export class RequestCache {
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
       const before = reading.state === 'ready' ? reading.value : null;
       const value = await entry.load(signal, part => this.update(entry, ready(part, LOADING)), before);
-      this.lostInARow = 0;
-      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.fail(entry, value.why);
+      if (isBlank(value) && value.why === 'failed') this.fail(entry, value.why);
       else {
         entry.failures = 0;
         this.update(entry, isBlank(value) ? value : ready(value));
@@ -288,8 +271,7 @@ export class RequestCache {
     } catch (error) {
       if (signal.aborted) return;
       if (isProgrammingError(error)) console.error(error);
-      if (isNoResponse(error) && !options.isOtherHost) this.lostInARow++;
-      this.fail(entry, isNoResponse(error) && !this.online ? 'offline' : 'failed');
+      this.fail(entry, isNoResponse(error) && !this.isOnline() ? 'offline' : 'failed');
     } finally {
       releaseSlot?.();
     }
@@ -303,7 +285,8 @@ export class RequestCache {
   private update(entry: Entry, reading: Reading<unknown>): void {
     const isLate = entry.controller.signal.aborted;
     const unused = isLate ? reading : entry.reading;
-    if (unused.state === 'ready' && (isLate || unused.value !== valueOf(reading))) entry.options.release?.(unused.value);
+    if (unused.state === 'ready' && (isLate || unused.value !== valueOf(reading)))
+      entry.options.release?.(unused.value);
     if (isLate) return;
     entry.reading = reading;
     this.notify();

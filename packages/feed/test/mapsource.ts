@@ -55,6 +55,8 @@ interface Air {
   readonly state?: string;
   /** The moment, epoch ms. */
   readonly at?: number;
+  /** Number of tiles that neither the server nor the phone had. */
+  readonly missedTiles?: (() => number) | undefined;
 }
 export function mapSourceWith({
   wind = () => null,
@@ -64,7 +66,8 @@ export function mapSourceWith({
   ground,
   isWide = false,
   state = 'ready',
-  at = 0
+  at = 0,
+  missedTiles = () => 0
 }: Air) {
   const requests = new RequestCache();
   const maps = createMapSource({
@@ -72,7 +75,8 @@ export function mapSourceWith({
     requests,
     runs: {} as Runs,
     clockOf: () => clockAt('Europe/Vienna', at),
-    source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
+    source: { baseUrl: 'https://api.test', cache: new WindDataCache() },
+    missedTiles
   });
   /** Numbers of requests and releases. */
   const held = { taken: 0, back: 0 };
@@ -108,7 +112,10 @@ export function mapSourceWith({
   const own: MapSource = {
     ...maps,
     viewAt: box => ready({ view: viewOf(box), frame }),
-    winds: hold => take(source, hold),
+    winds: async (_view, _height, _signal, hold) => {
+      const made = take(source, hold);
+      return state === 'ready' ? made : null;
+    },
     surfaceWinds: async (_view, { withGround }, _signal, hold) => {
       const winds = take(source, hold);
       const groundAt = (): number | null => (withGround ? (ground ?? null) : null);

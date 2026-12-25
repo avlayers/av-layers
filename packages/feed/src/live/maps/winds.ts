@@ -63,19 +63,15 @@ export function windAtHeight(
 ): Reading<WindField> {
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  const { view, frame } = seen.value;
+  const mapView = seen.value;
   const { low, high, share, datum } = heightsOf(height);
   return maps.read<WindField>({
     kind: 'wind',
-    frame,
+    ...mapView,
     what: `${datum}${low}-${high}*${share.toFixed(3)}`,
-    view,
     load: async (signal, hold) => {
-      const source = maps.winds(hold);
-      const { build, isStored: overview = false } = frame.run;
-      const { id } = frame.moment.now;
-      const request = { build, frame: id, bounds: view.bounds, height: low, reference: datum, overview, signal };
-      if ((await source.load(request)) !== 'ready') return blank('failed');
+      const source = await maps.winds(mapView, { height: low, reference: datum }, signal, hold);
+      if (!source) return blank('failed');
       if (high !== null) await source.loadHeight(high, signal, false, datum);
       return mixed(windReader(source, low, datum), high === null ? null : windReader(source, high, datum), share);
     },

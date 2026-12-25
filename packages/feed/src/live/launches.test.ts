@@ -38,9 +38,9 @@ it('reads every launch from the run of its own forecast, and each run once', () 
     high: hourOf('icon-eu'),
     fine: hourOf('arome')
   });
-  expect(hours.mock.calls.map(([{ box, places, isFine }]) => [box, places.length, isFine])).toEqual([
-    [VIEW, 2, false],
-    [VIEW, 1, false]
+  expect(hours.mock.calls.map(([{ box, places }]) => [box, places.length])).toEqual([
+    [VIEW, 2],
+    [VIEW, 1]
   ]);
 });
 it('returns loaded launches while another run is loading, and null without a forecast', () => {
@@ -53,17 +53,13 @@ it('returns loaded launches while another run is loading, and null without a for
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
-it('reads a list in squares from the finest tiles, in the order of the list', () => {
+it('reads a list in squares, in the order of the list', () => {
   const far = spotAt('far', 47.1, { lon: 30 });
   const { hoursAt, hours } = hoursOver([], {
     answer: run => ready(({ lon }) => (lon === 30 ? undefined : hourOf(run)))
   });
   expect(hoursAt([fine, far, low], 7, BEST)).toEqual(ready([hourOf('arome'), undefined, hourOf('icon-eu')]));
-  expect(hours.mock.calls.map(([{ places, isFine }]) => [places.length, isFine])).toEqual([
-    [1, true],
-    [1, true],
-    [1, true]
-  ]);
+  expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([1, 1, 1]);
   expect(hoursOver([], { frame: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
   expect(hoursOver([]).hoursAt([], 7, BEST)).toEqual(ready([]));
 });

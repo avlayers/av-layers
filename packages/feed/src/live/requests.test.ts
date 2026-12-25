@@ -17,6 +17,9 @@ beforeEach(() => {
 });
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => pass(20);
+/** The pause before the requests of the map and of a list. */
+const MAP = { wait: { ms: 90, for: 'map' } };
+const LIST = { wait: { ms: 90, for: 'list' } };
 /** A request that the test answers. */
 function byHand<T>() {
   const calls: { done(value: T): void; fail(error?: Error): void; readonly signal: AbortSignal }[] = [];
@@ -52,15 +55,33 @@ describe('requests', () => {
   it('are delayed while the time is dragged, and skipped hours are never requested', async () => {
     const load = vi.fn(async () => 1);
     for (const hour of ['10', '11', '12', '13']) {
-      requests.read('hours', hour, load, { wait: 90 });
+      requests.read('hours', hour, load, MAP);
       await pass(70);
     }
     await pass(200);
     expect(load).toHaveBeenCalledTimes(1);
-    expect([
-      requests.read('hours', '13', load, { wait: 90 }),
-      requests.read('hours', '10', load, { wait: 90 })
-    ]).toEqual([ready(1), LOADING]);
+    expect([requests.read('hours', '13', load, MAP), requests.read('hours', '10', load, MAP)]).toEqual([
+      ready(1),
+      LOADING
+    ]);
+  });
+  it('are not skipped for a newer one of another reader', async () => {
+    const load = vi.fn(async () => 1);
+    requests.read('hours', 'the list', load, LIST);
+    await pass(70);
+    requests.read('hours', 'the map', load, MAP);
+    await pass(200);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+  it('notify the reader if they were skipped, so it can ask again', async () => {
+    const load = vi.fn(async () => 1);
+    requests.read('hours', '10', load, MAP);
+    await pass(70);
+    requests.read('hours', '11', load, MAP);
+    await pass(21);
+    expect([load.mock.calls.length, told.mock.calls.length]).toEqual([0, 0]);
+    await settle();
+    expect(told).toHaveBeenCalledTimes(1);
   });
   it('return a neighbouring answer while the exact one is loading', async () => {
     requests.read('field', 'run|14|a', async () => 'a');
@@ -113,6 +134,17 @@ describe('an answer in parts', () => {
     await settle();
     expect([requests.read('a', 'k', load), seen]).toEqual([ready(2), [null, 1]]);
   });
+  it('is released when a better one replaces it', async () => {
+    const release = vi.fn();
+    const load = async (_: AbortSignal, publish: (value: string) => void): Promise<string> => {
+      publish('coarse');
+      publish('coarse');
+      return 'fine';
+    };
+    requests.read('a', 'k', load, { release });
+    await settle();
+    expect(release.mock.calls).toEqual([['coarse']]);
+  });
 });
 
 describe('failed requests', () => {
@@ -149,59 +181,37 @@ describe('failed requests', () => {
   });
 });
 
-it('report a programming error, which does not count as offline', async () => {
+it('reports a programming error', async () => {
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
   const mistaken = async () => (JSON.parse('{}') as { values: number[] }).values.length;
   for (const key of ['1', '2', '3']) requests.read('a', key, mistaken);
   requests.read('a', 'busy', broken);
   await settle();
-  expect([requests.read('a', '3', mistaken), requests.online, said.mock.calls.length]).toEqual([
-    blank('failed'),
-    true,
-    3
-  ]);
+  expect([requests.read('a', '3', mistaken), said.mock.calls.length]).toEqual([blank('failed'), 3]);
 });
 
-describe('the connection', () => {
-  it('is offline if the browser says so', async () => {
-    vi.stubGlobal('navigator', { onLine: false });
-    requests.read('a', 'k', unheard);
-    await settle();
-    expect([requests.read('a', 'k', unheard), requests.online]).toEqual([blank('offline'), false]);
-  });
-  it('is offline after three requests without a response, and online with the next response', async () => {
-    vi.stubGlobal('navigator', { onLine: true });
-    for (const key of ['1', '2', '3']) {
-      expect(requests.online).toBe(true);
-      requests.read('a', key, unheard);
-      await settle();
-    }
-    expect([requests.online, requests.read('a', '3', unheard)]).toEqual([false, blank('offline')]);
-    requests.read('a', '4', async () => 1);
-    await settle();
-    expect(requests.online).toBe(true);
-  });
-  it('does not depend on other hosts than the forecast API', async () => {
-    for (const key of ['1', '2', '3', '4']) requests.read('hills', key, unheard, { isOtherHost: true });
-    await settle();
-    expect([requests.online, requests.read('hills', '4', unheard, { isOtherHost: true })]).toEqual([
-      true,
-      blank('failed')
-    ]);
-  });
-  it('is online if the server returns errors', async () => {
-    for (const key of ['1', '2', '3', '4']) requests.read('a', key, broken);
-    await settle();
-    expect(requests.online).toBe(true);
-  });
-  it('includes the results of requests outside of the cache', () => {
-    requests.report(new Error('502'));
-    expect(requests.online).toBe(true);
-    requests.report(new NoResponse('Failed to fetch'));
-    expect(requests.online).toBe(false);
-    requests.report();
-    expect(requests.online).toBe(true);
-  });
+it('says whether an answer is missing because the app is offline', async () => {
+  let isOnline = true;
+  const cache = new RequestCache(() => isOnline);
+  for (const [key, load] of [
+    ['weak', unheard],
+    ['busy', broken]
+  ] as const)
+    cache.read('a', key, load);
+  await settle();
+  expect([cache.read('a', 'weak', unheard), cache.read('a', 'busy', broken)]).toEqual([
+    blank('failed'),
+    blank('failed')
+  ]);
+  isOnline = false;
+  await pass(3000);
+  cache.read('a', 'weak', unheard);
+  cache.read('a', 'busy', broken);
+  await settle();
+  expect([cache.read('a', 'weak', unheard), cache.read('a', 'busy', broken)]).toEqual([
+    blank('offline'),
+    blank('failed')
+  ]);
 });
 
 describe('the cache', () => {
@@ -259,11 +269,11 @@ describe('the cache', () => {
 describe('a draw', () => {
   it('reads all answers at the same time', async () => {
     let now = 0;
-    const slow = new RequestCache(() => now);
+    const slow = new RequestCache(undefined, () => now);
     const load = vi.fn(async () => 1);
-    slow.read('hours', 'the list', load, { wait: 90, max: 1 });
+    slow.read('hours', 'the first', load, { ...MAP, max: 1 });
     now += 2000;
-    slow.read('hours', 'the map', load, { wait: 90, max: 1 });
+    slow.read('hours', 'the last', load, { ...MAP, max: 1 });
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -314,6 +324,16 @@ describe('prefetching a newer run', () => {
     read('1', broken);
     read('2', async () => 2);
     await settle();
+    expect(await requests.prefetch(under)).toBe(true);
+  });
+  it('ignores failures of answers that belong to no run, such as the ground', async () => {
+    const marks = (): unknown => {
+      requests.read('ground', 'tile', broken);
+      return requests.read('hours', run, async () => run, { repeat: marks });
+    };
+    marks();
+    await settle();
+    marks();
     expect(await requests.prefetch(under)).toBe(true);
   });
   it('replaces the current answers', async () => {

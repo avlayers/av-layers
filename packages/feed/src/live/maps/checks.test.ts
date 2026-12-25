@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
+import type { LatLon } from '@av/pilot';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
 import { RequestCache } from '../requests.ts';
 import { createChecks } from './checks.ts';
@@ -12,7 +13,7 @@ const GRID = {
   ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
 };
 const RATED: readonly LayerId[] = ['star-rating', 'star-rating-reason', 'storm-level'];
-const frame = (now: string, { next = now, layers = RATED } = {}): MapFrame => {
+const frame = (now: string, { next = now, layers = RATED, isStored = false } = {}): MapFrame => {
   const manifest = {
     buildId: 'b',
     layers,
@@ -21,7 +22,7 @@ const frame = (now: string, { next = now, layers = RATED } = {}): MapFrame => {
     descriptors: { maxSampleValues: 6, layers: { 'star-rating': { methodId: 'native-star-rating-v19' } } }
   };
   const moment = { now: { id: now }, next: { id: next } };
-  return { run: { build: { manifest } }, moment, name: `${now}|${next}` } as unknown as MapFrame;
+  return { run: { build: { manifest }, isStored }, moment, name: `${now}|${next}` } as unknown as MapFrame;
 };
 const cell = (value: number) => ({ status: 'valid', value });
 const place = (lat: number) => ({ lat, lon: 11 });
@@ -48,8 +49,10 @@ const served = (answer: Answer = rated) =>
       sample: { frames: frames.map(id => ({ id, layers: answer(lat, id) })) }
     }))
   }));
-const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) =>
-  createChecks({ samples } as unknown as ApiClient, new RequestCache(), leaveOut);
+const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) => {
+  const checks = createChecks({ samples } as unknown as ApiClient, new RequestCache(), leaveOut);
+  return (one: MapFrame, places: readonly LatLon[]) => checks(one, places, 'here');
+};
 
 it('requests every unknown cell once, in batches the server accepts', async () => {
   const samples = served();
@@ -98,9 +101,12 @@ it('requests an hour again after it was removed', async () => {
   expect(checks(frame('f0'), [place(47)]).of(place(47))).toBeUndefined();
   expect(await answered(checks, frame('f0'))).toMatchObject({ risks: { storm: 0 } });
 });
-it('returns null without reasons in the run, outside of its grid, and without a response', async () => {
+it('returns null without reasons in the run, outside of its grid, from the phone, and without a response', async () => {
   expect(start(served())(frame('f1', { layers: ['star-rating'] }), [place(47)]).of(place(47))).toBeNull();
   expect(start(served())(frame('f1'), []).of(place(85))).toBeNull();
+  const samples = served();
+  expect(start(samples)(frame('f1', { isStored: true }), [place(47)]).of(place(47))).toBeNull();
+  expect(samples).not.toHaveBeenCalled();
   const down = vi.fn(async () => {
     throw new Error('down');
   });

@@ -66,14 +66,14 @@ export function createLiveFeed({
   now = Date.now,
   memory = 4
 }: LiveOptions): LiveFeed {
-  const { fetch: outside, missedTiles } = connectNetwork(fetchImpl);
-  const server = connectServer({ baseUrl: base, fetchImpl: outside, now, memory });
+  const network = connectNetwork({ fetchImpl, api: base, onChange: () => requests.notify() });
+  const server = connectServer({ baseUrl: base, fetchImpl: network.fetch, now, memory });
   const { api } = server;
-  const requests = new RequestCache();
+  const requests = new RequestCache(network.isOnline);
   const runs = createRuns(api, requests, now);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
-  const fetchFile = withStallTimeout(outside);
+  const fetchFile = withStallTimeout(network.fetch);
   const relief = createGround(requests, ground, readHeights, fetchFile);
   const series = createSeries(api, requests, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
@@ -85,7 +85,7 @@ export function createLiveFeed({
   let airspaceOver: AirspaceOver | null = null;
   void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
     ({ maps, airspaceOver } = create({
-      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles, fetchFile },
+      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile },
       airspace: { requests, base: files, release, fetchImpl: fetchFile }
     }));
     requests.notify();
@@ -96,15 +96,16 @@ export function createLiveFeed({
   });
 
   const launches = createLaunchHours(places, () => maps);
-  const renewal = createRenewal({ now, renew: runs.renew, report: error => requests.report(error) });
+  const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),
     retry() {
+      network.tryAgain();
       requests.retry();
       renewal.renewNow();
     },
     get online() {
-      return requests.online;
+      return network.isOnline();
     },
     clock: clockOf,
     runs: runs.over,
