@@ -132,7 +132,10 @@ function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const key = latin(event);
   const target = event.target as Element;
   if (target.matches('input,textarea')) return whileTyping(event);
-  if (metaKey || ctrlKey) return key === 'z' && S.pane === 'route' ? command('route-undo') : null;
+  if (metaKey || ctrlKey) {
+    const undo = paneView(S.pane)?.undo;
+    return key === 'z' && undo ? command(undo) : null;
+  }
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');

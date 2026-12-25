@@ -193,6 +193,14 @@ The search index beside the tiles also holds region names and nearby towns
 from Natural Earth 1:10m admin-1 and populated-places data (public domain,
 https://www.naturalearthdata.com/), in tables of their own.
 
+Sample land (packages/sample/assets/)
+One degree of the Alps for tests and the demo, made from the tiles of
+https://github.com/maplibre/demotiles. The deployed apps do not contain it.
+`ground.png` and `valley.json`: ALOS World 3D - 30m (AW3D30, © JAXA,
+https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm). `map.json`:
+OpenStreetMap (© OpenStreetMap contributors), licensed under the Open Database
+License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+
 Airspace (GitHub releases `airspace-<date>-<run>`, built by scripts/airspace.ts)
 openAIP (https://www.openaip.net/) airspace data, licensed under Creative Commons
 Attribution-NonCommercial 4.0 International (https://creativecommons.org/licenses/by-nc/4.0/).

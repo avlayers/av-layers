@@ -1,7 +1,7 @@
 /** Names of saved places. */
 import type { Spot } from '@av/pilot';
+import { UNNAMED } from '../core/placename.ts';
 import { S } from '../core/state.ts';
-import { UNNAMED } from '../core/store/index.ts';
 import { register } from './known.ts';
 
 export function rename(spot: Spot, name: string): void {

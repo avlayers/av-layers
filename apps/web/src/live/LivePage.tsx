@@ -12,10 +12,10 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { debriefChart, meanDifference, readingsOn, type TimedReading } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
-import { ageText, freshOf, isOver, minutesOld, nearest, type Near } from './stations.ts';
+import { ageText, freshOf, isOver, minutesOld, nearest, REACH, type Near } from './stations.ts';
 
 const NoStation = () => (
-  <div class="no-station" role="img" aria-label="No station measures wind within 15 km">
+  <div class="no-station" role="img" aria-label={`No station within ${format().distance(REACH)}`}>
     <Icon id="live" size="xl" />
     <Icon id="close" bold />
   </div>

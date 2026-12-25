@@ -11,6 +11,7 @@ export {
   pointName,
   squareAround,
   step,
+  validPosition,
   WORLD,
   xy,
   type Box,

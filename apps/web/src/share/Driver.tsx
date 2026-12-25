@@ -83,8 +83,7 @@ const When = ({ t }: { readonly t: number | null }) =>
     </p>
   ) : (
     <p class="driver-when">
-      <b>{tenMinutes(t, Math.round)}</b>
-      {tenMinutes(t - EARLY, Math.floor)} to {tenMinutes(t + LATE, Math.ceil)}
+      <b>{tenMinutes(t, Math.round)}</b> {tenMinutes(t - EARLY, Math.floor)} to {tenMinutes(t + LATE, Math.ceil)}
     </p>
   );
 const MAP = { width: 358, height: 250 };

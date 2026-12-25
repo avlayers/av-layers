@@ -44,7 +44,7 @@ export interface Near extends Seen {
   readonly closeness: ReturnType<typeof closeness>;
 }
 /** Greatest distance of a station from a launch, m. */
-const REACH = 15_000;
+export const REACH = 15_000;
 const RANK = { here: 0, near: 1, far: 2 } as const;
 /** Weight of a difference in height relative to distance, and the difference assumed for an unknown height, m. */
 const HEIGHT_COUNTS = 4.5;

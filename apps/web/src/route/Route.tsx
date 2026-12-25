@@ -121,4 +121,11 @@ const Top = () => (
     <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
   </LineCorners>
 );
-export const routePane: PaneView = { Body: Route, Top, Low: () => null, hidesLegend: true, weekRows: true };
+export const routePane: PaneView = {
+  Body: Route,
+  Top,
+  Low: () => null,
+  hidesLegend: true,
+  weekRows: true,
+  undo: 'route-undo'
+};

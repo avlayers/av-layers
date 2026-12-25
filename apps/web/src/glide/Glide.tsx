@@ -132,4 +132,12 @@ const Low = () => (
     <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the landing of the launch" />}</div>
   </>
 );
-export const glidePane: PaneView = { Body: Glide, Top, Low, hidesLegend: true, weekRows: true, back: 'glide-back' };
+export const glidePane: PaneView = {
+  Body: Glide,
+  Top,
+  Low,
+  hidesLegend: true,
+  hidesColours: true,
+  weekRows: true,
+  back: 'glide-back'
+};

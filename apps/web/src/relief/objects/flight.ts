@@ -1,16 +1,11 @@
 /** The flight path, with an area down to the ground that shows its height. */
 import { band, quad, type Corners, type FrameContext } from '@av/map/relief';
 import { objects3d } from '@av/tokens';
+import type { FlightPoint } from '../open.ts';
 import { HALO, shade, type SceneObjects } from './shared.ts';
 
 const FLIGHT = shade(objects3d.flight);
 
-/** A place on the path: its position, its height and the ground there, m above the sea. */
-export interface FlightPoint {
-  readonly at: readonly [x: number, y: number];
-  readonly z: number;
-  readonly ground: number;
-}
 export function flight(
   { flat }: SceneObjects,
   { world, axes, zoom }: FrameContext,

@@ -20,7 +20,7 @@ import { barHeight, covered, onCover } from '../parts/pane/index.ts';
 import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { Labels } from './labels/Labels.tsx';
-import { flightLine, landingNow, landingOf, routeHours } from './plans.ts';
+import { landingOf, openView } from './open.ts';
 import { sceneNow } from './scene.ts';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
@@ -57,16 +57,11 @@ const makeView = (): ReliefView =>
       return sceneNow(world, {
         yaw: view?.yaw ?? 0,
         isCovered: S.full !== null || S.tall,
-        drawLabels(context, marks, { bolts }) {
+        drawLabels(context, { marks, weather, open }) {
           if (!labels) return;
-          const props = {
-            context,
-            marks,
-            blocked: blocked(),
-            landing: landingNow(),
-            flight: view?.flightPosition ?? null
-          };
-          renderInto(<Labels {...props} towers={bolts} />, labels);
+          const flight = view?.flightPosition ?? null;
+          const props = { context, marks, open, flight, towers: weather.bolts, blocked: blocked() };
+          renderInto(<Labels {...props} />, labels);
         }
       });
     },
@@ -134,7 +129,7 @@ function Compass() {
 }
 export const reliefParts = { Relief, Compass };
 
-function open(): void {
+function enter(): void {
   S.relief = true;
   S.tall = false;
 }
@@ -143,8 +138,8 @@ function leave(): void {
   S.fromLaunch = false;
   view?.leave(middle => {
     S.relief = false;
-    const isPlan = S.pane === 'route' || S.pane === 'glide';
-    if (middle && !isPlan) [S.map.x, S.map.y] = middle;
+    const { kind } = openView();
+    if (middle && kind !== 'route' && kind !== 'glide') [S.map.x, S.map.y] = middle;
     render();
   });
 }
@@ -153,10 +148,9 @@ const ROUTE_RIDE = { ms: 26_000, km: 1.7 };
 const GLIDE_RIDE = { ms: 11_000, km: 0.95 };
 /** Flies along the path. On a route the time moves with it; the start time stays the same. */
 function ride(): void {
-  const line = flightLine();
+  const { path: line, hours } = openView();
   if (!view || !line.length) return;
   const start = S.t;
-  const hours = routeHours();
   const { ms, km } = hours ? ROUTE_RIDE : GLIDE_RIDE;
   view.followPath(
     line.map(({ at: [x, y], z }) => [x, y, z] as const),
@@ -171,7 +165,7 @@ function ride(): void {
   );
 }
 define({
-  relief: () => (S.relief ? leave() : open()),
+  relief: () => (S.relief ? leave() : enter()),
   /** The view from launch, towards the landing. */
   stand() {
     const spot = S.site;

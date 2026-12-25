@@ -1,12 +1,12 @@
 /** All labels and marks over the 3D view. */
 import type { Rect } from '@av/map';
 import type { FrameContext, Puff } from '@av/map/relief';
-import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../objects/index.ts';
+import type { OpenView } from '../open.ts';
 import { heights } from './heights.tsx';
 import { names } from './names.tsx';
 import { pins } from './pins.ts';
@@ -32,13 +32,13 @@ interface LabelsProps {
   readonly blocked: readonly Rect[];
   readonly marks: readonly HeightMark[];
   readonly towers: readonly Puff[];
-  readonly landing: Pos | null;
+  readonly open: OpenView;
   /** Position and height of the wing during a flight along the path. */
   readonly flight: readonly [x: number, y: number, z: number] | null;
 }
-export function Labels({ context, blocked, marks, towers, landing, flight }: LabelsProps) {
+export function Labels({ context, blocked, marks, towers, open, flight }: LabelsProps) {
   const sheet = new LabelSheet(context, blocked);
-  pins(sheet, landing);
+  pins(sheet, open);
   heights(sheet, marks);
   bolts(sheet, towers);
   if (flight) {

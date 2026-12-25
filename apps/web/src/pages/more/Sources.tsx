@@ -15,14 +15,20 @@ const SOURCES: readonly { readonly name: string; readonly what: string; readonly
     what: 'Map, © contributors, tiles by OpenFreeMap',
     href: 'https://www.openstreetmap.org/copyright'
   },
-  { name: 'Mapterhorn', what: 'Heights', href: 'https://mapterhorn.com/attribution' },
-  { name: 'ParaglidingEarth', what: 'Launches, CC BY-SA 3.0', href: 'https://www.paraglidingearth.com' },
-  { name: 'OpenAIP', what: 'Airspace, CC BY-NC 4.0', href: 'https://www.openaip.net' },
-  { name: 'DWD', what: 'ICON and ICON-EU', href: 'https://www.dwd.de' },
-  { name: 'NOAA', what: 'GFS, HRRR, RAP, NAM, RRFS', href: 'https://www.noaa.gov' },
-  { name: 'ECCC', what: 'HRDPS', href: 'https://weather.gc.ca' },
-  { name: 'Stations', what: 'Measured wind', href: 'https://www.windmark.app' }
+  { name: 'Mapterhorn', what: 'Heights of the map', href: 'https://mapterhorn.com/attribution' },
+  {
+    name: 'Copernicus DEM',
+    what: 'Heights of the forecast, © DLR and Airbus',
+    href: 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
+  },
+  { name: 'ParaglidingEarth', what: 'Launches, CC BY-SA 3.0', href: 'https://www.paragliding.earth/' },
+  { name: 'openAIP', what: 'Airspace, CC BY-NC 4.0', href: 'https://www.openaip.net' },
+  { name: 'DWD', what: 'ICON and ICON-EU, CC BY 4.0', href: 'https://opendata.dwd.de/' },
+  { name: 'NOAA', what: 'GFS and RRFS', href: 'https://www.noaa.gov/' },
+  { name: 'ECCC', what: 'HRDPS', href: 'https://eccc-msc.github.io/open-data/' },
+  { name: 'WRF', what: 'Regional models', href: 'https://www2.mmm.ucar.edu/wrf/users/' }
 ];
+const SOURCE_CODE = 'https://github.com/avlayers/av-layers';
 const DAY_MS = 86_400_000;
 function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Run }) {
   return (
@@ -52,6 +58,7 @@ export const Sources = () => (
       {SOURCES.map(({ name, what, href }) => (
         <LinkLine key={name} href={href} icon="link" name={name} small={what} />
       ))}
+      <LinkLine href={SOURCE_CODE} icon="link" name="Source code" small="AGPL-3.0" />
       {!feed().invented && <LinkLine href="/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
     </div>
   </>

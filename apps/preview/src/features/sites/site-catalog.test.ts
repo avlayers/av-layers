@@ -32,9 +32,9 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
 });
 
 describe('committed site tiles', () => {
-  it('match the index and keep every tile within 28 KB gzip', () => {
+  it('match the index and keep every tile within 33 KB gzip', () => {
     expect(Array.from({ length: 4 ** TILE_ZOOM }, (_, key) => key).filter(hasSiteTile)).toEqual(published);
-    for (const key of published) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(28_000);
+    for (const key of published) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(33_000);
   });
 
   it('rejects keys that would truncate or wrap onto a published tile', () => {

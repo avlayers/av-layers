@@ -5,6 +5,7 @@ import { scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 import { S, type LayerId } from '../core/state.ts';
+import { paneView } from '../parts/panes.ts';
 
 interface LayerInfo {
   /** For the picker, and in full for a long press and screen readers. */
@@ -179,4 +180,4 @@ export const MAIN_COLOURS: readonly MainColour[] = MAIN.filter(id => id !== 'cal
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The layer on the map, or null. */
 export const shownLayer = (): Colour | null =>
-  S.map.hidesLayer || S.map.layer === 'call' || S.pane === 'glide' ? null : S.map.layer;
+  S.map.hidesLayer || S.map.layer === 'call' || paneView(S.pane)?.hidesColours ? null : S.map.layer;

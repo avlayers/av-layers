@@ -15,6 +15,8 @@ export interface PaneView {
   readonly fixed?: true;
   /** The legend of the map is hidden while it is open. */
   readonly hidesLegend?: true;
+  /** The colours of the map are hidden while it is open, because it has its own. */
+  readonly hidesColours?: true;
   /** Its week is a row for each day below the content. */
   readonly weekRows?: true;
   /** A part of it scrolls, not the whole pane. */
@@ -23,6 +25,8 @@ export interface PaneView {
   readonly half?: true;
   /** Command of the Escape key; `close` by default. */
   readonly back?: string;
+  /** Command of Ctrl+Z. */
+  readonly undo?: string;
 }
 const panes = new Map<Pane, Lazy<PaneView>>();
 const pages = new Map<FullPage, Lazy<ComponentType> & { readonly name: string }>();

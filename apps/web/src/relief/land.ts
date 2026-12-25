@@ -5,7 +5,7 @@ import { metresPerUnit, type Box } from '@av/pilot';
 import { isDark, S } from '../core/state.ts';
 import { drawnColours } from '../map/colours.ts';
 import { mapStage } from '../map/MapView.tsx';
-import { reachOver } from './plans.ts';
+import { reachOver } from './open.ts';
 
 /** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;

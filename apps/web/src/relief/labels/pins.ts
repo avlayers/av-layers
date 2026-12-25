@@ -4,9 +4,9 @@ import { drawing, words } from '@av/sky/svg';
 import type { MarkSize } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { assessNow, markOf, type Assessment } from '../../core/assessment.ts';
-import { S } from '../../core/state.ts';
 import { launchesInView } from '../../map/launches.ts';
 import { footOf } from '../objects/index.ts';
+import type { OpenView } from '../open.ts';
 import type { LabelSheet } from './sheet.tsx';
 
 const numberSvg = (i: number): string =>
@@ -15,8 +15,7 @@ function turnSvg(i: number, last: number): string {
   if (i === 0) return iconSvg('glide', 'sm');
   return i === last ? iconSvg('flag', 'xs') : numberSvg(i);
 }
-function turnpoints(sheet: LabelSheet): void {
-  const { points } = S.route;
+function turnpoints(sheet: LabelSheet, points: readonly Pos[]): void {
   points.forEach((at, i) =>
     sheet.pin({
       id: `turn${i}`,
@@ -51,14 +50,11 @@ function launches(sheet: LabelSheet): void {
     if (room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) launch(sheet, spot, assessment, 'md');
   }
 }
-/** `landing` belongs to the open launch or glide. */
-export function pins(sheet: LabelSheet, landing: Pos | null): void {
-  const { pane, site } = S;
-  const isOpen = (pane === 'launch' || pane === 'glide') && site !== null;
-  if (pane === 'route') turnpoints(sheet);
-  else if (isOpen) {
+export function pins(sheet: LabelSheet, { kind, spot, points, landing }: OpenView): void {
+  if (kind === 'route') turnpoints(sheet, points);
+  else if (spot) {
     /* in the view from launch the camera is at the mark */
-    if (!sheet.context.isFromLaunch) launch(sheet, site, assessNow(site), 'lg');
+    if (!sheet.context.isFromLaunch) launch(sheet, spot, assessNow(spot), 'lg');
   } else launches(sheet);
   if (!landing) return;
   const z = sheet.context.world.land(...landing);

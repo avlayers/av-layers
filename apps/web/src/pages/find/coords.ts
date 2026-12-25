@@ -1,5 +1,5 @@
 /** Reads a position from text: decimal degrees, degrees and minutes, or the link of another map. */
-import type { LatLon } from '@av/pilot';
+import { validPosition, type LatLon } from '@av/pilot';
 
 /** The letter of the hemisphere, before or after its number. `O` is east in German. */
 const hemisphere = (letters: string): string => String.raw`\s*([${letters}])?\s*`;
@@ -20,8 +20,6 @@ function angleOf(isNegative: boolean, degrees = '0', minutes = '0', seconds = '0
   const angle = Number(degrees) + Number(minutes) / 60 + Number(seconds) / 3600;
   return isNegative ? -angle : angle;
 }
-const validPosition = (lat: number, lon: number): LatLon | null =>
-  Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 
 export function placeIn(text: string): LatLon | null {
   const decimals = IN_DECIMALS.exec(text);

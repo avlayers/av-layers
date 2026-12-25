@@ -25,6 +25,10 @@ export const latLon = ([x, y]: Pos): LatLon => ({
   lon: x / 1024 - 180
 });
 
+/** A position on the map, which ends at 85° north and south. Null for any other numbers. */
+export const validPosition = (lat: number, lon: number): LatLon | null =>
+  Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+
 /** Metres per unit at row `y`. */
 export const metresPerUnit = (y: number): number =>
   (EARTH_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));

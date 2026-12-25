@@ -11,7 +11,7 @@ import {
   streamer,
   type Hour
 } from '../src/index.ts';
-import { EDGES, hill, hour } from './make.ts';
+import { EDGES, hill, hour as fairHour } from './make.ts';
 import { EXAMPLES } from './skies.ts';
 
 const strain = (_: number, speed: number): number => speed / 7;
@@ -121,7 +121,7 @@ test('smoke and the windsock over a field point downwind', () => {
       [3500, -4, -20, u]
     ] as const;
     const frame = { id: 'n', w: W, h: 132, strain, height: String, speed: String, marks: {} };
-    const svg = paintField(read(hour(13, { u, v: 0, knots })), hill(600, { kind: 'field', faces: null }), frame);
+    const svg = paintField(read(fairHour(13, { u, v: 0, knots })), hill(600, { kind: 'field', faces: null }), frame);
     const [, smoke] = /class="smoke" d="M[^c]*c(-?[\d.]+)/.exec(svg)!;
     const [sock] = /<g[^>]*><path class="sock"/.exec(svg)!;
     return [Math.sign(Number(smoke)), sock.includes('scale(-1') ? -1 : 1];

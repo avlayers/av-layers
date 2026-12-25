@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bareSpot, encodePoints, IMPERIAL, kmh, METRIC, PILOTS, xy } from '@av/pilot';
+import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
-import { borrowSettings, countVisit, isFirstVisit, restore, save, syncWindows, UNNAMED, type Store } from './index.ts';
+import { borrowSettings, countVisit, isFirstVisit, restore, save, syncWindows, type Store } from './index.ts';
 import { defaultUnits } from './units.ts';
 
 const PLACES = 'av.places.v1';

@@ -8,6 +8,7 @@ import {
   LIMIT_RANGES,
   PILOT_IDS,
   ROUTE_SPEEDS,
+  validPosition,
   WING_RANGES,
   xy,
   type LatLon,
@@ -17,15 +18,13 @@ import {
   type Wing
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
+import { placeName } from '../placename.ts';
 import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
 import { layerFrom, OVERLAY_NAMES, pageFrom, themeFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
 /** Zoom for a link that has a position but no zoom. */
 const PLAIN_ZOOM = 9;
-/** Longest name of a place, characters. */
-const LONGEST = 60;
-const MAX_LAT = 85;
 
 interface LinkedRoute {
   readonly points: readonly Pos[];
@@ -73,7 +72,7 @@ const numbersOf = (text: string | null, count: number): readonly number[] | null
 const placeOf = (text: string | null): LatLon | null => {
   const [lat, lon] = numbersOf(text, 2) ?? [];
   if (lat === undefined || lon === undefined) return null;
-  return Math.abs(lat) <= MAX_LAT && Math.abs(lon) <= 180 ? { lat, lon } : null;
+  return validPosition(lat, lon);
 };
 /** Range of valid times, epoch ms. */
 const FIRST_MS = Date.UTC(2020, 0);
@@ -84,10 +83,8 @@ const momentOf = (text: string | null): number | null => {
 };
 
 function cameraIn(query: URLSearchParams): Linked['camera'] {
-  const lat = numberOf(query.get('lat'));
-  const lon = numberOf(query.get('lon'));
-  if (lat === null || lon === null || Math.abs(lat) > MAX_LAT) return null;
-  return { at: xy(lat, lon), k: scaleOfZoom(numberOf(query.get('z')) ?? PLAIN_ZOOM) };
+  const at = validPosition(numberOf(query.get('lat')) ?? NaN, numberOf(query.get('lon')) ?? NaN);
+  return at && { at: xy(at.lat, at.lon), k: scaleOfZoom(numberOf(query.get('z')) ?? PLAIN_ZOOM) };
 }
 function modelIn(query: URLSearchParams): string | null {
   const model = query.get('model') ?? '';
@@ -170,7 +167,7 @@ export function readLink(search: string): Linked {
     camera: cameraIn(query),
     at: momentOf(query.get('t')),
     site: placeOf(query.get('site')),
-    name: (query.get('name') ?? '').slice(0, LONGEST),
+    name: placeName(query.get('name') ?? ''),
     page: pageFrom(query.get('page'), query.get('view')),
     tall: query.get('full') === '1',
     model: modelIn(query),

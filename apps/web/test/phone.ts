@@ -45,7 +45,7 @@ export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => 
       }))
   });
 }
-/** Waits until a check passes, up to 20 s for slow machines. */
+/** Waits until a check passes. */
 export const eventually = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 8000 });
 /** Fails a test that logs an error or a warning. */
 export function quietly(): void {

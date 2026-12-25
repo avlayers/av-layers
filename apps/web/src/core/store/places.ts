@@ -1,12 +1,9 @@
 /** Saved places, in the format of v1. */
-import { bareSpot, type Spot } from '@av/pilot';
+import { bareSpot, validPosition, type Spot } from '@av/pilot';
+import { placeName, UNNAMED } from '../placename.ts';
 import { S } from '../state.ts';
 import { fieldsOf, Rows, type Entry } from './storage.ts';
 
-/** Longest name, characters. */
-const LONGEST = 60;
-/** The name of a place without one. v1 deletes places without a name. */
-export const UNNAMED = 'My place';
 interface Place {
   readonly name: string;
   readonly lat: number;
@@ -16,9 +13,8 @@ interface Place {
 }
 function placeIn(row: unknown): Place | null {
   const { name, lat, lon } = fieldsOf(row);
-  const isNumber = typeof lat === 'number' && typeof lon === 'number';
-  const isValid = typeof name === 'string' && isNumber && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
-  return isValid ? (row as Place) : null;
+  if (typeof name !== 'string' || typeof lat !== 'number' || typeof lon !== 'number') return null;
+  return validPosition(lat, lon) && (row as Place);
 }
 const idOf = ({ lat, lon }: Pick<Place, 'lat' | 'lon'>): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 /** A saved place whose launch or ground has not loaded yet. */
@@ -33,7 +29,7 @@ const placeholder = (place: Place): Spot =>
   });
 const rounded = (degrees: number): number => Math.round(degrees * 1e5) / 1e5;
 const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
-  name: name.trim().slice(0, LONGEST) || UNNAMED,
+  name: placeName(name) || UNNAMED,
   lat: rounded(lat),
   lon: rounded(lon),
   ...(kind === 'pin' ? { own: true } : {})

@@ -33,14 +33,12 @@ const inTheWest = (value: number): Field => ({ at: (x, y) => (isWest({ at: [x, y
 const NO_MAPS = { tops: null, bases: null, storms: null };
 const weatherOf = (hour: Hour, maps: Partial<Parameters<typeof weatherFrom>[2]> = {}): Weather =>
   weatherFrom(world, 13, { ...NO_MAPS, hour, ...maps }, { hasLines: true, isShown: true });
-/** The map field for rain; null while it is missing. */
-const withRain = (field: Field | null): void =>
-  connect(
-    changed(phone.feed, {
-      field: (id: FieldId, ...how) =>
-        id === 'rain' ? (field ? ready(field) : blank('failed')) : phone.feed.field(id, ...how)
-    })
-  );
+/** The rain on the map; null while it is missing. */
+function withRain(field: Field | null): void {
+  const rainfall = field ? ready(field) : blank('failed');
+  const { feed } = phone;
+  connect(changed(feed, { field: (id: FieldId, ...how) => (id === 'rain' ? rainfall : feed.field(id, ...how)) }));
+}
 
 describe('thunderclouds', () => {
   const towers = ({ puffs }: Weather) => puffs.filter(({ kind }) => kind === 4);

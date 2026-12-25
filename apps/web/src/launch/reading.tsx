@@ -19,7 +19,7 @@ const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
 /** The air at one height. `spot` is null for the examples of the guide. */
 export function AirValues({ air, z, spot }: { readonly air: Air; readonly z: number; readonly spot: Spot | null }) {
   const { wind, temp, rh } = probe(air, z);
-  const thing = findingAt(air, z);
+  const finding = findingAt(air, z);
   const verdictFor = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
   const verdict = wind ? verdictFor(wind.speed) : 'ok';
   return (
@@ -36,9 +36,9 @@ export function AirValues({ air, z, spot }: { readonly air: Air; readonly z: num
           {Math.round(rh * 20) * 5}
         </span>
       )}
-      {thing && (
+      {finding && (
         <em>
-          {WORDS[thing.topic].name} {thing.amount}
+          {WORDS[finding.topic].name} {finding.amount}
         </em>
       )}
     </>
@@ -94,8 +94,8 @@ explain('sky', (_x, clientY, el) => {
   const h = box.height / scale;
   const y = (clientY - box.top) / scale;
   const air = airOf(spot, wholeHour(S.t));
-  const thing = findingAt(air, S.page ? heightAt(spot, y, h) : heightInPicture(spot, air, y, h));
-  if (!thing) return '';
-  const { name, means } = WORDS[thing.topic];
-  return `${name}${thing.amount ? ` ${thing.amount}` : ''}. ${means}`;
+  const finding = findingAt(air, S.page ? heightAt(spot, y, h) : heightInPicture(spot, air, y, h));
+  if (!finding) return '';
+  const { name, means } = WORDS[finding.topic];
+  return `${name}${finding.amount ? ` ${finding.amount}` : ''}. ${means}`;
 });

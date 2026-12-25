@@ -6,8 +6,10 @@ import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
+import { dayOf } from '../core/time.ts';
 import { covered, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
+import { shownLayer } from './layers.ts';
 import { isDarkMap, paint } from './scene.tsx';
 import { openTool } from './tools.ts';
 
@@ -77,12 +79,9 @@ function create(): Stage {
 }
 
 let shownTheme = '';
-let shownLayer = '';
+let shownColours = '';
 /** When this changes, the coloured layer cross-fades. */
-const layerKey = (): string => {
-  const { map } = S;
-  return [map.layer, map.hidesLayer, S.model, S.pane === 'glide', Math.floor(S.t / 24)].join();
-};
+const coloursKey = (): string => [shownLayer(), S.model, dayOf(S.t)].join();
 /** Runs after every render of the page. */
 export function syncMap(): void {
   if (!stage) return;
@@ -90,9 +89,9 @@ export function syncMap(): void {
     shownTheme = S.theme;
     stage.land?.look(S.theme);
   }
-  const now = layerKey();
-  if (shownLayer && now !== shownLayer && !S.scrub && !S.play) stage.crossFade('colours');
-  shownLayer = now;
+  const now = coloursKey();
+  if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
+  shownColours = now;
   stage.redraw();
 }
 

@@ -1,10 +1,10 @@
 /** The subject of the 3D view and its first camera position. */
 import type { Subject } from '@av/map/relief';
-import { bearing, boxOf, distance, metresPerUnit } from '@av/pilot';
+import { bearing, boxOf, distance, metresPerUnit, type Pos, type Spot } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { glideEnds } from './plans.ts';
+import { openView, type OpenView } from './open.ts';
 
 type Aim = Omit<Subject, 'id'>;
 /** Distance of the camera: for a route, and least and greatest for a glide and for the map, km. */
@@ -13,36 +13,48 @@ const GLIDE_KM = { min: 7.5, max: 20 };
 const MAP_KM = { min: 8, max: 24 };
 /** Share of the width of the map that fills the picture. */
 const SHARE = 0.9;
-const middle = (a: number, b: number): number => mix(a, b, 0.5);
-
-function overRoute(): Aim {
-  const [west, north, east, south] = boxOf(S.route.points);
-  return { at: [middle(west, east), middle(north, south)], far: ROUTE_KM, along: null, pitch: 0.55 };
+function middleOf(points: readonly Pos[]): Pos {
+  const [west, north, east, south] = boxOf(points);
+  return [mix(west, east, 0.5), mix(north, south, 0.5)];
 }
-function besideGlide({ start, goal }: NonNullable<ReturnType<typeof glideEnds>>): Aim {
-  const end = goal ?? start;
+
+const overRoute = (points: readonly Pos[]): Aim => ({
+  at: middleOf(points),
+  far: ROUTE_KM,
+  along: null,
+  pitch: 0.55
+});
+function besideGlide(points: readonly Pos[]): Aim {
+  const [start, end] = [points[0]!, points.at(-1)!];
   return {
-    at: [middle(start[0], end[0]), middle(start[1], end[1])],
+    at: middleOf(points),
     far: clamp((distance(start, end) / 1000) * 2.5, GLIDE_KM.min, GLIDE_KM.max),
     along: bearing(start, end) + 62,
     pitch: 0.5
   };
 }
-function aimNow(): Aim {
-  const { pane, site, route, map } = S;
-  if (pane === 'route' && route.points.length > 1) return overRoute();
-  const glide = glideEnds();
-  if (glide) return besideGlide(glide);
-  /* a launch from in front of its slope */
-  if (pane === 'launch' && site)
-    return { at: site.at, far: 9.5, along: site.faces === null ? 0 : site.faces + 152, pitch: 0.42, up: 0.35 };
-  const wide = ((frame.w / map.k) * metresPerUnit(map.y) * SHARE) / 1000;
-  return { at: [map.x, map.y], far: clamp(wide, MAP_KM.min, MAP_KM.max), along: null, pitch: 0.55 };
+/** In front of the slope. */
+const beforeLaunch = ({ at, faces }: Spot): Aim => ({
+  at,
+  far: 9.5,
+  along: faces === null ? 0 : faces + 152,
+  pitch: 0.42,
+  up: 0.35
+});
+function overMap(): Aim {
+  const { x, y, k } = S.map;
+  const wide = ((frame.w / k) * metresPerUnit(y) * SHARE) / 1000;
+  return { at: [x, y], far: clamp(wide, MAP_KM.min, MAP_KM.max), along: null, pitch: 0.55 };
 }
-function idNow(): string {
-  const { pane, site, route } = S;
-  if (pane === 'route') return `route|${route.points.length}`;
-  if (pane === 'glide') return `glide|${site?.id ?? ''}|${glideEnds() ? 'known' : ''}`;
-  return pane === 'launch' ? `launch|${site?.id ?? ''}` : 'map';
+function aimAt({ kind, spot, points }: OpenView): Aim {
+  if (kind === 'route' && points.length > 1) return overRoute(points);
+  if (kind === 'glide' && points.length) return besideGlide(points);
+  return kind === 'launch' && spot ? beforeLaunch(spot) : overMap();
 }
-export const subjectNow = (): Subject => ({ id: idNow(), ...aimNow() });
+/** A route with another turnpoint is a new subject, a glide to another goal is not. */
+const idOf = ({ kind, spot, points }: OpenView): string =>
+  [kind, spot?.id ?? '', kind === 'glide' ? points.length > 0 : points.length].join('|');
+export function subjectNow(): Subject {
+  const open = openView();
+  return { id: idOf(open), ...aimAt(open) };
+}

@@ -3,7 +3,7 @@
  * both versions share them. An entry is written only if it changed in this window, so windows do not overwrite each other.
  */
 import { zoomOf } from '@av/map';
-import { latLon, xy } from '@av/pilot';
+import { latLon, validPosition, xy } from '@av/pilot';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { PLACES } from './places.ts';
@@ -12,7 +12,6 @@ import { borrowPilotSettings, SETTINGS } from './settings.ts';
 import { fieldsIn, read, write, type Entry, type Store } from './storage.ts';
 import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
-export { UNNAMED } from './places.ts';
 export { localStore, type Store } from './storage.ts';
 
 const VIEW: Entry = {
@@ -23,9 +22,10 @@ const VIEW: Entry = {
   },
   read(text) {
     const { lat, lon, z } = fieldsIn(text);
-    const [north, east, zoom] = [Number(lat), Number(lon), Number(z)];
-    if (lat === undefined || !(Math.abs(north) <= 85) || !(Math.abs(east) <= 180) || !Number.isFinite(zoom)) return;
-    [S.map.x, S.map.y] = xy(north, east);
+    const at = validPosition(Number(lat), Number(lon));
+    const zoom = Number(z);
+    if (!at || !Number.isFinite(zoom)) return;
+    [S.map.x, S.map.y] = xy(at.lat, at.lon);
     S.map.k = scaleOfZoom(zoom);
   }
 };
