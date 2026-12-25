@@ -1,6 +1,6 @@
 /** The open route: where, when, and the whole flight from the side. */
 import { valueOf } from '@av/feed';
-import { latLon, ROUTE_REASONS } from '@av/pilot';
+import { latLon, REASONS } from '@av/pilot';
 import { S } from '../../core/state.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
 import { dayLabel, runAt, U } from '../../core/world.ts';
@@ -22,7 +22,7 @@ export function routeShot(): Shot | null {
   const { distance, clock } = U();
   const { verdict, soft, reason, metres } = flown;
   const title = `${distance(metres)}, start ${clock(hourOf(S.t))}`;
-  const why = reason && verdict !== 'ok' ? `. ${ROUTE_REASONS[reason].name}` : '';
+  const why = reason ? `. ${REASONS[reason].name}` : '';
   const line = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}${why}`;
   const words = { verdict, soft, title, line };
   const top = headHeight(words);

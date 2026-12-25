@@ -85,6 +85,9 @@ export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air
 
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
+/** The wind of a landing field is read this far over its ground, m. */
+const OVER_LANDING = 40;
+export const windOnLanding = (hour: Hour, ground: number): Blow | null => windOver(hour, ground + OVER_LANDING);
 
 export function facts(hour: Hour, spot: Spot): Facts {
   const air = read(hour);

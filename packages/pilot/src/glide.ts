@@ -44,10 +44,13 @@ export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): 
   return over < 1.4 ? NO : (wing.speed / wing.ratio + wing.sink) / over;
 }
 
+/** Lower than any ground: land may lie under the sea. */
+const NOWHERE = -Infinity;
+export const isReached = (height: number): boolean => height > NOWHERE;
 export interface Reach {
   readonly ground: Ground;
   readonly start: number;
-  /** Best arrival height above the sea for each cell, −1 where you do not get. */
+  /** Best arrival height above the sea for each cell, `NOWHERE` where you do not get. */
   readonly height: Float32Array;
   /** The cell each path comes from. */
   readonly from: Int32Array;
@@ -107,7 +110,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
   const mid = n >> 1;
   const start = mid * n + mid;
   const all = n * n;
-  const height = new Float32Array(all).fill(-1);
+  const height = new Float32Array(all).fill(NOWHERE);
   const from = new Int32Array(all).fill(-1);
   const queue = new Highest();
   const winds: (readonly [number, number])[] = [];
@@ -166,8 +169,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
       queue.push(reached, q);
     }
   }
-  let cells = 0;
-  for (let k = 0; k < all; k++) if (height[k] > 0) cells++;
+  const cells = height.reduce((sum, one) => sum + Number(isReached(one)), 0);
   return { ground, start, height, from, area: (cells * cell * cell) / 1e6 };
 }
 
@@ -175,7 +177,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
 export function pathTo(r: Reach, k: number): [number, number][] | null {
   const { n, cell } = r.ground;
   const mid = n >> 1;
-  if (k < 0 || !(r.height[k] > 0)) return null;
+  if (!isReached(r.height[k] ?? NOWHERE)) return null;
   const out: [number, number][] = [];
   const at = (q: number): [number, number] => [((q % n) - mid) * cell, (mid - ((q / n) | 0)) * cell];
   for (let q = k, i = 0; i < 80; i++) {
@@ -226,7 +228,7 @@ type Low = Pick<Step, 'm' | 'east' | 'north'> & { readonly height: number };
 interface Passed {
   /** Closest you get to the ground on the way, not at the ends. */
   readonly low: Low | null;
-  /** Passes every ridge with at least half of what the search keeps there: that one sees cells, and not the ground between them. */
+  /** Passes every ridge with enough room. */
   readonly clears: boolean;
   /** Where you touch the ground too early. */
   readonly hit: Pick<Step, 'm' | 'east' | 'north'> | null;
@@ -236,8 +238,10 @@ const GRAZES = 8;
 /** This close to the goal low is where one wants to be, and this close one is landing, m. */
 const FINAL = 500;
 const LANDS = 60;
+/** On a path the search found this share of the height it keeps is enough: it sees cells, and not the ground between them. */
+const SHARE = 0.5;
 /** What a line of steps passes on its way to the goal. */
-function passedBy(steps: readonly Step[], goal: Corner): Passed {
+function passedBy(steps: readonly Step[], goal: Corner, isFound: boolean): Passed {
   const [start] = steps;
   const isLeaving = ({ m, ground }: Step): boolean => m < NEAR && ground <= start.ground + HIGHER;
   const away = ({ east, north }: Step): number => Math.hypot(goal[0] - east, goal[1] - north);
@@ -247,7 +251,7 @@ function passedBy(steps: readonly Step[], goal: Corner): Passed {
   const hit = steps.find(step => away(step) > LANDS && over(step) < (isLeaving(step) ? -DIPS : -GRAZES));
   return {
     low: lowest && { height: over(lowest), m: lowest.m, east: lowest.east, north: lowest.north },
-    clears: between.every(step => over(step) >= keepAfter(start.z - step.z) / 2),
+    clears: between.every(step => over(step) >= keepAfter(start.z - step.z) * (isFound ? SHARE : 1)),
     hit: hit ?? null
   };
 }
@@ -265,14 +269,15 @@ interface Flown extends Passed {
 }
 /** Against a wind that wins the wing still moves on, this many metres down for each one forward. */
 const WORST = 2;
-/** Fly a path of straight legs and measure it. `spare` is the height you want to have left at the goal. */
+/** Fly a path of straight legs and measure it. `spare` is the height you want to have left at the goal; `isFound`: the search found the path. */
 export function fly(
   path: readonly Corner[],
   alt: number,
   wing: Wing,
   height: (east: number, north: number) => number,
   wind: WindAt,
-  spare = 0
+  spare = 0,
+  isFound = true
 ): Flown {
   const [first] = path;
   const goal = path.at(-1)!;
@@ -294,7 +299,7 @@ export function fly(
   const end = steps.at(-1)!;
   const drop = alt - end.ground - spare;
   return {
-    ...passedBy(steps, goal),
+    ...passedBy(steps, goal, isFound),
     steps,
     arrive: end.z - end.ground,
     metres: m,

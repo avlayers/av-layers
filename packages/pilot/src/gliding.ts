@@ -1,8 +1,9 @@
 /** A glide on the map: how far a wing gets from a point, what it arrives with, and what stands in the way. */
 import { binds, isClosed, isUnder, roomOver, type AirZone } from './airspace.ts';
-import type { Call, Reason, Verdict } from './call/index.ts';
+import { zoneCheck } from './call/air.ts';
+import { care, FINE, no, settle, type Known, type Settled } from './call/judge.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
-import { fly, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
+import { fly, isReached, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
 import type { Relief } from './relief.ts';
 
 /** Cell size in world units (about 150 m in the Alps) and cells to each side; twice the cell while a finger drags the start. */
@@ -38,6 +39,8 @@ interface GlideStep {
 export interface Glide {
   /** The goal is within reach, with room over everything on the way. */
   readonly ok: boolean;
+  /** The search found the path. Else it is the straight line to a goal out of reach. */
+  readonly isFound: boolean;
   /** Bends of the best path, start first. */
   readonly path: readonly Pos[];
   readonly steps: readonly GlideStep[];
@@ -75,11 +78,11 @@ function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): 
     }
   return { n, cell: metresPerUnit(y) * cell, z };
 }
-const leaves = ({ height, ground: { n } }: Reach): boolean => {
-  for (let i = 0; i < n; i++)
-    if (height[i]! > 0 || height[(n - 1) * n + i]! > 0 || height[i * n]! > 0 || height[i * n + n - 1]! > 0) return true;
-  return false;
-};
+/** Whether it gets to a cell on the rim. */
+const leaves = ({ height, ground: { n } }: Reach): boolean =>
+  Array.from({ length: n }, (_, i) => [i, (n - 1) * n + i, i * n, i * n + n - 1])
+    .flat()
+    .some(k => isReached(height[k]!));
 
 /** `spare` is the height to have left at the goal. null while the ground is not known yet. */
 export function glideMap(
@@ -105,13 +108,16 @@ export function glideMap(
 /** Metres east and north of the start. */
 type Corner = readonly [east: number, north: number];
 /** Flies a line of corners over the real ground. */
-function flyOver({ at: [x, y], alt, wing, spare, relief }: GlideMap, corners: readonly Corner[], wind: WindAt): Glide {
+function flyOver(map: GlideMap, corners: readonly Corner[], wind: WindAt, isFound: boolean): Glide {
+  const { alt, wing, spare, relief } = map;
+  const [x, y] = map.at;
   const metres = metresPerUnit(y);
   const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
   const ground = (east: number, north: number): number => relief.at(...back(east, north)) ?? WALL;
-  const { steps, low, clears, hit, ...flown } = fly(corners, alt, wing, ground, wind, spare);
+  const { steps, low, clears, hit, ...flown } = fly(corners, alt, wing, ground, wind, spare, isFound);
   return {
     ...flown,
+    isFound,
     ok: clears && !hit,
     path: corners.map(corner => back(...corner)),
     steps: steps.map(step => ({ metres: step.m, z: step.z, ground: step.ground, at: back(step.east, step.north) })),
@@ -133,19 +139,22 @@ export function glideTo(map: GlideMap, goal: Pos): Glide | null {
   const end: Corner = [(goal[0] - x) * metres, (y - goal[1]) * metres];
   if (Math.hypot(...end) < SHORTEST_M) return null;
   const bends = pathTo(map.reach, j * n + i);
-  if (!bends) return { ...flyOver(map, [[0, 0], end], map.wind), ok: false };
-  return flyOver(map, bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0], end], map.wind);
+  if (!bends) return { ...flyOver(map, [[0, 0], end], map.wind, false), ok: false };
+  const way = bends.length > 1 ? [...bends.slice(0, -1), end] : [[0, 0] as const, end];
+  return flyOver(map, way, map.wind, true);
 }
 /** Flies the same line again in other wind: the next hour, or still air. */
-export function glideAgain(map: GlideMap, { path }: Glide, wind: WindAt): Glide {
+export function glideAgain(map: GlideMap, glide: Glide, wind: WindAt): Glide {
+  if (wind === map.wind) return glide;
+  const { path, isFound } = glide;
   const [x, y] = map.at;
   const metres = metresPerUnit(y);
   const corners = path.map(([a, b]): Corner => [(a - x) * metres, (y - b) * metres]);
-  return flyOver(map, corners, wind);
+  return flyOver(map, corners, wind, isFound);
 }
 
 /** Height left at the goal alone: too low, only just, or fine with 100 m on top. */
-export function margin(glide: Glide | null, spare: number): Exclude<Verdict, 'unknown'> {
+export function margin(glide: Glide | null, spare: number): Known {
   if (!glide?.ok || glide.arrive < spare) return 'no';
   return glide.arrive < spare + 100 ? 'care' : 'ok';
 }
@@ -166,20 +175,14 @@ export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z
   return first(zones.filter(isClosed)) ?? first(zones.filter(binds));
 }
 
-type GlideReason = Reason | 'too-low' | 'just';
-/** What forbids it, then what nobody knows, then what asks for care on the way, and last what the launch warns of. */
+/** `start` is what its launch says, or the air there; `zone` is undefined while not all airspace around is known. */
 export function glideCall(
   glide: Glide | null,
   spare: number,
-  zone: Pick<AirZone, 'kind'> | null,
-  start: Call | null
-): { readonly verdict: Verdict; readonly reason: GlideReason | null } {
-  if (start?.verdict === 'no') return start;
+  zone: Pick<AirZone, 'kind'> | null | undefined,
+  start: Settled
+): Settled {
   const left = margin(glide, spare);
-  if (left === 'no') return { verdict: 'no', reason: 'too-low' };
-  if (zone && isClosed(zone)) return { verdict: 'no', reason: 'airspace' };
-  if (start?.verdict === 'unknown') return start;
-  if (zone) return { verdict: 'care', reason: 'airspace' };
-  if (left === 'care') return { verdict: 'care', reason: 'just' };
-  return start?.verdict === 'care' ? { verdict: 'care', reason: start.reason } : { verdict: 'ok', reason: null };
+  const height = { no: no('too-low'), care: care('just'), ok: FINE }[left];
+  return settle([start, zoneCheck(zone), height]);
 }

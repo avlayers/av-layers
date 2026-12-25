@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ground, KREUZJOCH, sea, square, zoneOn } from '../test/zones.ts';
-import { NO_CALL, type Reason, type Verdict } from './call/index.ts';
+import type { Reason, Settled, Verdict } from './call/index.ts';
 import { distance, metresPerUnit, type Pos } from './geo.ts';
 import { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay } from './gliding.ts';
 import { WINGS } from './limits.ts';
@@ -10,6 +10,7 @@ const [x, y] = KREUZJOCH;
 const plain: Relief = { at: () => 600 };
 const map = glideMap(plain, KREUZJOCH, 1600, WINGS.std, () => [0, 0], 50)!;
 const goal: Pos = [x + 60, y];
+const FINE: Settled = { verdict: 'ok', reason: null, soft: false };
 
 describe('a glide over real distances', () => {
   it('arrives with the height the wing leaves', () => {
@@ -24,13 +25,24 @@ describe('a glide over real distances', () => {
     const again = glideAgain(map, glide, () => [-9.8, 0]);
     expect(again.ok && again.arrive >= 50).toBe(false);
     const far = glideTo(map, [x + 400, y]);
-    expect(glideCall(far, 50, null, null)).toMatchObject({ verdict: 'no', reason: 'too-low' });
+    expect(glideCall(far, 50, null, FINE)).toMatchObject({ verdict: 'no', reason: 'too-low' });
   });
 });
 
 it('has no line to where it starts', () => {
   expect([glideTo(map, KREUZJOCH), glideTo(map, [x + 0.05, y])]).toEqual([null, null]);
   expect(glideTo(map, [x + 1, y])!.steps.length).toBeGreaterThan(1);
+});
+
+it('reaches as far over land under the sea as over any other', () => {
+  /* the Dead Sea lies at -430 m */
+  const over = (level: number) => {
+    const own = glideMap({ at: () => level }, KREUZJOCH, level + 350, WINGS.std, () => [0, 0], 50)!;
+    const { ok, arrive } = glideTo(own, [x + 15, y])!;
+    return [own.reach.area, ok, Math.round(arrive)];
+  };
+  expect(over(-430)).toEqual(over(600));
+  expect(over(-430)[1]).toBe(true);
 });
 
 describe('how far it looks', () => {
@@ -55,6 +67,14 @@ describe('how far it looks', () => {
     const { reach, side } = from(1600, narrow)!;
     const inReach = (cells: number): boolean => reach.height[side * (2 * side + 1) + side + cells]! > 0;
     expect([14, 17].map(inReach)).toEqual([true, false]);
+  });
+  it('keeps more height over a ridge on a line it did not find', () => {
+    /* 30 m over a ridge 2 km on: half of what the search keeps there */
+    const relief: Relief = { at: at => (Math.abs(at - x - 30) < 1 ? 1290 : 600) };
+    const line = { ...glideTo(from(1600)!, goal)!, path: [KREUZJOCH, goal] };
+    const again = (isFound: boolean) => glideAgain({ ...map, relief }, { ...line, isFound }, () => [0.01, 0]);
+    expect([again(true).low!.height > 25, again(true).low!.height < 50]).toEqual([true, true]);
+    expect([again(true).ok, again(false).ok]).toEqual([true, false]);
   });
   it('says where it comes low, and where it ends', () => {
     /* a hill 30 units, 2.2 km, on: the wing is still 1,320 m high there */
@@ -101,21 +121,27 @@ describe('the call on a glide', () => {
     const glide = glideTo(map, goal)!;
     const left = (more: number) => margin({ ...glide, arrive: 50 + more }, 50);
     expect([left(-1), left(0), left(99), left(100)]).toEqual(['no', 'care', 'care', 'ok']);
-    expect(glideCall({ ...glide, arrive: 60 }, 50, null, null)).toEqual({ verdict: 'care', reason: 'just' });
+    expect(glideCall({ ...glide, arrive: 60 }, 50, null, FINE)).toMatchObject({ verdict: 'care', reason: 'just' });
   });
   it('never says more than the launch it starts from', () => {
     const glide = glideTo(map, goal);
     const from = (verdict: Verdict, reason: Reason | null = null) => {
-      const said = glideCall(glide, 50, null, { ...NO_CALL, verdict, reason });
+      const said = glideCall(glide, 50, null, { verdict, reason, soft: verdict === 'unknown' });
       return [said.verdict, said.reason];
     };
-    expect(glideCall(glide, 50, null, null).verdict).toBe('ok');
-    expect([from('ok'), from('care', 'gust'), from('unknown'), from('no', 'storm')]).toEqual([
+    expect([from('ok'), from('care', 'gust'), from('unknown', 'missing'), from('no', 'storm')]).toEqual([
       ['ok', null],
       ['care', 'gust'],
-      ['unknown', null],
+      ['unknown', 'missing'],
       ['no', 'storm']
     ]);
+    expect(from('unknown')[0]).toBe('unknown');
+  });
+  it('is dashed when something about its start or the airspace is open', () => {
+    const glide = glideTo(map, goal);
+    expect(glideCall(glide, 50, undefined, FINE)).toEqual({ verdict: 'ok', reason: 'air-unchecked', soft: true });
+    const start = { ...FINE, reason: 'lee-unchecked', soft: true } as const;
+    expect(glideCall(glide, 50, null, start)).toEqual(start);
   });
   it('warns of airspace on the way', () => {
     const line = glideTo(map, goal)!;
@@ -132,8 +158,8 @@ describe('the call on a glide', () => {
     const open = zoneOn(square([x + 15, y], 4));
     const closed = zoneOn(square([x + 40, y], 4), { name: 'R', kind: 'nogo' });
     expect(zoneOnWay(line, [open, closed])).toBe(closed);
-    const nobodyKnows = { ...NO_CALL, verdict: 'unknown' } as const;
-    expect(glideCall(line, 50, closed, nobodyKnows)).toEqual({ verdict: 'no', reason: 'airspace' });
-    expect(glideCall(line, 50, open, null)).toEqual({ verdict: 'care', reason: 'airspace' });
+    const nobodyKnows = { verdict: 'unknown', reason: 'missing', soft: true } as const;
+    expect(glideCall(line, 50, closed, nobodyKnows)).toEqual({ verdict: 'no', reason: 'airspace', soft: false });
+    expect(glideCall(line, 50, open, FINE)).toEqual({ verdict: 'care', reason: 'airspace', soft: false });
   });
 });

@@ -1,11 +1,12 @@
 /** The coloured line on top of a pane: the call, the name, and what you can do with it. And the head of a page that covers everything. */
 import type { ComponentChildren } from 'preact';
-import { VERDICTS } from '@av/pilot';
+import { REASONS, sayCall, VERDICTS, warns, type Settled } from '@av/pilot';
 import { liftInk, rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { paneWidth } from '../core/size.ts';
 import { isDark } from '../core/state.ts';
+import { kindOf } from '../core/world.ts';
 
 interface HeadProps {
   /** Colours the head; `plain` where there is nothing to judge, `plan` for things the pilot draws. */
@@ -26,6 +27,14 @@ interface HeadProps {
   readonly sign?: IconName | null;
   readonly children?: ComponentChildren;
 }
+
+/** The head of something that is judged: its colour, the sign of what stands in the way, and both in words. */
+export const judged = (said: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'say'> => ({
+  tone: kindOf(said),
+  soft: said.soft,
+  sign: warns(said.verdict) && said.reason ? REASONS[said.reason].icon : null,
+  say: sayCall(said)
+});
 
 /** Panes narrower than these hold fewer letters, px. */
 const NARROW = 376;

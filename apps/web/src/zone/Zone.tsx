@@ -4,10 +4,10 @@ import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
-import { Head } from '../parts/Head.tsx';
+import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
-import { verdictAt } from './call.ts';
+import { callAt } from './call.ts';
 import './commands.ts';
 import { cutNow, zoneIn } from './cut.ts';
 import './onmap.ts';
@@ -53,7 +53,7 @@ function Zone({ w }: { readonly w: number }) {
   const name = zone?.name ?? '';
   return (
     <>
-      <Head tone={verdictAt(cut, S.t)} title={name} words={name} isCrowded>
+      <Head {...judged(callAt(cut, S.t))} title={name} words={name} isCrowded>
         {zone && <Facts zone={zone} />}
         {cut.zones.length > 1 && <Others />}
       </Head>

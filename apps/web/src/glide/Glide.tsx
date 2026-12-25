@@ -8,13 +8,13 @@ import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { U } from '../core/world.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
-import { Head } from '../parts/Head.tsx';
+import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
-import { glideNow, type GlideNow } from './model.ts';
+import { glideNow, whyOf, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
 import { reachKey } from './reach/index.ts';
@@ -92,12 +92,11 @@ const Waiting = () => (
 function Glide({ w }: { readonly w: number }) {
   const now = glideNow();
   if (!now) return <Waiting />;
-  const { goal, line, verdict, soft, sign, why } = now;
+  const { goal, line } = now;
   const name = (goal && fieldNear(goal)?.name) ?? '';
-  const say = verdict ? inWords(verdict, why) : undefined;
   return (
     <>
-      <Head tone={verdict ?? 'plain'} soft={soft} title={name} words={name} sign={why ? sign : null} say={say}>
+      <Head {...judged(now)} title={name} words={name} say={inWords(now.verdict, whyOf(now))}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Turn into a route" />
         <IconButton act="show:share" icon="share" label="Share" />

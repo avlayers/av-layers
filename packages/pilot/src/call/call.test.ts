@@ -84,7 +84,9 @@ describe('something unknown never reads as fine', () => {
     expect(soft).toBe(true);
   });
   it('and a day only the global model reaches is dashed as a whole', () => {
-    expect(say(noon({ rough: true }))).toBe('ok?');
+    expect(say(noon({ rough: true }))).toBe('ok? rough');
+    expect(say(noon({ rough: true, gust: kmh(35) }))).toBe('care? gust');
+    expect(say(noon({ rough: true, storm: 2 }))).toBe('no? storm');
   });
 });
 

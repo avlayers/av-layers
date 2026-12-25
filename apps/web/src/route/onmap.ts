@@ -1,6 +1,6 @@
 /** The route on the map: its line in the colours of its hours, turnpoints to drag, and a finger that draws. */
 import type { MapDrag, Stage } from '@av/map';
-import { ROUTE_REASONS, straightened, type Flight, type Pos, type Verdict } from '@av/pilot';
+import { sayWhy, straightened, type Flight, type Pos, type Verdict } from '@av/pilot';
 import { light } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { render } from '../core/frames.ts';
@@ -139,7 +139,7 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
       ...(shift ? { shift } : {}),
       art: markSvg(worst.verdict, 24),
       act: 'route-page:legs',
-      name: reason ? ROUTE_REASONS[reason].name : 'Not known'
+      name: sayWhy({ reason })
     }
   ];
 }

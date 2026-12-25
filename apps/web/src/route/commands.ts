@@ -8,7 +8,7 @@ import { U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { forgetDays } from './days.ts';
-import { lineKey } from './flight.ts';
+import { lineKey, routeNow } from './flight.ts';
 
 /** How slow and how fast a route can be flown, m/s. */
 const SLOWEST = kmh(8);
@@ -85,6 +85,14 @@ const pointsIn = (line: string): readonly Pos[] =>
     .split(';')
     .map(positionIn)
     .filter(at => at !== null);
+/** From a turnpoint you leave this far under the top of the lift, and between these two heights above the ground, m. */
+const UNDER_TOP = 200;
+const OVER_TURN = { least: 400, most: 1200 };
+/** Height over the ground that a flight along the route has at a turnpoint, m. */
+function heightAt(index: number): number {
+  const { ground = null, top = null } = routeNow()?.stretches.findLast(({ leg }) => leg <= Math.max(1, index)) ?? {};
+  return clamp((top ?? 0) - UNDER_TOP - (ground ?? 0), OVER_TURN.least, OVER_TURN.most);
+}
 /** The turnpoint that is picked. */
 function picked(): { readonly index: number; readonly at: Pos } | null {
   const { points, selected } = S.route;
@@ -160,8 +168,7 @@ define({
     const point = picked();
     if (!point) return;
     act('glide');
-    S.glide.from = { kind: 'turn', index: point.index };
-    S.glide.back = 'route';
+    Object.assign(S.glide, { from: { kind: 'spot', at: point.at }, extra: heightAt(point.index), back: 'route' });
     S.site = null;
     flyTo(point.at, AT_GLIDE);
   },

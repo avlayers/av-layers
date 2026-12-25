@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isUnder, meetsGround, roomOver } from './airspace.ts';
+import { isCrossed, isUnder, meetsGround, roomOver } from './airspace.ts';
 import type { Pos } from './geo.ts';
 
 const square = (from: number, to: number): readonly Pos[] => [
@@ -12,10 +12,36 @@ it('has holes', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   expect([isUnder(zone, [1, 1]), isUnder(zone, [5, 5]), isUnder(zone, [11, 5])]).toEqual([true, false, false]);
 });
+it('is crossed by a line that only cuts a corner, and by one that stays inside', () => {
+  const zone = { rings: [square(0, 10), square(4, 6)] };
+  const lines: readonly (readonly [Pos, Pos, boolean])[] = [
+    [[-1, 1], [1, -1], true],
+    [[-1, 0.5], [11, 0.5], true],
+    [[1, 1], [2, 2], true],
+    [[5, 5], [5, 12], true],
+    [[4.5, 4.5], [5.5, 5.5], false],
+    [[-1, 0.9], [0.9, -1], false],
+    [[-1, 20], [20, -1], true],
+    [[-2, 3], [-1, 12], false],
+    [[12, 12], [20, 20], false]
+  ];
+  for (const [from, to, is] of lines) {
+    expect(isCrossed(zone, from, to), JSON.stringify([from, to])).toBe(is);
+    expect(isCrossed(zone, to, from), JSON.stringify([to, from])).toBe(is);
+  }
+});
 it('begins and ends over the ground of the place where its limits do', () => {
   const [sea, ground] = [3000, 300].map((metres, i) => ({ metres, overGround: i === 1 }));
   expect(roomOver({ floor: ground!, ceiling: sea! }, 1800)).toEqual([2100, 3000]);
   expect(roomOver({ floor: ground!, ceiling: { metres: Infinity, overGround: false } }, 0)).toEqual([300, Infinity]);
+});
+it('from the sea up begins at the ground, also where that lies under the sea', () => {
+  const zone = { floor: { metres: 0, overGround: false }, ceiling: { metres: 900, overGround: false } };
+  expect([roomOver(zone, -390), roomOver(zone, 500)]).toEqual([
+    [-390, 900],
+    [0, 900]
+  ]);
+  expect([meetsGround(zone, -390), meetsGround(zone, 500)]).toEqual([true, true]);
 });
 it('is entered at take-off when it begins near the ground', () => {
   const zone = (low: number, high: number) => ({

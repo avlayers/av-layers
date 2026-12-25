@@ -159,7 +159,7 @@ function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
   const { wind } = stretches[0]!;
   return (
     `<path d="M${EDGE} ${f(start)}v-22" stroke="${INK}" stroke-width="2.200" stroke-linecap="round"/>` +
-    (wind ? sock(EDGE, start - 20.5, Math.hypot(...wind), 1, 0.74) : '') +
+    (wind ? sock(EDGE, start - 20.5, wind.speed, 1, 0.74) : '') +
     `<circle cx="${EDGE}" cy="${f(start)}" r="4.200" fill="#fff" stroke="${light.ink}" stroke-width="2"/>` +
     `<path d="M${w - EDGE} ${f(end)}v-15l-9.500 3 9.500 3.800" stroke="${INK}" stroke-width="1.900" fill="#fff" stroke-linejoin="round"/>`
   );

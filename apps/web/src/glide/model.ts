@@ -7,21 +7,23 @@ import {
   glideTo,
   latLon,
   margin,
+  NO_CALL,
   REASONS,
+  settle,
   squareAround,
   windOver,
   zoneOnWay,
-  type Call,
   type Glide,
   type GlideMap,
   type Pos,
+  type Settled,
   type Verdict,
   type WindAt
 } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { leastBy, vector } from '@av/sky/math';
-import type { IconName } from '@av/tokens/icons';
 import { S } from '../core/state.ts';
-import { feed, feedVersion, hourAt, knownZones, look } from '../core/world.ts';
+import { airCallAt, feed, feedVersion, hourAt, knownZones, look, type KnownZones } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- the wind on the way ---- */
@@ -29,22 +31,30 @@ const STILL_AIR = [0, 0] as const;
 const still: WindAt = () => STILL_AIR;
 /** The wind of one level holds this far up and down, m. */
 const LEVEL = 25;
-/** The column of air over the start, for the whole glide: null where nobody knows its wind, undefined while it is on its way. */
+const winds = new WeakMap<Hour, WindAt>();
+/** The column of air over the start, for the whole glide. The same function for the same hour, so one line is flown in it only once. */
+function windIn(hour: Hour): WindAt {
+  const held = winds.get(hour);
+  if (held) return held;
+  const levels = new Map<number, readonly [east: number, north: number]>();
+  const made: WindAt = (_east, _north, z) => {
+    const level = Math.round(z / LEVEL);
+    const known = levels.get(level);
+    if (known) return known;
+    const wind = windOver(hour, level * LEVEL);
+    const vectored = wind ? vector(wind) : STILL_AIR;
+    levels.set(level, vectored);
+    return vectored;
+  };
+  winds.set(hour, made);
+  return made;
+}
+/** null where nobody knows the wind, undefined while it is on its way. */
 export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindAt | null | undefined {
   if (S.glide.still) return still;
   const hour = hourAt(latLon(at), t);
   if (!hour) return hour;
-  if (!windOver(hour, alt)) return null;
-  const levels = new Map<number, readonly [east: number, north: number]>();
-  return (_east, _north, z) => {
-    const level = Math.round(z / LEVEL);
-    const held = levels.get(level);
-    if (held) return held;
-    const wind = windOver(hour, level * LEVEL);
-    const made = wind ? vector(wind) : STILL_AIR;
-    levels.set(level, made);
-    return made;
-  };
+  return windOver(hour, alt) ? windIn(hour) : null;
 }
 
 /* ---- everything within reach ---- */
@@ -106,77 +116,52 @@ export function glideGoal(): Pos | null {
 }
 
 /* ---- the call ---- */
+/** What the launch says, or over any other start the air. */
+export const startCall = ({ at, alt, spot }: Start, t: number): Settled =>
+  spot ? look(spot, t).call : airCallAt(at, alt, t);
 /** Airspace the line may fly into. */
 const zonesAround = ({ at, side, cell }: GlideMap) => knownZones(feed().airspace(squareAround(at, side * cell)));
-type Said = ReturnType<typeof glideCall>;
-export interface Judged {
+interface Judged {
   /** The zone the line flies into. */
   readonly zone: Airspace | null;
-  readonly said: Said;
+  readonly said: Settled;
 }
-const WINDLESS = { verdict: 'unknown', reason: null } as const;
-/** What is said about a line in one hour. In a wind nobody knows only the launch can speak, and only against it. */
+/** What is said about a line in one hour. One that was flown in still air, because nobody knows the wind, says nothing itself. */
 export function judgeLine(
   line: Glide | null,
-  zones: readonly Airspace[],
+  { zones, hasAllZones }: KnownZones,
   hasWind: boolean,
-  launch: Call | null
+  start: Settled
 ): Judged {
   const zone = line?.ok ? zoneOnWay(line, zones) : null;
-  if (!hasWind && launch?.verdict !== 'no') return { zone, said: WINDLESS };
-  return { zone, said: glideCall(line, S.glide.spare, zone, launch) };
+  if (!hasWind) return { zone, said: settle([start, NO_CALL]) };
+  return { zone, said: glideCall(line, S.glide.spare, zone ?? (hasAllZones ? null : undefined), start) };
 }
-/** Something about that hour was not checked, or its forecast is only a rough one. */
-export function isSoft({ at, spot }: Start, t: number, hasAllZones: boolean): boolean {
-  if (!hasAllZones) return true;
-  if (spot) return look(spot, t).call.soft;
-  return !S.glide.still && (hourAt(latLon(at), t)?.rough ?? false);
-}
-export interface GlideNow {
+export interface GlideNow extends Settled, KnownZones {
   readonly start: Start;
   readonly map: GlideMap;
   readonly goal: Pos | null;
   readonly line: Glide | null;
-  /** Airspace within reach, and the zone the line flies into. */
-  readonly zones: readonly Airspace[];
-  readonly hasAllZones: boolean;
   readonly zone: Airspace | null;
-  /** null where nothing is judged yet: nowhere to land, and no launch to ask. */
-  readonly verdict: Verdict | null;
-  readonly soft: boolean;
-  readonly sign: IconName | null;
-  readonly why: string;
   /** Wind at the start, m/s. null where nobody knows it. */
   readonly wind: number | null;
 }
-/** Sign and name of what a glide is judged by, when it is more than its height. */
-export function reasonOf({ verdict, reason }: Said): { readonly icon: IconName; readonly name: string } | null {
-  if (!reason || verdict === 'ok' || reason === 'too-low' || reason === 'just') return null;
-  return REASONS[reason];
-}
-function whyOf({ said, zone }: Judged): string {
-  if (zone && said.reason === 'airspace') return `Through ${zone.name}`;
-  if (said.reason === 'too-low') return 'Too low';
-  if (said.reason === 'just') return 'Only just';
-  return reasonOf(said)?.name ?? '';
-}
-/** The glide on the screen with its call. With nowhere to land yet it is what the launch says. */
+/** The glide on the screen with its call. With nowhere to land yet it is what the start says. */
 export function glideNow(): GlideNow | null {
   const start = glideStart();
   const map = reachNow();
   if (!start || !map) return null;
   const goal = glideGoal();
   const line = goal && lineTo(map, goal);
-  const { zones, hasAllZones } = zonesAround(map);
-  const launch = start.spot && look(start.spot, S.t).call;
+  const around = zonesAround(map);
   const flow = windOn(start, S.t) ?? null;
   const wind = flow && Math.hypot(...flow(0, 0, start.alt));
-  const soft = isSoft(start, S.t, hasAllZones);
-  const now = { start, map, goal, line, zones, hasAllZones, zone: null, wind, soft };
-  if (!flow && launch?.verdict !== 'no')
-    return { ...now, verdict: 'unknown', sign: 'gust', why: 'The wind here is not known' };
-  if (!goal && !launch) return { ...now, verdict: null, sign: null, why: '' };
-  const judged = goal ? judgeLine(line, zones, true, launch) : { zone: null, said: launch! };
-  const { zone, said } = judged;
-  return { ...now, zone, verdict: said.verdict, sign: reasonOf(said)?.icon ?? null, why: whyOf(judged) };
+  const call = startCall(start, S.t);
+  const { zone, said } = goal ? judgeLine(line, around, flow !== null, call) : { zone: null, said: call };
+  return { ...said, ...around, start, map, goal, line, zone, wind };
+}
+/** Why it is not green, by the name of the airspace where that is the reason. */
+export function whyOf({ reason, zone }: Pick<GlideNow, 'reason' | 'zone'>): string {
+  if (zone && reason === 'airspace') return `Through ${zone.name}`;
+  return reason ? REASONS[reason].name : '';
 }

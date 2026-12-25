@@ -16,6 +16,8 @@ import {
   type Week
 } from '@av/feed';
 import {
+  airCall,
+  airOver,
   binds,
   call,
   facts,
@@ -29,7 +31,7 @@ import {
   signed,
   squareAround,
   WAITING,
-  windOver,
+  windOnLanding,
   type Blow,
   type Box,
   type Call,
@@ -38,6 +40,7 @@ import {
   type LatLon,
   type Limits,
   type Pos,
+  type Settled,
   type Spot
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -156,30 +159,45 @@ export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> 
   feed().week(place, choice, msOf(S.t));
 /** The moment of the full hour next to `t`: a forecast has nothing in between. */
 export const fullHour = (t: number): number => msOf(Math.round(t));
-/** The air over a place at an hour: null where no forecast has it, undefined while it is on its way. */
-export function hourAt(place: LatLon, t: number, choice: Choice = chosen()): Hour | null | undefined {
-  const week = known(weekOf(place, choice));
-  return week && week.at(fullHour(t));
+/** The full hours of a day on the screen by the clock of a place: far away they come at other moments. */
+export function hoursThere(place: LatLon, day: number): readonly number[] {
+  const there = feed().clock(place);
+  const midnight = there.day(clockNow().date(day)) * 24;
+  return HOURS.map(hour => there.ms(midnight + hour));
 }
+/** The air over a place at a moment: null where no forecast has it, undefined while it is on its way. */
+function airAt(place: LatLon, ms: number, choice: Choice): Hour | null | undefined {
+  const week = known(weekOf(place, choice));
+  return week && week.at(ms);
+}
+/** The same at an hour on the screen. */
+export const hourAt = (place: LatLon, t: number, choice: Choice = chosen()): Hour | null | undefined =>
+  airAt(place, fullHour(t), choice);
 /** The run behind that hour. */
 export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
   valueOf(weekOf(place, choice))?.run(fullHour(t)) ?? null;
 
 export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
-/** Height over a landing field at which its wind is read, m. */
-const OVER_LANDING_M = 40;
-/** Wind on the landing field. undefined where no landing is known. */
-export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): Blow | null | undefined {
+/** Wind on the landing field of a launch at a moment. undefined where no landing is known. */
+export function landingWindAt(spot: Spot, ms: number, choice: Choice = chosen()): Blow | null | undefined {
   const landing = valueOf(landingAt(spot));
   if (!landing) return undefined;
-  const hour = hourAt(latLon(landing.at), t, choice);
-  return hour ? windOver(hour, landing.alt + OVER_LANDING_M) : null;
+  const hour = airAt(latLon(landing.at), ms, choice);
+  return hour ? windOnLanding(hour, landing.alt) : null;
+}
+export const landingWind = (spot: Spot, t: number): Blow | null | undefined => landingWindAt(spot, fullHour(t));
+/** The call for somebody in the air over a place, `z` m above the sea. */
+export function airCallAt(at: Pos, z: number, t: number): Settled {
+  const place = latLon(at);
+  const hour = hourAt(place, t);
+  if (!hour) return hour === undefined ? WAITING : NO_CALL;
+  return airCall(airOver(hour, place), z, limitsNow());
 }
 /** Airspace over a place. */
 export const zonesOver = (at: Pos): Reading<readonly Airspace[]> =>
   mapReading(feed().airspace(squareAround(at, 1)), zones => zones.filter(zone => isUnder(zone, at)));
 /** The airspace that is here for a judgement, and whether that is all there is. */
-interface KnownZones {
+export interface KnownZones {
   readonly zones: readonly Airspace[];
   readonly hasAllZones: boolean;
 }
@@ -201,7 +219,7 @@ export interface Look {
 }
 const NOTHING: Look = { call: NO_CALL, facts: null };
 const COMING: Look = { call: WAITING, facts: null };
-export const kindOf = ({ verdict, waiting }: Call): MarkKind => (waiting ? 'wait' : verdict);
+export const kindOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
 /** The limits of the pilot, for numbers as he reads them. */
 let mine: { readonly of: Limits; readonly now: Limits } | null = null;
 export function limitsNow(): Limits {
@@ -229,22 +247,24 @@ export function forget(): void {
 /** Counts what the feed has learned, for drawings that keep their own copies. */
 export const feedVersion = (): number => version;
 
-/** An hour at a launch, out of the launch's own forecast. */
-export function look(spot: Spot, t: number, choice: Choice = chosen()): Look {
+/** A moment at a launch, out of the launch's own forecast. */
+export function lookAt(spot: Spot, ms: number, choice: Choice = chosen()): Look {
   if (isBare(spot)) return NOTHING;
-  const key = [spot.id, t, choice.model, choice.before ?? 0, limitsKey()].join('|');
+  const key = [spot.id, ms, choice.model, choice.before ?? 0, limitsKey()].join('|');
   const held = looks.get(key);
   if (held) return held;
-  const hour = hourAt(spot, t, choice);
+  const hour = airAt(spot, ms, choice);
   if (!hour) return hour === undefined ? COMING : NOTHING;
   const air = facts(hour, spot);
-  const landing = landingWind(spot, t, choice);
+  const landing = landingWindAt(spot, ms, choice);
   const beside = { shut: shutAt(spot), ...(landing === undefined ? {} : { landing: landing?.speed ?? null }) };
   const made: Look = { facts: air, call: call(air, spot, limitsNow(), beside) };
   if (looks.size > MOST_LOOKS) looks.clear();
   looks.set(key, made);
   return made;
 }
+/** The same at an hour on the screen. */
+export const look = (spot: Spot, t: number, choice: Choice = chosen()): Look => lookAt(spot, fullHour(t), choice);
 /** The call for an hour somebody else holds: a mark on the map, a row of a list. The wind at the landing is not known there. */
 export function judge(spot: Spot, hour: Hour | null | undefined): Look {
   if (hour === undefined) return COMING;

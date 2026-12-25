@@ -4,8 +4,7 @@
  * a finger pulls the line.
  */
 import { LOADING, ready, type Reading } from '@av/feed';
-import { ROUTE_REASONS } from '@av/pilot';
-import { NO_BAR, NO_BARS, tallFor, wetOf, type Bar, type Bars } from '../core/bar.ts';
+import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { ownHours } from '../core/bars.ts';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
@@ -13,20 +12,12 @@ import { dayOf, HOURS } from '../core/time.ts';
 import { feedVersion, limitsKey } from '../core/world.ts';
 import { awaited, flight, lineKey } from './flight.ts';
 
-function barFrom(start: number): Bar {
+function barAt(start: number): Bar {
   const flown = flight(S.route.points, start);
-  if (!flown || flown.verdict === 'unknown') return NO_BAR;
-  const { stretches, verdict, reason } = flown;
-  const rooms = stretches.map(({ ground, top }) => (ground === null || top === null ? 0 : Math.max(0, top - ground)));
+  if (!flown) return NO_BAR;
+  const rooms = flown.stretches.map(({ ground, top }) => Math.max(0, (top ?? 0) - (ground ?? 0)));
   const room = rooms.reduce((sum, one) => sum + one, 0) / rooms.length;
-  return {
-    verdict,
-    soft: flown.soft,
-    height: verdict === 'no' ? 0 : tallFor(room),
-    sky: wetOf(stretches[0]!.air?.hour ?? null),
-    sign: reason && verdict !== 'ok' ? ROUTE_REASONS[reason].icon : null,
-    name: reason ? ROUTE_REASONS[reason].name : ''
-  };
+  return barFrom(flown, tallFor(room), skyIn(flown.stretches[0]!.air?.hour ?? null));
 }
 
 let isPulling = false;
@@ -44,7 +35,7 @@ const keyOf = (day: number): string => {
   return [lineKey(points), speed, overGround, S.model, limitsKey(), feedVersion(), day].join('|');
 };
 function make(day: number): Bars {
-  const bars = HOURS.map(hour => barFrom(day * 24 + hour));
+  const bars = HOURS.map(hour => barAt(day * 24 + hour));
   if (days.size > MOST_DAYS) days.clear();
   days.set(keyOf(day), bars);
   shown.set(day, bars);

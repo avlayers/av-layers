@@ -42,11 +42,7 @@ function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
     route: encodePoints(route.points)
   };
 }
-function glideStart({ glide: { from }, site, route }: State): LatLon | null {
-  if (from.kind === 'site') return site;
-  const at = from.kind === 'spot' ? from.at : route.points[from.index];
-  return at ? latLon(at) : null;
-}
+const glideStart = ({ glide: { from }, site }: State): LatLon | null => (from.kind === 'site' ? site : latLon(from.at));
 function glideParts(state: State): Parts | null {
   const { pane, glide, wing } = state;
   const from = pane === 'glide' ? glideStart(state) : null;

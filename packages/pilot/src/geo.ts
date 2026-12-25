@@ -66,6 +66,12 @@ export function inRing([x, y]: Pos, ring: readonly Pos[]): boolean {
   return inside;
 }
 
+/** On which side of the line from `a` to `b` a position lies: above 0, below 0, or 0 on the line itself. */
+const sideOf = (a: Pos, b: Pos, at: Pos): number => (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]);
+/** Whether two straight lines, from `a` to `b` and from `c` to `d`, meet. */
+export const doMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
+  sideOf(a, b, c) * sideOf(a, b, d) <= 0 && sideOf(c, d, a) * sideOf(c, d, b) <= 0;
+
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 /** The nearest of eight winds: 0 north, 2 east, 4 south, 6 west. */
 export const octant = (degrees: number): number => Math.round((((degrees % 360) + 360) % 360) / 45) % 8;

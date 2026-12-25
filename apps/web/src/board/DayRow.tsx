@@ -3,8 +3,8 @@ import { landingVerdict, REASONS, sayCall, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { NO_BAR, type Bar } from '../core/bar.ts';
 import { S } from '../core/state.ts';
-import { FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { isNow, kindOf, landingAt, landingWind, limitsNow } from '../core/world.ts';
+import { HOURS } from '../core/time.ts';
+import { hoursThere, isNow, kindOf, landingAt, landingWindAt, limitsNow, msOf } from '../core/world.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
 import { witnessOf } from '../live/stations.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
@@ -19,15 +19,15 @@ const LIVE = 48;
 const HIGH = 42;
 const LANDING_H = 14;
 /** One hour of wind on the landing field. */
-function landingBar(spot: Spot, t: number): Bar {
-  const wind = landingWind(spot, t);
+function landingBar(spot: Spot, ms: number): Bar {
+  const wind = landingWindAt(spot, ms);
   if (!wind) return NO_BAR;
   const verdict = landingVerdict(limitsNow(), wind.speed);
   return { ...NO_BAR, verdict, height: verdict === 'no' ? 0 : 0.6 };
 }
 function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; readonly w: number }) {
   const isBlank = landingAt(spot).state === 'blank';
-  const bars = HOURS.map(hour => landingBar(spot, day * 24 + hour));
+  const bars = hoursThere(spot, day).map(ms => landingBar(spot, ms));
   const art = isBlank
     ? blankStrip(`pair-${spot.id.replace(/\W/g, '')}`, w, LANDING_H)
     : strip(bars, w, LANDING_H, { top: 3, sky: null, thick: 2 });
@@ -36,6 +36,13 @@ function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; 
       <Svg of={art} />
     </i>
   );
+}
+const HOUR_MS = 3_600_000;
+/** Where the moment on the screen lies in the strip of a launch, as a share of it; null where it is another day there. */
+function shareOf(spot: Spot, day: number): number | null {
+  const [first] = hoursThere(spot, day);
+  const share = ((msOf(S.t) - first!) / HOUR_MS + 0.5) / HOURS.length;
+  return share >= 0 && share <= 1 ? share : null;
 }
 interface DayRowProps extends Row {
   readonly w: number;
@@ -53,7 +60,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
   const art = bars
     ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER, tail })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
-  const at = `${(((hourOf(S.t) - FIRST_HOUR + 0.5) / HOURS.length) * 100).toFixed(2)}%`;
+  const share = shareOf(spot, day);
   return (
     <button
       class="board-row"
@@ -62,7 +69,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
       data-pair={hasLanding ? '' : undefined}
     >
       <Mark kind={kindOf(call)} size={26} soft={call.soft} />
-      <span class="board-hours" style={{ '--at': at }}>
+      <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>
         <b>
           {name}
           {S.words && call.reason && <small> {REASONS[call.reason].name}</small>}
@@ -73,7 +80,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
         </em>
         <Svg of={art} />
         {hasLanding && <Landing spot={spot} day={day} w={wide} />}
-        {bars && <s />}
+        {bars && share !== null && <s />}
       </span>
     </button>
   );

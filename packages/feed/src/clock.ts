@@ -11,6 +11,8 @@ export interface Clock {
   t(ms: number): number;
   /** The date of a day counted from today, `YYYY-MM-DD`. */
   date(day: number): string;
+  /** The other way round: which day a date is, counted from today. */
+  day(date: string): number;
 }
 
 const DAY_MS = 86_400_000;
@@ -37,7 +39,8 @@ export function clockAt(zone: string, nowMs: number): Clock {
       if (shown(early) === wall) return early;
       return shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;
     },
-    date: day => new Date(first + day * DAY_MS).toISOString().slice(0, 10)
+    date: day => new Date(first + day * DAY_MS).toISOString().slice(0, 10),
+    day: date => (Date.parse(date) - first) / DAY_MS
   };
 }
 

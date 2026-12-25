@@ -1,5 +1,5 @@
 /** Opening a glide and leaving it, and what it stands on. */
-import { isBare, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
 import { act, define, positionIn } from '../core/run.ts';
@@ -52,7 +52,7 @@ function edgeOf(map: GlideMap | null): readonly Pos[] | null {
   const { n } = ground;
   const seen: Pos[] = [];
   for (let k = 0; k < height.length; k += EVERY)
-    if (height[k]! > 0) seen.push([at[0] + ((k % n) - side) * cell, at[1] + (Math.floor(k / n) - side) * cell]);
+    if (isReached(height[k]!)) seen.push([at[0] + ((k % n) - side) * cell, at[1] + (Math.floor(k / n) - side) * cell]);
   return seen;
 }
 

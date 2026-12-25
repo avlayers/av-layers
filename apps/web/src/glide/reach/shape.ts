@@ -1,5 +1,5 @@
 /** The cells a wing reaches, made smooth enough to draw: how far inside each one is, and the height in hand there. */
-import type { GlideMap } from '@av/pilot';
+import { isReached, type GlideMap } from '@av/pilot';
 
 export interface Shape {
   /** Cells to a side. */
@@ -23,7 +23,7 @@ function softened(values: Float32Array, n: number): Float32Array {
 /** In a cell nobody reaches but the smooth edge covers: what its neighbours have, or little, m. */
 const LITTLE = 20;
 function borrowed(inHand: Float32Array, height: Float32Array, n: number, k: number): number {
-  const reached = [k - 1, k + 1, k - n, k + n].filter(at => (height[at] ?? 0) > 0);
+  const reached = [k - 1, k + 1, k - n, k + n].filter(at => isReached(height[at]!));
   if (!reached.length) return LITTLE;
   return reached.reduce((sum, at) => sum + inHand[at]!, 0) / reached.length;
 }
@@ -31,9 +31,9 @@ function borrowed(inHand: Float32Array, height: Float32Array, n: number, k: numb
 const COVERED = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const { n, z } = ground;
-  const reached = Float32Array.from(height, one => (one > 0 ? 1 : 0));
+  const reached = Float32Array.from(height, one => Number(isReached(one)));
   const inside = softened(softened(reached, n), n);
-  const own = Float32Array.from(height, (one, k) => (one > 0 ? one - z[k]! : -1));
+  const own = Float32Array.from(height, (one, k) => (isReached(one) ? one - z[k]! : -1));
   const inHand = own.map((value, k) => (value < 0 && inside[k]! > COVERED ? borrowed(own, height, n, k) : value));
   return { n, inside, inHand };
 }

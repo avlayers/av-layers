@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 /** Who speaks on the bar and on the marks while something is missing. */
 import { expect, it } from 'vitest';
-import { blank, mapReading } from '@av/feed';
+import { blank, mapReading, valueOf } from '@av/feed';
 import { bareSpot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { hoursOf, launchBars, mapBars, speaker } from '../src/core/bars.ts';
+import { hoursOf, launchBars, speaker } from '../src/core/bars.ts';
 import { S } from '../src/core/state.ts';
-import { FIRST_HOUR } from '../src/core/time.ts';
-import { connect, look } from '../src/core/world.ts';
+import { FIRST_HOUR, HOURS } from '../src/core/time.ts';
+import { airCallAt, connect, look } from '../src/core/world.ts';
+import { glideStart } from '../src/glide/start.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
 import { changed, NOON, openPhone, quietly, sampleFeed } from './phone.ts';
@@ -31,7 +32,7 @@ it('lets the launch in the middle speak while no server knows them all, and says
   expect(hoursOf('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
   connect(feed);
 });
-it('judges a glide with nowhere to land by its launch, and from anywhere else not at all', async () => {
+it('judges a glide with nowhere to land by its launch, or by the air it starts in', async () => {
   connect(sampleFeed({ gaps: true }));
   await phone.walk(['open:elfer', 'glide']);
   const bars = launchBars(S.site!, 0);
@@ -43,9 +44,13 @@ it('judges a glide with nowhere to land by its launch, and from anywhere else no
     expect(tone(), `at ${FIRST_HOUR + i}`).toBe(verdict);
   }
   expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');
-  S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null };
+  S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null, extra: 500 };
   await phone.settle();
-  expect([tone(), hoursOf('main', 0)]).toEqual(['plain', mapBars(0)]);
+  const { at, alt, spot } = glideStart()!;
+  const air = HOURS.map(hour => airCallAt(at, alt, hour).verdict);
+  expect(spot).toBeNull();
+  expect(tone()).toBe(airCallAt(at, alt, S.t).verdict);
+  expect(valueOf(hoursOf('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);
   connect(feed);
 });
 it('starts a glide from the bare map as high as one leaves the launch in its middle', async () => {

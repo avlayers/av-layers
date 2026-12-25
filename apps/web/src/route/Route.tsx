@@ -4,7 +4,7 @@
  */
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
-import { inWords, lengthOf, ROUTE_REASONS, type Flight } from '@av/pilot';
+import { lengthOf, NO_CALL, WAITING, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S, type RoutePage } from '../core/state.ts';
@@ -13,7 +13,7 @@ import { U } from '../core/world.ts';
 import { axis } from '../paint/chart.ts';
 import { GUTTER } from '../paint/text.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
-import { Head } from '../parts/Head.tsx';
+import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
@@ -67,20 +67,16 @@ function NoLine() {
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
   const { distance, clock } = U();
   const length = distance(flown?.metres ?? lengthOf(S.route.points));
-  const reason = flown?.reason ? ROUTE_REASONS[flown.reason] : null;
-  const verdict = flown?.verdict ?? 'unknown';
+  const lack = awaited(S.route.points)?.state === 'blank' ? NO_CALL : WAITING;
   const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head
-      tone={verdict}
-      soft={flown?.soft ?? false}
+      {...judged(flown ?? lack)}
       title={length}
       sub={times ?? undefined}
-      sign={reason && reason.icon}
       act={isWide() ? undefined : more}
       name={`Route, ${length}`}
-      say={inWords(verdict, reason?.name)}
     >
       <IconButton act="route-page:send" icon="send" label="Send to an instrument" />
       {!isWide() && (

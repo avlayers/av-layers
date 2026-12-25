@@ -1,5 +1,5 @@
-import { localMs, zoneClock } from '@av/client';
 import { describe, expect, it } from 'vitest';
+import { localMs, zoneClock } from '@av/client';
 import { clockAt, dayName } from './clock.ts';
 
 describe('the clock of a place', () => {
@@ -19,7 +19,9 @@ describe('the clock of a place', () => {
     expect(autumn.t(autumn.ms(38))).toBe(38);
   });
   it('knows the day on the other side of the world', () => {
-    expect(clockAt('Pacific/Auckland', Date.UTC(2026, 7, 13, 14)).date(0)).toBe('2026-08-14');
+    const auckland = clockAt('Pacific/Auckland', Date.UTC(2026, 7, 13, 14));
+    expect(auckland.date(0)).toBe('2026-08-14');
+    expect([auckland.day('2026-08-13'), auckland.day('2026-08-14'), auckland.day('2026-09-01')]).toEqual([-1, 0, 18]);
   });
 });
 it('agrees with the clock of the old app', () => {

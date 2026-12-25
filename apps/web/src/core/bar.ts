@@ -1,7 +1,7 @@
 /** One hour of anything a pilot can plan, as a bar: a launch, a glide, a route, an airspace, or all launches in view. */
 import type { Reading } from '@av/feed';
-import { inWords, longest, REASONS, type Call, type Facts, type Verdict } from '@av/pilot';
-import { isStormy, rises } from '@av/sky';
+import { closedDeck, inWords, longest, REASONS, type Facts, type Settled, type Verdict } from '@av/pilot';
+import { isStormy, read, rises, type Hour } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { FIRST_HOUR, HOURS } from './time.ts';
@@ -48,19 +48,19 @@ export function wetOf(air: Pick<Facts, 'storm' | 'rain'> | null): 0 | 2 | 3 {
 }
 export const skyOf = (known: Pick<Facts, 'storm' | 'rain' | 'deck'> | null): Bar['sky'] =>
   wetOf(known) || (known?.deck ? 1 : 0);
-/** The bar of one judged hour at a launch. */
-export function barOf({ verdict, soft, reason, waiting }: Call, known: Facts | null, alt: number): Bar {
+/** The same for an hour of air. */
+export const skyIn = (hour: Hour | null): Bar['sky'] => skyOf(hour && { ...hour, deck: closedDeck(read(hour)) });
+/** The bar of one judged hour. `height` counts where it can be flown. */
+export function barFrom({ verdict, soft, reason, waiting }: Settled, height: number, sky: Bar['sky']): Bar {
   if (waiting) return SOON_BAR;
-  if (verdict === 'unknown') return NO_BAR;
-  return {
-    verdict,
-    soft,
-    height: heightOf(verdict, known, alt),
-    sky: skyOf(known),
-    sign: reason && verdict !== 'ok' ? REASONS[reason].icon : null,
-    name: reason ? REASONS[reason].name : ''
-  };
+  const name = reason ? REASONS[reason].name : '';
+  if (verdict === 'unknown') return { ...NO_BAR, name: name || NO_BAR.name };
+  const sign = reason && verdict !== 'ok' ? REASONS[reason].icon : null;
+  return { verdict, soft, height: verdict === 'no' ? 0 : height, sky, sign, name };
 }
+/** The bar of a launch at height `alt`. */
+export const barOf = (call: Settled, known: Facts | null, alt: number): Bar =>
+  barFrom(call, heightOf(call.verdict, known, alt), skyOf(known));
 /** Hours that are on their way are empty places; hours nobody has are dots. */
 export function barsOf(reading: Reading<Bars>): Bars {
   if (reading.state === 'ready') return reading.value;
@@ -76,18 +76,20 @@ const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
     bars.map((bar, i) => [HOURS[i]!, bar] as const),
     verdict
   );
-/** A day in words: "in limits 10 to 13". */
-export function sayDay(bars: Bars): string {
-  if (bars.some(({ soon }) => soon)) return 'loading';
-  const ok = longestOf(bars, 'ok');
-  if (ok) return `in limits ${fromTo(ok)}`;
-  const care = longestOf(bars, 'care');
-  if (care) return `care ${fromTo(care)}`;
-  if (bars.every(({ verdict }) => verdict === 'no')) return 'no all day';
-  return bars.some(({ verdict }) => verdict === 'no') ? 'no, as far as known' : 'not known';
-}
 /** The best hours of a day, and the bar they begin with. */
 export function bestOf(bars: Bars): { readonly from: number; readonly to: number; readonly bar: Bar } | null {
   const span = longestOf(bars, 'ok') ?? longestOf(bars, 'care');
   return span && { from: span[0], to: span[1], bar: bars[span[0] - FIRST_HOUR]! };
+}
+/** A day in words: "in limits 10 to 13", or "in limits 10 to 13, unsure" where something about those hours is open. */
+export function sayDay(bars: Bars): string {
+  if (bars.some(({ soon }) => soon)) return 'loading';
+  const best = bestOf(bars);
+  if (best) {
+    const { from, to, bar } = best;
+    const isOpen = bars.slice(from - FIRST_HOUR, to - FIRST_HOUR + 1).some(({ soft }) => soft);
+    return `${bar.verdict === 'ok' ? 'in limits' : 'care'} ${fromTo([from, to])}${isOpen ? ', unsure' : ''}`;
+  }
+  if (bars.every(({ verdict }) => verdict === 'no')) return 'no all day';
+  return bars.some(({ verdict }) => verdict === 'no') ? 'no, as far as known' : 'not known';
 }

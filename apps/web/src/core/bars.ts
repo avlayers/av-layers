@@ -11,17 +11,28 @@ import {
   dayLooks,
   feed,
   feedVersion,
+  hoursThere,
   isMapMoving,
   judge,
   limitsKey,
+  lookAt,
   middle,
   msOf,
   viewBox,
-  weekOf
+  weekOf,
+  type Look
 } from './world.ts';
 
+const barsFrom = (looks: readonly Look[], { alt }: Spot): Bars =>
+  looks.map(({ call, facts }) => barOf(call, facts, alt));
 export const launchBars = (spot: Spot, day: number, choice: Choice = chosen()): Bars =>
-  dayLooks(spot, day, choice).map(look => barOf(look.call, look.facts, spot.alt));
+  barsFrom(dayLooks(spot, day, choice), spot);
+/** The same day by the clock of the launch, for a list that may hold launches from anywhere. */
+export const ownBars = (spot: Spot, day: number): Bars =>
+  barsFrom(
+    hoursThere(spot, day).map(ms => lookAt(spot, ms)),
+    spot
+  );
 
 /* ---- all launches in view as one bar: how many are on, how good they are, and what stops the rest ---- */
 interface Judged {

@@ -88,13 +88,9 @@ describe('a link', () => {
       polar: { wing: { ratio: 8, speed: 10, sink: 0 }, extra: 40, spare: 100 }
     });
   });
-  it('keeps a glide from a turnpoint', () => {
-    const points = [xy(47.1, 11.3), xy(47.2, 11.4), xy(47.3, 11.5)];
-    const glide = { ...S.glide, from: { kind: 'turn', index: 1 }, goal: xy(47.25, 11.45) } as const;
-    expect(there({ pane: 'glide', route: { ...S.route, points }, glide }).glide!.from).toEqual({
-      lat: 47.2,
-      lon: 11.4
-    });
+  it('keeps a glide from any place', () => {
+    const glide = { ...S.glide, from: { kind: 'spot', at: xy(47.2, 11.4) }, goal: xy(47.25, 11.45) } as const;
+    expect(there({ pane: 'glide', glide }).glide!.from).toEqual({ lat: 47.2, lon: 11.4 });
   });
   it('keeps every overlay, on or off', () => {
     const map = { cloud: true, pressure: true, meeting: true, airspace: true, rain: false, launches: false };

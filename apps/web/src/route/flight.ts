@@ -1,9 +1,19 @@
 /** The route, flown in time: every kilometre is checked at the hour you get there. The flying is @av/pilot's; this file gives it the air, the ground and the airspace. */
-import { missing, valueOf, type Along, type Reading } from '@av/feed';
-import { boxOf, flyRoute, isDark, latLon, type Flight, type Pos, type Relief, type RouteAir } from '@av/pilot';
-import { read } from '@av/sky';
+import { known, missing, valueOf, type Along, type Reading } from '@av/feed';
+import {
+  airOver,
+  boxOf,
+  flyRoute,
+  latLon,
+  type Flight,
+  type Pos,
+  type Relief,
+  type RouteAir,
+  type Settled
+} from '@av/pilot';
 import { S } from '../core/state.ts';
-import { chosen, feed, feedVersion, fullHour, knownZones, limitsKey, limitsNow } from '../core/world.ts';
+import { chosen, feed, feedVersion, fullHour, knownZones, limitsKey, limitsNow, look } from '../core/world.ts';
+import { launchAt } from '../places/known.ts';
 
 /** How much around a line is loaded, units, and how fine the ground is, m. */
 const MARGIN = 60;
@@ -14,6 +24,13 @@ export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(po
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
 /** Airspace around a line. */
 export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(boxOf(points, MARGIN)));
+
+/** What the launch says that a line starts from; null where it starts elsewhere, undefined while that is on its way. */
+function launchCall(at: Pos, t: number): Settled | null | undefined {
+  const launch = known(launchAt(at));
+  const call = launch && look(launch, t).call;
+  return call?.waiting ? undefined : call;
+}
 
 /** A line as a part of a key: a tenth of a unit is 7 m. */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
@@ -29,13 +46,15 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   if (held) return held;
   const relief = valueOf(reliefOf(points));
   const air = valueOf(airOf(points));
-  if (!relief || !air) return null;
+  const launch = launchCall(points[0]!, start);
+  if (!relief || !air || launch === undefined) return null;
   const airAt = (at: Pos, t: number): RouteAir | null => {
     const hour = air.near(at)?.at(fullHour(t));
     const ground = relief.at(...at);
-    return hour && ground !== null ? { air: read(hour), ground, dark: isDark(latLon(at), hour.at) } : null;
+    return hour && ground !== null ? { ...airOver(hour, latLon(at)), ground } : null;
   };
-  const made = flyRoute(points, start, { speed, overGround, limits: limitsNow(), ...zonesOf(points) }, airAt);
+  const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
+  const made = flyRoute(points, start, options, airAt);
   if (flights.size > MOST_FLIGHTS) flights.clear();
   flights.set(key, made);
   return made;

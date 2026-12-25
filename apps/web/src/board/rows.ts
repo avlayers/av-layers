@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { longest, RANK, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { SOON_BARS, type Bars } from '../core/bar.ts';
-import { launchBars } from '../core/bars.ts';
+import { ownBars } from '../core/bars.ts';
 import { starsOf } from '../core/stars.ts';
 import { S } from '../core/state.ts';
 import { chosen, feed, lookNow, viewBox, weekOf, type Look } from '../core/world.ts';
@@ -16,13 +16,13 @@ export interface Row {
   readonly bars: Bars | null;
 }
 const MOST = 24;
-/** The hours of a launch: its own forecast for the pilot's launches, and what the maps know for all others. */
+/** The hours of a launch by its own clock: its own forecast for the pilot's launches, and what the maps know for all others. */
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
-  if (isMine) return weekOf(spot).state === 'blank' ? null : launchBars(spot, day);
+  if (isMine) return weekOf(spot).state === 'blank' ? null : ownBars(spot, day);
   const weeks = feed().launchWeeks(viewBox(), chosen());
   if (weeks.state === 'loading') return SOON_BARS;
   const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);
-  return isKnown ? launchBars(spot, day) : null;
+  return isKnown ? ownBars(spot, day) : null;
 }
 /** Hours in a row that are in limits. */
 function hoursOn(bars: Bars | null): number {

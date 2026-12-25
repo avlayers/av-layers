@@ -1,11 +1,11 @@
 /** The head of an open place: the call, its name, and what to do with it. */
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
-import { REASONS, sayCall, warns, type Pos, type Spot } from '@av/pilot';
+import { REASONS, type Pos, type Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { S } from '../core/state.ts';
-import { keepsAreas, kindOf, lookNow, zonesOver } from '../core/world.ts';
-import { Head } from '../parts/Head.tsx';
+import { keepsAreas, lookNow, zonesOver } from '../core/world.ts';
+import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
@@ -38,7 +38,7 @@ function Naming({ spot }: { readonly spot: Spot }) {
     />
   );
   return (
-    <Head tone={kindOf(call)} soft={call.soft} title={field}>
+    <Head {...judged(call)} title={field}>
       <IconButton act="named" icon="check" label="Done" weight={2.8} />
     </Head>
   );
@@ -64,21 +64,18 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
   const { call, facts } = lookNow(spot);
-  const { verdict, soft, reason } = call;
+  const { verdict, reason } = call;
   const does = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
       <Head
-        tone={kindOf(call)}
-        soft={soft}
+        {...judged(call)}
         title={name}
         words={name}
         sub={S.words && reason ? REASONS[reason].name : undefined}
-        sign={warns(verdict) && reason ? REASONS[reason].icon : null}
         climb={verdict === 'ok' ? (facts?.climb ?? null) : null}
         act={does}
         name={name}
-        say={sayCall(call)}
       >
         {children}
       </Head>

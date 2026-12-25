@@ -2,7 +2,7 @@
 import { rises, RULES } from '@av/sky';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
-import { against, care, FINE, no, unknown, worse, type Judgement, type Known } from './judge.ts';
+import { against, care, FINE, no, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
 
 /** Wind and gusts that end every "care": over their own limit, nobody launches in more. */
 export const MOST = { wind: kmh(32), gust: kmh(42) };
@@ -43,29 +43,29 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   return wrong === 'ok' ? FINE : care(side);
 }
 /** Gusts nobody knows are at least as strong as the wind. */
-export function gustCheck({ gust, wind }: Facts, limits: Limits): Judgement {
+export function gustCheck({ gust, wind }: Pick<Facts, 'gust' | 'wind'>, limits: Limits): Judgement {
   const strong = against(gust ?? wind?.speed ?? 0, limits.gust, limits, MOST.gust);
   if (strong !== 'ok') return strong === 'no' ? no('gust-far') : care('gust');
-  return gust === null ? unknown('gust-unchecked') : FINE;
+  return gust === null ? unchecked('gust-unchecked') : FINE;
 }
 /** From launch to the top of the climbs: what the column of air shows, and what the forecast itself warns of. */
-export function aloftCheck({ above, aloft, risks }: Facts): Judgement {
+export function aloftCheck({ above, aloft, risks }: Pick<Facts, 'above' | 'aloft' | 'risks'>): Judgement {
   const strength = above ?? 0;
   if (strength >= GALE || risks?.wind === 2) return no('aloft');
   if (strength >= ROUGH || risks?.wind === 1) return care('aloft');
-  return aloft ? FINE : unknown('aloft-unchecked');
+  return aloft ? FINE : unchecked('aloft-unchecked');
 }
 export function leeCheck({ lee }: Facts, { guessed }: Spot): Judgement {
-  if (lee === null) return unknown('lee-unchecked');
-  if (guessed) return lee ? care('lee-maybe') : unknown('lee-unchecked');
+  if (lee === null) return unchecked('lee-unchecked');
+  if (guessed) return lee ? care('lee-maybe') : unchecked('lee-unchecked');
   return lee ? no('lee') : FINE;
 }
 export function shearCheck({ jump }: Facts): Judgement {
-  if (jump === null) return unknown('jump-unchecked');
+  if (jump === null) return unchecked('jump-unchecked');
   return jump > RULES.towJump ? care('jump') : FINE;
 }
 export function landingCheck(wind: number | null, limits: Limits): Judgement {
-  if (wind === null) return unknown('landing-unchecked');
+  if (wind === null) return unchecked('landing-unchecked');
   const verdict = landingVerdict(limits, wind);
   if (verdict === 'ok') return FINE;
   return verdict === 'no' ? no('landing-far') : care('landing');

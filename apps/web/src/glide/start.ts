@@ -1,10 +1,10 @@
 /** Where a glide starts and where it goes. */
-import { mapReading, valueOf, type Landing, type Reading } from '@av/feed';
-import { boxAround, distance, latLon, type Pos, type Relief, type Spot } from '@av/pilot';
-import { read } from '@av/sky';
-import { clamp, leastBy } from '@av/sky/math';
+import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
+import { boxAround, distance, isBare, latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
+import { leastBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
-import { feed, hourAt, landingAt } from '../core/world.ts';
+import { feed, landingAt } from '../core/world.ts';
+import { launchAt } from '../places/known.ts';
 
 /** Ground that has to be known around the start, and how fine, m. */
 const AROUND = 26_000;
@@ -16,36 +16,46 @@ export interface Start {
   readonly ground: number;
   /** Height the glide starts at, above the sea. */
   readonly alt: number;
-  /** The launch it starts from, if it is one. */
+  /** The launch under it, or the slope it leaves; null for a start in the air. */
   readonly spot: Spot | null;
 }
 /** The place a glide starts from, before anybody knows how high it lies. */
 function startAt(): Pos | null {
   const { from } = S.glide;
-  if (from.kind === 'site') return S.site?.at ?? null;
-  return from.kind === 'spot' ? from.at : (S.route.points[from.index] ?? null);
+  return from.kind === 'site' ? (S.site?.at ?? null) : from.at;
 }
 /** The ground the glide stands on; null without a start. */
 export function glideGround(): Reading<unknown> | null {
   const at = startAt();
   return at && reliefAround(at);
 }
-/** From a turnpoint you leave this far under the top of the lift, and between these two heights above the ground, m. */
-const UNDER_TOP = 200;
-const OVER_TURN = { least: 400, most: 1200 };
-function heightAtTurn(at: Pos, ground: number): number {
-  const hour = hourAt(latLon(at), S.t);
-  const top = (hour && read(hour).lift?.top) ?? ground;
-  return clamp(top - UNDER_TOP, ground + OVER_TURN.least, ground + OVER_TURN.most);
+let last: { readonly at: Pos; readonly relief: Relief; readonly slope: Spot | null } | null = null;
+/** Bare ground as a place to start from. One draw asks for it many times. */
+function slopeAt(at: Pos): Spot | null {
+  const relief = valueOf(reliefAround(at));
+  if (!relief) return null;
+  if (last?.at !== at || last.relief !== relief) {
+    const place = { ...latLon(at), id: `slope ${at.join()}`, name: '', area: '', kind: 'pin' } as const;
+    last = { at, relief, slope: spotOn(relief, place) };
+  }
+  return last.slope;
 }
+/** The open place, a launch of the catalogue, or else the slope there. null while nobody knows. */
+function placeUnder(at: Pos): Spot | null {
+  if (S.glide.from.kind === 'site') return S.site;
+  const launch = known(launchAt(at));
+  if (launch === undefined) return null;
+  return launch && !isBare(launch) ? launch : slopeAt(at);
+}
+/** Higher than this over a slope one flies already, m. Over a launch one took off from it. */
+const IN_THE_AIR = 100;
 export function glideStart(): Start | null {
-  const { from, extra } = S.glide;
-  const { site } = S;
-  if (from.kind === 'site') return site && { at: site.at, ground: site.alt, alt: site.alt + extra, spot: site };
   const at = startAt();
-  const ground = at && (valueOf(reliefAround(at))?.at(...at) ?? null);
-  if (!at || ground === null) return null;
-  return { at, ground, alt: from.kind === 'spot' ? ground + extra : heightAtTurn(at, ground), spot: null };
+  const place = at && placeUnder(at);
+  if (!place) return null;
+  const { extra } = S.glide;
+  const isFlying = place.kind !== 'launch' && extra >= IN_THE_AIR;
+  return { at, ground: place.alt, alt: place.alt + extra, spot: isFlying ? null : place };
 }
 
 /** Landing fields are looked for this far around the start, m, and a place this close to one is that field, m. */

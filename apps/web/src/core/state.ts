@@ -73,11 +73,8 @@ interface MapState extends Record<Overlay, boolean> {
 
 /** A glide the pilot is looking at. */
 interface GlideState {
-  /** Starts at the open launch, at a turnpoint of the route, or at any spot. */
-  from:
-    | { readonly kind: 'site' }
-    | { readonly kind: 'turn'; readonly index: number }
-    | { readonly kind: 'spot'; readonly at: Pos };
+  /** Starts at the open launch, or at any spot. */
+  from: { readonly kind: 'site' } | { readonly kind: 'spot'; readonly at: Pos };
   goal: Pos | null;
   /** Metres above the ground at the start, and metres to have left at the end. */
   extra: number;

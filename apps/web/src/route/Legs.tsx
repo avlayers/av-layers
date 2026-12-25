@@ -1,5 +1,5 @@
 /** Leg by leg: how far, the wind along it, its climbs, and when you get there. */
-import { distance, kmh, ROUTE_REASONS, signed, type Flight, type Verdict } from '@av/pilot';
+import { distance, kmh, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
 import { liftInk } from '@av/sky';
 import { Icon, Mark } from '@av/ui';
 import { isShort, isWide } from '../core/size.ts';
@@ -42,7 +42,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
     `arrive ${arrive}`,
     sayWind(push, wind),
     climb === null ? 'climbs not known' : `climbs ${climbs}`,
-    ...(worst?.reason ? [ROUTE_REASONS[worst.reason].name] : [])
+    ...(worst?.reason ? [REASONS[worst.reason].name] : [])
   ];
   return (
     <button class="leg" data-act={`route-pick:${i}`} aria-label={words.join(', ')}>

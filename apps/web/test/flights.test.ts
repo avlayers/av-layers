@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+/** A glide, a route and an airspace are judged by the same weather as the page of a launch, from wherever they start. */
+import { afterEach, describe, expect, it } from 'vitest';
+import { valueOf } from '@av/feed';
+import { distance, kmh, type Pos } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import type { Bar } from '../src/core/bar.ts';
+import { hoursOf } from '../src/core/bars.ts';
+import { readLink, writeLink } from '../src/core/link/index.ts';
+import { S } from '../src/core/state.ts';
+import { HOURS } from '../src/core/time.ts';
+import { clockNow, connect } from '../src/core/world.ts';
+import { glideNow } from '../src/glide/model.ts';
+import { follow } from '../src/places/follow.ts';
+import { routeNow } from '../src/route/flight.ts';
+import { NOON, openPhone, quietly, withHours } from './phone.ts';
+
+quietly();
+const phone = await openPhone();
+const { feed, root } = phone;
+afterEach(() => connect(feed));
+
+/** Wind at every height, km/h. */
+const wind = (from: number, speed: number) => ({
+  u: -Math.sin((from * Math.PI) / 180) * kmh(speed),
+  v: -Math.cos((from * Math.PI) / 180) * kmh(speed)
+});
+const LIFT = { top: 3600, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
+const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
+const COVER = { all: 0, low: 0, mid: 0, high: 0 };
+/** The same dry and quiet hour all week, with whatever a test changes. Elfer faces the north-east. */
+function weather({ from = 45, speed = 3, ...change }: Partial<Hour> & { from?: number; speed?: number }): void {
+  const quiet = { gust: kmh(12), rain: 0, storm: 0, risks: QUIET, cover: COVER, lift: LIFT, rough: false } as const;
+  const dry = (hour: Hour) =>
+    hour.levels.map(level => ({ ...level, ...wind(from, speed), dew: (level.temp ?? 0) - 15 }));
+  connect(withHours(feed, hour => hour && { ...hour, ...quiet, ...wind(from, speed), levels: dry(hour), ...change }));
+}
+const STORM = { storm: 3, rain: 8 } as const;
+
+const bars = (): readonly Bar[] => valueOf(hoursOf('main', 0))!;
+const barNow = (): Bar => bars()[HOURS.indexOf(S.t)]!;
+const isGreen = ({ verdict }: Bar): boolean => verdict === 'ok';
+/** What the head of the pane says, in words. */
+const said = (): string => root.querySelector('.head [aria-label]')!.getAttribute('aria-label')!;
+
+describe('a glide', () => {
+  /** To the landing of the launch. */
+  const open = async (): Promise<Pos> => {
+    await phone.walk(['open:elfer', 'glide']);
+    return S.site!.at;
+  };
+  const from = async ([x, y]: Pos, extra: number): Promise<void> => {
+    Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, extra });
+    await phone.settle();
+  };
+  it('is no flight in a storm, from the launch, from the slope beside it, and from the air above', async () => {
+    weather({});
+    const launch = await open();
+    expect([said(), bars().some(isGreen)]).toEqual(['In limits', true]);
+    weather(STORM);
+    const words = [];
+    for (const [aside, extra] of [
+      [0, 10],
+      [0.5, 10],
+      [30, 700]
+    ] as const) {
+      await from([launch[0] + aside, launch[1]], extra);
+      words.push(said(), bars().some(isGreen));
+    }
+    expect(words).toEqual(Array(3).fill(['No, Thunderstorm', false]).flat());
+  });
+  it('needs the wind of the slope it leaves, and of none high above', async () => {
+    weather({ from: 225, speed: 20 });
+    const launch = await open();
+    expect(said()).toBe('No, Tailwind');
+    await from([launch[0] + 0.5, launch[1] + 0.5], 10);
+    expect(said()).toMatch(/^(No|Care), (Tailwind|Crosswind)/);
+    await from(launch, 700);
+    expect(said()).toBe('No, Tailwind');
+    await from([launch[0] + 0.5, launch[1] + 0.5], 700);
+    expect(said()).toBe('In limits');
+  });
+  it('says the same to whoever opens its link', async () => {
+    for (const change of [{}, STORM, { from: 225, speed: 20 }, { gust: kmh(36) }]) {
+      weather(change);
+      await open();
+      const own = [said(), Math.round(glideNow()!.line!.arrive)];
+      const link = writeLink(S, clockNow(), Date.now());
+      await phone.walk([]);
+      follow(readLink(link));
+      await phone.settle();
+      expect([said(), Math.round(glideNow()!.line!.arrive)], link).toEqual(own);
+    }
+  });
+  it('starts at a turnpoint as high as the route flies there, and its link says so', async () => {
+    weather({});
+    await phone.walk(['route', 'route-load:stubai', 'route-pick:1', 'route-glide']);
+    const { alt, ground } = glideNow()!.start;
+    expect(alt - ground).toBeGreaterThanOrEqual(400);
+    expect(alt - ground).toBeLessThanOrEqual(1200);
+    const link = writeLink(S, clockNow());
+    await phone.walk([]);
+    follow(readLink(link));
+    await phone.settle();
+    expect(glideNow()!.start.alt).toBeCloseTo(alt, 0);
+  });
+  it('has the same answer on the bar as in the pane for the hour on the screen', async () => {
+    weather({});
+    await phone.walk(['open:elfer', 'glide']);
+    /* in still air the search refuses this way: it leads less than 50 m over a ridge */
+    const over = { from: { kind: 'spot', at: [196284, 129589] }, goal: [196329, 129659], extra: 400, spare: 50 };
+    const both = async (still: boolean) => {
+      Object.assign(S.glide, over, { still });
+      await phone.settle();
+      return [glideNow()!.verdict, barNow().verdict];
+    };
+    expect([await both(true), await both(false)]).toEqual([
+      ['no', 'no'],
+      ['ok', 'ok']
+    ]);
+  });
+});
+
+describe('a route', () => {
+  /** A triangle from a launch, or from beside it. */
+  const fly = async (aside = 0) => {
+    await phone.walk(['open:elfer']);
+    const [x, y] = S.site!.at;
+    await phone.go('route');
+    const points: Pos[] = [
+      [x + aside, y],
+      [x + 40, y + 60],
+      [x + 5, y + 70]
+    ];
+    S.route = { ...S.route, points };
+    await phone.settle();
+    return routeNow()!;
+  };
+  it('begins on a launch that has to work', async () => {
+    weather({});
+    expect([(await fly()).verdict, said()]).toEqual(['ok', expect.stringMatching(/^Route, .*, In limits$/)]);
+    weather({ from: 225, speed: 20 });
+    const { verdict, reason, worst } = await fly();
+    expect([verdict, reason, distance(worst!.middle, S.route.points[0]!)]).toEqual(['no', 'behind', 0]);
+    expect(barNow()).toMatchObject({ verdict: 'no', name: 'Tailwind' });
+    expect((await fly(3)).reason).not.toBe('behind');
+  });
+  it('is no flight in gusts far over the limit', async () => {
+    weather({ gust: kmh(60) });
+    for (const aside of [0, 3]) expect((await fly(aside)).reason).toBe('gust-far');
+    expect(bars().some(isGreen)).toBe(false);
+  });
+});
+
+describe('an airspace', () => {
+  it('is not green at night or in a storm', async () => {
+    const page = async (t: number) => {
+      await phone.walk(['open:elfer']);
+      const [zone] = valueOf(feed.airspace([S.map.x - 400, S.map.y - 400, S.map.x + 400, S.map.y + 400]))!;
+      await phone.go(`zone:${zone!.id}`);
+      S.t = t;
+      await phone.settle();
+      return said();
+    };
+    weather({ lift: { ...LIFT, top: null, climb: 0 } });
+    expect(await page(NOON)).toMatch(/^In limits|Airspace$/);
+    expect(await page(22)).toBe('No, Dark');
+    weather(STORM);
+    expect(await page(NOON)).toBe('No, Thunderstorm');
+    expect(bars().some(isGreen)).toBe(false);
+  });
+});

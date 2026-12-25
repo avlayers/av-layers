@@ -3,6 +3,7 @@ import { read, windAt, type Hour } from '@av/sky';
 import { blow, noon, QUIET } from '../../test/noon.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { AirZone } from '../airspace.ts';
+import type { Settled } from '../call/index.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, PILOTS } from '../limits.ts';
 import { flyRoute, type RouteAir, type RouteOptions } from './index.ts';
@@ -15,7 +16,15 @@ const over = (hour: Hour = noon({ speed: 0 }), change: Partial<RouteAir> = {}): 
   ...change
 });
 const FINE = over();
-const options: RouteOptions = { speed: kmh(24), overGround: false, limits: PILOTS.local, zones: [], hasAllZones: true };
+const FIRM: Settled = { verdict: 'ok', reason: null, soft: false };
+const options: RouteOptions = {
+  speed: kmh(24),
+  overGround: false,
+  limits: PILOTS.local,
+  zones: [],
+  hasAllZones: true,
+  launch: null
+};
 const LINE = [KREUZJOCH, NEDER, KREUZJOCH] as const;
 const fly = (air: RouteAir | null | ((t: number) => RouteAir), change: Partial<RouteOptions> = {}) =>
   flyRoute(LINE, 11, { ...options, ...change }, (_at, t) => (typeof air === 'function' ? air(t) : air));
@@ -40,19 +49,25 @@ describe('flying a route in time', () => {
     const storm = over(noon({ speed: 0, storm: 3 }));
     const flown = fly(t => (t > 11.8 ? storm : FINE));
     expect([flown.verdict, flown.reason]).toEqual(['no', 'storm']);
-    expect(flown.worst!.t).toBeGreaterThan(11.8);
+    const { t, middle } = flown.stretches.find(({ verdict }) => verdict === 'no')!;
+    expect(t).toBeGreaterThan(11.8);
+    expect(flown.worst!.middle).toBe(middle);
   });
 });
 
 describe('what stands in the way', () => {
   it.each<readonly [string, RouteAir]>([
     ['no rain', over(noon({ speed: 0, rain: 1 }))],
-    ['care rain', over(noon({ speed: 0, rain: 0.9 }))],
-    ['no rain', over(noon({ speed: 0, risks: { ...QUIET, showers: true } }))],
-    ['care storm', over(noon({ speed: 0, risks: { ...QUIET, grows: true } }))],
-    ['no wind', over(noon({ speed: 0, risks: { ...QUIET, wind: 2 } }))],
-    ['care wind', over(noon({ speed: 0, risks: { ...QUIET, wind: 1 } }))],
-    ['care cloud', over(noon({ speed: 0, risks: { ...QUIET, lowCloud: true } }))],
+    ['care showers', over(noon({ speed: 0, rain: 0.9 }))],
+    ['no showers', over(noon({ speed: 0, risks: { ...QUIET, showers: true } }))],
+    ['no storm-near', over(noon({ speed: 0, risks: { ...QUIET, storm: 2 } }))],
+    ['care storm-grow', over(noon({ speed: 0, risks: { ...QUIET, grows: true } }))],
+    ['no aloft', over(noon({ speed: 0, risks: { ...QUIET, wind: 2 } }))],
+    ['care aloft', over(noon({ speed: 0, risks: { ...QUIET, wind: 1 } }))],
+    ['care low-cloud', over(noon({ speed: 0, risks: { ...QUIET, lowCloud: true } }))],
+    ['no gust-far', over(noon({ speed: 0, gust: kmh(60) }))],
+    ['care gust', over(noon({ speed: 0, gust: kmh(35) }))],
+    ['care strong', over(lift(2800, 3.2))],
     ['no no-lift', over(lift(1300, 0.1))],
     ['care no-lift', over(lift(2800, 0.4))],
     ['care low-top', over(lift(GROUND + 300, 2))],
@@ -65,7 +80,7 @@ describe('what stands in the way', () => {
   it('is a wind at flying height far over the limits of the pilot', () => {
     const windy = (speed: number) =>
       say(over({ ...noon(), levels: noon().levels.map(one => ({ ...one, ...blow(0, speed) })) }));
-    expect([windy(5), windy(40)]).toEqual(['ok', 'no wind']);
+    expect([windy(5), windy(40)]).toEqual(['ok', 'no wind-far']);
   });
   it('is a closed layer that ends the lift under it', () => {
     const cover = { all: 0.9, low: 0.9, mid: 0, high: 0 };
@@ -78,23 +93,35 @@ describe('what stands in the way', () => {
 describe('where a rule begins', () => {
   const room = (metres: number): RouteAir => over(lift(GROUND + metres, 2));
   const climb = (rate: number): RouteAir => over(lift(2800, rate));
-  /** Wind from the north at every height, km/h: against the way back. */
+  /** Wind from the north where wings fly, km/h: against the way back. */
   const wind = (speed: number): RouteAir =>
-    over({ ...noon(), levels: noon().levels.map(one => ({ ...one, ...blow(0, speed) })) });
+    over({ ...noon(), levels: noon().levels.map(one => ({ ...one, ...blow(0, one.z > 1500 ? speed : 5) })) });
   it.each<readonly [string, RouteAir, RouteAir, string, string]>([
     ['height to climb in', room(500), room(499), 'ok', 'care low-top'],
     ['hardly any height', room(150), room(149), 'care low-top', 'no low-top'],
     ['climbs that hardly carry', climb(0.5), climb(0.49), 'ok', 'care no-lift'],
     ['climbs that do not carry', climb(0.25), climb(0.24), 'care no-lift', 'no no-lift'],
     ['wind over the limit for launch', wind(32.9), wind(33.1), 'care headwind', 'care wind'],
-    ['wind over the limit for gusts', wind(35.9), wind(36.1), 'care wind', 'no wind']
+    ['wind over the limit for gusts', wind(35.9), wind(36.1), 'care wind', 'no wind-far']
   ])('%s', (_name, before, after, still, then) => {
     expect([say(before), say(after)]).toEqual([still, then]);
   });
   it('cloud as low as where wings turn back to lift', () => {
     const under = (base: number): string =>
       say(over(noon({ speed: 0, lift: { ...lift(GROUND + base, 2).lift, base: GROUND + base, clouds: 'cumulus' } })));
-    expect([under(225), under(224)]).toEqual(['care low-top', 'no cloud']);
+    expect([under(225), under(224)]).toEqual(['care low-top', 'no in-cloud']);
+  });
+  it('wind on the landing at its end, and only there', () => {
+    const valley = (speed: number) => {
+      const levels = noon().levels.map(one => ({ ...one, ...blow(0, one.z < 1400 ? speed : 0) }));
+      const { reason, worst, stretches } = fly(over({ ...noon({ speed: 0 }), levels }));
+      return [reason, stretches.findIndex(({ middle }) => middle === worst?.middle) - stretches.length];
+    };
+    expect([valley(25), valley(26), valley(40)]).toEqual([
+      [null, expect.any(Number)],
+      ['landing', -1],
+      ['landing-far', -1]
+    ]);
   });
   it('wind against the line', () => {
     const [x, y] = KREUZJOCH;
@@ -136,7 +163,7 @@ describe('how a route is flown', () => {
     const levels = hour.levels.map(level => ({ ...level, ...blow(225, level.z / 100) }));
     const at = (top: number): number => {
       const [stretch] = oneWay(WAYS['east']!, over({ ...hour, levels, lift: { ...hour.lift, top } })).stretches;
-      return Math.hypot(...stretch!.wind!);
+      return stretch!.wind!.speed;
     };
     expect(at(2500)).toBeCloseTo(windAt({ ...hour, levels }, 2500 - 350)!.speed, 6);
     expect(at(GROUND + 300)).toBeCloseTo(windAt({ ...hour, levels }, GROUND + 250)!.speed, 6);
@@ -173,19 +200,47 @@ describe('how a route is flown', () => {
 
 describe('something nobody knows', () => {
   it('makes a route unknown when it is the air itself', () => {
-    expect(say(null)).toBe('unknown');
-    expect(say(over(lift(2800, null)))).toBe('unknown');
-    expect(say(over(lift(null, 2)))).toBe('unknown');
-    expect(say(over(noon({ speed: 0, rain: null })))).toBe('unknown');
-    expect(say(over({ ...noon(), u: null, v: null, levels: [] }))).toBe('unknown');
+    expect(say(null)).toBe('unknown missing');
+    expect(say(over(lift(2800, null)))).toBe('unknown missing');
+    expect(say(over(lift(null, 2)))).toBe('unknown missing');
+    expect(say(over(noon({ speed: 0, rain: null })))).toBe('unknown missing');
+    expect(say(over({ ...noon(), u: null, v: null, levels: [] }))).toBe('unknown missing');
   });
   it('does not hide what forbids it', () => {
     expect(say(over({ ...noon(), u: null, v: null, levels: [], storm: 3 }))).toBe('no storm');
     expect(say(over(lift(null, 0)))).toBe('no no-lift');
   });
-  it('makes it dashed when it is the airspace, or the storms around', () => {
-    expect(say(FINE, { hasAllZones: false })).toBe('ok?');
-    expect(say(over(noon({ speed: 0, risks: null })))).toBe('ok?');
+  it('makes it dashed when it is the airspace, the storms around or the gusts, and says so', () => {
+    expect(say(FINE, { hasAllZones: false })).toBe('ok? air-unchecked');
+    expect(say(over(noon({ speed: 0, risks: null })))).toBe('ok? storm-unchecked');
+    expect(say(over(noon({ speed: 0, gust: null })))).toBe('ok? gust-unchecked');
+    expect(say(over(noon({ speed: 0, rough: true })))).toBe('ok? rough');
+  });
+  it('and it counts on one stretch as on all of them', () => {
+    const unchecked = over(noon({ speed: 0, risks: null }));
+    expect(say(t => (t > 11.8 ? unchecked : FINE))).toBe('ok? storm-unchecked');
+  });
+});
+
+describe('the launch it starts from', () => {
+  const from = (launch: Partial<Settled>, air = FINE) => fly(air, { launch: { ...FIRM, ...launch } });
+  it('speaks first when it forbids the flight', () => {
+    const { verdict, reason, worst } = from({ verdict: 'no', reason: 'behind' }, over(noon({ speed: 0, storm: 3 })));
+    expect([verdict, reason, worst!.middle, worst!.metres]).toEqual(['no', 'behind', KREUZJOCH, 0]);
+  });
+  it('warns of what no stretch knows about, and is as dashed as on its own page', () => {
+    const words = (launch: Partial<Settled>) => {
+      const { verdict, reason, soft } = from(launch);
+      return [verdict, reason, soft];
+    };
+    expect(words({ verdict: 'care', reason: 'across' })).toEqual(['care', 'across', false]);
+    expect(words({ verdict: 'unknown', reason: 'unlisted', soft: true })).toEqual(['unknown', 'unlisted', true]);
+    expect(words({ reason: 'lee-unchecked', soft: true })).toEqual(['ok', 'lee-unchecked', true]);
+    expect(words({})).toEqual(['ok', null, false]);
+  });
+  it('leaves the word to a warning on the way that tells more', () => {
+    const grows = over(noon({ speed: 0, risks: { ...QUIET, grows: true } }));
+    expect(from({ verdict: 'care', reason: 'across' }, grows).reason).toBe('storm-grow');
   });
 });
 
@@ -197,6 +252,17 @@ describe('airspace on the way', () => {
     expect(through(NEDER, { kind: 'notice' })).toBe('ok');
     expect(through(NEDER, { kind: 'nogo', ceiling: ground(300) })).toBe('ok');
     expect(through(NEDER, { kind: 'nogo', floor: sea(4000), ceiling: sea(5000) })).toBe('ok');
+  });
+  it('meets every zone the line leads through, however small, and none beside it', () => {
+    const [x, y] = KREUZJOCH;
+    /** A closed zone 2 units wide, 140 m, on a line whose stretches are 900 m long. */
+    const past = (east: number, aside: number) => {
+      const zones = [zoneOn(square([x + east, y + aside], 1), { kind: 'nogo' })];
+      return flyRoute([KREUZJOCH, [x + 200, y]], 11, { ...options, zones }, () => FINE).reason;
+    };
+    const along = Array.from({ length: 150 }, (_, i) => 30 + i);
+    expect(new Set(along.map(east => past(east, 0.5)))).toEqual(new Set(['airspace']));
+    expect(new Set(along.map(east => past(east, 1.5)))).toEqual(new Set([null]));
   });
   it('counts from the ground up where one takes off and lands', () => {
     expect(through(KREUZJOCH, { kind: 'nogo', ceiling: ground(300) })).toBe('no airspace');
