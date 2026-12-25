@@ -65,9 +65,10 @@ function MapWeek({ day }: { readonly day: number }) {
 export function Launches() {
   const day = dayOf(S.t);
   const { site, pane } = S;
+  const { list, isLoaded } = useLoadedRows(ROW_H);
   const launches = shownLaunches();
-  const assessments = assessAll(launches);
-  const { isLoaded, onScroll } = useLoadedRows(ROW_H);
+  const isMine = (spot: Spot): boolean => spot.id === site?.id || isSaved(spot);
+  const assessments = assessAll(launches, row => isLoaded(row) && isMine(launches[row]!));
   return (
     <>
       <div class="wide-top">
@@ -77,14 +78,13 @@ export function Launches() {
         </button>
       </div>
       <Days day={day} />
-      <div data-scroll onScroll={onScroll}>
+      <div data-scroll ref={list}>
         <MapWeek day={day} />
         {launches.map((spot, i) => {
-          const isOpen = spot.id === site?.id;
-          const isMine = isOpen || isSaved(spot);
-          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine) : SOON_BARS);
+          const isOpen = spot.id === site?.id && pane !== 'route';
+          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine(spot)) : SOON_BARS);
           return (
-            <div key={spot.id} data-open={isOpen && pane !== 'route' ? '' : undefined}>
+            <div key={spot.id} data-open={isOpen ? '' : undefined}>
               <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />
             </div>
           );

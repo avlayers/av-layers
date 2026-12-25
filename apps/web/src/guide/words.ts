@@ -94,10 +94,7 @@ export const CALLS = {
     'A check needs attention. The sign beside the name shows which.',
     'For example wind just over your limit, showers, or a storm within 30 km.'
   ],
-  no: [
-    'Do not fly.',
-    'Dark, rain, a storm within 15 km, cloud at launch, lee side, or wind far over your limit at launch, above it or at the landing.'
-  ],
+  no: ['Do not fly.', 'For example a storm within 15 km, cloud at launch, the lee side, or wind far over your limit.'],
   soft: [
     'Dashed: a check was not possible.',
     'For example gusts after the third day, or a slope without a known wind direction.'

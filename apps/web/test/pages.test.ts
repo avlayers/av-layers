@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Numbers and words on the pages, against a forecast with known values. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { LOWEST_WIND, ready, valueOf, type Extent, type Feed } from '@av/feed';
+import { LOWEST_WIND, mapReading, ready, valueOf, type Extent, type Feed, type Run } from '@av/feed';
 import { distance, kmh, type Box, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
@@ -213,6 +213,18 @@ it('saves the area inside the frame', async () => {
   );
 });
 
+describe('the run of a forecast', () => {
+  it('has its day if it is not from today', async () => {
+    const cycle = clockNow().ms(-24 + 6);
+    const old = (run: Run | null): Run | null => run && { ...run, cycle, late: true };
+    const week: Feed['week'] = (...how) =>
+      mapReading(feed.week(...how), one => ({ ...one, run: at => old(one.run(at)) }));
+    await show(changed(feed, { week }), ['open:elfer', 'page:info']);
+    expect(find('[data-hold="Forecast model"]').textContent).toContain('Wed 06:00');
+    await phone.go('page:runs');
+    expect(labelOf('[data-section=runs] .hour-row')).toContain('Wed 06:00');
+  });
+});
 describe('the height of the wind on the map', () => {
   it('stays the same when the reference changes', async () => {
     await phone.walk(['open:elfer']);

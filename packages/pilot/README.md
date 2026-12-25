@@ -25,3 +25,14 @@ value makes a call `unknown` or `soft` (unsure).
 - [homes.ts](src/homes.ts): the first view of the map by time zone.
 - [geo.ts](src/geo.ts): world units, 1/1024° of longitude on a Mercator map.
 - [units.ts](src/units.ts): converts SI values to text.
+
+## Add a check
+
+1. Add its reasons, in the order of their priority, to
+   [call/reasons.ts](src/call/reasons.ts).
+2. Write the check in `call/`. It returns a verdict, the reason, and the value
+   that decided.
+3. Add it to `CHECKS` in [call/checks.ts](src/call/checks.ts), at launch and in
+   the air. Glides and routes use the same table.
+4. The compiler then asks for its row on the checks page of the
+   [app](../../apps/web/src/launch/checks/index.ts).

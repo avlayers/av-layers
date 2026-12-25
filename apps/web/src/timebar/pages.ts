@@ -28,6 +28,7 @@ const sameBar = (a: Bar, b: Bar): boolean =>
   a.soft === b.soft &&
   a.sky === b.sky &&
   a.sign === b.sign &&
+  a.name === b.name &&
   Math.abs(a.height - b.height) < 0.005;
 const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => sameBar(bar, b[i]!));
 

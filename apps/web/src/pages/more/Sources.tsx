@@ -1,11 +1,9 @@
 /** The models of this place with their last run, and the data sources of the app. */
 import { valueOf, type Run } from '@av/feed';
 import { Icon } from '@av/ui';
-import { clockNow } from '../../core/clock.ts';
+import { momentText } from '../../core/clock.ts';
 import { feed } from '../../core/feed.ts';
-import { format } from '../../core/format.ts';
 import { middle } from '../../core/state.ts';
-import { hourOf } from '../../core/time.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { LinkLine } from '../Line.tsx';
 
@@ -40,7 +38,7 @@ function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Ru
       <b>
         {name}
         <small>
-          {format().clock(hourOf(clockNow().t(cycle)))}
+          {momentText(cycle)}
           {late && <Icon id="clock" size="xs" />}
         </small>
       </b>

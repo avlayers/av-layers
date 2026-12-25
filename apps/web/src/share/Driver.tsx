@@ -65,9 +65,11 @@ function weatherNote(at: Pos, t: number): Note | null {
   const wet = hours.find(({ call }) => isWarning(call.verdict));
   if (!wet) return isKnown ? { icon: 'sun', text: 'Dry all day' } : null;
   const { icon, name } = REASONS[wet.call.reason!];
-  const from = format().clock(wet.hour);
+  /* the rain of an hour falls before it */
+  const start = wet.hour - 1;
+  const from = format().clock(start);
   const falls = `${name} from ${from}`;
-  if (midnight + wet.hour < t + AFTER) return { icon, text: `${falls}. The flight may end earlier and elsewhere` };
+  if (midnight + start < t + AFTER) return { icon, text: `${falls}. The flight may end earlier and elsewhere` };
   return { icon, text: isKnown ? `Dry until ${from}` : falls };
 }
 

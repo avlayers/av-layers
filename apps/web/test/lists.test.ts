@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-/** Lists load only the forecasts of their visible rows. */
+/** Lists load only the forecasts of the rows in view. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ready, type Feed, type Found } from '@av/feed';
+import { ready, unserved, type Feed, type Found } from '@av/feed';
 import { xy, type Spot } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
+import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
@@ -13,41 +14,96 @@ const { feed, root } = phone;
 await phone.walk(['open:elfer']);
 const elfer = S.site!;
 
-/** Number of requests by kind since the start of a test. */
 const weeks = vi.fn<Feed['week']>((...how) => feed.week(...how));
+const along = vi.fn<Feed['along']>((...how) => feed.along(...how));
 const hoursAt = vi.fn<Feed['hoursAt']>((...how) => feed.hoursAt(...how));
 beforeEach(() => {
-  weeks.mockClear();
-  hoursAt.mockClear();
+  for (const mock of [weeks, along, hoursAt]) mock.mockClear();
 });
+const { w, h } = frame;
 afterEach(() => {
   connect(feed);
+  Object.assign(frame, { w, h });
 });
-const copyAt = (i: number, lat: number): Spot => ({
-  ...elfer,
-  id: `copy-${i}`,
-  name: `Copy ${i}`,
-  lat,
-  at: xy(lat, elfer.lon)
-});
-/** Saved launches whose point forecast was requested. */
-const loaded = (): number =>
-  new Set(weeks.mock.calls.flatMap(([{ lat }]) => S.saved.filter(one => one.lat === lat).map(({ id }) => id))).size;
+const { get: usualHeight } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!;
+/** Gives lists a height, px. Everything else is as tall as the screen. */
+function tall(high: number): void {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.matches('[data-scroll]') ? high : (usualHeight!.call(this) as number);
+    }
+  });
+}
+async function scrollTo(list: HTMLElement, top: number): Promise<void> {
+  list.scrollTop = top;
+  list.dispatchEvent(new Event('scroll'));
+  await phone.settle();
+}
+/** Launches side by side, too far from any listed one to be the same. */
+const copies = (count: number): readonly Spot[] =>
+  Array.from({ length: count }, (_, i) => {
+    const lat = elfer.lat + 0.0005 + i * 0.001;
+    return { ...elfer, id: `copy-${i}`, name: `Copy ${i}`, lat, at: xy(lat, elfer.lon) };
+  });
+/** Places whose forecast was requested. */
+const places = (): ReadonlySet<number> => new Set(weeks.mock.calls.map(([{ lat }]) => lat));
+const loaded = (): number => S.saved.filter(({ lat }) => places().has(lat)).length;
 
 it('loads the forecasts of saved launches when their rows are scrolled into view', async () => {
+  tall(300);
   await phone.walk([]);
   connect(changed(feed, { week: weeks, hoursAt }));
-  S.saved = Array.from({ length: 20 }, (_, i) => copyAt(i, elfer.lat + 0.0005 + i * 0.001));
+  S.saved = copies(20);
   await phone.go('board', 'list:mine');
   expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([20, 8]);
   /* the order is from map data */
   expect(hoursAt.mock.lastCall![0]).toHaveLength(20);
-  const list = root.querySelector<HTMLElement>('.board-list')!;
-  Object.defineProperty(list, 'clientHeight', { value: 400 });
-  list.scrollTop = 260;
-  list.dispatchEvent(new Event('scroll'));
-  await phone.settle();
+  await scrollTo(root.querySelector<HTMLElement>('.board-list')!, 360);
   expect(loaded()).toBe(15);
+});
+it('lists every saved launch, and loads all rows that fit on a tall screen', async () => {
+  tall(1900);
+  await phone.walk([]);
+  connect(changed(feed, { week: weeks }));
+  S.saved = copies(30);
+  await phone.go('board', 'list:mine');
+  expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([30, 30]);
+  Object.assign(frame, { w: 1280, h: 800 });
+  await phone.walk([]);
+  S.saved = copies(30);
+  await phone.settle();
+  expect(root.querySelectorAll('.wide-list .board-week > [aria-label^=Copy]')).toHaveLength(30);
+});
+it('loads no forecasts for the launches on the map on a day without map data', async () => {
+  tall(300);
+  await phone.walk([]);
+  const noMaps = { hoursAt: () => unserved('map-days'), launchWeeks: () => unserved('launch-weeks') } as const;
+  connect(changed(feed, { week: weeks, ...noMaps }));
+  await phone.go('list:view', 'board', 'day:4');
+  const marks = [...root.querySelectorAll('.board-row .mark')].map(mark => mark.getAttribute('data-verdict'));
+  expect(marks.length).toBeGreaterThan(5);
+  expect(new Set(marks)).toEqual(new Set(['unknown']));
+  /* the time bar has the hours of the launch in the middle of the map, which has moved once */
+  expect(places().size).toBeLessThanOrEqual(2);
+  /* saved ones have their own forecast */
+  S.saved = copies(20);
+  await phone.go('list:mine');
+  expect(loaded()).toBe(8);
+});
+it('checks saved routes when their rows are in view', async () => {
+  tall(300);
+  await phone.walk([]);
+  connect(changed(feed, { along }));
+  const [one] = S.routes;
+  const moved = (by: number) => one!.points.map(([x, y]) => [x + by, y] as const);
+  S.routes = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, name: `Route ${i}`, points: moved(i) }));
+  await phone.go('route', 'route-page:saved');
+  const lines = (): number => new Set(along.mock.calls.map(([points]) => points.join())).size;
+  const waiting = (): number => root.querySelectorAll('.route-row .mark[data-verdict=wait]').length;
+  expect([root.querySelectorAll('.route-row').length, lines(), waiting()]).toEqual([20, 8, 12]);
+  await scrollTo(root.querySelector<HTMLElement>('.rows')!, 1080);
+  expect([lines(), waiting()]).toEqual([20, 0]);
 });
 it('assesses only nearby search results', async () => {
   await phone.walk([]);

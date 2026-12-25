@@ -10,12 +10,26 @@ import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type Row
 
 const HIGH = 23;
 /** Only for a launch that is closed, or whose status is not listed. */
-export function siteRow({ here }: Day): Row | null {
-  const reason = checkOf(here.call, ['site'])?.reason;
+export function siteRow({ here, w }: Day): Row | null {
+  const { verdict, reason } = checkOf(here.call, ['site']) ?? {};
   if (!reason) return null;
   const { icon, name } = REASONS[reason];
-  const draw = (y: number): string => words('value', GUTTER, y + HIGH / 2 + 5, name, { size: 'md' });
-  return { high: HIGH, icon, name, ids: ['site'], value: null, draw };
+  return {
+    high: HIGH,
+    icon,
+    name,
+    ids: ['site'],
+    value: null,
+    draw(y) {
+      const isKnown = verdict !== 'unknown';
+      const box = { x: GUTTER, y: y + 1, width: w - EDGE - GUTTER, height: HIGH - 2, round: 4 };
+      const line = { size: 'sm', verdict: isKnown ? verdict : undefined } as const;
+      return (
+        rect(isKnown ? 'hour-box' : 'hour-box unknown', box, { verdict }) +
+        words('on-plate', GUTTER + 9, y + HIGH / 2 + 5, name, line)
+      );
+    }
+  };
 }
 /** Only for a day with dark hours on the time bar. */
 export function lightRow(day: Day): Row | null {

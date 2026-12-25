@@ -7,7 +7,7 @@ import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { launchBars } from '../core/bars.ts';
-import { clockNow } from '../core/clock.ts';
+import { momentText } from '../core/clock.ts';
 import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -70,7 +70,7 @@ function windChart(w: number, told: readonly RunRow[]): string {
 
 function nameOf({ before, run, age }: RunRow): string {
   if (before) return run ? `The run from ${age} hours earlier` : 'An older run';
-  return `Newest run${run ? `, ${format().clock(clockNow().t(run.cycle))}` : ''}`;
+  return `Newest run${run ? `, ${momentText(run.cycle)}` : ''}`;
 }
 export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const day = dayOf(S.t);

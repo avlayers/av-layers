@@ -70,19 +70,25 @@ const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
     bars.map((bar, i) => [HOURS[i]!, bar] as const),
     verdict
   );
-/** The longest flyable span of a day, and its first bar. */
-export function bestOf(bars: Bars): { readonly from: number; readonly to: number; readonly bar: Bar } | null {
+interface Best extends Pick<Bar, 'verdict' | 'soft'> {
+  readonly from: number;
+  readonly to: number;
+}
+/** The longest flyable span of a day. It is unsure if one of its hours is. */
+export function bestOf(bars: Bars): Best | null {
   const span = longestOf(bars, 'ok') ?? longestOf(bars, 'care');
-  return span && { from: span[0], to: span[1], bar: bars[span[0] - FIRST_HOUR]! };
+  if (!span) return null;
+  const [from, to] = span;
+  const hours = bars.slice(from - FIRST_HOUR, to - FIRST_HOUR + 1);
+  return { from, to, verdict: hours[0]!.verdict, soft: hours.some(({ soft }) => soft) };
 }
 /** A day in words: `in limits 10 to 13`, with `, unsure` if a check was not possible. */
 export function dayVerdictText(bars: Bars): string {
   if (bars.some(({ soon }) => soon)) return 'loading';
   const best = bestOf(bars);
   if (best) {
-    const { from, to, bar } = best;
-    const isUnsure = bars.slice(from - FIRST_HOUR, to - FIRST_HOUR + 1).some(({ soft }) => soft);
-    return `${bar.verdict === 'ok' ? 'in limits' : 'care'} ${fromTo([from, to])}${isUnsure ? ', unsure' : ''}`;
+    const { from, to, verdict, soft } = best;
+    return `${verdict === 'ok' ? 'in limits' : 'care'} ${fromTo([from, to])}${soft ? ', unsure' : ''}`;
   }
   if (bars.every(({ verdict }) => verdict === 'no')) return 'no all day';
   return bars.some(({ verdict }) => verdict === 'no') ? 'no, as far as known' : 'not known';

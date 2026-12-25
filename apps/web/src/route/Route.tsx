@@ -1,7 +1,7 @@
 /** The route pane: its picture and tools, and the pages for legs, a group, mountain wave, export and saved routes. */
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
-import { lengthOf, NO_CALL, WAITING, type Flight } from '@av/pilot';
+import { lengthOf, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
@@ -15,7 +15,7 @@ import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import './commands.ts';
-import { awaited, landsAt, reliefOf, routeNow, zonesOf } from './flight.ts';
+import { awaited, landsAt, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { groupChart } from './group.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -65,12 +65,11 @@ function NoLine() {
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
   const { distance, clock } = format();
   const length = distance(flown?.metres ?? lengthOf(S.route.points));
-  const lack = awaited(S.route.points)?.state === 'blank' ? NO_CALL : WAITING;
   const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head
-      {...judged(flown ?? lack)}
+      {...judged(verdictAlong(S.route.points))}
       title={length}
       sub={times ?? undefined}
       act={isWide() ? undefined : more}

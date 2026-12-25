@@ -1,11 +1,13 @@
 /** The saved routes, and the open one while it is not saved. */
-import { boxOf, lengthOf, type Flight, type Pos } from '@av/pilot';
+import { boxOf, lengthOf, WAITING, type Flight, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
+import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
 import { S, type SavedRoute } from '../core/state.ts';
-import { flight, lineKey } from './flight.ts';
+import { useLoadedRows } from '../parts/loadedRows.ts';
+import { lineKey, verdictAlong } from './flight.ts';
 
 const SIZE = 44;
 const RIM = 5;
@@ -25,10 +27,14 @@ const NewRoute = ({ metres }: Flight) => (
     </button>
   </div>
 );
-function SavedRow({ route: { id, name, points } }: { readonly route: SavedRoute }) {
+interface SavedRowProps {
+  readonly route: SavedRoute;
+  readonly isLoaded: boolean;
+}
+function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
   const length = format().distance(lengthOf(points));
   const isHere = lineKey(points) === lineKey(S.route.points);
-  const { verdict = 'unknown', soft = false } = flight(points, S.t) ?? {};
+  const call = isLoaded ? verdictAlong(points) : WAITING;
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
       <button data-act={`route-load:${id}`} aria-label={`${name}, ${length}`}>
@@ -36,7 +42,7 @@ function SavedRow({ route: { id, name, points } }: { readonly route: SavedRoute 
         <b>{name}</b>
         <span>
           {length}
-          <Mark kind={verdict} soft={soft} />
+          <Mark kind={markOf(call)} soft={call.soft} />
         </span>
       </button>
       <IconButton act={`route-forget:${id}`} icon="trash" label={`Remove ${name}`} size="sm" />
@@ -48,15 +54,18 @@ const Empty = () => (
     <Icon id="route" size="xl" />
   </div>
 );
+/** Least height of a row, px. */
+const ROW_H = 54;
 /** `flown` is the open route, null without one. */
 export function Saved({ flown }: { readonly flown: Flight | null }) {
   const { route, routes } = S;
   const isSaved = routes.some(({ points }) => lineKey(points) === lineKey(route.points));
+  const { list, isLoaded } = useLoadedRows(ROW_H);
   return (
-    <div class="rows" data-scroll>
+    <div class="rows" data-scroll ref={list}>
       {flown && !isSaved && <NewRoute {...flown} />}
-      {routes.map(one => (
-        <SavedRow key={one.id} route={one} />
+      {routes.map((one, i) => (
+        <SavedRow key={one.id} route={one} isLoaded={isLoaded(i)} />
       ))}
       {!routes.length && !flown && <Empty />}
     </div>

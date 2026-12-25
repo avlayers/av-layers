@@ -44,14 +44,14 @@ const ROW_H = 52;
 function Board({ w }: { readonly w: number }) {
   const isMine = S.board === 'mine';
   const day = dayOf(S.t);
-  const list = rows(isMine);
-  const { isLoaded, onScroll } = useLoadedRows(ROW_H);
-  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(list[i]!.spot, one, isMine) : SOON_BARS);
+  const { list, isLoaded } = useLoadedRows(ROW_H);
+  const shown = rows(isMine, isLoaded);
+  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isMine) : SOON_BARS);
   return (
     <>
       <Names isMine={isMine} />
-      <div class="board-list" data-list data-scroll onScroll={onScroll}>
-        {list.map(({ spot, assessment }, i) =>
+      <div class="board-list" data-list data-scroll ref={list}>
+        {shown.map(({ spot, assessment }, i) =>
           S.week ? (
             <WeekRow key={spot.id} spot={spot} assessment={assessment} w={w} open={day} bars={one => barsAt(i, one)} />
           ) : (
@@ -66,7 +66,7 @@ function Board({ w }: { readonly w: number }) {
             />
           )
         )}
-        {!list.length && <Empty />}
+        {!shown.length && <Empty />}
       </div>
     </>
   );

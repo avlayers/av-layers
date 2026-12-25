@@ -216,8 +216,8 @@ export class Rail {
 function markOf(bars: Bars): readonly [span: string, mark: string] {
   const best = bestOf(bars);
   if (best) {
-    const { from, to, bar } = best;
-    return [`  ${from === to ? from : `${from}–${to}`}`, markSvg(bar.verdict, 'md', { soft: bar.soft })];
+    const { from, to, verdict, soft } = best;
+    return [`  ${from === to ? from : `${from}–${to}`}`, markSvg(verdict, 'md', { soft })];
   }
   const isNo = bars.some(({ verdict }) => verdict === 'no');
   return ['', isNo ? markSvg('no') : ''];

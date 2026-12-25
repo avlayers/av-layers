@@ -20,6 +20,7 @@ export interface Row {
   readonly spot: Spot;
   readonly assessment: Assessment;
 }
+/** Most launches of the map in the list. */
 const MAX = 24;
 /** The map without the pane, so the list does not change while the pane is pulled up. */
 function mapBox(): Box {
@@ -28,10 +29,10 @@ function mapBox(): Box {
   const { w, h } = stage.size;
   return viewBounds(S.map, { w, h, below: barHeight() });
 }
-/** `isMine`: saved launches, else those on the map. */
-export function rows(isMine: boolean): readonly Row[] {
+/** `isMine`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
+export function rows(isMine: boolean, isLoaded: (row: number) => boolean): readonly Row[] {
   const spots = isMine ? S.saved : launchesIn(mapBox());
-  const assessments = assessAll(spots);
+  const assessments = assessAll(spots, row => isMine && isLoaded(row));
   const best = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))
     .sort(
@@ -41,7 +42,7 @@ export function rows(isMine: boolean): readonly Row[] {
         ({ assessment }) => -(assessment.facts?.hour.stars ?? 0)
       )
     )
-    .slice(0, MAX);
+    .slice(0, isMine ? undefined : MAX);
   for (const { spot } of best) register(spot);
   return best;
 }

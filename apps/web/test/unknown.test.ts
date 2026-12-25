@@ -78,11 +78,11 @@ describe('the page for the driver', () => {
     for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });
-  it('reports showers and storms nearby like the launch', async () => {
-    expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 17:00');
-    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 13:00. The flight may end earlier and elsewhere');
-    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 13:00/);
-    expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 14:00/);
+  it('reports showers and storms nearby like the launch, from the start of the first wet hour', async () => {
+    expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 16:00');
+    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 12:00. The flight may end earlier and elsewhere');
+    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
+    expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);
   });
 });
 

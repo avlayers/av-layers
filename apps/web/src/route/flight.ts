@@ -5,6 +5,8 @@ import {
   boxOf,
   flyRoute,
   latLon,
+  NO_CALL,
+  WAITING,
   type Flight,
   type Pos,
   type Relief,
@@ -63,5 +65,8 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
 }
 /** The open route from the current time. */
 export const routeNow = (): Flight | null => flight(S.route.points, S.t);
+/** The verdict of a line from the current time, also while it is loading and without data. */
+export const verdictAlong = (points: readonly Pos[]): Settled =>
+  flight(points, S.t) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

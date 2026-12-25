@@ -8,7 +8,7 @@ import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
-import { clockNow, nowT } from '../core/clock.ts';
+import { clockNow, momentText, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, landingAt, runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
@@ -144,7 +144,7 @@ function SunFact({ spot }: { readonly spot: Spot }) {
 }
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
-  const more = run ? `${run.gridKm} km, ${format().clock(clockNow().t(run.cycle))}` : '';
+  const more = run ? `${run.gridKm} km, ${momentText(run.cycle)}` : '';
   return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more} />;
 }
 
