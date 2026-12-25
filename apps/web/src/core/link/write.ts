@@ -11,6 +11,7 @@ type Parts = Readonly<Record<string, string | undefined>>;
 const near = ({ lat, lon }: LatLon): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 const moment = (clock: Clock, t: number): string => new Date(clock.ms(t)).toISOString().replace('.000Z', 'Z');
 const speed = (metresPerSecond: number): string => String(Math.round(toKmh(metresPerSecond)));
+const short = (value: number): string => String(Math.round(value * 100) / 100);
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
 /** Shown on a first visit, so a link has to say when they are off. */
@@ -52,7 +53,7 @@ function glideParts(state: State): Parts | null {
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [wing.ratio, speed(wing.speed), glide.extra, wing.sink, glide.spare].join(),
+      glidePolar: [short(wing.ratio), speed(wing.speed), ...[glide.extra, wing.sink, glide.spare].map(short)].join(),
       glide: near(from),
       glideTo: glide.goal ? near(latLon(glide.goal)) : undefined
     }
@@ -76,7 +77,7 @@ function sentParts({ pilot, limits }: State, sent: number): Parts {
   const { wind, gust, land, climb, gap } = limits;
   return {
     by: pilot,
-    limits: [speed(wind), speed(gust), speed(land), climb, gap].join(),
+    limits: [speed(wind), speed(gust), speed(land), short(climb), short(gap)].join(),
     sent: `${new Date(sent).toISOString().slice(0, 16)}Z`
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatter, IMPERIAL, METRIC } from './units.ts';
+import { formatter, IMPERIAL, METRIC, signed } from './units.ts';
 
 const metric = formatter(METRIC);
 const imperial = formatter(IMPERIAL);
@@ -43,6 +43,30 @@ describe('numbers as the pilot reads them', () => {
       '2.6 mi'
     ]);
     expect([metric.duration(42), metric.duration(125)]).toEqual(['42 min', '2 h 05']);
+  });
+  it('writes temperatures in both scales, and changes with their sign', () => {
+    expect([metric.temp(-3.6), metric.degrees(21.4), imperial.temp(0), imperial.degrees(-40)]).toEqual([
+      '-4°C',
+      '21°',
+      '32°F',
+      '-40°'
+    ]);
+    expect([metric.warmer(1.25), metric.warmer(4.4), imperial.warmer(1)]).toEqual(['+1.3°', '+4°', '+1.8°']);
+    expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '+0']);
+  });
+  it('writes how far one sees, the farther the rounder', () => {
+    expect([800, 7400, 38_000].map(metric.sight)).toEqual(['0.8', '7', '40']);
+    expect(imperial.sight(38_000)).toBe('25');
+  });
+  it('measures land in its own square', () => {
+    expect([metric.area(1234.4), imperial.area(1234.4)]).toEqual(['1,234 km²', '477 mi²']);
+  });
+  it('turns a dial by round numbers of its own', () => {
+    const knots = formatter({ ...METRIC, wind: 'kt', climb: 'kt' });
+    expect([metric.wind(5 * metric.turns.wind), knots.wind(5 * knots.turns.wind)]).toEqual(['5', '5']);
+    expect([metric, imperial, knots].map(({ climb, turns }) => climb(3 * turns.climb))).toEqual(['0.3', '60', '0.6']);
+    expect([metric.up(3 * metric.turns.height), imperial.up(3 * imperial.turns.height)]).toEqual(['150', '300']);
+    expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
   it('puts ticks at round heights', () => {
     expect(metric.ticks(900, 3100)).toEqual([1000, 2000, 3000]);

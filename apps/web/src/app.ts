@@ -15,6 +15,7 @@ import { blockedBy } from './map/blocked.ts';
 import { keepFrame } from './map/camera.ts';
 import { syncMap, useGround } from './map/MapView.tsx';
 import { setBlocked } from './map/scene.tsx';
+import { relief } from './parts/doors.tsx';
 import { settle } from './parts/pane/index.ts';
 import { page, pane, warmUp } from './parts/panes.ts';
 import './places/commands.ts';
@@ -36,6 +37,7 @@ pane('glide', async () => (await import('./glide/Glide.tsx')).glidePane);
 pane('route', async () => (await import('./route/Route.tsx')).routePane);
 pane('zone', async () => (await import('./zone/Zone.tsx')).zonePane);
 pane('frame', async () => (await import('./offline/Frame.tsx')).framePane);
+relief(async () => (await import('./relief/Relief.tsx')).reliefParts);
 
 page('find', 'Find a place', async () => (await import('./pages/find/Find.tsx')).Find);
 page('offline', 'Maps without a signal', async () => (await import('./offline/Offline.tsx')).Offline);

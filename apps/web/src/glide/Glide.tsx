@@ -48,7 +48,7 @@ function WindButton({ now }: { readonly now: GlideNow }) {
 }
 /** How far it is, and how long it takes; without a goal, how much ground is in reach. */
 function Numbers({ now: { line, goal, start, map } }: { readonly now: GlideNow }) {
-  const { distance: far } = U();
+  const { distance: far, area } = U();
   if (line)
     return (
       <output class="numbers">
@@ -56,7 +56,7 @@ function Numbers({ now: { line, goal, start, map } }: { readonly now: GlideNow }
         {line.ok && <small>{Math.max(1, Math.round(line.minutes))}′</small>}
       </output>
     );
-  return <output class="numbers">{goal ? far(distance(start.at, goal)) : `${Math.round(map.reach.area)} km²`}</output>;
+  return <output class="numbers">{goal ? far(distance(start.at, goal)) : area(map.reach.area)}</output>;
 }
 /** Height of the picture, px. */
 function pictureHeight(): number {

@@ -70,7 +70,7 @@ const makeView = (): ReliefView =>
     lost: () => giveUp('The mountains did not load'),
     tap: ([x, y]) => act(`here:${x},${y}`)
   });
-export function Relief() {
+function Relief() {
   const box = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -91,7 +91,7 @@ export function Relief() {
   );
 }
 /** The needle turns with the picture. */
-export function Compass() {
+function Compass() {
   const turn = Math.round(view?.turn ?? 0);
   return (
     <button class="fab" data-act="north" aria-label="Turn north up">
@@ -101,6 +101,7 @@ export function Compass() {
     </button>
   );
 }
+export const reliefParts = { Relief, Compass };
 
 function open(): void {
   S.relief = true;

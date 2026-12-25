@@ -3,7 +3,7 @@ import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 
-/** The browser floor in README.md. */
+/** The oldest browsers it runs on: those of v1. */
 const FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 /** What the first look needs besides the entry: the forecast, the reader of map tiles, the time zones. */
 const FIRST = /\/packages\/(?:feed\/src\/live\/(?:index|late)|client\/src\/client-timezone)\.ts$/;

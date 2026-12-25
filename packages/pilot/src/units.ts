@@ -15,6 +15,8 @@ export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', clim
 const FT = 3.28084;
 const KT = 1.943844;
 const MILE = 1609.344;
+/** Square kilometres in a square mile. */
+const MILE_2 = 2.589988;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
 /** The step in which climbs are shown, m/s. */
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KT };
@@ -34,7 +36,8 @@ export function formatter(units: Units) {
     units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
   const climb = (ms: number): string =>
     units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KT : ms).toFixed(1);
-  const degrees = (c: number): string => `${Math.round(units.temp === '°F' ? c * 1.8 + 32 : c)}°`;
+  const perDegree = units.temp === '°F' ? 1.8 : 1;
+  const degrees = (c: number): string => `${Math.round(c * perDegree + (units.temp === '°F' ? 32 : 0))}°`;
   const clock = (hour: number): string => {
     const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -46,6 +49,12 @@ export function formatter(units: Units) {
       wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],
       climb: CLIMB_STEP[units.climb]
     } satisfies Steps,
+    /** What one turn of a dial changes: round numbers in the pilot's own units, m/s and m. */
+    turns: {
+      wind: units.wind === 'm/s' ? 0.5 : 1 / PER_MS[units.wind],
+      climb: units.climb === 'm/s' ? 0.1 : 2 * CLIMB_STEP[units.climb],
+      height: feet ? 100 / FT : 50
+    },
     /** Height above the sea: the number alone, and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
@@ -71,6 +80,9 @@ export function formatter(units: Units) {
       if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
       return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
+    /** Land, out of square kilometres. */
+    area: (km2: number): string =>
+      units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`,
     /** A long view, without its unit. */
     sight: (m: number): string => {
       const far = m / (units.distance === 'mi' ? MILE : 1000);
@@ -79,6 +91,11 @@ export function formatter(units: Units) {
     /** Without the letter of its unit, and with it. */
     degrees,
     temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
+    /** How much warmer it gets, small steps with a decimal. */
+    warmer(c: number): string {
+      const gain = c * perDegree;
+      return `+${gain.toFixed(gain < 3 ? 1 : 0)}°`;
+    },
     clock,
     duration: (minutes: number): string =>
       minutes < 59.5

@@ -371,10 +371,4 @@
     border-bottom: 0;
     content: '';
   }
-  .app[data-wide] > .relief {
-    right: 390px;
-    bottom: 88px;
-    left: 330px;
-    height: auto;
-  }
 }

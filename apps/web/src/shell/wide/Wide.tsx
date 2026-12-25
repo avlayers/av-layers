@@ -1,6 +1,7 @@
 /** Big screen: the same parts side by side. Left: every launch by day. Middle: the map. Right: what is open. Below: seven days in one line. */
 import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
+import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { isHere } from '../../core/world.ts';
 import { Key } from '../../layers/Key.tsx';
@@ -14,8 +15,6 @@ import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
 import { openTool, Side } from './Side.tsx';
 
-/** Width of the layers, as in styles/wide.css, px. */
-const LAYERS_W = 300;
 const Tools = () => (
   <div class="wide-tools">
     <Fab act="near" icon="near" label="Where I am" on={isHere()} />
@@ -41,7 +40,7 @@ export function Wide() {
         <Top />
         {S.pane === 'layers' && (
           <div class="wide-layers">
-            <layersPane.Body w={LAYERS_W} />
+            <layersPane.Body w={BIG.layers} />
           </div>
         )}
         <WindHeight />

@@ -4,7 +4,7 @@ import { render } from '../core/frames.ts';
 import { bring, later } from '../core/later.ts';
 import { calm } from '../core/motion.ts';
 import { isWaiting } from '../core/run.ts';
-import { isLow, isWide, paneWidth } from '../core/size.ts';
+import { BIG, isLow, isWide, paneWidth } from '../core/size.ts';
 import { isDark, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
@@ -43,6 +43,7 @@ function Told({ of: { icon, words, text, undo, done } }: { readonly of: Message 
 }
 /** An attribute that is there or not. */
 const mark = (is: boolean): '' | undefined => (is ? '' : undefined);
+const px = (value: number): string => `${value}px`;
 export function App() {
   const { words, hello, pane, full } = S;
   const isBig = isWide();
@@ -55,7 +56,12 @@ export function App() {
       data-words={mark(words)}
       data-hello={mark(hello && !pane && !full)}
       data-still={mark(calm())}
-      style={{ '--side': `${paneWidth()}px` }}
+      /* the sizes that drawings and stylesheets share */
+      style={
+        isBig
+          ? { '--list': px(BIG.list), '--side': px(BIG.side), '--layers': px(BIG.layers), '--days': px(BIG.days) }
+          : { '--side': px(paneWidth()) }
+      }
     >
       <MapView />
       <ReliefView />

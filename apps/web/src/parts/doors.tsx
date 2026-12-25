@@ -1,6 +1,7 @@
-/** Buttons on the map that every pane offers: to the layers, and to the mountains from the side. That view itself comes with its first use. */
+/** Buttons on the map that every pane offers: to the layers, and to the mountains from the side. */
+import type { ComponentType } from 'preact';
 import { Fab } from '@av/ui';
-import { bring, later } from '../core/later.ts';
+import { bring, later, type Later } from '../core/later.ts';
 import { OVERLAYS, S } from '../core/state.ts';
 
 /** The map shows more than launches and rain. */
@@ -11,13 +12,18 @@ export const LayersButton = () => (
 );
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="The mountains in 3D" on={S.relief} word="3D" />;
 
-const view = later(async () => {
-  const { Compass, Relief } = await import('../relief/Relief.tsx');
-  return { Compass, Relief };
-});
-/** The view from the side, over the map. */
+interface ReliefParts {
+  readonly Relief: ComponentType;
+  readonly Compass: ComponentType;
+}
+let view: Later<ReliefParts> | null = null;
+/** The view from the side registers itself like a pane, and loads on its first use. */
+export const relief = (load: () => Promise<ReliefParts>): void => {
+  view = later(load);
+};
+/** It lies over the map. */
 export function ReliefView() {
-  if (!S.relief) return null;
+  if (!S.relief || !view) return null;
   const part = bring(view, () => {
     S.relief = false;
     S.stand = false;
@@ -27,7 +33,7 @@ export function ReliefView() {
 /** What only this view has: the compass, and on a launch the eye that stands there. */
 export function ReliefTools() {
   if (!S.relief) return null;
-  const Compass = view.value?.Compass;
+  const Compass = view?.value?.Compass;
   return (
     <>
       {Compass && <Compass />}

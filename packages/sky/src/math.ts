@@ -6,6 +6,8 @@ export const soft = (a: number, b: number, v: number): number => {
   const k = clamp((v - a) / (b - a));
   return k * k * (3 - 2 * k);
 };
+/** A value on a scale of whole steps, `by` steps on. */
+export const stepped = (value: number, step: number, by: number): number => (Math.round(value / step) + by) * step;
 /** Slow at both ends: how far a move has come, 0 to 1, after a share of its time. */
 export const inOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 export const isNum = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);

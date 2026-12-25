@@ -4,6 +4,7 @@ import { Icon } from '@av/ui';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
 import { barsOf, type Bars } from '../../core/bar.ts';
 import { regionBars } from '../../core/bars.ts';
+import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
 import { dayLabel, lookNow } from '../../core/world.ts';
@@ -12,9 +13,8 @@ import { mapStage } from '../../map/MapView.tsx';
 import { isSaved } from '../../places/known.ts';
 import { YouButton } from '../YouButton.tsx';
 
-/** Width of the list, as in styles/wide.css, and of a week in it, px. */
-export const LIST_W = 330;
-const WEEK_W = LIST_W - 8;
+/** Width of a week in the list, px. */
+const WEEK_W = BIG.list - 8;
 /** With fewer launches of the pilot's own than this, those on the map fill the list up to `most`. */
 const FILL = { below: 6, most: 12 };
 /** Launches on the map since it last came to rest: each in the list asks for its whole week. */

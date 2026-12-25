@@ -1,6 +1,6 @@
 /** Numbers of a glide as dials: drag one sideways or tap its ends. And the start, pulled up and down on the picture. */
 import { kmh } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { render } from '../core/frames.ts';
@@ -18,20 +18,22 @@ interface Dial {
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
 }
-const plain = (metres: number): string => U().height(metres).replace(',', '');
+const plain = (metres: number): string => U().up(metres).replace(',', '');
 const refit = (change: Partial<typeof S.wing>): void => {
   S.wing = { ...S.wing, ...change };
 };
 /** Heights to start from, above the ground, m. */
 const HIGHEST = 3000;
-const startAt = (metres: number): void => {
-  S.glide.extra = clamp(Math.round(metres / 10) * 10, 0, HIGHEST);
-};
 /** Small steps near the ground, larger ones higher up, m. */
+const smallStep = (): number => U().turns.height / 5;
 function stepAt(metres: number): number {
-  if (metres < 100) return 10;
-  return metres < 500 ? 50 : 100;
+  const { height } = U().turns;
+  if (metres < 100) return smallStep();
+  return metres < 500 ? height : 2 * height;
 }
+const startAt = (metres: number): void => {
+  S.glide.extra = clamp(stepped(metres, smallStep(), 0), 0, HIGHEST);
+};
 function climbSteps(steps: number): void {
   let metres = S.glide.extra;
   for (let i = 0; i < Math.abs(steps); i++) metres += steps > 0 ? stepAt(metres) : -stepAt(metres - 1);
@@ -49,15 +51,15 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     icon: 'gauge',
     name: 'Airspeed',
     value: () => S.wing.speed,
-    turn: steps => refit({ speed: clamp(S.wing.speed + kmh(steps), kmh(20), kmh(60)) }),
+    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, U().turns.wind, steps), kmh(20), kmh(60)) }),
     say: () => [U().wind(S.wing.speed), U().units.wind]
   },
   sink: {
     icon: 'sink',
     name: 'Extra sink on the way',
     value: () => S.wing.sink,
-    turn: steps => refit({ sink: Number(clamp(S.wing.sink + steps * 0.1, 0, 1.5).toFixed(1)) }),
-    say: () => [S.wing.sink ? `+${S.wing.sink.toFixed(1)}` : '0', 'm/s']
+    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, U().turns.climb, steps), 0, 1.5) }),
+    say: () => [S.wing.sink ? `+${U().climb(S.wing.sink)}` : '0', U().units.climb]
   },
   extra: {
     icon: 'top',
@@ -71,7 +73,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     name: 'Arrive at least this high',
     value: () => S.glide.spare,
     turn(steps) {
-      S.glide.spare = clamp(S.glide.spare + steps * 50, 0, 750);
+      S.glide.spare = clamp(stepped(S.glide.spare, U().turns.height, steps), 0, 750);
     },
     say: () => [`+${plain(S.glide.spare)}`, U().units.height]
   }

@@ -73,16 +73,18 @@ const WEB_FOLDERS = [
 const NO_V1 = ['**/preview/**', '@av/preview'];
 const webFolders = WEB_FOLDERS.flatMap((line, i) =>
   line.map(folder => {
-    const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()];
-    const upwards = {
-      regex: `^(\\.\\./)+(${closed.join('|')})/`,
-      message: `${folder}/ stands below this folder (WEB_FOLDERS in eslint.config.mjs).`
-    };
-    const patterns = [{ group: NO_V1 }, ...(closed.length ? [upwards] : [])];
+    const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()].join('|');
+    const message = `${folder}/ stands below this folder (WEB_FOLDERS in eslint.config.mjs).`;
+    const patterns = [{ group: NO_V1 }, ...(closed ? [{ regex: `^(\\.\\./)+(${closed})/`, message }] : [])];
+    /* a part that loads later counts too */
+    const later = { selector: `ImportExpression[source.value=/^(\\.\\.\\/)+(${closed})\\//]`, message };
     return {
       files: [`apps/web/src/${folder}/**/*.{ts,tsx}`],
       ignores: ['**/*.test.ts'],
-      rules: { 'no-restricted-imports': ['error', { patterns }] }
+      rules: {
+        'no-restricted-imports': ['error', { patterns }],
+        'no-restricted-syntax': ['error', ...VIEW_RULES, ...(closed ? [later] : [])]
+      }
     };
   })
 );

@@ -16,6 +16,8 @@ export const isLow = (): boolean => height() < LOW && frame.w > height() * 1.25;
 /** The pane stands beside the map, not over its lower part. */
 export const isBeside = (): boolean => isWide() || isLow();
 export const paneWidth = (): number => (isLow() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w);
+/** A big screen, px: the list and the launch beside the map, the layers over it, the line of days under all of them. */
+export const BIG = { list: 330, side: 390, layers: 300, days: 88 } as const;
 /** So little height that panes save it. */
 export const isShort = (): boolean => frame.h < 740;
 

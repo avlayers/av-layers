@@ -1,5 +1,6 @@
 /** The right of a big screen: what is open. */
 import { Icon } from '@av/ui';
+import { BIG } from '../../core/size.ts';
 import { S, type Pane } from '../../core/state.ts';
 import { awaited, feed } from '../../core/world.ts';
 import { Reading } from '../../launch/reading.tsx';
@@ -7,8 +8,6 @@ import { Nothing } from '../../parts/Nothing.tsx';
 import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
-/** Width of the side, as in styles/wide.css, px. */
-const SIDE_W = 390;
 const PICTURE_H = 150;
 /** These have a place of their own on a big screen: the list on the left, the layers over the map, the launch on this side. */
 const ELSEWHERE: ReadonlySet<Pane> = new Set(['launch', 'layers', 'board']);
@@ -29,7 +28,7 @@ export function Side() {
   if (tool)
     return (
       <div class="wide-tool" data-scroll>
-        <tool.Body w={SIDE_W} />
+        <tool.Body w={BIG.side} />
       </div>
     );
   const spot = S.site;
@@ -42,8 +41,8 @@ export function Side() {
       {wait ? (
         <Nothing of={wait} />
       ) : (
-        <Column spot={spot} w={SIDE_W} pages={['sky', 'why', 'models']}>
-          <Picture spot={spot} w={SIDE_W} h={PICTURE_H} />
+        <Column spot={spot} w={BIG.side} pages={['sky', 'why', 'models']}>
+          <Picture spot={spot} w={BIG.side} h={PICTURE_H} />
         </Column>
       )}
       <Reading />

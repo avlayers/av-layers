@@ -4,7 +4,7 @@
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template: minmax(0, 1fr) auto / 330px minmax(0, 1fr) 390px;
+    grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr) var(--side);
     pointer-events: none;
   }
   .wide > * {
@@ -17,10 +17,11 @@
   .wide > main > * {
     pointer-events: auto;
   }
-  .app[data-wide] > .map {
-    right: 390px;
-    bottom: 88px;
-    left: 330px;
+  .app[data-wide] > .map,
+  .app[data-wide] > .relief {
+    right: var(--side);
+    bottom: var(--days);
+    left: var(--list);
     width: auto;
     height: auto;
   }
@@ -100,7 +101,7 @@
     top: 64px;
     right: 12px;
     z-index: var(--wm-z-buttons);
-    width: 300px;
+    width: var(--layers);
     max-height: calc(100% - 90px);
     overflow: hidden auto;
     border-radius: 14px;
@@ -166,7 +167,7 @@
     box-shadow: -1px 0 0 var(--wm-line);
   }
   .wide[data-big] {
-    grid-template-columns: 330px 0 minmax(0, 1fr);
+    grid-template-columns: var(--list) 0 minmax(0, 1fr);
   }
   .wide[data-big] > main {
     visibility: hidden;
@@ -201,7 +202,7 @@
     position: relative;
     z-index: 3;
     grid-column: 1 / -1;
-    height: 88px;
+    height: var(--days);
     background: var(--wm-tile);
     box-shadow:
       0 -1px 0 var(--wm-line),

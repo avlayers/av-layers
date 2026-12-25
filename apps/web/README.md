@@ -20,11 +20,15 @@ answers instead. `?gaps` leaves blank what no server supplies today,
   plain object, `S`.
 - [core/run.ts](src/core/run.ts) holds the commands: a name and one text
   argument, `open:<id>`. Markup says `data-act="layers"`; keys, links and tests
-  use the same words. Every command ends in one draw of the page per frame.
+  use the same words.
+- [core/frames.ts](src/core/frames.ts) is the one loop: once a frame every
+  motion takes its step, then the page is drawn from `S`.
 - [core/world.ts](src/core/world.ts) asks the [feed](../../packages/feed/README.md)
   for the state on the screen. An answer is ready, loading or blank.
 - A pane or page registers in [app.ts](src/app.ts) and loads on first use.
   `ownHours` gives it its own bar of hours, `tool` its own fingers on the map.
+- [shell/firstlook.ts](src/shell/firstlook.ts): the launches in view and their
+  calls load first; the land, the other parts and the worker wait for them.
 - Pictures are functions that return SVG as text; `Svg` puts it on the page.
   Text from outside goes through `escapeText`.
 

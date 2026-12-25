@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
-import { frame } from '../../core/size.ts';
+import { BIG, frame } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { look } from '../../core/world.ts';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
@@ -10,7 +10,6 @@ import { Page, pagesOf } from '../../launch/pages.tsx';
 import { Reading } from '../../launch/reading.tsx';
 import { axis } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
-import { LIST_W } from './Launches.tsx';
 
 /** From this width on there is room for a third column, px. */
 const THIRD_FROM = 1700;
@@ -63,7 +62,7 @@ export const Column = ({ spot, w, pages, children }: ColumnProps) => (
 );
 export function Everything({ spot }: { readonly spot: Spot }) {
   const count = frame.w >= THIRD_FROM ? 3 : 2;
-  const w = Math.floor((frame.w - LIST_W - 1) / count);
+  const w = Math.floor((frame.w - BIG.list - 1) / count);
   return (
     <>
       <WideHead spot={spot} />
