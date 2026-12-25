@@ -1,4 +1,4 @@
-/** `pnpm compare`: v1 and v2 of the built site (`pnpm build:site`) side by side, each the size of a phone. An arrow opens the view of one in the other. */
+/** `pnpm compare`: v1 and v2 of the built site (`pnpm build:site`) side by side at phone size. The arrows open the view of one in the other. */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
