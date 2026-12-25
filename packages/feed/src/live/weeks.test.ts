@@ -279,7 +279,7 @@ describe('a week that is still loading', () => {
     builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
     const cut = runs.renew();
     (await load(1)).fail();
-    await expect(cut).rejects.toThrow('did not come');
+    await expect(cut).rejects.toThrow('did not load');
     expect(cycle()).toBe(CYCLE);
 
     parts.requests.retry();

@@ -4,8 +4,8 @@ import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { drawnColours } from '../map/colours.ts';
 import { hasPhoto, landUnder } from './land.ts';
+import { objects, type HeightMark } from './objects/index.ts';
 import { flightLine, reachOver } from './plans.ts';
-import { objects, type HeightMark } from './things/index.ts';
 import { sourcesAt, weatherFrom, type Weather } from './weather/index.ts';
 
 /** The weather changes in steps of 5 minutes while the time moves. */
@@ -29,28 +29,32 @@ interface View {
   /** Something covers the picture, so nothing moves in it. */
   readonly isCovered: boolean;
   /** Draws the labels. */
-  words: (kit: Parameters<ReliefScene['drawLabels']>[0], marks: readonly HeightMark[], weather: Weather) => void;
+  drawLabels: (
+    context: Parameters<ReliefScene['drawLabels']>[0],
+    marks: readonly HeightMark[],
+    weather: Weather
+  ) => void;
 }
-export function sceneNow(world: World, { yaw, isCovered, words }: View): ReliefScene {
+export function sceneNow(world: World, { yaw, isCovered, drawLabels }: View): ReliefScene {
   const t = shownT();
   const { map, pane, theme, site } = S;
   const weather = weatherNow(world, Math.round(t * STEPS_PER_HOUR) / STEPS_PER_HOUR);
-  const isStanding = S.stand && pane === 'launch' && site !== null;
+  const isFromLaunch = S.fromLaunch && pane === 'launch' && site !== null;
   let marks: readonly HeightMark[] = [];
   return {
     t,
     photo: hasPhoto(),
-    look: [theme, map.fade, drawnColours()?.key, reachOver()?.picture],
+    look: [theme, map.opacity, drawnColours()?.key, reachOver()?.picture],
     light: [weather],
     puffs: weather.puffs,
     moment: weather.moment,
-    launchView: isStanding ? { at: site.at, z: Math.max(site.alt, world.land(...site.at)) } : null,
+    launchView: isFromLaunch ? { at: site.at, z: Math.max(site.alt, world.land(...site.at)) } : null,
     paint: (box, size) => landUnder(world, box, size),
-    build(kit) {
-      const things = objects(kit, { t, weather, path: flightLine(), yaw });
-      marks = things.marks;
-      return { ...things, moves: things.moves && !isCovered };
+    build(context) {
+      const built = objects(context, { t, weather, path: flightLine(), yaw });
+      marks = built.marks;
+      return { ...built, moves: built.moves && !isCovered };
     },
-    drawLabels: kit => words(kit, marks, weather)
+    drawLabels: context => drawLabels(context, marks, weather)
   };
 }

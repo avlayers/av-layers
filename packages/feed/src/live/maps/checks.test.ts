@@ -27,8 +27,8 @@ const cell = (value: number) => ({ status: 'valid', value });
 const place = (lat: number) => ({ lat, lon: 11 });
 const STORMY = 'late';
 /** Storms north of 48°, and everywhere in one frame. */
-const rated = (lat: number, frame: string) => {
-  const isStormy = lat >= 48 || frame === STORMY;
+const rated = (lat: number, id: string) => {
+  const isStormy = lat >= 48 || id === STORMY;
   const reason = starReasonCode({
     ...{ status: 'valid', stars: 1, checks: 0 },
     factor: isStormy ? 'storm-nearby' : 'climb',
@@ -81,10 +81,10 @@ const answered = (checks: ReturnType<typeof start>, one: MapFrame, at = place(47
     return checked;
   });
 it('uses storms of the frame that ends the hour, and the visibility of the nearest one', async () => {
-  const samples = served((lat, frame) => ({
-    ...rated(lat, frame),
-    visibility: cell(frame === STORMY ? 900 : 20_000),
-    'cloud-cover-mid': cell(frame === STORMY ? 100 : 40)
+  const samples = served((lat, id) => ({
+    ...rated(lat, id),
+    visibility: cell(id === STORMY ? 900 : 20_000),
+    'cloud-cover-mid': cell(id === STORMY ? 100 : 40)
   }));
   const layers: readonly LayerId[] = [...RATED, 'visibility', 'cloud-cover-mid'];
   const checked = await answered(start(samples), frame('f1', { next: STORMY, layers }));

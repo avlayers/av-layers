@@ -48,7 +48,7 @@ export function landUnder(world: World, box: Box, size: number): HTMLCanvasEleme
   if (reach) lay({ ...reach, w: reach.size, h: reach.size });
   if (colours) {
     pen.globalCompositeOperation = isDark() ? 'source-over' : 'multiply';
-    pen.globalAlpha = S.map.fade;
+    pen.globalAlpha = S.map.opacity;
     lay(colours);
   }
   return canvas;

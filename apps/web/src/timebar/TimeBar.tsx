@@ -2,7 +2,7 @@
 import { clamp, f } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
-import { sayBar, sayDay } from '../core/bar.ts';
+import { barText, dayVerdictText } from '../core/bar.ts';
 import { BAR_IDS, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
@@ -98,7 +98,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
       aria-selected={i === open}
       data-weekend={isWeekend ? '' : undefined}
       data-key-act={i === open ? 'week' : `day:${day}`}
-      aria-label={`${long} ${number}: ${sayDay(pages.bars(i))}${change || ''}`}
+      aria-label={`${long} ${number}: ${dayVerdictText(pages.bars(i))}${change || ''}`}
     >
       <Svg of={pages.tab(i)} />
       <b>
@@ -143,7 +143,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
         aria-valuemin={FIRST_HOUR}
         aria-valuemax={LAST_HOUR}
         aria-valuenow={hourOf(S.t)}
-        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${format().clock(S.t)}, ${sayBar(rail.bar)}`}
+        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${format().clock(S.t)}, ${barText(rail.bar)}`}
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />

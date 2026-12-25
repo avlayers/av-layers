@@ -3,22 +3,22 @@ import { S, type FullPage, type Pane } from './state.ts';
 
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
-  S.trail = S.full ? [...S.trail, S.full] : [];
+  S.fullHistory = S.full ? [...S.fullHistory, S.full] : [];
   S.full = page;
 }
 export function closePage(): void {
-  const before = S.trail.at(-1);
+  const before = S.fullHistory.at(-1);
   if (!before) {
     showMap();
     return;
   }
   S.full = before;
-  S.trail = S.trail.slice(0, -1);
+  S.fullHistory = S.fullHistory.slice(0, -1);
 }
 /** Closes all pages. The limits from a shared forecast are replaced by those of the pilot. */
 export function showMap(): void {
   S.full = null;
-  S.trail = [];
+  S.fullHistory = [];
   if (!S.sent) return;
   Object.assign(S, S.sent.own);
   S.sent = null;

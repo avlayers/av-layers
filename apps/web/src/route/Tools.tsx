@@ -41,7 +41,7 @@ export function Tools() {
       <Tool act="route-speed:-1" icon="minus" label="Slower" />
       <SpeedButton />
       <Tool act="route-speed:1" icon="plus" label="Faster" />
-      <Tool act="route-undo" icon="undo" label="Undo" disabled={!S.route.past.length} />
+      <Tool act="route-undo" icon="undo" label="Undo" disabled={!S.route.history.length} />
       <Tool act="route-loop" icon="loop" label="Return to the start" disabled={S.route.points.length < 3} />
       <Tool act="route-turn" icon="swap" label="Reverse the route" />
       <Tool act="route-clear" icon="trash" label="Clear the route" />

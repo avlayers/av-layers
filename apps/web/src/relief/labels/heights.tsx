@@ -8,8 +8,8 @@ import { Svg } from '@av/ui';
 import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { wing } from '../../paint/wing.ts';
-import type { HeightMark } from '../things/index.ts';
-import type { Sheet } from './sheet.tsx';
+import type { HeightMark } from '../objects/index.ts';
+import type { LabelSheet } from './sheet.tsx';
 
 type Point = readonly [x: number, y: number];
 type Side = 1 | -1;
@@ -19,7 +19,7 @@ const LETTER = { cap: 4, wind: 9, height: 8.8 };
 const LINE = 9;
 
 /** The wind at launch, in the view from there. */
-function launchWind(sheet: Sheet, { speed = 0, gust = null, verdict }: HeightMark, [x, y]: Point): void {
+function launchWind(sheet: LabelSheet, { speed = 0, gust = null, verdict }: HeightMark, [x, y]: Point): void {
   const { wind: text } = format();
   sheet.room.take([x - 40, y, x + 40, y + 30]);
   const content = (
@@ -31,7 +31,7 @@ function launchWind(sheet: Sheet, { speed = 0, gust = null, verdict }: HeightMar
   sheet.label('launch', [x, y + 6], 'launch', content, { verdict, isMiddle: true });
 }
 /** The top of the lift over a launch. */
-function cap(sheet: Sheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): void {
+function cap(sheet: LabelSheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): void {
   const text = format().height(z);
   const half = text.length * LETTER.cap;
   if (!sheet.room.claim([x - half, y - 20, x + half, y - 4])) return;
@@ -39,7 +39,7 @@ function cap(sheet: Sheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): voi
 }
 /** Left edge of a label `gap` px beside the mast. */
 const beside = (x: number, side: Side, gap: number, wide: number): number => (side > 0 ? x + gap : x - gap - wide);
-function wind(sheet: Sheet, { z, speed = 0, verdict }: HeightMark, [x, y]: Point, side: Side): void {
+function wind(sheet: LabelSheet, { z, speed = 0, verdict }: HeightMark, [x, y]: Point, side: Side): void {
   const text = format().wind(speed);
   const wide = 14 + text.length * LETTER.wind;
   const left = beside(x, side, 7, wide);
@@ -54,7 +54,7 @@ const SIGNS = {
   freeze: signSvg(-17, -14, circle('flake-ground', 0, 0, 9) + shapes.flake(0, 0, 7))
 };
 /** The top of the lift, cloud base, or the freezing level. */
-function sign(sheet: Sheet, mark: HeightMark, kind: keyof typeof SIGNS, [x, y]: Point, side: Side): void {
+function sign(sheet: LabelSheet, mark: HeightMark, kind: keyof typeof SIGNS, [x, y]: Point, side: Side): void {
   const text = heightText(mark.z, S.site);
   const wide = text.length * LETTER.height + 4;
   const left = beside(x, side, 18, wide);
@@ -74,10 +74,10 @@ function freeSide(marks: readonly HeightMark[], { toScreen }: FrameContext): Sid
   return blows < 0 ? 1 : -1;
 }
 const ORDER: Readonly<Record<HeightMark['kind'], number>> = { top: 0, base: 1, freeze: 2, wind: 3, launch: 3, cap: 4 };
-export function heights(sheet: Sheet, marks: readonly HeightMark[]): void {
-  const side = freeSide(marks, sheet.kit);
+export function heights(sheet: LabelSheet, marks: readonly HeightMark[]): void {
+  const side = freeSide(marks, sheet.context);
   for (const mark of [...marks].sort(by(({ kind }) => ORDER[kind]))) {
-    const point = sheet.kit.toScreen(mark.at);
+    const point = sheet.context.toScreen(mark.at);
     if (!point) continue;
     const at: Point = [point[0], point[1]];
     const { kind } = mark;

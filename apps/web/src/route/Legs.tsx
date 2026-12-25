@@ -15,7 +15,7 @@ function mean(values: readonly (number | null)[]): number | null {
   const known = values.filter(value => value !== null);
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
 }
-const sayWind = (push: number | null, wind: (speed: number) => string): string => {
+const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'wind not known';
   return `${push < 0 ? 'headwind' : 'tailwind'} ${wind(Math.abs(push))}`;
 };
@@ -34,7 +34,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const words = [
     `Leg ${i}: ${metres}`,
     `arrive ${arrive}`,
-    sayWind(push, wind),
+    windText(push, wind),
     climb === null ? 'climbs not known' : `climbs ${climbs}`,
     ...(worst?.reason ? [REASONS[worst.reason].name] : [])
   ];

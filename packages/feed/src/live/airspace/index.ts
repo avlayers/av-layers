@@ -61,13 +61,13 @@ export function createAirspace({ requests, base, release, fetchImpl }: AirspaceO
   };
   /** Tiles that have airspace. */
   const filled = () =>
-    requests.ask<ReadonlySet<number>>(
+    requests.read<ReadonlySet<number>>(
       'airspaces',
       '',
       async signal => new Set((await (await load('tiles.json', signal)).json()) as number[])
     );
   const tile = (x: number, y: number) =>
-    requests.ask<readonly Part[]>(
+    requests.read<readonly Part[]>(
       'airspace',
       `${x},${y}`,
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),

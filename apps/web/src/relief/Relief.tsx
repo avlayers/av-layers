@@ -19,9 +19,9 @@ import { mapStage } from '../map/MapView.tsx';
 import { barHeight, covered, onCover } from '../parts/pane/index.ts';
 import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
+import { Labels } from './labels/Labels.tsx';
 import { flightLine, landingNow, landingOf, routeHours } from './plans.ts';
 import { sceneNow } from './scene.ts';
-import { Words } from './words/Words.tsx';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
 const UNDER = 14;
@@ -47,7 +47,7 @@ function coverMarks(is: boolean): void {
 const blocked = (): readonly Rect[] => (labels ? blockedBy(labels) : []);
 function giveUp(why: string): void {
   S.relief = false;
-  S.stand = false;
+  S.fromLaunch = false;
   toastError('cube', why);
 }
 const makeView = (): ReliefView =>
@@ -57,10 +57,16 @@ const makeView = (): ReliefView =>
       return sceneNow(world, {
         yaw: view?.yaw ?? 0,
         isCovered: S.full !== null || S.tall,
-        words(kit, marks, { bolts }) {
+        drawLabels(context, marks, { bolts }) {
           if (!labels) return;
-          const words = { kit, marks, blocked: blocked(), landing: landingNow(), rider: view?.flightPosition ?? null };
-          renderInto(<Words {...words} towers={bolts} />, labels);
+          const props = {
+            context,
+            marks,
+            blocked: blocked(),
+            landing: landingNow(),
+            flight: view?.flightPosition ?? null
+          };
+          renderInto(<Labels {...props} towers={bolts} />, labels);
         }
       });
     },
@@ -80,10 +86,10 @@ const makeView = (): ReliefView =>
   });
 function Relief() {
   const box = useRef<HTMLDivElement>(null);
-  const words = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     view ??= makeView();
-    const own = words.current!;
+    const own = labelsRef.current!;
     labels = own;
     onCover(redraw);
     onResize(redraw);
@@ -101,7 +107,7 @@ function Relief() {
   return (
     <div class="relief" ref={box}>
       {/* the sky behind the labels is light in both looks */}
-      <div class="map-marks" data-look="light" ref={words} />
+      <div class="map-marks" data-look="light" ref={labelsRef} />
       <Loading label="Loading the 3D view" />
     </div>
   );
@@ -134,7 +140,7 @@ function open(): void {
 }
 /** Tilts back to the map, which keeps the place the camera looked at. */
 function leave(): void {
-  S.stand = false;
+  S.fromLaunch = false;
   view?.leave(middle => {
     S.relief = false;
     const isPlan = S.pane === 'route' || S.pane === 'glide';
@@ -170,8 +176,8 @@ define({
   stand() {
     const spot = S.site;
     if (!spot) return;
-    S.stand = !S.stand;
-    if (!S.stand) return;
+    S.fromLaunch = !S.fromLaunch;
+    if (!S.fromLaunch) return;
     const landing = landingOf(spot);
     view?.face(landing ? bearing(spot.at, landing) : (spot.faces ?? 180));
   },

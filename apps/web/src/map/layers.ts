@@ -16,7 +16,7 @@ interface LayerInfo {
   readonly unit: () => string;
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
-  readonly say?: (v: number) => string;
+  readonly format?: (v: number) => string;
   /** The value at a launch from its own forecast. Without this it is read from the map. */
   readonly at?: (assessment: Assessment, spot: Spot) => string | null;
   /** Also tag the lowest places in view. */
@@ -30,7 +30,8 @@ export type Colour = Exclude<LayerId, 'call'>;
 const limited = (scale: Scale, limit: number): Scale => ({ ...scale, steps: scale.steps.map(share => share * limit) });
 /** Visibility without haze, m. */
 const CLEAR = 140_000;
-const known = <T>(v: T | null | undefined, say: (v: T) => string): string | null => (v == null ? null : say(v));
+const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
+  v == null ? null : textOf(v);
 
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
@@ -40,7 +41,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.climb,
     unit: () => format().units.climb,
     step: v => format().climb(v),
-    at: ({ facts }) => known(facts?.climb, v => format().climb(v))
+    at: ({ facts }) => textOrNull(facts?.climb, v => format().climb(v))
   },
   top: {
     short: 'Top',
@@ -49,7 +50,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.top,
     unit: () => format().units.height,
     step: v => format().height(v),
-    at: ({ facts }, spot) => facts && known(facts.top, v => (rises(facts.climb) ? heightText(v, spot) : '–'))
+    at: ({ facts }, spot) => facts && textOrNull(facts.top, v => (rises(facts.climb) ? heightText(v, spot) : '–'))
   },
   base: {
     short: 'Base',
@@ -71,7 +72,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.stars,
     unit: () => 'stars',
     step: String,
-    say: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`
+    format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`
   },
   ridge: {
     short: 'Ridge',
@@ -97,7 +98,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => limited(scales.wind, S.limits.wind),
     unit: () => format().units.wind,
     step: v => format().wind(v),
-    at: ({ facts }) => known(facts?.wind, v => format().wind(v.speed))
+    at: ({ facts }) => textOrNull(facts?.wind, v => format().wind(v.speed))
   },
   gust: {
     short: 'Gusts',
@@ -106,7 +107,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => limited(scales.gust, S.limits.gust),
     unit: () => format().units.wind,
     step: v => format().wind(v),
-    at: ({ facts }) => known(facts?.gust, v => format().wind(v))
+    at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
   },
   cape: {
     short: 'Storm',
@@ -115,7 +116,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.cape,
     unit: () => 'J/kg',
     step: v => String(Math.round(v)),
-    say: v => String(Math.round(v / 10) * 10)
+    format: v => String(Math.round(v / 10) * 10)
   },
   rain: {
     short: 'Rain',
@@ -124,8 +125,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.rain,
     unit: () => 'mm/h',
     step: String,
-    say: v => v.toFixed(1),
-    at: ({ facts }) => known(facts?.rain, v => (v > 0.1 ? v.toFixed(1) : '–'))
+    format: v => v.toFixed(1),
+    at: ({ facts }) => textOrNull(facts?.rain, v => (v > 0.1 ? v.toFixed(1) : '–'))
   },
   storm: { short: 'Storm', name: 'Thunderstorms', lows: false, scale: () => scales.cape, unit: () => '', step: String },
   cover: {
@@ -135,7 +136,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.cover,
     unit: () => '%',
     step: v => String(Math.round(v * 100)),
-    say: v => `${Math.round(v * 20) * 5}%`
+    format: v => `${Math.round(v * 20) * 5}%`
   },
   'low-cloud': {
     short: 'Low cloud',
@@ -153,7 +154,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.haze,
     unit: () => format().units.distance,
     step: v => `<${format().sight(CLEAR - v)}`,
-    say: v => format().sight(v)
+    format: v => format().sight(v)
   }
 };
 /** Order in the picker. */
@@ -174,4 +175,4 @@ export const MAIN = [
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The layer on the map, or null. */
 export const shownLayer = (): Colour | null =>
-  S.map.bare || S.map.layer === 'call' || S.pane === 'glide' ? null : S.map.layer;
+  S.map.hidesLayer || S.map.layer === 'call' || S.pane === 'glide' ? null : S.map.layer;

@@ -35,10 +35,10 @@ export function freshness(kind: StationKind, minutes: number | null): Fresh {
 
 /** The median difference between measured wind and forecast, m/s; null with fewer than three pairs. */
 export function medianDifference(
-  pairs: readonly { readonly seen: number | null; readonly said: number | null }[]
+  pairs: readonly { readonly measured: number | null; readonly forecast: number | null }[]
 ): number | null {
   const off = pairs
-    .flatMap(({ seen, said }) => (seen === null || said === null ? [] : [seen - said]))
+    .flatMap(({ measured, forecast }) => (measured === null || forecast === null ? [] : [measured - forecast]))
     .sort((a, b) => a - b);
   return off.length < 3 ? null : off[off.length >> 1];
 }

@@ -110,7 +110,7 @@ export function createGround(
   /** A tile that does not exist is cut out of the next coarser one. */
   const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
     const options = { max: KEPT_TILES, aside: true };
-    const own = requests.ask('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
+    const own = requests.read('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
     if (valueOf(own) !== NONE) return own;
     if (z <= COARSEST) return ready(SEA);
     const [right, down] = [x & 1, y & 1];

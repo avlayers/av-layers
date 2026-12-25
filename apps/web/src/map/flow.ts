@@ -4,7 +4,7 @@ import type { MapStyle } from '@av/tokens';
 import { shownT } from '../core/clockwork.ts';
 import { isStill } from '../core/motion.ts';
 import { S } from '../core/state.ts';
-import { heightKey, stamp, windNow } from './fields.ts';
+import { dataKey, heightKey, windNow } from './fields.ts';
 
 /** Pixels between two samples of the wind. */
 const CELL = 36;
@@ -92,7 +92,7 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   }
   flow = flowFor(stage, style);
   const [x, y] = stage.at(0, 0);
-  const now: Seen = { x, y, k: stage.view.k, wind: [heightKey(), shownT().toFixed(2), stamp()].join() };
+  const now: Seen = { x, y, k: stage.view.k, wind: [heightKey(), shownT().toFixed(2), dataKey()].join() };
   const isMoved = !seen || seen.k !== now.k || Math.hypot(seen.x - x, seen.y - y) > STILL;
   if (seen && seen.k !== now.k) stage.clear('flow');
   else if (seen && isMoved) shift(stage, flow, x - seen.x, y - seen.y);

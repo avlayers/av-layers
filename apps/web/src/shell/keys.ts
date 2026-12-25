@@ -62,7 +62,7 @@ define({
     if (S.naming) return act('named');
     if (S.full) return act('shut');
     if (S.relief) return act('relief');
-    if (S.big) return act('big');
+    if (S.isLarge) return act('big');
     if (S.tall) {
       S.tall = false;
       return;
@@ -77,9 +77,9 @@ define({
 });
 /** Hides the colours of the map while the space bar is held. */
 function peek(on: boolean): void {
-  if (on === S.peek || (on && S.map.bare)) return;
-  S.peek = on;
-  S.map.bare = on;
+  if (on === S.hidesColours || (on && S.map.hidesLayer)) return;
+  S.hidesColours = on;
+  S.map.hidesLayer = on;
   render();
 }
 
@@ -123,7 +123,7 @@ function onDrawing(key: string, focus: Element): Action {
   return isPress(key) && focus.matches('[role=button]') && text ? command(text) : null;
 }
 /** Only `?` works on a full page. Letters can be turned off in the settings. */
-const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.keysOff);
+const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.hasNoLetterKeys);
 /** The Latin letter of a key on a Cyrillic or Greek keyboard. */
 const latin = ({ key, code }: KeyboardEvent): string =>
   key.length === 1 && key > '\u036f' && code.startsWith('Key') ? code.slice(3).toLowerCase() : key;

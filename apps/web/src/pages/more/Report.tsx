@@ -25,14 +25,14 @@ function mailTo(about: string): string {
 export function Report() {
   const spot = S.site;
   const when = `${clockNow().date(dayOf(S.t))} ${format().clock(hourOf(S.t))}`;
-  const about = [TOPICS[S.wrong]!.name, spot?.name, when].filter(Boolean).join(', ');
+  const about = [TOPICS[S.reportTopic]!.name, spot?.name, when].filter(Boolean).join(', ');
   return (
     <>
       <PageHead title="" />
       <div class="report" data-scroll>
         <div class="who">
           {TOPICS.map(({ icon, name }, i) => (
-            <button key={name} aria-pressed={S.wrong === i} data-act={`wrong:${i}`}>
+            <button key={name} aria-pressed={S.reportTopic === i} data-act={`wrong:${i}`}>
               <Icon id={icon} size="lg" />
               {name}
             </button>
@@ -57,6 +57,6 @@ export function Report() {
 }
 define({
   wrong(index) {
-    S.wrong = Number(index);
+    S.reportTopic = Number(index);
   }
 });

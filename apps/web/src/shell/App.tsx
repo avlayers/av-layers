@@ -45,7 +45,7 @@ function Toast({ of: { icon, words, text, undo, done } }: { readonly of: Message
 const flag = (is: boolean): '' | undefined => (is ? '' : undefined);
 const px = (value: number): string => `${value}px`;
 export function App() {
-  const { words, hello, pane, full } = S;
+  const { words, showsNames, pane, full } = S;
   const isBig = isWide();
   return (
     <div
@@ -55,7 +55,7 @@ export function App() {
       data-landscape={flag(isLandscape())}
       data-short={flag(isShort())}
       data-words={flag(words)}
-      data-hello={flag(hello && !pane && !full)}
+      data-hello={flag(showsNames && !pane && !full)}
       data-still={flag(isStill())}
       /* sizes that drawings and stylesheets share */
       style={

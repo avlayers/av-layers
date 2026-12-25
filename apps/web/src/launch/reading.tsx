@@ -13,15 +13,15 @@ import { explain } from '../core/touch.ts';
 import { airOf, placeOf, strainAt } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
-import { thingAt } from './thing.ts';
+import { findingAt } from './finding.ts';
 
 const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
 /** The air at one height. `spot` is null for the examples of the guide. */
-export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: number; readonly spot: Spot | null }) {
+export function AirValues({ air, z, spot }: { readonly air: Air; readonly z: number; readonly spot: Spot | null }) {
   const { wind, temp, rh } = probe(air, z);
-  const thing = thingAt(air, z);
-  const judge = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
-  const verdict = wind ? judge(wind.speed) : 'ok';
+  const thing = findingAt(air, z);
+  const verdictFor = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
+  const verdict = wind ? verdictFor(wind.speed) : 'ok';
   return (
     <>
       <b>{heightText(z, spot)}</b>
@@ -38,7 +38,7 @@ export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: numb
       )}
       {thing && (
         <em>
-          {WORDS[thing.topic].name} {thing.much}
+          {WORDS[thing.topic].name} {thing.amount}
         </em>
       )}
     </>
@@ -46,16 +46,16 @@ export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: numb
 }
 
 /** The hour and height below a finger, and the positions of the text and of the ring on the screen. */
-interface Pointed {
+interface Touched {
   readonly spot: Spot;
   readonly t: number;
   readonly z: number;
   readonly finger: readonly [x: number, y: number];
   readonly ring: readonly [x: number, y: number];
 }
-let pointed: Pointed | null = null;
-export function pointAt(now: Pointed | null): void {
-  pointed = now;
+let touched: Touched | null = null;
+export function pointAt(now: Touched | null): void {
+  touched = now;
 }
 /** Half the width of the text, its distance from the finger, and the least from the top of the screen, px. */
 const HALF = 90;
@@ -63,8 +63,8 @@ const OVER_FINGER = 46;
 const TOP = 48;
 export function Reading() {
   useBeat();
-  if (!pointed) return null;
-  const { spot, t, z, finger, ring } = pointed;
+  if (!touched) return null;
+  const { spot, t, z, finger, ring } = touched;
   const [x, y] = finger;
   const [ringX, ringY] = ring;
   const left = clamp(x, HALF, innerWidth - HALF);
@@ -72,7 +72,7 @@ export function Reading() {
   return (
     <>
       <div class="reading" style={{ '--x': `${f(left)}px`, '--y': `${f(top)}px` }}>
-        <AirWords air={airOf(spot, t)} z={z} spot={spot} />
+        <AirValues air={airOf(spot, t)} z={z} spot={spot} />
       </div>
       <i class="reading-ring" style={{ '--x': `${f(ringX)}px`, '--y': `${f(ringY)}px` }} />
     </>
@@ -94,8 +94,8 @@ explain('sky', (_x, clientY, el) => {
   const h = box.height / scale;
   const y = (clientY - box.top) / scale;
   const air = airOf(spot, wholeHour(S.t));
-  const thing = thingAt(air, S.page ? heightAt(spot, y, h) : heightInPicture(spot, air, y, h));
+  const thing = findingAt(air, S.page ? heightAt(spot, y, h) : heightInPicture(spot, air, y, h));
   if (!thing) return '';
   const { name, means } = WORDS[thing.topic];
-  return `${name}${thing.much ? ` ${thing.much}` : ''}. ${means}`;
+  return `${name}${thing.amount ? ` ${thing.amount}` : ''}. ${means}`;
 });

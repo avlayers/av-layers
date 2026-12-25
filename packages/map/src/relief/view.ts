@@ -6,6 +6,7 @@ import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
+import { Animation, linear } from './animation.ts';
 import {
   between,
   blend,
@@ -21,12 +22,11 @@ import {
   turned,
   yawTowards,
   zoomed,
+  type Chase,
   type Gaze,
   type Orbit,
-  type Pose,
-  type Chase
+  type Pose
 } from './camera.ts';
-import { Animation, linear } from './animation.ts';
 import { project, type Mat4, type Vec3 } from './gl.ts';
 import { Painter } from './painter.ts';
 import type { FrameContext, ReliefScene, Subject } from './scene.ts';
@@ -390,11 +390,11 @@ export class ReliefView {
     this.isFromLaunch = scene.launchView !== null;
     const pose = poseOf(world, this.orbit, this.gaze, scene.launchView, this.chase);
     const shared = painter.paint({ scene, world, pose, w, h });
-    const kit = this.contextFor(world, pose, shared.camera, w, h);
-    const { flat, free, moves } = scene.build(kit);
+    const context = this.contextFor(world, pose, shared.camera, w, h);
+    const { flat, free, moves } = scene.build(context);
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
-    scene.drawLabels(kit);
+    scene.drawLabels(context);
     this.setLive(!this.isClosing);
     this.host.drawn(this.yaw * DEG);
     if (moves && !this.host.isStill()) this.redraw();

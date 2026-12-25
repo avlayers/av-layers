@@ -13,7 +13,7 @@ import { fieldValue } from './tiles.ts';
 /** Number of points in each direction for the pressure. The field is smooth, so more are not needed. */
 const POINTS = 8;
 /** Resolution of the lines relative to the points. One line for every second hPa. */
-const FINER = 4;
+const REFINEMENT = 4;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
@@ -43,12 +43,12 @@ async function pressures(
 }
 function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   const known = Array.from(lattice.v).filter(Number.isFinite);
-  const fine = smoothed(lattice, FINER);
+  const fine = smoothed(lattice, REFINEMENT);
   const lines: Lines['lines'][number][] = [];
   const highest = Math.max(...known);
   for (let value = Math.ceil(Math.min(...known) / STEP_HPA) * STEP_HPA; value <= highest; value += STEP_HPA)
     for (const line of isolines(fine, value))
-      if (line.length > 3) lines.push({ value, points: line.map(([i, j]) => at([i / FINER, j / FINER])) });
+      if (line.length > 3) lines.push({ value, points: line.map(([i, j]) => at([i / REFINEMENT, j / REFINEMENT])) });
   return lines;
 }
 
@@ -72,36 +72,36 @@ function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
     .filter(({ points }) => points.length > 1 && distance(points[0]!, points.at(-1)!) >= SHORTEST_M);
 }
 
-const ASKED = { kind: 'lines', max: 12 } as const;
-function pressureLines(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Lines> {
+const REQUEST = { kind: 'lines', max: 12 } as const;
+function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
   const { frame, view } = mapView;
   if (!frame.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');
   const [x0, y0, x1, y1] = view.box;
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
-  return maps.ask<Lines>({
-    ...ASKED,
-    about: `${frame.name}|pressure`,
+  return maps.read<Lines>({
+    ...REQUEST,
+    key: `${frame.name}|pressure`,
     view,
     load: async signal => ({ lines: isobars(await pressures(maps, mapView, at, signal), at) }),
-    again
+    repeat
   });
 }
-function meetingLines(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Lines> {
+function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
   const { frame, view } = mapView;
   const { build } = frame.run;
   const grid = nativeGrid(build);
   /* a coarse model does not resolve them */
-  const sharp = grid !== undefined && gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
-  if (!sharp || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
-  return maps.ask<Lines>({
-    ...ASKED,
-    about: `${frame.name}|meeting`,
+  const isFine = grid !== undefined && gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
+  if (!isFine || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
+  return maps.read<Lines>({
+    ...REQUEST,
+    key: `${frame.name}|meeting`,
     view,
     load: async (signal, hold) => {
       const mosaic = await maps.layer(MEETING, mapView, signal, hold);
       return mosaic ? { lines: meetings(mosaic, grid) } : blank('failed');
     },
-    again
+    repeat
   });
 }
 const LINES: Readonly<Record<LineId, typeof pressureLines>> = { pressure: pressureLines, meeting: meetingLines };

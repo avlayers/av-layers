@@ -5,14 +5,14 @@ import type { LatLon } from '@av/pilot';
 import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
-import { createCatalogue, type Listed } from './catalogue.ts';
+import { createCatalogue, type ModelList } from './catalogue.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
 
 export { runsWith, type LiveRun } from './run.ts';
 
 /** All loaded runs of a list, or the state of the others if there are none. */
-function together(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> {
+function joined(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> {
   const known = runs.flatMap(reading => valueOf(reading) ?? []);
   const lack = worstLack(runs.map(lackOf));
   return lack && !known.length ? lack : ready(known, lack);
@@ -22,8 +22,8 @@ function together(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]
 const MAX_PLACES = 2000;
 /** The models for a place, finest first and outdated ones last, at the time the list was loaded. A phone can cache the list for hours. */
 function createModels() {
-  const byList = new WeakMap<Listed, Map<string, readonly ModelId[]>>();
-  return (listed: Listed, { lat, lon }: LatLon): readonly ModelId[] => {
+  const byList = new WeakMap<ModelList, Map<string, readonly ModelId[]>>();
+  return (listed: ModelList, { lat, lon }: LatLon): readonly ModelId[] => {
     const places = byList.get(listed) ?? new Map<string, readonly ModelId[]>();
     byList.set(listed, places);
     const key = `${lat},${lon}`;
@@ -39,7 +39,7 @@ function createModels() {
 }
 
 /** Least additional time of a run that is added, ms. */
-const FURTHER_MS = 6 * 3_600_000;
+const MIN_EXTENSION_MS = 6 * 3_600_000;
 export function createRuns(api: ApiClient, requests: RequestCache, now: () => number) {
   const { listed, run, renew } = createCatalogue(api, requests, now);
   const reach = createReach(api, requests);
@@ -49,7 +49,7 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {
     const ids = models(place);
     if (ids.state !== 'ready') return ids;
-    const all = together(ids.value.map(id => run(id)));
+    const all = joined(ids.value.map(id => run(id)));
     return mapReading(all, runs => runs.filter(one => reach.hasForSure(one, place)));
   };
   /** The runs that together have the days ahead: the finest one, then those that end later. Empty while a finer one can still arrive. */
@@ -58,10 +58,10 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
     if (ids.state !== 'ready') return ids;
     const answers = ids.value.map(id => run(id));
     const open = answers.findIndex(({ state }) => state === 'loading');
-    const settled = together(open < 0 ? answers : answers.slice(0, open));
+    const settled = joined(open < 0 ? answers : answers.slice(0, open));
     const links: LiveRun[] = [];
     for (const next of valueOf(settled) ?? [])
-      if (has(next, place) && (!links.length || next.end > links.at(-1)!.end + FURTHER_MS)) links.push(next);
+      if (has(next, place) && (!links.length || next.end > links.at(-1)!.end + MIN_EXTENSION_MS)) links.push(next);
     const lack = open < 0 ? lackOf(settled) : LOADING;
     return links.length ? ready(links, lack) : (lack ?? blank('outside'));
   };
@@ -80,7 +80,7 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
     const links = covering(place, has);
     if (!before || links.state !== 'ready') return links;
     const older = links.value.map(({ id }) => run(id, before));
-    return older.some(({ state }) => state === 'loading') ? LOADING : together(older);
+    return older.some(({ state }) => state === 'loading') ? LOADING : joined(older);
   };
   return { over, chain, renew, leaveOut: reach.leaveOut };
 }

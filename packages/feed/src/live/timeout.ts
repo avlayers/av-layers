@@ -7,7 +7,7 @@ export const withStallTimeout =
   (outside: typeof fetch): typeof fetch =>
   async (input, init = {}) => {
     const stall = new AbortController();
-    const giveUp = (): void => stall.abort(new DOMException('No more bytes came', 'TimeoutError'));
+    const giveUp = (): void => stall.abort(new DOMException('Download stalled', 'TimeoutError'));
     let timer = setTimeout(giveUp, STALL_MS);
     const watched = new TransformStream<Uint8Array, Uint8Array>({
       transform(bytes, body) {

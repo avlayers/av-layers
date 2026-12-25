@@ -10,7 +10,7 @@ import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { debriefChart, ranAt, seenOn, type Timed } from './debrief.ts';
+import { debriefChart, meanDifference, readingsOn, type TimedReading } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
 import { ageText, freshOf, isOver, minutesOld, nearest, type Near } from './stations.ts';
 
@@ -63,7 +63,7 @@ function Difference({ off }: { readonly off: number }) {
 }
 
 /** The reading of a past day within an hour of the current time. */
-function measuredThen(past: readonly Timed[]): Timed | null {
+function measuredThen(past: readonly TimedReading[]): TimedReading | null {
   const seen = minBy(past, ({ t }) => Math.abs(t - S.t));
   return seen && Math.abs(seen.t - S.t) <= 1 ? seen : null;
 }
@@ -73,7 +73,7 @@ const BIG = { w: 74, h: 52, size: 1.25, wind: 11, gust: 15 };
 interface BestProps {
   readonly near: Near;
   /** The readings of a past day. */
-  readonly past: readonly Timed[] | null;
+  readonly past: readonly TimedReading[] | null;
   readonly off: number | null;
 }
 function Best({ near, past, off }: BestProps) {
@@ -125,10 +125,10 @@ export function LivePage({ spot, w }: { readonly spot: Spot; readonly w: number 
   if (!best) return <NoStation />;
   const day = dayOf(S.t);
   const today = dayOf(nowT());
-  const seen = seenOn(best.station, day);
+  const seen = readingsOn(best.station, day);
   return (
     <>
-      {day <= today && <Best near={best} past={day < today ? seen : null} off={ranAt(best.station, seen)} />}
+      {day <= today && <Best near={best} past={day < today ? seen : null} off={meanDifference(best.station, seen)} />}
       <Svg of={debriefChart(spot, w, day, seen)} />
       {day === today && others.length > 0 && (
         <div class="live-rest">

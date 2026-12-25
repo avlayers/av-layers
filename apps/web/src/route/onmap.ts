@@ -22,14 +22,14 @@ const BUMP = 14;
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   return {
     move(to) {
-      if (!S.route.pulling) remember();
-      S.route.pulling = true;
+      if (!S.route.isDragged) remember();
+      S.route.isDragged = true;
       pull(lineTo(to));
       render();
     },
     end() {
-      if (!S.route.pulling) return;
-      S.route.pulling = false;
+      if (!S.route.isDragged) return;
+      S.route.isDragged = false;
       settle(done());
       render();
     }

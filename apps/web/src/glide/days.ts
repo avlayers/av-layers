@@ -20,7 +20,7 @@ function barAt(now: GlideNow, t: number): Bar {
   if (wind === undefined) return SOON_BAR;
   const flown = line && glideInWind(map, line, wind ?? map.wind);
   const call = startCall(start, t);
-  const said = goal ? judgeLine(flown, now, wind !== null, call).said : call;
+  const said = goal ? judgeLine(flown, now, wind !== null, call).call : call;
   return barFrom(said, flown ? heightOf(flown.arrivalHeight) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
 }
 /** The reach is a new object after every change of the start, the wing, the hour or the forecast. */

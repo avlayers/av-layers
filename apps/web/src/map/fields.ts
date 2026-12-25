@@ -18,17 +18,17 @@ import { viewBox } from '../core/view.ts';
 import type { Colour } from './layers.ts';
 
 /** Changes when data arrives or another model is chosen. */
-export const stamp = (): string => `${S.model ?? ''}|${dataVersion()}`;
+export const dataKey = (): string => `${S.model ?? ''}|${dataVersion()}`;
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
 /** Requests each hour of a view once and keeps the last few answers. */
-function keeper<T>(max: number): (key: string, ask: () => Reading<T>) => Reading<T> {
+function createCache<T>(max: number): (key: string, load: () => Reading<T>) => Reading<T> {
   const held = new Map<string, Reading<T>>();
   return (key, ask) => {
-    const full = `${key}|${stamp()}|${viewBox().map(Math.round).join()}`;
+    const full = `${key}|${dataKey()}|${viewBox().map(Math.round).join()}`;
     const known = held.get(full);
     if (known) return known;
     const reading = ask();
@@ -37,8 +37,8 @@ function keeper<T>(max: number): (key: string, ask: () => Reading<T>) => Reading
     return reading;
   };
 }
-const winds = keeper<WindField>(12);
-const fields = keeper<Field>(40);
+const winds = createCache<WindField>(12);
+const fields = createCache<Field>(40);
 const windField = (t: number): Reading<WindField> =>
   winds(`${heightKey()}|${t}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
 export const fieldAt = (id: FieldId, t: number): Reading<Field> =>

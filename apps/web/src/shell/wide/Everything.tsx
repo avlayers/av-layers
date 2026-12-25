@@ -29,10 +29,10 @@ const PICTURE_H = 160;
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
-    {!S.big && <GlideButton />}
+    {!S.isLarge && <GlideButton />}
     <ShareButton />
-    {S.big && <IconButton act="show:brief" icon="screen" label="Briefing" />}
-    <IconButton act="big" icon={S.big ? 'shrink' : 'grow'} label={S.big ? 'Back to the map' : 'All charts'} />
+    {S.isLarge && <IconButton act="show:brief" icon="screen" label="Briefing" />}
+    <IconButton act="big" icon={S.isLarge ? 'shrink' : 'grow'} label={S.isLarge ? 'Back to the map' : 'All charts'} />
   </LaunchHead>
 );
 export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (

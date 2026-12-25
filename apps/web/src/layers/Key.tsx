@@ -54,7 +54,7 @@ export function Key() {
         {short}
         {isBlank ? <Icon id="off" size="sm" /> : <small>{unit()}</small>}
       </b>
-      <span class="key-colours" style={{ '--fade': String(S.map.fade) }}>
+      <span class="key-colours" style={{ '--fade': String(S.map.opacity) }}>
         {cells.map(({ color }, i) => (
           <i key={i} data-clear={color ? undefined : ''} style={{ '--c': color ?? 'transparent' }} />
         ))}

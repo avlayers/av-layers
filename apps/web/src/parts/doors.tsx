@@ -25,7 +25,7 @@ export function ReliefView() {
   if (!S.relief || !view) return null;
   const part = loaded(view, () => {
     S.relief = false;
-    S.stand = false;
+    S.fromLaunch = false;
   });
   return part && <part.Relief />;
 }
@@ -36,7 +36,7 @@ export function ReliefTools() {
   return (
     <>
       {Compass && <Compass />}
-      {S.pane === 'launch' && <Fab act="stand" icon="eye" label="View from launch" on={S.stand} />}
+      {S.pane === 'launch' && <Fab act="stand" icon="eye" label="View from launch" on={S.fromLaunch} />}
     </>
   );
 }

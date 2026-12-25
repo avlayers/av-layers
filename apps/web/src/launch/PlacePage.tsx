@@ -94,20 +94,20 @@ function Tile({ icon, label, name, act, href }: TileProps) {
 }
 
 /* ---- the page ---- */
-interface Way {
+interface LandingPath {
   readonly landing: Landing;
   readonly metres: number;
   readonly drop: number;
   /** Glide ratio to reach it in still air. */
   readonly ratio: string;
 }
-function wayDown(spot: Spot, landing: Landing | null): Way | null {
+function landingPath(spot: Spot, landing: Landing | null): LandingPath | null {
   if (!landing) return null;
   const metres = distance(landing.at, spot.at);
   const drop = spot.alt - landing.alt;
   return { landing, metres, drop, ratio: (metres / Math.max(drop, 1)).toFixed(1) };
 }
-function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Way }) {
+function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: LandingPath }) {
   const { altitude, distance: far, height } = format();
   return (
     <>
@@ -165,7 +165,7 @@ function StationTile({ spot }: { readonly spot: Spot }) {
 const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
   const reading = landingAt(spot);
-  const way = wayDown(spot, valueOf(reading));
+  const way = landingPath(spot, valueOf(reading));
   const { lat, lon, page, flat, guessed } = spot;
   return (
     <>

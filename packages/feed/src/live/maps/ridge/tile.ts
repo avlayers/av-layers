@@ -50,7 +50,7 @@ export async function readTile(bytes: Uint8Array<ArrayBuffer>, x: number, y: num
   const head = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const numberAt = (at: number): number => head.getUint16(at, true);
   if (!isMarked(bytes, 'AVRG\u0002', bytes[17]!) || numberAt(18) !== x || numberAt(20) !== y)
-    throw new Error('Not the ridge tile that was asked for');
+    throw new Error('The server sent another ridge tile');
   const step = numberAt(23) / 10_000;
   /* heights have fine steps up to a limit, and coarse steps above it */
   const [fine, knee, coarse] = [numberAt(25), numberAt(27), numberAt(29)];
@@ -76,8 +76,8 @@ export async function readTile(bytes: Uint8Array<ArrayBuffer>, x: number, y: num
 const POLAR = 70;
 const isPolar = (y: number): boolean => Math.abs(latLon([0, ((y + 0.5) * WORLD) / ACROSS]).lat) > POLAR;
 /** The state of the tile at a place, with the reason if there is none. */
-export type Stock = (x: number, y: number) => 'stored' | 'flat' | 'unknown';
-export async function readIndex(bytes: Uint8Array<ArrayBuffer>): Promise<Stock> {
+export type TileIndex = (x: number, y: number) => 'stored' | 'flat' | 'unknown';
+export async function readIndex(bytes: Uint8Array<ArrayBuffer>): Promise<TileIndex> {
   if (!isMarked(bytes, 'AVRM\u0001', bytes[17]!)) throw new Error('Not the list of ridge tiles');
   const plane = ACROSS ** 2 / 8;
   const bits = await unpack(bytes, INDEX_HEAD, 2 * plane);

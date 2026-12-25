@@ -5,24 +5,24 @@ import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import type { Standing } from '../../feed.ts';
 import { climbOf } from '../air.ts';
-import { hourAt, windDown, type Readers } from './hours.ts';
+import { hourAt, windAtSlope, type Readers } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
 describe('wind at a slope below the lowest served height', () => {
   it('is extrapolated from the change above it', () => {
-    const { wind, rough } = windDown(1430, level(1844, 12.5), level(1994, 13.9), [1.2, 0]);
+    const { wind, rough } = windAtSlope(1430, level(1844, 12.5), level(1994, 13.9), [1.2, 0]);
     expect(wind[0]).toBeCloseTo(8.6, 1);
     expect(rough).toBe(false);
   });
   it('is at least the 10 m wind if that has the same direction', () => {
-    expect(windDown(1000, level(1100, 4), level(1250, 9), [3, 1])).toEqual({ wind: [3, 1], rough: false });
+    expect(windAtSlope(1000, level(1100, 4), level(1250, 9), [3, 1])).toEqual({ wind: [3, 1], rough: false });
   });
   it('is uncertain above a valley wind of another direction', () => {
-    const { wind, rough } = windDown(1530, level(1669, 0.7, 0.4), level(1819, 1.1, 0.6), [-3.8, -0.6]);
+    const { wind, rough } = windAtSlope(1530, level(1669, 0.7, 0.4), level(1819, 1.1, 0.6), [-3.8, -0.6]);
     expect([wind[0] > 0, rough]).toEqual([true, true]);
   });
   it('is extrapolated over at most 500 m', () => {
-    expect(windDown(0, level(2000, 12), level(2150, 13), [1, 0]).wind[0]).toBe(9);
+    expect(windAtSlope(0, level(2000, 12), level(2150, 13), [1, 0]).wind[0]).toBe(9);
   });
 });
 
@@ -30,8 +30,8 @@ describe('an hour from the tiles', () => {
   /* ground at 1,500 m with 2 m/s from the west, 6 m/s at 100 m above it, and 1 m/s more per 100 m above that */
   const TILES: Readers = {
     ground: () => 1500,
-    ten: () => [2, 0],
-    stack: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
+    wind10m: () => [2, 0],
+    winds: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
     gust: () => 7,
     rain: () => 0.2,
     storm: () => 1,
@@ -68,9 +68,9 @@ describe('an hour from the tiles', () => {
     });
   });
   it('is null outside of the forecast', () => {
-    expect([read({ ground: () => null }), read({ ten: () => null })]).toEqual([null, null]);
-    const [ten, twoHundredFifty] = [TILES.stack[0]!, [250, () => null] as const];
-    expect(read({ stack: [ten, twoHundredFifty] })!.levels).toEqual([level(1600, 6)]);
+    expect([read({ ground: () => null }), read({ wind10m: () => null })]).toEqual([null, null]);
+    const [ten, twoHundredFifty] = [TILES.winds[0]!, [250, () => null] as const];
+    expect(read({ winds: [ten, twoHundredFifty] })!.levels).toEqual([level(1600, 6)]);
   });
   it('has a level for a launch below the lowest wind', () => {
     const { levels, ground, rough } = read({}, { alt: 1400 })!;
@@ -83,7 +83,7 @@ describe('an hour from the tiles', () => {
     expect(read({}, { alt: 1570 })!.levels).toHaveLength(3);
     expect(read({}, { alt: 1400, flat: true })!.levels).toHaveLength(3);
     /* a valley wind from the opposite direction, so the wind here is uncertain */
-    expect(read({ ten: () => [-5, 0] }, { alt: 1400 })!.rough).toBe(true);
+    expect(read({ wind10m: () => [-5, 0] }, { alt: 1400 })!.rough).toBe(true);
   });
   it('uses the type of cloud from the API', () => {
     const lift = (more: Partial<Readers>) => read(more)!.lift;
@@ -120,8 +120,8 @@ function tilesOf(hour: Hour): Readers {
   };
   return {
     ground: () => hour.ground,
-    ten: () => [hour.u!, hour.v!],
-    stack: [100, 250, 500, 1000, 1500, 2000, 3000].map(height => [height, () => at(hour.ground + height)]),
+    wind10m: () => [hour.u!, hour.v!],
+    winds: [100, 250, 500, 1000, 1500, 2000, 3000].map(height => [height, () => at(hour.ground + height)]),
     gust: () => hour.gust,
     rain: () => hour.rain,
     storm: () => hour.storm,

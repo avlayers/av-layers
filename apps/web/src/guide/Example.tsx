@@ -7,7 +7,7 @@ import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { AirWords } from '../launch/reading.tsx';
+import { AirValues } from '../launch/reading.tsx';
 import { timeLine } from '../paint/sheet.ts';
 import { airAt, paintSky, WHOLE, type Paper, type View } from './skies/paint.ts';
 import { pointAt } from './skies/point.ts';
@@ -52,7 +52,7 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
       </div>
       <div class="guide-read">
         <time>{Math.round(hour)}</time>
-        <AirWords air={air} z={z} spot={null} />
+        <AirValues air={air} z={z} spot={null} />
       </div>
     </>
   );

@@ -67,7 +67,7 @@ describe('the keyboard focus', () => {
     const taken = ['PageDown', 'PageUp', 'ArrowDown', 'ArrowRight', ' ', 'Enter', 'g'].filter(
       key => press(key).defaultPrevented
     );
-    expect([taken, S.t, S.map.bare]).toEqual([[], t, false]);
+    expect([taken, S.t, S.map.hidesLayer]).toEqual([[], t, false]);
   });
   it('activates a drawing with the role of a button', async () => {
     await phone.walk(['open:elfer']);

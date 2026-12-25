@@ -5,7 +5,7 @@ import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 
 /** In the wide layout panes are beside the map, so they do not count. */
-const isOpen = (): boolean => S.full !== null || S.relief || S.big || (!isWide() && S.pane !== null);
+const isOpen = (): boolean => S.full !== null || S.relief || S.isLarge || (!isWide() && S.pane !== null);
 
 type Entry = 'none' | 'open' | 'leaving';
 const OPEN = 'open';

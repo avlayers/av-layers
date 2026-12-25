@@ -2,7 +2,7 @@
 import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
-import { sayDay, type Bars } from '../core/bar.ts';
+import { dayVerdictText, type Bars } from '../core/bar.ts';
 import { dayLabel } from '../core/clock.ts';
 import { DAYS, weekDays } from '../core/time.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
@@ -34,13 +34,13 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
         const art = hours
           ? strip(hours, own, HIGH, STYLE)
           : blankStrip(`${pattern}-${i}`, own, HIGH, { sign: i === MIDDLE });
-        const said = hours ? sayDay(hours) : 'not known';
+        const dayText = hours ? dayVerdictText(hours) : 'not known';
         return (
           <button
             key={i}
             aria-pressed={day === open}
             data-act={act(day)}
-            aria-label={`${name}, ${dayLabel(day).long}: ${said}`}
+            aria-label={`${name}, ${dayLabel(day).long}: ${dayText}`}
           >
             <Svg of={art} />
           </button>

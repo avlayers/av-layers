@@ -81,7 +81,7 @@ let shownLayer = '';
 /** When this changes, the coloured layer cross-fades. */
 const layerKey = (): string => {
   const { map } = S;
-  return [map.layer, map.bare, S.model, S.pane === 'glide', Math.floor(S.t / 24)].join();
+  return [map.layer, map.hidesLayer, S.model, S.pane === 'glide', Math.floor(S.t / 24)].join();
 };
 /** Runs after every render of the page. */
 export function syncMap(): void {

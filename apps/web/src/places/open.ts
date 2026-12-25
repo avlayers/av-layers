@@ -21,7 +21,7 @@ function resetPlace(): void {
   S.week = false;
   S.requested = null;
   S.frame = null;
-  S.stand = false;
+  S.fromLaunch = false;
 }
 /** Opens a place on the current page. */
 export function openSpot(spot: Spot, page: LaunchPage | null = launchPage(S)): void {

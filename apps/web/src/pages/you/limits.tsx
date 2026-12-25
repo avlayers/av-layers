@@ -15,10 +15,10 @@ interface Limit {
   readonly name: string;
   /** Unit of its steps. */
   readonly turn: 'wind' | 'climb' | 'height';
-  readonly say: (value: number) => readonly [value: string, unit: string];
+  readonly display: (value: number) => readonly [value: string, unit: string];
 }
 const wind = (value: number): readonly [string, string] => [format().wind(value), format().units.wind];
-const WIND = { turn: 'wind', say: wind } as const;
+const WIND = { turn: 'wind', display: wind } as const;
 const LIMITS: readonly Limit[] = [
   { ...WIND, key: 'wind', icon: 'sock', name: 'Wind at launch' },
   { ...WIND, key: 'gust', icon: 'gust', name: 'Gusts' },
@@ -27,7 +27,7 @@ const LIMITS: readonly Limit[] = [
     icon: 'lift',
     name: 'Climb rate',
     turn: 'climb',
-    say: value => [format().climb(value), format().units.climb]
+    display: value => [format().climb(value), format().units.climb]
   },
   { ...WIND, key: 'land', icon: 'flag', name: 'Wind at landing' },
   {
@@ -35,7 +35,7 @@ const LIMITS: readonly Limit[] = [
     icon: 'cloud',
     name: 'Least height of cloud above launch',
     turn: 'height',
-    say: value => [`+${format().up(value)}`, format().units.height]
+    display: value => [`+${format().up(value)}`, format().units.height]
   }
 ];
 export const Kinds = () => (
@@ -50,8 +50,8 @@ export const Kinds = () => (
 );
 export const LimitSteppers = () => (
   <>
-    {LIMITS.map(({ key, icon, name, say }) => {
-      const [value, unit] = say(S.limits[key]);
+    {LIMITS.map(({ key, icon, name, display }) => {
+      const [value, unit] = display(S.limits[key]);
       const sign = <Icon id={icon} />;
       return <Stepper key={key} act={`limit:${key},`} icon={sign} label={name} value={value} unit={unit} />;
     })}

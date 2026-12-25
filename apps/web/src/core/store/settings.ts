@@ -27,16 +27,20 @@ const height: Reader<WindHeight> = (value, now) => {
 const flags = <K extends string>(names: readonly K[]) =>
   Object.fromEntries(names.map(name => [name, flag])) as Record<K, Reader<boolean>>;
 
-const pilotReader = each<Pick<State, 'wing' | 'words' | 'keysOff'>>({ wing, words: flag, keysOff: flag });
+const pilotReader = each<Pick<State, 'wing' | 'words' | 'hasNoLetterKeys'>>({
+  wing,
+  words: flag,
+  hasNoLetterKeys: flag
+});
 const lookReader = each<Pick<State, 'theme' | 'model' | 'above'>>({
   theme: oneOf(THEMES),
   model: (value, now) => (value === null || typeof value === 'string' ? value : now),
   above: flag
 });
 type Map = State['map'];
-const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'bare'>>({
+const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
   layer: (value, now) => (typeof value === 'string' && isLayer(value) ? value : now),
-  fade: within(OPACITY),
+  opacity: within(OPACITY),
   height,
   mark: oneOf(['barb', 'arrow']),
   ...flags(['flow', 'marks', 'numbers', 'peaks', ...OVERLAYS])

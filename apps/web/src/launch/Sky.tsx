@@ -115,7 +115,7 @@ slider('week', {
 });
 
 /** The slider of the drawing at its current zoom. */
-function doesOf(isDay: boolean, w: number) {
+function actionOf(isDay: boolean, w: number) {
   if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:sky', role: 'button', tabIndex: 0 } as const;
   if (S.week) return { 'data-slide': 'week', role: 'group' } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
@@ -134,7 +134,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
       : sky(spot, { zoom, t, w, h, pan });
   const isDay = S.page !== null || isWide();
   return (
-    <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...doesOf(isDay, w)}>
+    <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(isDay, w)}>
       <Svg of={art} />
     </div>
   );

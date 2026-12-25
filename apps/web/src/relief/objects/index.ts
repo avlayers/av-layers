@@ -6,7 +6,7 @@ import { airspace } from './airspace.ts';
 import { flight, type FlightPoint } from './flight.ts';
 import { launchWind, mast } from './mast.ts';
 import { rain } from './rain.ts';
-import type { Things } from './shared.ts';
+import type { SceneObjects } from './shared.ts';
 import { stems } from './stems.ts';
 import { streaks } from './streaks.ts';
 
@@ -22,17 +22,17 @@ interface Moment {
   /** Direction of the camera, radians. */
   readonly yaw: number;
 }
-export function objects(kit: FrameContext, { t, weather, path, yaw }: Moment): Things {
-  const things: Things = { flat: [], free: [], marks: [], moves: false };
+export function objects(context: FrameContext, { t, weather, path, yaw }: Moment): SceneObjects {
+  const out: SceneObjects = { flat: [], free: [], marks: [], moves: false };
   const { pane, site, map } = S;
-  rain(things, kit, weather);
-  if (map.airspace) airspace(things, kit);
-  streaks(things, kit);
-  if (path.length > 1) flight(things, kit, path);
+  rain(out, context, weather);
+  if (map.airspace) airspace(out, context);
+  streaks(out, context);
+  if (path.length > 1) flight(out, context, path);
   if (pane === 'launch' && site) {
-    if (kit.isFromLaunch) launchWind(things, kit, site, t, yaw);
-    else mast(things, kit, site, t, weather);
+    if (context.isFromLaunch) launchWind(out, context, site, t, yaw);
+    else mast(out, context, site, t, weather);
   }
-  if (!pane || pane === 'layers' || pane === 'board') stems(things, kit);
-  return things;
+  if (!pane || pane === 'layers' || pane === 'board') stems(out, context);
+  return out;
 }

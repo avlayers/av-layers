@@ -88,11 +88,11 @@ export function createLiveFeed({
       maps: { api, requests, runs, clockOf, source: server.tiles, fetchFile },
       airspace: { requests, base: files, release, fetchImpl: fetchFile }
     }));
-    requests.tell();
+    requests.notify();
   });
   const zoned = loadWithRetry(async () => (await import('@av/client/timezone')).mapClockTimeZone).then(zoneOf => {
     clocks.know(zoneOf);
-    requests.tell();
+    requests.notify();
   });
 
   const launches = createLaunchHours(places, () => maps);

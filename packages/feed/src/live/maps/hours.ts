@@ -21,22 +21,22 @@ import { fineGrid, nativeGrid } from '../cells.ts';
 import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
 import type { Checked, Checks } from './checks.ts';
-import type { Retain } from './retained.ts';
+import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView } from './source.ts';
-import { bits, changed, liftTops, noneIn, NOTHING, numbers, type Reader } from './tiles.ts';
+import { bits, converted, isEmptyIn, liftTops, NOTHING, numbers, type Reader } from './tiles.ts';
 import { windReader, type WindReader } from './winds.ts';
 
 /** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
 type HourAt = (place: Standing) => Hour | null | undefined;
 
 /** Heights of the wind for the air at a launch, m above the real ground. */
-const STACK = [100, 250, 500, 1000, 1500, 2000, 3000] as const;
+const WIND_HEIGHTS = [100, 250, 500, 1000, 1500, 2000, 3000] as const;
 /** Assumed height of a launch on a slope above the ground of the tiles, m. */
-const UNDER = 25;
+const LAUNCH_ABOVE_GROUND = 25;
 /** A wind at the slope is extrapolated down to the lowest served layer divided by this. */
-const DEEPEST = -3;
+const MIN_SHARE = -3;
 /** Greatest difference in direction of two winds that belong together, as a cosine. */
-const ONE_WAY = 0.8;
+const SAME_DIRECTION = 0.8;
 
 type Wind = readonly [east: number, north: number];
 /**
@@ -44,25 +44,25 @@ type Wind = readonly [east: number, north: number];
  * the model, a smoothed valley floor far below the real slope. If it is stronger and has the same direction, it is used here. If its
  * direction is another one, there are two separate winds and the result is uncertain.
  */
-export function windDown(
+export function windAtSlope(
   z: number,
   low: Level,
   next: Level,
   ten: Wind
 ): { readonly wind: Wind; readonly rough: boolean } {
-  const share = Math.max(DEEPEST, (z - low.z) / (next.z - low.z));
+  const share = Math.max(MIN_SHARE, (z - low.z) / (next.z - low.z));
   const wind: Wind = [low.u! + (next.u! - low.u!) * share, low.v! + (next.v! - low.v!) * share];
   const [here, there] = [Math.hypot(...wind), Math.hypot(...ten)];
   if (here >= there) return { wind, rough: false };
-  const isOneWay = wind[0] * ten[0] + wind[1] * ten[1] >= ONE_WAY * here * there;
-  return isOneWay ? { wind: ten, rough: false } : { wind, rough: true };
+  const isSameDirection = wind[0] * ten[0] + wind[1] * ten[1] >= SAME_DIRECTION * here * there;
+  return isSameDirection ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
 /** The values of the tiles at a place. */
 export interface Readers {
   readonly ground: Reader;
-  readonly ten: WindReader;
-  readonly stack: readonly (readonly [height: number, wind: WindReader])[];
+  readonly wind10m: WindReader;
+  readonly winds: readonly (readonly [height: number, wind: WindReader])[];
   readonly gust: Reader;
   readonly rain: Reader;
   readonly storm: Reader;
@@ -89,18 +89,18 @@ export function hourAt(
   { lat, lon, alt, flat }: Standing
 ): Hour | null {
   const land = read.ground(lat, lon);
-  const ten = read.ten(lat, lon);
+  const ten = read.wind10m(lat, lon);
   if (land === null || !ten) return null;
-  const levels = read.stack.flatMap(([height, wind]): Level[] => {
+  const levels = read.winds.flatMap(([height, wind]): Level[] => {
     const blows = wind(lat, lon);
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
   /* a launch below the lowest wind gets a level of its own */
-  const standing = (alt ?? Infinity) + RULES.overLaunch;
+  const launchHeight = (alt ?? Infinity) + RULES.overLaunch;
   const [low, next] = levels;
-  const under = !flat && low && next && standing < low.z ? windDown(standing, low, next, ten) : null;
-  const ground = under ? Math.min(land, standing - UNDER) : land;
-  if (under) levels.unshift({ ...low!, z: standing, u: under.wind[0], v: under.wind[1] });
+  const slopeWind = !flat && low && next && launchHeight < low.z ? windAtSlope(launchHeight, low, next, ten) : null;
+  const ground = slopeWind ? Math.min(land, launchHeight - LAUNCH_ABOVE_GROUND) : land;
+  if (slopeWind) levels.unshift({ ...low!, z: launchHeight, u: slopeWind.wind[0], v: slopeWind.wind[1] });
   const top = read.top(lat, lon);
   const lcl = read.base(lat, lon);
   const base = lcl === null ? null : Math.max(lcl, ground);
@@ -118,7 +118,7 @@ export function hourAt(
   return {
     at,
     hour,
-    rough: isHidden || (under !== null && under.rough),
+    rough: isHidden || (slopeWind !== null && slopeWind.rough),
     ground,
     pressure: null,
     temp: null,
@@ -155,7 +155,7 @@ async function loadReaders(
   maps: MapSource,
   mapView: MapView,
   signal: AbortSignal,
-  hold: Retain
+  hold: Hold
 ): Promise<Loaded | Blank> {
   const { frame, view } = mapView;
   const { build } = frame.run;
@@ -164,7 +164,7 @@ async function loadReaders(
   const loadWinds = async (): Promise<boolean> => {
     const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
     if ((await source.load(request)) !== 'ready') return false;
-    await Promise.all([source.loadHeights(STACK, signal), source.warmTerrain(signal)]);
+    await Promise.all([source.loadHeights(WIND_HEIGHTS, signal), source.warmTerrain(signal)]);
     return true;
   };
   const layer = (id: LayerId): Promise<FieldMosaic | null> => maps.layer(id, mapView, signal, hold);
@@ -181,13 +181,13 @@ async function loadReaders(
   /* without winds there is no assessment */
   if (!hasWinds) return blank('failed');
   const read = (mosaic: FieldMosaic | null): Reader => (mosaic ? numbers(mosaic, native) : NOTHING);
-  const share = (mosaic: FieldMosaic | null): Reader => changed(read(mosaic), percent => percent / 100);
+  const share = (mosaic: FieldMosaic | null): Reader => converted(read(mosaic), percent => percent / 100);
   return {
     key: view.key,
     read: {
       ground: (lat, lon) => source.groundAt(lat, lon),
-      ten: windReader(source, 'surface'),
-      stack: STACK.map(height => [height, windReader(source, height)] as const),
+      wind10m: windReader(source, 'surface'),
+      winds: WIND_HEIGHTS.map(height => [height, windReader(source, height)] as const),
       gust: read(gust),
       rain: read(rain),
       storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,
@@ -195,22 +195,22 @@ async function loadReaders(
       lowCover: share(lowCover),
       velocity: read(thermal),
       top: tops ? liftTops(tops, fine) : NOTHING,
-      isNone: tops ? noneIn(tops, tops.mslFlags, fine) : () => false,
+      isNone: tops ? isEmptyIn(tops, tops.mslFlags, fine) : () => false,
       base: read(cloud),
       tier: cloud ? bits(cloud, native, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT) : NOTHING
     }
   };
 }
 
-/** The question: the hour at `places` in a box, from one run. */
-interface HoursQuestion {
+/** A request for the hour at `places` in a box, from one run. */
+interface HoursRequest {
   readonly box: Box;
   readonly frame: MapFrame;
   readonly places: readonly Standing[];
   /** From the finest tiles, however large the box is. */
   readonly isFine: boolean;
-  /** Asks again under a newer run. The question then has another key. */
-  readonly again: () => unknown;
+  /** Reads the same data from a newer run, which has another key. */
+  readonly repeat: () => unknown;
 }
 export function createHours(maps: MapSource, checks: Checks) {
   /* returns the same hour for the same tiles and checks, so its assessment stays cached */
@@ -229,19 +229,19 @@ export function createHours(maps: MapSource, checks: Checks) {
       return made.get(key);
     };
   };
-  return ({ box, frame, places, isFine, again }: HoursQuestion): Reading<HourAt> => {
+  return ({ box, frame, places, isFine, repeat }: HoursRequest): Reading<HourAt> => {
     const { build } = frame.run;
     if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
     const view = viewOf(box);
     const mapView = { frame, view: isFine ? { ...view, metresPerPixel: 1 } : view };
     const { of, since } = checks(frame, places);
-    const answer = maps.ask<Loaded>({
+    const answer = maps.read<Loaded>({
       kind: 'hours',
-      about: `${frame.name}|${isFine}`,
+      key: `${frame.name}|${isFine}`,
       view,
       load: (signal, hold) => loadReaders(maps, mapView, signal, hold),
       max: 10,
-      again
+      repeat
     });
     /* places outside of a view that is used in place of this one */
     const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;

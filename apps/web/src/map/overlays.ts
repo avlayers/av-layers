@@ -10,39 +10,39 @@ import { fieldAt, linesReading, windReading } from './fields.ts';
 interface OverlayInfo {
   readonly name: string;
   /** Label of its button. */
-  readonly say: string;
+  readonly label: string;
   readonly icon: IconName;
   readonly from: () => readonly Reading<unknown>[];
 }
 export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   launches: {
     name: 'Launches',
-    say: 'Launches, checked against your limits',
+    label: 'Launches, checked against your limits',
     icon: 'pin',
     from: () => [feed().launches(viewBox())]
   },
   live: {
     name: 'Live',
-    say: 'Wind measured right now',
+    label: 'Wind measured right now',
     icon: 'live',
     from: () => (isNow() ? [feed().stations(viewBox())] : [])
   },
-  wind: { name: 'Wind', say: 'Wind at a height', icon: 'wind', from: () => [windReading()] },
+  wind: { name: 'Wind', label: 'Wind at a height', icon: 'wind', from: () => [windReading()] },
   rain: {
     name: 'Rain',
-    say: 'Rain and storms',
+    label: 'Rain and storms',
     icon: 'rain',
     from: () => [fieldAt('rain', S.t), fieldAt('storm', S.t)]
   },
-  cloud: { name: 'Cloud', say: 'Cloud', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
-  airspace: { name: 'Airspace', say: 'Airspace', icon: 'air', from: () => [feed().airspace(viewBox())] },
+  cloud: { name: 'Cloud', label: 'Cloud', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
+  airspace: { name: 'Airspace', label: 'Airspace', icon: 'air', from: () => [feed().airspace(viewBox())] },
   meeting: {
     name: 'Lift lines',
-    say: 'Convergence: where two winds meet',
+    label: 'Convergence: where two winds meet',
     icon: 'conv',
     from: () => [linesReading('meeting')]
   },
-  pressure: { name: 'Pressure', say: 'Pressure lines', icon: 'iso', from: () => [linesReading('pressure')] }
+  pressure: { name: 'Pressure', label: 'Pressure lines', icon: 'iso', from: () => [linesReading('pressure')] }
 };
 /** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
 export const overlayLack = (id: Overlay): Reading<never> | null => worstLack(OVERLAY_INFO[id].from().map(lackOf));

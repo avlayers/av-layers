@@ -34,20 +34,24 @@ export function liftAt(t: number): Lift | null {
   if (!rises(climb)) return { top: null, climb };
   return top === null ? null : { top: read(hour).lift?.top ?? null, climb };
 }
-const say = (verdict: Settled['verdict'], reason: Reason | null = null): Settled => ({ verdict, reason, soft: false });
+const callOf = (verdict: Settled['verdict'], reason: Reason | null = null): Settled => ({
+  verdict,
+  reason,
+  soft: false
+});
 /** Lift that ends this close below a zone counts as reaching it, m. */
 const NEAR = 100;
 /** OK if the lift stays below the zone, care if it reaches it or the zone starts at the ground, no if the zone is closed. */
 function zoneCall(cut: Cut, lift: Lift | null): Settled {
   const one = zoneIn(cut);
-  if (!one || !isRestrictive(one.zone)) return say('ok');
+  if (!one || !isRestrictive(one.zone)) return callOf('ok');
   const { zone, pieces } = one;
-  if (isClosed(zone)) return say('no', 'airspace');
+  if (isClosed(zone)) return callOf('no', 'airspace');
   const places = pieces.flat();
-  if (places.some(({ ground }) => meetsGround(zone, ground))) return say('care', 'airspace');
+  if (places.some(({ ground }) => meetsGround(zone, ground))) return callOf('care', 'airspace');
   if (!lift) return NO_CALL;
   const floor = Math.min(...places.map(({ ground }) => limitsOver(zone, ground)[0]));
-  return lift.top !== null && lift.top > floor - NEAR ? say('care', 'airspace') : say('ok');
+  return lift.top !== null && lift.top > floor - NEAR ? callOf('care', 'airspace') : callOf('ok');
 }
 /** The air is checked at this height above the ground, m. */
 const LOW = 200;

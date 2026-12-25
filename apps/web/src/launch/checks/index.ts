@@ -70,7 +70,7 @@ const said = (value: Value): string => {
   return value.text + (value.small ? `, gusts ${value.small}` : '');
 };
 /** A row for screen readers: `Wind on launch 12, gusts 18, care`. */
-function sayRow({ call }: Day['here'], { name, ids, value }: Row): string {
+function rowText({ call }: Day['here'], { name, ids, value }: Row): string {
   const verdict = checkOf(call, ids);
   return [value ? `${name} ${said(value)}`.trim() : name, verdict && VERDICTS[verdict].toLowerCase()]
     .filter(Boolean)
@@ -102,7 +102,7 @@ export function checksChart(spot: Spot, w: number): string {
     return { art, number };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
-    label: `Checks at ${format().clock(S.t)}: ${rows.map(row => sayRow(here, row)).join('; ')}`,
+    label: `Checks at ${format().clock(S.t)}: ${rows.map(row => rowText(here, row)).join('; ')}`,
     over: drawn.map(({ number }) => number).join('')
   });
 }

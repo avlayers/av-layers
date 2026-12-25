@@ -3,7 +3,7 @@ import { reasonText, VERDICTS, type Spot } from '@av/pilot';
 import type { IconSize } from '@av/tokens';
 import { Icon, Mark, Svg } from '@av/ui';
 import { assess, stillLoading, type Assessment } from '../core/assessment.ts';
-import { capital, sayDay } from '../core/bar.ts';
+import { capital, dayVerdictText } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { format } from '../core/format.ts';
@@ -62,7 +62,7 @@ export function Brief() {
       <div class="brief-picture">
         <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>
-      <p class="brief-day">{capital(sayDay(launchBars(spot, dayOf(S.t))))}</p>
+      <p class="brief-day">{capital(dayVerdictText(launchBars(spot, dayOf(S.t))))}</p>
       <div class="brief-bar">
         <TimeBar bar="launch" />
       </div>

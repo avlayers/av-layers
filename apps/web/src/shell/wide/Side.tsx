@@ -35,7 +35,7 @@ export function Side() {
     );
   const spot = S.site;
   if (!spot) return <NoLaunch />;
-  if (S.big) return <Everything spot={spot} />;
+  if (S.isLarge) return <Everything spot={spot} />;
   const wait = stillLoading(spot, true);
   /* a link or a wind station can open another page, which then comes first */
   const page = launchPage(S);

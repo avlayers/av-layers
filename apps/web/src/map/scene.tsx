@@ -52,7 +52,7 @@ function paintSheets(stage: Stage): void {
   const { onLand, onColours } = stylesNow();
   if (layer) drawColours(stage, layer);
   else stage.clear('colours');
-  stage.sheet('colours').canvas.style.setProperty('--fade', String(S.map.fade));
+  stage.sheet('colours').canvas.style.setProperty('--fade', String(S.map.opacity));
 
   const lines = stage.clear('lines');
   drawAirspace(stage);
@@ -87,15 +87,15 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
   });
 }
 /** The value of the coloured layer at a launch: from its own forecast if the layer has one there, else from the map. */
-function valueSayer(): (shown: Shown) => string | null {
+function valueFormatter(): (shown: Shown) => string | null {
   const layer = shownLayer();
   if (!layer) return () => null;
-  const { at, say, step } = LAYERS[layer];
+  const { at, step, ...info } = LAYERS[layer];
   if (at) return ({ assessment, spot }) => at(assessment, spot);
   const read = valueReader(layer);
   return ({ spot }) => {
     const value = read?.(...spot.at) ?? null;
-    return value === null ? null : (say ?? step)(value);
+    return value === null ? null : (info.format ?? step)(value);
   };
 }
 function placeLaunches(
@@ -106,13 +106,13 @@ function placeLaunches(
 ): readonly LaunchMark[] {
   const { view, size } = stage;
   const shown = S.map.launches ? all : all.filter(({ spot }) => S.pane === 'launch' && spot.id === S.site?.id);
-  const valueAt = valueSayer();
-  const voice = representative()?.id;
+  const valueAt = valueFormatter();
+  const representativeId = representative()?.id;
   const saved = new Set(S.saved.map(({ id }) => id));
   const isNamed = ({ id }: Spot): boolean =>
-    S.words || id === voice || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
+    S.words || id === representativeId || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
   const marks = new Map(shown.map(one => [one.spot.id, { shown: one, value: valueAt(one) }]));
-  const wishes = [...marks.values()].map(({ shown: { spot, x, y }, value }) => ({
+  const requests = [...marks.values()].map(({ shown: { spot, x, y }, value }) => ({
     id: spot.id,
     x,
     y,
@@ -122,7 +122,7 @@ function placeLaunches(
     ...(value === null ? {} : { value })
   }));
   const measure = (words: string, kind: 'name' | 'value') => textWidth(stage.sheet('top'), words, markFonts[kind]);
-  return placeMarks(wishes, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => ({
+  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => ({
     placed,
     ...marks.get(placed.id)!
   }));

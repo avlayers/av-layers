@@ -17,14 +17,14 @@ export const reachKey = (): readonly { readonly color: string; readonly from: nu
 const FINE = 3;
 const NOT_REACHED = -1;
 /** For every pixel the step of the scale, from 0. */
-function bluesIn({ n, inside, inHand }: Shape, unit: HeightUnit): Int8Array {
+function stepsIn({ n, inside, heights }: Shape, unit: HeightUnit): Int8Array {
   const size = n * FINE;
   const scale = SCALES[unit];
   return new Int8Array(size * size).map((_, i) => {
     const x = ((i % size) + 0.5) / FINE;
     const y = (Math.floor(i / size) + 0.5) / FINE;
     if (valueAt(inside, n, x, y) < 0.5) return NOT_REACHED;
-    return Math.max(0, stepOf(scale, valueAt(inHand, n, x, y) / METRES[unit]) - 1);
+    return Math.max(0, stepOf(scale, valueAt(heights, n, x, y) / METRES[unit]) - 1);
   });
 }
 /** Opacities, 0 to 1. */
@@ -69,7 +69,7 @@ export function pictureOf(map: GlideMap): ReachPicture {
     edge.moveTo(...from);
     edge.lineTo(...to);
   }
-  const blues = bluesIn(shape, unit);
+  const blues = stepsIn(shape, unit);
   const { opacity, opacity3d, veilOpacity } = drawn.reach;
   const made = {
     unit,

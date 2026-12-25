@@ -12,7 +12,7 @@ import type { Reading } from '../reading.ts';
 import { momentIn } from './frames.ts';
 import type { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
-import { isLeftOut } from './runs/reach.ts';
+import { isExcluded } from './runs/reach.ts';
 import type { LiveRun } from './runs/run.ts';
 
 export interface Series {
@@ -41,7 +41,7 @@ async function load(
   api: ApiClient,
   { build, place, first }: Wanted,
   signal: AbortSignal,
-  soFar: (series: Series) => void,
+  publish: (series: Series) => void,
   before: Series | null
 ): Promise<Series> {
   const loader = before?.loader ?? api.pointSeries(build, place, { terrain: false, visibility: true });
@@ -56,30 +56,30 @@ async function load(
       frameId: first === null ? null : (momentIn(build, first)?.now.id ?? null),
       onProgress(some, _all, open) {
         here = some.frames.filter(isWhole);
-        if (open && here.length) soFar(pack(here));
+        if (open && here.length) publish(pack(here));
       }
     });
     return pack(frames);
   } catch (error) {
     /* keeps the loaded part */
-    if (here.length) soFar(pack(here));
+    if (here.length) publish(pack(here));
     else if (!before) loader.dispose();
     throw error;
   }
 }
 
-/** `again` asks for the same place in the newest run. */
+/** `repeat` reads the same place from the newest run. */
 export const createSeries =
   (api: ApiClient, requests: RequestCache, leaveOut: Runs['leaveOut']) =>
-  (run: LiveRun, place: LatLon, first: number | null, again: () => unknown): Reading<Series> =>
-    requests.ask<Series>(
+  (run: LiveRun, place: LatLon, first: number | null, repeat: () => unknown): Reading<Series> =>
+    requests.read<Series>(
       'series',
       `${run.build.manifest.buildId}|${place.lat},${place.lon}`,
-      async (signal, soFar, before) => {
-        const series = await load(api, { build: run.build, place, first }, signal, soFar, before);
-        if (isLeftOut([...series.frames.values()])) leaveOut(run, place);
+      async (signal, publish, before) => {
+        const series = await load(api, { build: run.build, place, first }, signal, publish, before);
+        if (isExcluded([...series.frames.values()])) leaveOut(run, place);
         return series;
       },
-      { max: MAX_SERIES, atOnce: AT_ONCE, drop: ({ loader }) => loader.dispose(), again }
+      { max: MAX_SERIES, atOnce: AT_ONCE, release: ({ loader }) => loader.dispose(), repeat }
     );
 export type SeriesOf = ReturnType<typeof createSeries>;

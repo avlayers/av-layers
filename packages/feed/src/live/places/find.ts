@@ -16,7 +16,7 @@ const foundFrom = (kind: Found['kind'], { name, region, lat, lon }: Site): Found
 });
 
 export function createFind(requests: RequestCache, load: LoadSites) {
-  const index = () => requests.ask('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
+  const index = () => requests.read('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
   return (text: string, near: LatLon): Reading<readonly Found[]> =>
     mapReading(index(), ({ sites, places }) => {
       const [x, y] = xy(near.lat, near.lon);

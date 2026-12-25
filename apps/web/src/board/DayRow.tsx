@@ -59,7 +59,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const { id, name, flat } = spot;
   const { call } = assessment;
   const wide = w - MARK;
-  const hasLanding = S.pair && !flat;
+  const hasLanding = S.sideBySide && !flat;
   const isLive = isNow() && stationAt(spot) !== null;
   const tail = (liftOf(assessment) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars

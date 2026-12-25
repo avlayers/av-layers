@@ -23,7 +23,7 @@ interface Line {
   /** The scale covers at least this range. */
   readonly min: number;
   readonly at: (t: number) => number | null;
-  readonly say: (value: number) => string;
+  readonly textOf: (value: number) => string;
 }
 const linesOf = (spot: Spot): readonly Line[] => [
   {
@@ -36,7 +36,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
       if (!hour) return null;
       return airAt(hour, spot.alt)?.temp ?? (Math.abs(spot.alt - hour.ground) < NEAR ? hour.temp : null);
     },
-    say: format().degrees
+    textOf: format().degrees
   },
   {
     id: 'freezing',
@@ -44,7 +44,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
     name: 'Freezing level',
     min: 500,
     at: t => (hourAt(spot, t) ? airOf(spot, t).freezingLevel : null),
-    say: z => heightText(z, spot)
+    textOf: z => heightText(z, spot)
   },
   {
     id: 'pressure',
@@ -55,7 +55,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
       const { pressure = null, ground = 0 } = hourAt(spot, t) ?? {};
       return pressure === null ? null : air.atSeaLevel(pressure, ground);
     },
-    say: pressure => String(Math.round(pressure))
+    textOf: pressure => String(Math.round(pressure))
   }
 ];
 export function throughTheDay(spot: Spot, w: number): string {
@@ -63,7 +63,7 @@ export function throughTheDay(spot: Spot, w: number): string {
   const now = nowOn(w);
   const lines = linesOf(spot).map(line => ({ line, values: HOURS.map(hour => line.at(midnight + hour)) }));
   const row = ({ line, values }: (typeof lines)[number], n: number, hours: Hours): string => {
-    const { id, icon, name, min, say } = line;
+    const { id, icon, name, min, textOf } = line;
     const top = 3 + n * ROW;
     const middle = top + ROW / 2;
     const known = values.filter(value => value !== null);
@@ -74,12 +74,12 @@ export function throughTheDay(spot: Spot, w: number): string {
     const y = (value: number) => middle - ((value - (lo + hi) / 2) / Math.max(hi - lo, min)) * (ROW - 14);
     const here = values[now.i] ?? null;
     const look = { size: 'md', anchor: now.side > 0 ? undefined : 'end' } as const;
-    const number = here === null ? '' : words('value', now.x + now.side * 9, middle + 5, say(here), look);
+    const number = here === null ? '' : words('value', now.x + now.side * 9, middle + 5, textOf(here), look);
     return start + path('day-line', hourLine(values, hours, y), { of: id }) + number;
   };
-  const values = lines.map(({ line: { name, say }, values: all }) => {
+  const values = lines.map(({ line: { name, textOf }, values: all }) => {
     const here = all[now.i] ?? null;
-    return `${name} ${here === null ? 'unknown' : say(here)}`;
+    return `${name} ${here === null ? 'unknown' : textOf(here)}`;
   });
   return chart(w, ROW * lines.length + 5, hours => lines.map((line, n) => row(line, n, hours)).join(''), {
     label: `${spot.name} at ${format().clock(S.t)}: ${values.join(', ')}`

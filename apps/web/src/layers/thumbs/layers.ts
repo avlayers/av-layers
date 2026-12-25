@@ -12,7 +12,7 @@ import type { Draw } from './pieces.ts';
 const WIDE = 60;
 const HIGH = 40;
 const RIVER = 'M8 -6c3 13 15 14 17 26s-6 14-3 22';
-const plainThumb: Draw = () => ({
+const emptyThumb: Draw = () => ({
   art:
     path('thumb-map', `M0 0h${WIDE}v${HIGH}H0z`) +
     path(
@@ -26,7 +26,7 @@ const plainThumb: Draw = () => ({
 /** Rain, storms and low cloud are overlays and have no picture here. */
 export type PickedLayer = Exclude<LayerId, 'rain' | 'storm' | 'low-cloud'>;
 const THUMBS: Readonly<Record<PickedLayer, Draw>> = {
-  call: plainThumb,
+  call: emptyThumb,
   climb: climbThumb,
   top: topThumb,
   base: baseThumb,

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import type { Hour } from '@av/sky';
-import { sayDay } from '../src/core/bar.ts';
+import { dayVerdictText } from '../src/core/bar.ts';
 import { launchBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { regionBars } from '../src/core/region.ts';
@@ -91,7 +91,7 @@ describe('texts for hours that were not checked in full', () => {
   const said = async (more: Partial<Hour>): Promise<readonly [string, string]> => {
     dryBut(more);
     await phone.walk(['open:elfer']);
-    return [sayDay(launchBars(S.site!, 0)), launchShot(S.site!, S.t).text];
+    return [dayVerdictText(launchBars(S.site!, 0)), launchShot(S.site!, S.t).text];
   };
   it('say so', async () => {
     const [day, picture] = await said({});

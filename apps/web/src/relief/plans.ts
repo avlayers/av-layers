@@ -4,7 +4,7 @@ import type { Pos, Spot } from '@av/pilot';
 import { landingAt } from '../core/forecast.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { S } from '../core/state.ts';
-import type { FlightPoint } from './things/index.ts';
+import type { FlightPoint } from './objects/index.ts';
 
 const glideParts = lazy(async () => {
   const [{ glideGoal, glideNow }, { glideStart }, { reachPicture }] = await Promise.all([

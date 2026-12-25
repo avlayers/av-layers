@@ -94,9 +94,9 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     if (missing && !answers.some(({ state }) => state === 'ready')) return missing;
 
     const hours = hoursOn(start, first);
-    const again = (): unknown => along(points, choice, first);
+    const repeat = (): unknown => along(points, choice, first);
     const inUse = new Set(answers.flatMap(answer => hours.flatMap(ms => valueOf(answer)?.run(ms) ?? [])));
-    const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, again)]));
+    const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, repeat)]));
     const lack = worstLack([missing, ...[...cells.values()].map(one => one.lack)]);
     const behind = [...answers, ...[...cells.values()].flatMap(one => one.answers)];
     const key = `${points.join(';')}|${hours[0]}`;

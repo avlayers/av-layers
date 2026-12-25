@@ -80,7 +80,7 @@ export function foot(y: number, limits: string, run: Run | null): string {
   return (
     text(INSET, 0, limits) +
     (feed().invented ? text(SHOT_W - INSET, 0, 'Sample', 'end') : '') +
-    text(INSET, FOOT_LINE, run ? `${run.name} forecast of ${stamp(clockNow().t(run.cycle))}` : '') +
+    text(INSET, FOOT_LINE, run ? `${run.name} forecast of ${timeText(clockNow().t(run.cycle))}` : '') +
     text(SHOT_W - INSET, FOOT_LINE, 'windmark.app', 'end')
   );
 }
@@ -92,7 +92,7 @@ export function card(content: string, h: number, text: string): Shot {
   return { svg: drawing('shot-art', { ...sheet, label: text }, art, { look: 'light' }), h, text };
 }
 /** `Sat 27, 13:00` */
-export function stamp(t: number): string {
+export function timeText(t: number): string {
   const { short, number } = dayLabel(dayOf(t));
   return `${short} ${number}, ${format().clock(hourOf(t))}`;
 }

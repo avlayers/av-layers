@@ -57,10 +57,10 @@ export function sectionBetween(
     const { columns } = await fetchTransect(server, build, { points, frame: moment.now.id, columns: COLUMNS, signal });
     return columns.map(columnFrom);
   };
-  return requests.ask(
+  return requests.read(
     'cut',
     `${name}|${points.map(({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(';')}`,
     signal => load(signal, run.build),
-    { max: 12, wait: 120, again: () => sectionBetween(options, from, to, ms, choice) }
+    { max: 12, wait: 120, repeat: () => sectionBetween(options, from, to, ms, choice) }
   );
 }

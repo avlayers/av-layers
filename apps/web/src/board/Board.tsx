@@ -24,7 +24,7 @@ const Names = ({ isMine }: { readonly isMine: boolean }) => (
     </button>
     <span />
     {!S.week && (
-      <button aria-pressed={S.pair} data-act="pair" aria-label="Landing wind under each launch">
+      <button aria-pressed={S.sideBySide} data-act="pair" aria-label="Landing wind under each launch">
         Landing
       </button>
     )}
@@ -90,7 +90,7 @@ define({
     S.board = which === 'view' ? 'view' : 'mine';
   },
   pair() {
-    S.pair = !S.pair;
+    S.sideBySide = !S.sideBySide;
   },
   /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {

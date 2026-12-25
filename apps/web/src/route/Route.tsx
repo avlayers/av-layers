@@ -55,7 +55,7 @@ function NoLine() {
       <Head tone="plan" title={<Icon id="route" size="lg" />}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Draw by hand" pressed={S.route.drawing} />
-        {S.route.past.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
+        {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       {isOpen && <Saved flown={null} />}
     </>

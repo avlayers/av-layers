@@ -7,7 +7,7 @@ import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
-import { CALM, HALO, shade, windShade, type HeightMark, type Things } from './shared.ts';
+import { CALM, HALO, shade, windShade, type HeightMark, type SceneObjects } from './shared.ts';
 
 const MAST = shade(objects3d.mast);
 
@@ -26,34 +26,34 @@ function heightsOf(foot: number, top: number): readonly number[] {
 }
 /** Length of an arrow, km at 1 km distance: without wind, for each km/h, and up to this many km/h. */
 const ARROW = { min: 0.07, perKmh: 0.0024, max: 60 };
-function windMark(at: Vec3, z: number, blow: Wind): HeightMark {
-  const [east, north] = vector({ ...blow, speed: 1 });
+function windMark(at: Vec3, z: number, wind: Wind): HeightMark {
+  const [east, north] = vector({ ...wind, speed: 1 });
   return {
     kind: 'wind',
     at,
     z,
-    speed: blow.speed,
-    verdict: windVerdict(limitsNow(), blow.speed),
+    speed: wind.speed,
+    verdict: windVerdict(limitsNow(), wind.speed),
     tip: [at[0] + east, at[1], at[2] - north]
   };
 }
-export function mast({ flat, marks }: Things, kit: FrameContext, spot: Spot, t: number, { air }: Weather): void {
-  const { world, axes, zoom } = kit;
+export function mast({ flat, marks }: SceneObjects, context: FrameContext, spot: Spot, t: number, { air }: Weather): void {
+  const { world, axes, zoom } = context;
   const back = axes.z;
   const { climb, top: liftTop, base } = momentOf(spot, t);
-  const foot = footOf(kit, spot);
+  const foot = footOf(context, spot);
   const lifts = rises(climb);
   const top = Math.max(foot + MIN, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.toPoint(...spot.at, z);
   band(flat, put(foot), put(top), zoom * 0.0042, HALO, 0.95, back);
   band(flat, put(foot), put(top), zoom * 0.0018, MAST, 1, back);
   for (const z of heightsOf(foot, top)) {
-    const blow = windBetween(spot, z, t);
-    if (!blow) continue;
+    const wind = windBetween(spot, z, t);
+    if (!wind) continue;
     const at = put(z);
-    const long = zoom * (ARROW.min + ARROW.perKmh * Math.min(blow.speed * KMH, ARROW.max));
-    if (blow.speed > CALM) arrow(flat, at, vector(blow), long, windShade(windVerdict(limitsNow(), blow.speed)), back);
-    marks.push(windMark(at, z, blow));
+    const long = zoom * (ARROW.min + ARROW.perKmh * Math.min(wind.speed * KMH, ARROW.max));
+    if (wind.speed > CALM) arrow(flat, at, vector(wind), long, windShade(windVerdict(limitsNow(), wind.speed)), back);
+    marks.push(windMark(at, z, wind));
   }
   if (lifts) {
     marks.push({ kind: 'top', at: put(liftTop), z: liftTop, climb });
@@ -69,7 +69,7 @@ const AHEAD = 0.42;
 const UNDER = 0.085;
 const LAUNCH_ARROW = { min: 0.08, perKmh: 0.0022, max: 50 };
 /** The wind at launch as one arrow ahead of the camera. */
-export function launchWind({ free, marks }: Things, { eye, axes }: FrameContext, spot: Spot, t: number, yaw: number): void {
+export function launchWind({ free, marks }: SceneObjects, { eye, axes }: FrameContext, spot: Spot, t: number, yaw: number): void {
   const { wind, gust } = momentOf(spot, t);
   if (!wind) return;
   const { speed } = wind;

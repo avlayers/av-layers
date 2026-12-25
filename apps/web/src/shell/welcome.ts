@@ -7,10 +7,10 @@ const LASTS_MS = 5200;
 const AFTER_TOUCH_MS = 400;
 export function welcome(root: HTMLElement, before: number): void {
   if (before >= VISITS || S.pane || S.full) return;
-  S.hello = true;
+  S.showsNames = true;
   const hide = (): void => {
-    if (S.hello) {
-      S.hello = false;
+    if (S.showsNames) {
+      S.showsNames = false;
       render();
     }
   };

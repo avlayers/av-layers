@@ -15,15 +15,15 @@ const next = <T>(ring: readonly T[], from: T, by: number): T =>
 
 /** Sets the opacity of the colours, in steps of 0.05. */
 export const fadeTo = (share: number): void => {
-  S.map.fade = Math.round(clamp(share, ...OPACITY) * 20) / 20;
+  S.map.opacity = Math.round(clamp(share, ...OPACITY) * 20) / 20;
 };
 /** The last coloured layer, for the shortcut that toggles it. */
 let before: Colour = 'climb';
 function show(id: LayerId): void {
   const { map } = S;
   if (map.layer !== 'call') before = map.layer;
-  map.layer = map.layer === id && !map.bare ? 'call' : id;
-  map.bare = false;
+  map.layer = map.layer === id && !map.hidesLayer ? 'call' : id;
+  map.hidesLayer = false;
   /* the speed layer shows with the moving lines */
   if (map.layer === 'speed' && !map.wind) Object.assign(map, { wind: true, flow: true });
 }
@@ -68,10 +68,10 @@ define({
     }
   },
   bare() {
-    S.map.bare = !S.map.bare;
+    S.map.hidesLayer = !S.map.hidesLayer;
   },
   above: turnHeights,
-  fade: by => fadeTo(S.map.fade + Number(by)),
+  fade: by => fadeTo(S.map.opacity + Number(by)),
   theme(id) {
     const isStep = id === '+' || id === '-';
     S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : named(THEMES, id);

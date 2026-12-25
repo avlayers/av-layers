@@ -45,14 +45,14 @@ export const numbers = (mosaic: FieldMosaic, grid: Grid): Reader =>
 export const bits = (mosaic: FieldMosaic, grid: Grid, mask: number, shift: number): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.flags[i]!) ? (mosaic.flags[i]! & mask) >> shift : null), false);
 /** Whether a cell is empty because there is nothing: no usable lift, or no stars because of a hazard. */
-export function noneIn(box: MosaicBox, flags: Uint8Array, grid: Grid): (lat: number, lon: number) => boolean {
+export function isEmptyIn(box: MosaicBox, flags: Uint8Array, grid: Grid): (lat: number, lon: number) => boolean {
   const status = between(box, grid, i => flags[i]! & STATUS_MASK, false);
   return (lat, lon) => status(lat, lon) === STATUS_NO_LIFT;
 }
 export const liftTops = (mosaic: LiftMosaic, grid: Grid): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.mslFlags[i]!) ? decodeLift(mosaic.msl[i]!) : null), true);
 /** The same reader in other units. */
-export const changed =
+export const converted =
   (read: Reader, change: (value: number) => number): Reader =>
   (lat, lon) => {
     const value = read(lat, lon);

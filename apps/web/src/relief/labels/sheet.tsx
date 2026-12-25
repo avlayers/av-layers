@@ -28,16 +28,16 @@ const FOOT = 18;
 /** Half the size of a pin, px. */
 const PIN = 15;
 
-export class Sheet {
-  readonly kit: FrameContext;
+export class LabelSheet {
+  readonly context: FrameContext;
   readonly room: Room;
   readonly children: ComponentChildren[] = [];
-  constructor(kit: FrameContext, blocked: readonly Rect[]) {
-    this.kit = kit;
+  constructor(context: FrameContext, blocked: readonly Rect[]) {
+    this.context = context;
     this.room = new Room(blocked);
   }
   at(at: Pos, z: number): Point | null {
-    const point = this.kit.toScreen(this.kit.world.toPoint(...at, z));
+    const point = this.context.toScreen(this.context.world.toPoint(...at, z));
     return point && [point[0], point[1]];
   }
   label(id: string, [x, y]: Point, kind: string, content: ComponentChildren, style: LabelStyle = {}): void {
@@ -58,9 +58,9 @@ export class Sheet {
   }
   /** A mark with a command. */
   pin({ id, at, z, art, name, act, kind }: Pin): void {
-    const { kit, room } = this;
+    const { context, room } = this;
     const point = this.at(at, z);
-    if (!point || point[1] > kit.h - FOOT) return;
+    if (!point || point[1] > context.h - FOOT) return;
     const [x, y] = point;
     room.take([x - PIN, y - PIN, x + PIN, y + PIN]);
     this.children.push(
@@ -69,7 +69,7 @@ export class Sheet {
         class="mark-pin"
         data-act={act}
         data-kind={kind}
-        data-dim={kit.isHidden(kit.world.toPoint(...at, z)) ? '' : undefined}
+        data-dim={context.isHidden(context.world.toPoint(...at, z)) ? '' : undefined}
         aria-label={name}
         style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >

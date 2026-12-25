@@ -2,7 +2,7 @@
 import { WORLD, type Box } from '@av/pilot';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../../reading.ts';
 import type { RequestCache } from '../../requests.ts';
-import { ACROSS, readIndex, readTile, SIDE, ZOOM, type Face, type Stock, type Tile } from './tile.ts';
+import { ACROSS, readIndex, readTile, SIDE, ZOOM, type Face, type Tile, type TileIndex } from './tile.ts';
 
 /** The files of the batch job, the same as in v1. */
 export const RELEASE = 'ridge-v2-fa356a37-20261219T0000Z';
@@ -27,10 +27,10 @@ export function createFaces({ requests, base, fetchImpl }: FacesOptions): (box: 
     if (!answer.ok) throw new Error(`ridge ${answer.status}`);
     return new Uint8Array(await answer.arrayBuffer());
   };
-  const index = (): Reading<Stock> =>
-    requests.ask('ridges', '', async signal => readIndex(await load('manifest', signal)));
+  const index = (): Reading<TileIndex> =>
+    requests.read('ridges', '', async signal => readIndex(await load('manifest', signal)));
   const tile = (x: number, y: number): Reading<Tile> =>
-    requests.ask('ridge-tile', `${x},${y}`, async signal => readTile(await load(`${ZOOM}/${x}/${y}`, signal), x, y), {
+    requests.read('ridge-tile', `${x},${y}`, async signal => readTile(await load(`${ZOOM}/${x}/${y}`, signal), x, y), {
       max: KEPT_TILES
     });
   return ([west, north, east, south]) => {

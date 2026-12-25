@@ -15,8 +15,8 @@ import { awaited, flight, lineKey } from './flight.ts';
 function barAt(start: number): Bar {
   const flown = flight(S.route.points, start);
   if (!flown) return NO_BAR;
-  const rooms = flown.stretches.map(({ ground, top }) => Math.max(0, (top ?? 0) - (ground ?? 0)));
-  const room = rooms.reduce((sum, one) => sum + one, 0) / rooms.length;
+  const depths = flown.stretches.map(({ ground, top }) => Math.max(0, (top ?? 0) - (ground ?? 0)));
+  const room = depths.reduce((sum, one) => sum + one, 0) / depths.length;
   return barFrom(flown, tallFor(room), skyIn(flown.stretches[0]!.air?.hour ?? null));
 }
 
@@ -62,9 +62,9 @@ function barsOn(day: number): Reading<Bars> {
   if (cached) return ready(cached);
   const { points } = S.route;
   if (!flight(points, S.t)) return awaited(points) ?? LOADING;
-  const { pulling } = S.route;
-  if (!pulling && day === dayOf(S.t)) return ready(make(day));
-  if (!pulling) {
+  const { isDragged } = S.route;
+  if (!isDragged && day === dayOf(S.t)) return ready(make(day));
+  if (!isDragged) {
     waiting.set(key, day);
     workIn(PAUSE_MS);
   }

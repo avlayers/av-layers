@@ -41,9 +41,9 @@ it('undoes every change, one at a time', async () => {
 it('stores no step without a change', async () => {
   await phone.walk(drawn);
   await phone.go('route-loop');
-  const { past } = S.route;
+  const { history } = S.route;
   await phone.go('route-loop', 'route-loop', `tap:${A.join()}`);
-  expect(S.route.past).toHaveLength(past.length);
+  expect(S.route.history).toHaveLength(history.length);
   expect(line()).toEqual([A, B, C, A]);
 });
 it('limits the number of turnpoints and reports it', async () => {
@@ -73,13 +73,13 @@ it('selects a launch by its position, by touch and with the keyboard', async () 
 
 it('follows a dragged turnpoint and is calculated again at the end', async () => {
   await phone.walk(drawn);
-  const { past } = S.route;
+  const { history } = S.route;
   finger(mark('turn-1')).down(100, 100).to(130, 140).to(160, 150).up();
   await phone.settle();
   expect(line()).toHaveLength(3);
   expect(line()[1]).not.toEqual(B);
   expect([line()[0], line()[2]]).toEqual([A, C]);
-  expect(S.route.past).toHaveLength(past.length + 1);
+  expect(S.route.history).toHaveLength(history.length + 1);
   await phone.go('route-undo');
   expect(line()).toEqual([A, B, C]);
 });

@@ -101,8 +101,8 @@ export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLo
     if (chain.state !== 'ready') return chain;
     if (!chain.value.length) return blank('outside');
     const clock = clockOf(place);
-    const again = (): unknown => weekAt(asked, choice, first);
-    const parts: Parts = new Map(chain.value.map(run => [run, series(run, place, first ?? null, again)]));
+    const repeat = (): unknown => weekAt(asked, choice, first);
+    const parts: Parts = new Map(chain.value.map(run => [run, series(run, place, first ?? null, repeat)]));
     /* returns the same week for the same answers, so drawings can compare it by identity */
     const lack = lackOf(chain);
     const builds = chain.value.map(({ build }) => build.manifest.buildId);

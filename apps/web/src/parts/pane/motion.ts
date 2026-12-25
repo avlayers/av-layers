@@ -152,7 +152,7 @@ export function settle(): void {
   put();
   if (isWide()) return;
   scrollIfTall();
-  if (held || S.route.pulling) return;
+  if (held || S.route.isDragged) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
 }

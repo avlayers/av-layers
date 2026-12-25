@@ -18,15 +18,15 @@ const AT_GLIDE = 1.5;
 const MAX_UNDO = 30;
 /** Stores the current route for undo. */
 export function remember(removed?: SavedRoute): void {
-  const { points, name, past } = S.route;
-  S.route.past = [...past, { points, name, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
+  const { points, name, history } = S.route;
+  S.route.history = [...history, { points, name, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
 function undo(): void {
-  const { past } = S.route;
-  const before = past.at(-1);
+  const { history } = S.route;
+  const before = history.at(-1);
   if (!before) return;
   const { points, name, removed } = before;
-  Object.assign(S.route, { points, name, past: past.slice(0, -1), selected: null });
+  Object.assign(S.route, { points, name, past: history.slice(0, -1), selected: null });
   if (removed) S.routes = [removed, ...S.routes];
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */

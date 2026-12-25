@@ -26,9 +26,9 @@ describe('measured wind', () => {
     }
   });
   it('is compared with the forecast from three readings on', () => {
-    const pair = (seen: number, said: number) => ({ seen, said });
+    const pair = (measured: number, forecast: number) => ({ seen, said });
     expect(medianDifference([pair(5, 4), pair(6, 4)])).toBeNull();
-    expect(medianDifference([pair(5, 4), pair(7, 4), pair(6, 4), { seen: null, said: 4 }])).toBe(2);
+    expect(medianDifference([pair(5, 4), pair(7, 4), pair(6, 4), { measured: null, forecast: 4 }])).toBe(2);
   });
   it('represents a launch only from nearby', () => {
     const said = [closeness(0.6, 40), closeness(4, 300), closeness(4, 900), closeness(12, 0)];

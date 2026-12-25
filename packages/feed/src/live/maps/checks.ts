@@ -8,18 +8,24 @@ import { cellOf } from '../cells.ts';
 import type { RequestCache } from '../requests.ts';
 import { checksIn, starsIn } from '../risks.ts';
 import type { Runs } from '../runs/index.ts';
-import { isLeftOut } from '../runs/reach.ts';
+import { isExcluded } from '../runs/reach.ts';
 import type { MapFrame } from './source.ts';
 
 export interface Checked extends Pick<Hour, 'risks' | 'sight' | 'stars'> {
   /** Share of the sky, 0 to 1. */
   readonly mid: number | null;
 }
-const RATED: readonly LayerId[] = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'];
-const ALONE: readonly LayerId[] = ['visibility', 'cloud-cover-mid'];
+const RATING_LAYERS: readonly LayerId[] = [
+  'star-rating',
+  'star-rating-reason',
+  'wind-gust-10m',
+  'precip-rate',
+  'storm-level'
+];
+const OTHER_LAYERS: readonly LayerId[] = ['visibility', 'cloud-cover-mid'];
 /** Greatest number of cached hours, and delay before a request while the time is dragged, ms. */
 const MAX = 30;
-const WAIT = 90;
+const DELAY_MS = 90;
 /** Undefined while loading, null if it was not checked. */
 interface ChecksAt {
   readonly of: (place: LatLon) => Checked | null | undefined;
@@ -28,8 +34,8 @@ interface ChecksAt {
 }
 type Cells = Map<string, Checked | null>;
 /** The data of one hour of a run. */
-interface Sheet {
-  /** A sheet that was removed and created again requests its data again. */
+interface HourChecks {
+  /** Changes when the entry was removed from the cache, so its data are requested again. */
   readonly id: number;
   readonly cells: Cells;
   since: object;
@@ -52,14 +58,14 @@ function checkedIn({ run: { build }, moment }: MapFrame, frames: readonly FrameS
 
 /** Launches in the same cell of the model share an answer. One request loads all missing cells. */
 export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestCache, leaveOut: Runs['leaveOut']) {
-  const sheets = new Map<string, Sheet>();
+  const cache = new Map<string, HourChecks>();
   let made = 0;
-  const sheetOf = (about: string): Sheet => {
-    const sheet = sheets.get(about) ?? { id: ++made, cells: new Map(), since: {} };
+  const sheetOf = (about: string): HourChecks => {
+    const sheet = cache.get(about) ?? { id: ++made, cells: new Map(), since: {} };
     /* keeps the order of the last use */
-    sheets.delete(about);
-    if (sheets.size >= MAX) sheets.delete(sheets.keys().next().value!);
-    sheets.set(about, sheet);
+    cache.delete(about);
+    if (cache.size >= MAX) cache.delete(cache.keys().next().value!);
+    cache.set(about, sheet);
     return sheet;
   };
   const load = async (
@@ -72,25 +78,25 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
     const frames = [...new Set([moment.now.id, moment.next.id])];
     const { maxSampleValues } = run.build.manifest.descriptors;
     const max = Math.floor(maxSampleValues / (layers.length * frames.length));
-    const many = Math.min(MAX_SAMPLE_POINTS, Math.max(1, max));
+    const perRequest = Math.min(MAX_SAMPLE_POINTS, Math.max(1, max));
     const found: Cells = new Map();
     const part = async (_: unknown, i: number): Promise<void> => {
-      const asked = open.slice(i * many, (i + 1) * many);
+      const asked = open.slice(i * perRequest, (i + 1) * perRequest);
       const points = asked.map(([, { lat, lon }]) => ({ lat, lon }));
       const answer = await api.samples(run.build, { points, frames, layers, signal });
       for (const { index, sample } of answer.points) {
         const [cell, place] = asked[index]!;
-        if (isLeftOut(sample.frames)) leaveOut(run, place);
+        if (isExcluded(sample.frames)) leaveOut(run, place);
         found.set(cell, checkedIn(frame, sample.frames));
       }
     };
-    await Promise.all(Array.from({ length: Math.ceil(open.length / many) }, part));
+    await Promise.all(Array.from({ length: Math.ceil(open.length / perRequest) }, part));
     return found;
   };
   return (frame: MapFrame, places: readonly LatLon[]): ChecksAt => {
     const { build } = frame.run;
     const isServed = (layer: LayerId): boolean => build.manifest.layers.includes(layer);
-    const layers = [...(isServed('star-rating-reason') ? RATED : []), ...ALONE].filter(isServed);
+    const layers = [...(isServed('star-rating-reason') ? RATING_LAYERS : []), ...OTHER_LAYERS].filter(isServed);
     if (!layers.length) return { of: () => null, since: build };
     const sheet = sheetOf(frame.name);
     const of: ChecksAt['of'] = place => {
@@ -103,7 +109,7 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
       if (cell !== null && !sheet.cells.has(cell)) open.set(cell, place);
     }
     if (!open.size) return { of, since: sheet.since };
-    const answer = requests.ask(
+    const answer = requests.read(
       'checks',
       `${frame.name}|${sheet.id}|${[...open.keys()].join(' ')}`,
       async signal => {
@@ -111,7 +117,7 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
         sheet.since = {};
         return true;
       },
-      { max: MAX, wait: WAIT }
+      { max: MAX, wait: DELAY_MS }
     );
     /* without an answer the marks are shown with a dashed edge */
     if (answer.state === 'blank') return { of: place => of(place) ?? null, since: answer };

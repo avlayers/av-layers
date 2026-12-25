@@ -33,12 +33,12 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
 
 /** A run has a whole day if it reaches this hour. */
 const AFTERNOON = 14;
-interface Speaker {
+interface RunAtMoment {
   readonly run: LiveRun;
   readonly moment: Moment;
 }
 /** The runs that have a moment. Those with the whole day come before those that end within it. */
-export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly Speaker[] {
+export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] {
   const midnight = Math.floor(clock.t(ms) / 24) * 24;
   const afternoon = clock.ms(midnight + AFTERNOON);
   const isWhole = ({ end }: LiveRun): boolean => end >= afternoon;

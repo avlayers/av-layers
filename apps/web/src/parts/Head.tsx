@@ -17,7 +17,7 @@ interface HeadProps {
   readonly isCrowded?: boolean;
   readonly sub?: string | undefined;
   /** The verdict in words, if the mark does not say all of it. */
-  readonly say?: string | undefined;
+  readonly text?: string | undefined;
   /** Command and label of the title. */
   readonly act?: string | undefined;
   readonly name?: string;
@@ -28,11 +28,11 @@ interface HeadProps {
 }
 
 /** Colour, sign and words of a verdict. */
-export const judged = (said: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'say'> => ({
-  tone: markOf(said),
-  soft: said.soft,
-  sign: isWarning(said.verdict) && said.reason ? REASONS[said.reason].icon : null,
-  say: callText(said)
+export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'text'> => ({
+  tone: markOf(call),
+  soft: call.soft,
+  sign: isWarning(call.verdict) && call.reason ? REASONS[call.reason].icon : null,
+  text: callText(call)
 });
 
 /** Narrower panes have room for fewer letters, px. */
@@ -55,7 +55,7 @@ const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing'
 export function Head({ tone, soft = false, title, words = '', climb, sign, children, ...rest }: HeadProps) {
   const { sub, act, name, isCrowded = false } = rest;
   const kind = tone === 'plain' || tone === 'plan' ? null : tone;
-  const say = kind && (rest.say ?? MARKS[kind]);
+  const verdictLabel = kind && (rest.text ?? MARKS[kind]);
   const inside = (
     <>
       <h1 data-size={sizeOf(words, isCrowded)}>
@@ -67,9 +67,9 @@ export function Head({ tone, soft = false, title, words = '', climb, sign, child
   );
   return (
     <header class="head" data-tone={tone === 'wait' ? 'unknown' : tone} data-soft={soft ? '' : undefined} tabIndex={-1}>
-      {kind && <Mark kind={kind} size="lg" soft={soft} inverse={!soft} {...(act ? {} : { label: say! })} />}
+      {kind && <Mark kind={kind} size="lg" soft={soft} inverse={!soft} {...(act ? {} : { label: verdictLabel! })} />}
       {act ? (
-        <button class="title" data-act={act} aria-label={[name, say].filter(Boolean).join(', ')}>
+        <button class="title" data-act={act} aria-label={[name, verdictLabel].filter(Boolean).join(', ')}>
           {inside}
         </button>
       ) : (

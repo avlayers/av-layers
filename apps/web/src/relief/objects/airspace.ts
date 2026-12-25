@@ -5,7 +5,7 @@ import { limitsOver, type Pos } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
-import { shade, type Things } from './shared.ts';
+import { shade, type SceneObjects } from './shared.ts';
 
 /** Walls end at this height, m above the sea. */
 const HIGHEST = 4600;
@@ -29,13 +29,13 @@ function endsAt(at: Pos, zone: Airspace, { world }: FrameContext) {
   return { foot: world.toPoint(...at, Math.max(low, land)), top: world.toPoint(...at, Math.min(high, HIGHEST)) };
 }
 /** One side of a zone in short pieces. */
-function wall(flat: Corners, edges: Corners, kit: FrameContext, { zone, color }: Shown, from: Pos, to: Pos): void {
-  const { axes, zoom } = kit;
+function wall(flat: Corners, edges: Corners, context: FrameContext, { zone, color }: Shown, from: Pos, to: Pos): void {
+  const { axes, zoom } = context;
   const thin = zoom * THIN;
   const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
   const corners = Array.from({ length: pieces + 1 }, (_, i) => {
     const share = i / pieces;
-    return endsAt([mix(from[0], to[0], share), mix(from[1], to[1], share)], zone, kit);
+    return endsAt([mix(from[0], to[0], share), mix(from[1], to[1], share)], zone, context);
   });
   corners.slice(1).forEach((next, i) => {
     const before = corners[i]!;
@@ -44,16 +44,16 @@ function wall(flat: Corners, edges: Corners, kit: FrameContext, { zone, color }:
     band(edges, before.top, next.top, thin, color, EDGE, axes.z);
   });
 }
-function walls(flat: Corners, edges: Corners, kit: FrameContext, shown: Shown): void {
-  const { world, axes, zoom } = kit;
+function walls(flat: Corners, edges: Corners, context: FrameContext, shown: Shown): void {
+  const { world, axes, zoom } = context;
   const [x, y] = world.middle;
   const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
   for (const border of bordersOf(shown.zone).filter(line => line.some(isNear)))
     border.forEach((at, i) => {
-      const { foot, top } = endsAt(at, shown.zone, kit);
+      const { foot, top } = endsAt(at, shown.zone, context);
       band(edges, foot, top, zoom * THIN, shown.color, EDGE, axes.z);
       const next = border[i + 1];
-      if (next) wall(flat, edges, kit, shown, at, next);
+      if (next) wall(flat, edges, context, shown, at, next);
     });
 }
 /** The floor as triangles around the middle of the border. */
@@ -69,14 +69,14 @@ function floors(flat: Corners, { world }: FrameContext, { zone, color }: Shown):
     });
   }
 }
-export function airspace({ flat }: Things, kit: FrameContext): void {
-  const zones = valueOf(feed().airspace(kit.world.box(FINE * 1.4))) ?? [];
+export function airspace({ flat }: SceneObjects, context: FrameContext): void {
+  const zones = valueOf(feed().airspace(context.world.box(FINE * 1.4))) ?? [];
   /* edges are drawn over all areas */
   const edges: Corners = [];
   for (const zone of zones) {
     const shown = { zone, color: shade(drawn.airspace[zone.kind].color) };
-    walls(flat, edges, kit, shown);
-    floors(flat, kit, shown);
+    walls(flat, edges, context, shown);
+    floors(flat, context, shown);
   }
   for (const value of edges) flat.push(value);
 }

@@ -77,7 +77,7 @@ const NONE = ready<readonly Row[]>([]);
 export function createSquares(requests: RequestCache, load: LoadSites) {
   const square = (key: number): Reading<readonly Row[]> => {
     if (!isFilled(key)) return NONE;
-    return requests.ask(
+    return requests.read(
       'square',
       String(key),
       async signal => {

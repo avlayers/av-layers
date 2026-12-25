@@ -45,7 +45,7 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
   );
 }
 function Fade() {
-  const share = Math.round(S.map.fade * 100);
+  const share = Math.round(S.map.opacity * 100);
   return (
     <div
       class="opacity"
@@ -67,7 +67,7 @@ slider('fade', {
     fadeTo(x);
     render();
   },
-  step: by => fadeTo(S.map.fade + by * FADE_STEP)
+  step: by => fadeTo(S.map.opacity + by * FADE_STEP)
 });
 
 /* ---- overlays ---- */
@@ -75,14 +75,14 @@ const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
   <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
 );
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
-  const { name, say } = OVERLAY_INFO[id];
+  const { name, label } = OVERLAY_INFO[id];
   const isOn = S.map[id];
   const isBlank = overlayLack(id)?.state === 'blank';
   return (
     <button
       role="switch"
       aria-checked={isOn}
-      aria-label={isBlank ? `${say}, no data for this hour` : say}
+      aria-label={isBlank ? `${label}, no data for this hour` : label}
       data-act={`over:${id}`}
       data-blank={isBlank ? '' : undefined}
     >
@@ -137,7 +137,7 @@ const MapStyles = () => (
 );
 function Layers({ w }: { readonly w: number }) {
   const now = here();
-  const open = S.map.bare ? 'call' : S.map.layer;
+  const open = S.map.hidesLayer ? 'call' : S.map.layer;
   return (
     <div class="layers" data-scroll style={{ '--max-height': `${fullHeight()}px` }}>
       <div class="layer-grid">

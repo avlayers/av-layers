@@ -62,7 +62,7 @@ export function barsOf(reading: Reading<Bars>): Bars {
   return reading.state === 'loading' ? SOON_BARS : NO_BARS;
 }
 
-export const sayBar = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
+export const barText = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
 type Span = readonly [from: number, to: number];
 const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
 const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
@@ -76,7 +76,7 @@ export function bestOf(bars: Bars): { readonly from: number; readonly to: number
   return span && { from: span[0], to: span[1], bar: bars[span[0] - FIRST_HOUR]! };
 }
 /** A day in words: `in limits 10 to 13`, with `, unsure` if a check was not possible. */
-export function sayDay(bars: Bars): string {
+export function dayVerdictText(bars: Bars): string {
   if (bars.some(({ soon }) => soon)) return 'loading';
   const best = bestOf(bars);
   if (best) {

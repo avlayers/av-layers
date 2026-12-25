@@ -52,7 +52,7 @@ export const Keys = () => (
           </div>
         ))}
       </dl>
-      <Switch act="single-keys" label="Shortcuts without Ctrl" on={!S.keysOff}>
+      <Switch act="single-keys" label="Shortcuts without Ctrl" on={!S.hasNoLetterKeys}>
         <Icon id="kbd" size="lg" />
         Shortcuts
       </Switch>
@@ -61,6 +61,6 @@ export const Keys = () => (
 );
 define({
   'single-keys'() {
-    S.keysOff = !S.keysOff;
+    S.hasNoLetterKeys = !S.hasNoLetterKeys;
   }
 });

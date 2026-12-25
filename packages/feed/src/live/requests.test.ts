@@ -36,42 +36,42 @@ const unheard = async (): Promise<never> => {
 describe('requests', () => {
   it('are sent once and notify every subscriber', async () => {
     const load = vi.fn(async () => 7);
-    expect(requests.ask('a', 'k', load)).toBe(LOADING);
-    requests.ask('a', 'k', load);
+    expect(requests.read('a', 'k', load)).toBe(LOADING);
+    requests.read('a', 'k', load);
     await settle();
-    expect(requests.ask('a', 'k', load)).toEqual(ready(7));
+    expect(requests.read('a', 'k', load)).toEqual(ready(7));
     expect([load.mock.calls.length, told.mock.calls.length]).toEqual([1, 1]);
   });
   it('return a blank with its reason, and `failed` for an invalid response', async () => {
-    requests.ask('a', 'gap', async () => unserved('landings'));
-    requests.ask('a', 'broken', broken);
+    requests.read('a', 'gap', async () => unserved('landings'));
+    requests.read('a', 'broken', broken);
     await settle();
-    expect(requests.ask('a', 'gap', broken)).toEqual(unserved('landings'));
-    expect(requests.ask('a', 'broken', broken)).toEqual(blank('failed'));
+    expect(requests.read('a', 'gap', broken)).toEqual(unserved('landings'));
+    expect(requests.read('a', 'broken', broken)).toEqual(blank('failed'));
   });
   it('are delayed while the time is dragged, and skipped hours are never requested', async () => {
     const load = vi.fn(async () => 1);
     for (const hour of ['10', '11', '12', '13']) {
-      requests.ask('hours', hour, load, { wait: 90 });
+      requests.read('hours', hour, load, { wait: 90 });
       await pass(70);
     }
     await pass(200);
     expect(load).toHaveBeenCalledTimes(1);
-    expect([requests.ask('hours', '13', load, { wait: 90 }), requests.ask('hours', '10', load, { wait: 90 })]).toEqual([
-      ready(1),
-      LOADING
-    ]);
+    expect([
+      requests.read('hours', '13', load, { wait: 90 }),
+      requests.read('hours', '10', load, { wait: 90 })
+    ]).toEqual([ready(1), LOADING]);
   });
   it('return a neighbouring answer while the exact one is loading', async () => {
-    requests.ask('field', 'run|14|a', async () => 'a');
-    requests.ask('field', 'run|14|b', async () => 'b');
+    requests.read('field', 'run|14|a', async () => 'a');
+    requests.read('field', 'run|14|b', async () => 'b');
     await settle();
-    expect(requests.like('field', 'run|14|')).toEqual({ value: 'b' });
-    expect(requests.like('field', 'run|15|')).toBeNull();
+    expect(requests.latestLike('field', 'run|14|')).toEqual({ value: 'b' });
+    expect(requests.latestLike('field', 'run|15|')).toBeNull();
   });
   it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();
-    for (const key of ['1', '2', '3']) requests.ask('a', key, load, { atOnce: 2 });
+    for (const key of ['1', '2', '3']) requests.read('a', key, load, { atOnce: 2 });
     await settle();
     expect(calls).toHaveLength(2);
     calls[0]!.fail();
@@ -83,35 +83,35 @@ describe('requests', () => {
 describe('an answer in parts', () => {
   it('is shown while the rest is loading', async () => {
     let more!: () => void;
-    const load = async (_signal: AbortSignal, soFar: (value: number) => void): Promise<number> => {
-      soFar(1);
+    const load = async (_signal: AbortSignal, publish: (value: number) => void): Promise<number> => {
+      publish(1);
       await new Promise<void>(done => {
         more = done;
       });
       return 2;
     };
-    requests.ask('a', 'k', load);
+    requests.read('a', 'k', load);
     await settle();
-    expect(requests.ask('a', 'k', load)).toEqual(ready(1, LOADING));
+    expect(requests.read('a', 'k', load)).toEqual(ready(1, LOADING));
     more();
     await settle();
-    expect(requests.ask('a', 'k', load)).toEqual(ready(2));
+    expect(requests.read('a', 'k', load)).toEqual(ready(2));
   });
   it('keeps the loaded parts after a failure and continues from there', async () => {
     const seen: (number | null)[] = [];
-    const load = async (_: AbortSignal, soFar: (value: number) => void, before: number | null): Promise<number> => {
+    const load = async (_: AbortSignal, publish: (value: number) => void, before: number | null): Promise<number> => {
       seen.push(before);
       if (before !== null) return before + 1;
-      soFar(1);
+      publish(1);
       throw new Error('cut');
     };
-    requests.ask('a', 'k', load);
+    requests.read('a', 'k', load);
     await settle();
-    expect(requests.ask('a', 'k', load)).toEqual(ready(1, blank('failed')));
+    expect(requests.read('a', 'k', load)).toEqual(ready(1, blank('failed')));
     requests.retry();
-    expect(requests.ask('a', 'k', load)).toEqual(ready(1, LOADING));
+    expect(requests.read('a', 'k', load)).toEqual(ready(1, LOADING));
     await settle();
-    expect([requests.ask('a', 'k', load), seen]).toEqual([ready(2), [null, 1]]);
+    expect([requests.read('a', 'k', load), seen]).toEqual([ready(2), [null, 1]]);
   });
 });
 
@@ -119,18 +119,18 @@ describe('failed requests', () => {
   it('are repeated after a retry, and only those', async () => {
     const good = vi.fn(async () => 1);
     const bad = vi.fn(broken);
-    requests.ask('a', 'good', good);
-    requests.ask('a', 'bad', bad);
+    requests.read('a', 'good', good);
+    requests.read('a', 'bad', bad);
     await settle();
     requests.retry();
-    requests.ask('a', 'good', good);
-    requests.ask('a', 'bad', bad);
+    requests.read('a', 'good', good);
+    requests.read('a', 'bad', bad);
     await settle();
     expect([good.mock.calls.length, bad.mock.calls.length]).toEqual([1, 2]);
   });
   it('are repeated automatically while they are read, with increasing pauses', async () => {
     const load = vi.fn(broken);
-    const read = () => requests.ask('a', 'k', load);
+    const read = () => requests.read('a', 'k', load);
     /* the screen is drawn after every change */
     requests.subscribe(read);
     read();
@@ -143,7 +143,7 @@ describe('failed requests', () => {
   });
   it('are not repeated if nobody reads them', async () => {
     const load = vi.fn(broken);
-    requests.ask('a', 'k', load);
+    requests.read('a', 'k', load);
     await pass(120_000);
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -152,10 +152,10 @@ describe('failed requests', () => {
 it('report a programming error, which does not count as offline', async () => {
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
   const mistaken = async () => (JSON.parse('{}') as { values: number[] }).values.length;
-  for (const key of ['1', '2', '3']) requests.ask('a', key, mistaken);
-  requests.ask('a', 'busy', broken);
+  for (const key of ['1', '2', '3']) requests.read('a', key, mistaken);
+  requests.read('a', 'busy', broken);
   await settle();
-  expect([requests.ask('a', '3', mistaken), requests.online, said.mock.calls.length]).toEqual([
+  expect([requests.read('a', '3', mistaken), requests.online, said.mock.calls.length]).toEqual([
     blank('failed'),
     true,
     3
@@ -165,29 +165,32 @@ it('report a programming error, which does not count as offline', async () => {
 describe('the connection', () => {
   it('is offline if the browser says so', async () => {
     vi.stubGlobal('navigator', { onLine: false });
-    requests.ask('a', 'k', unheard);
+    requests.read('a', 'k', unheard);
     await settle();
-    expect([requests.ask('a', 'k', unheard), requests.online]).toEqual([blank('offline'), false]);
+    expect([requests.read('a', 'k', unheard), requests.online]).toEqual([blank('offline'), false]);
   });
   it('is offline after three requests without a response, and online with the next response', async () => {
     vi.stubGlobal('navigator', { onLine: true });
     for (const key of ['1', '2', '3']) {
       expect(requests.online).toBe(true);
-      requests.ask('a', key, unheard);
+      requests.read('a', key, unheard);
       await settle();
     }
-    expect([requests.online, requests.ask('a', '3', unheard)]).toEqual([false, blank('offline')]);
-    requests.ask('a', '4', async () => 1);
+    expect([requests.online, requests.read('a', '3', unheard)]).toEqual([false, blank('offline')]);
+    requests.read('a', '4', async () => 1);
     await settle();
     expect(requests.online).toBe(true);
   });
   it('does not depend on other hosts than the forecast API', async () => {
-    for (const key of ['1', '2', '3', '4']) requests.ask('hills', key, unheard, { aside: true });
+    for (const key of ['1', '2', '3', '4']) requests.read('hills', key, unheard, { isOtherHost: true });
     await settle();
-    expect([requests.online, requests.ask('hills', '4', unheard, { aside: true })]).toEqual([true, blank('failed')]);
+    expect([requests.online, requests.read('hills', '4', unheard, { isOtherHost: true })]).toEqual([
+      true,
+      blank('failed')
+    ]);
   });
   it('is online if the server returns errors', async () => {
-    for (const key of ['1', '2', '3', '4']) requests.ask('a', key, broken);
+    for (const key of ['1', '2', '3', '4']) requests.read('a', key, broken);
     await settle();
     expect(requests.online).toBe(true);
   });
@@ -205,14 +208,14 @@ describe('the cache', () => {
   it('removes the oldest answers and releases their memory', async () => {
     const drop = vi.fn();
     for (const key of ['1', '2', '3']) {
-      requests.ask('a', key, async () => key, { max: 2, drop });
+      requests.read('a', key, async () => key, { max: 2, release: drop });
       await pass(2000);
     }
     expect(drop.mock.calls).toEqual([['1']]);
   });
   it('keeps all visible answers', async () => {
     const load = vi.fn(async () => 1);
-    const draw = () => Array.from({ length: 30 }, (_, i) => requests.ask('a', String(i), load, { max: 5 }));
+    const draw = () => Array.from({ length: 30 }, (_, i) => requests.read('a', String(i), load, { max: 5 }));
     draw();
     await settle();
     expect(draw().every(({ state }) => state === 'ready')).toBe(true);
@@ -220,35 +223,35 @@ describe('the cache', () => {
   });
   it('can be cleared, except for visible answers', async () => {
     const load = async () => 1;
-    requests.ask('a', 'old', load);
+    requests.read('a', 'old', load);
     await pass(2000);
-    requests.ask('a', 'new', load);
+    requests.read('a', 'new', load);
     await settle();
-    expect([requests.clear(['a', 'b']), requests.held('a').map(([key]) => key), requests.clear(['a'])]).toEqual([
-      true,
-      ['new'],
-      false
-    ]);
+    expect([
+      requests.clearHidden(['a', 'b']),
+      requests.held('a').map(([key]) => key),
+      requests.clearHidden(['a'])
+    ]).toEqual([true, ['new'], false]);
   });
   it('cancels requests that nobody reads, and releases late answers', async () => {
     const drop = vi.fn();
     const { calls, load } = byHand<string>();
-    requests.ask('a', 'old', load, { drop });
+    requests.read('a', 'old', load, { release: drop });
     await pass(2000);
-    requests.ask('a', 'new', async () => 'now', { drop });
+    requests.read('a', 'new', async () => 'now', { release: drop });
     await settle();
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
     await settle();
     expect(drop.mock.calls).toEqual([['late']]);
-    expect(requests.ask('a', 'old', load)).toBe(LOADING);
+    expect(requests.read('a', 'old', load)).toBe(LOADING);
   });
   it('keeps the requests of the next draw after a long pause without draws', async () => {
     const { calls, load } = byHand<string>();
-    requests.ask('a', 'old', load);
+    requests.read('a', 'old', load);
     await pass(5000);
-    requests.ask('a', 'new', load);
-    requests.ask('a', 'old', load);
+    requests.read('a', 'new', load);
+    requests.read('a', 'old', load);
     await settle();
     expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false]);
   });
@@ -258,9 +261,9 @@ describe('a draw', () => {
     let now = 0;
     const slow = new RequestCache(() => now);
     const load = vi.fn(async () => 1);
-    slow.ask('hours', 'the list', load, { wait: 90, max: 1 });
+    slow.read('hours', 'the list', load, { wait: 90, max: 1 });
     now += 2000;
-    slow.ask('hours', 'the map', load, { wait: 90, max: 1 });
+    slow.read('hours', 'the map', load, { wait: 90, max: 1 });
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -275,7 +278,7 @@ describe('prefetching a newer run', () => {
   };
   /** A request that depends on the run and can be repeated. */
   const read = (key: string, load: (signal: AbortSignal) => Promise<unknown>): unknown =>
-    requests.ask('a', `${run} ${key}`, load, { max: 1, again: () => read(key, load) });
+    requests.read('a', `${run} ${key}`, load, { max: 1, repeat: () => read(key, load) });
   it('ends when all visible answers have loaded, and changes nothing until then', async () => {
     read('seen', async () => 1);
     await pass(2000);
@@ -314,10 +317,10 @@ describe('prefetching a newer run', () => {
     expect(await requests.prefetch(under)).toBe(true);
   });
   it('replaces the current answers', async () => {
-    requests.ask('run', 'gfs', async () => 'old');
-    requests.put('run', 'icon', 'new');
+    requests.read('run', 'gfs', async () => 'old');
+    requests.replace('run', 'icon', 'new');
     await settle();
-    requests.put('run', 'gfs', 'new');
+    requests.replace('run', 'gfs', 'new');
     await settle();
     expect(requests.held('run')).toEqual([['gfs', 'new']]);
   });

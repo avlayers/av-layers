@@ -8,10 +8,10 @@ export interface Shape {
   /** 1 inside, 0 outside, 0.5 at the edge. */
   readonly inside: Float32Array;
   /** Height above the ground on arrival, m. It continues a little beyond the edge. */
-  readonly inHand: Float32Array;
+  readonly heights: Float32Array;
 }
 /** Weighted mean of each value and its eight neighbours. The outermost cells stay 0. */
-function softened(values: Float32Array, n: number): Float32Array {
+function smoothed(values: Float32Array, n: number): Float32Array {
   const next = new Float32Array(n * n);
   for (let row = 1; row < n - 1; row++)
     for (let k = row * n + 1; k < row * n + n - 1; k++) {
@@ -22,21 +22,23 @@ function softened(values: Float32Array, n: number): Float32Array {
   return next;
 }
 /** The height of an unreached cell inside the smoothed edge: the mean of its neighbours, or this little, m. */
-const LITTLE = 20;
-function borrowed(inHand: Float32Array, height: Float32Array, n: number, k: number): number {
+const MIN_HEIGHT = 20;
+function heightFromNeighbours(inHand: Float32Array, height: Float32Array, n: number, k: number): number {
   const reached = [k - 1, k + 1, k - n, k + n].filter(at => isReached(height[at]!));
-  if (!reached.length) return LITTLE;
+  if (!reached.length) return MIN_HEIGHT;
   return reached.reduce((sum, at) => sum + inHand[at]!, 0) / reached.length;
 }
 /** Cells farther outside than this are not covered by the smoothed edge. */
-const COVERED = 0.2;
+const EDGE = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const { n, z } = ground;
   const reached = Float32Array.from(height, one => Number(isReached(one)));
-  const inside = softened(softened(reached, n), n);
+  const inside = smoothed(smoothed(reached, n), n);
   const own = Float32Array.from(height, (one, k) => (isReached(one) ? one - z[k]! : -1));
-  const inHand = own.map((value, k) => (value < 0 && inside[k]! > COVERED ? borrowed(own, height, n, k) : value));
-  return { n, inside, inHand };
+  const inHand = own.map((value, k) =>
+    value < 0 && inside[k]! > EDGE ? heightFromNeighbours(own, height, n, k) : value
+  );
+  return { n, inside, heights: inHand };
 }
 /** Interpolated between the centres of the cells. */
 export const valueAt = (values: Float32Array, n: number, x: number, y: number): number =>

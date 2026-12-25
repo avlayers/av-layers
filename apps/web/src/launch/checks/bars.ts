@@ -14,9 +14,9 @@ interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'ids' | 'name' | 'legend
   readonly limit: number;
   /** The wind of an hour, m/s; null if it is not known. */
   readonly windOf: (assessment: Assessment, hour: number) => Blow | null;
-  readonly say: (blow: Blow | null) => Value;
+  readonly textOf: (blow: Blow | null) => Value;
 }
-export function barsRow(day: Day, { limit, windOf, say, ...row }: BarsStyle): Row {
+export function barsRow(day: Day, { limit, windOf, textOf, ...row }: BarsStyle): Row {
   const { assessments, here, w, hours } = day;
   const { high, ids } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, HOURS[i]!));
@@ -25,7 +25,7 @@ export function barsRow(day: Day, { limit, windOf, say, ...row }: BarsStyle): Ro
   const width = hours.wide - 4;
   return {
     ...row,
-    value: say(winds[assessments.indexOf(here)] ?? null),
+    value: textOf(winds[assessments.indexOf(here)] ?? null),
     draw(y) {
       const foot = y + high;
       const bars = winds.map((wind, i) => {

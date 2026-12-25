@@ -6,7 +6,7 @@ import { valueOf, type Field } from '@av/feed';
 import { paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { heightKey, layerAt, stamp } from './fields.ts';
+import { dataKey, heightKey, layerAt } from './fields.ts';
 import { LAYERS, shownLayer, toned, type Colour } from './layers.ts';
 
 /** Between two samples, painted pixels for each, and the margin of the grid around the view, px. */
@@ -25,7 +25,7 @@ interface Sampled {
 type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 const covers = ({ x0, y0, step, cols, rows }: ValueGrid, [left, top, right, bottom]: Box): boolean =>
   x0 <= left && y0 <= top && x0 + (cols - 1) * step >= right && y0 + (rows - 1) * step >= bottom;
-const liesOn = (a: ValueGrid, b: ValueGrid): boolean =>
+const isWithin = (a: ValueGrid, b: ValueGrid): boolean =>
   a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
 /** Values in the units of the colour scale. */
 const tonedAt =
@@ -35,7 +35,7 @@ const tonedAt =
     return value === null ? null : toned(id, value);
   };
 /** Samples at the places of another grid. */
-const sampleLike = (read: Field['at'], like: ValueGrid): ValueGrid => ({
+const resample = (read: Field['at'], like: ValueGrid): ValueGrid => ({
   ...like,
   v: Float32Array.from(
     { length: like.cols * like.rows },
@@ -64,7 +64,7 @@ function sample(stage: Stage, id: Colour, hour: number, share: number): void {
   const { k } = stage.view;
   const step = 2 ** Math.round(Math.log2(GAP / k));
   const kind = [id, id === 'speed' ? heightKey() : '', S.model].join('|');
-  const keyOf = (at: number) => [kind, at, stamp(), step].join('|');
+  const keyOf = (at: number) => [kind, at, dataKey(), step].join('|');
   if (from?.kind !== kind) from = null;
   const field = valueOf(layerAt(id, hour));
   if (field && !(from?.key === keyOf(hour) && covers(from.grid, stage.bounds()))) {
@@ -72,9 +72,9 @@ function sample(stage: Stage, id: Colour, hour: number, share: number): void {
     to = null;
   }
   if (!from || !share) return;
-  if (to?.key === keyOf(hour + 1) && liesOn(to.grid, from.grid)) return;
+  if (to?.key === keyOf(hour + 1) && isWithin(to.grid, from.grid)) return;
   const next = valueOf(layerAt(id, hour + 1));
-  to = next && { kind, key: keyOf(hour + 1), grid: sampleLike(tonedAt(id, next), from.grid) };
+  to = next && { kind, key: keyOf(hour + 1), grid: resample(tonedAt(id, next), from.grid) };
 }
 function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
   const { scale: scaleOf, below } = LAYERS[id];

@@ -26,7 +26,7 @@ const Tools = () => (
 );
 export function Wide() {
   const { Top = Tools } = sidePane() ?? {};
-  const isLarge = S.big && !sidePane() && S.site !== null;
+  const isLarge = S.isLarge && !sidePane() && S.site !== null;
   return (
     <div class="wide" data-big={isLarge ? '' : undefined}>
       <aside class="wide-list">
@@ -59,6 +59,6 @@ export function Wide() {
 }
 define({
   big() {
-    if (S.site) S.big = !S.big;
+    if (S.site) S.isLarge = !S.isLarge;
   }
 });

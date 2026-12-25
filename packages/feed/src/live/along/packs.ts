@@ -170,7 +170,7 @@ const AT_ONCE = 4;
 export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: RequestCache) {
   const once = createPairCache();
   /** Requests the packs along a line for the days of some moments. */
-  return (build: PinnedBuild, points: readonly Pos[], moments: readonly number[], again: () => unknown): Cells => {
+  return (build: PinnedBuild, points: readonly Pos[], moments: readonly number[], repeat: () => unknown): Cells => {
     const layout = layoutOf(build);
     if (!layout) return NO_CELLS;
     const blocks = once(points, layout, () => blocksUnder(points, layout.grid));
@@ -179,8 +179,8 @@ export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: Request
       for (const block of blocks) {
         const key = keyOf(block, day);
         const load = (signal: AbortSignal) => api.routePack(build, block, day, signal);
-        const options = { max: MAX_PACKS, atOnce: AT_ONCE, again };
-        packs.set(key, requests.ask('route-pack', `${build.manifest.buildId}|${key}`, load, options));
+        const options = { max: MAX_PACKS, atOnce: AT_ONCE, repeat };
+        packs.set(key, requests.read('route-pack', `${build.manifest.buildId}|${key}`, load, options));
       }
     const answers = [...packs.values()];
     return { lack: worstLack(answers.map(lackOf)), answers, at: readerOf(build, layout, packs) };

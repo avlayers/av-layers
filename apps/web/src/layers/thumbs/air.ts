@@ -61,7 +61,7 @@ export const coverThumb: Draw = ({ facts }) => {
 };
 /** Visibility of a clear picture, and the one used if it is not known, m. */
 const CLEAR = 55_000;
-const USUAL = 25_000;
+const DEFAULT_VISIBILITY = 25_000;
 /** Farthest first: its opacity in haze, and how much clear air adds. */
 const RIDGES = [
   { d: 'M0 22l9-7 8 4 11-11 10 9 8-5 14 9v19H0z', min: 0.18, more: 0.16 },
@@ -70,7 +70,7 @@ const RIDGES = [
 ] as const;
 export const sightThumb: Draw = ({ facts }) => {
   const sight = facts?.hour.sight ?? null;
-  const clear = clamp((sight ?? USUAL) / CLEAR);
+  const clear = clamp((sight ?? DEFAULT_VISIBILITY) / CLEAR);
   const ridges = RIDGES.map(({ d, min, more }) => path('thumb-ridge', d, { seen: min + more * clear }));
   const sun = circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear });
   return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : format().sight(sight) };

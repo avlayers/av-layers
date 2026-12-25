@@ -14,7 +14,7 @@ interface Sky {
 interface Place {
   readonly at: Pos;
   /** Pseudo-random number from 0 to 1 for each `salt`. */
-  luck(salt: number): number;
+  random(salt: number): number;
 }
 /** Clouds continue this far beyond the area, world units. */
 const BEYOND = 30;
@@ -34,32 +34,32 @@ function places({ middle: [x, y] }: World, gap: number): readonly Place[] {
     cells(x).map((column): Place => {
       const luck = (salt: number): number => cellRandom(column, row, salt);
       const put = (cell: number, salt: number): number => (cell + 0.5 + (luck(salt) - 0.5) * LOOSE) * gap;
-      return { at: [put(column, SALT.x), put(row, SALT.y)], luck };
+      return { at: [put(column, SALT.x), put(row, SALT.y)], random: luck };
     })
   );
 }
 export const towersOver = (world: World, { stormAt, baseAt }: Sky): readonly Puff[] =>
   places(world, 58)
-    .filter(({ at, luck }) => stormAt(at) >= TOWER && luck(SALT.tower) < 0.62)
-    .map(({ at, luck }) => ({ at, z: baseAt(at), wide: 2.1 + 0.8 * luck(SALT.wide), kind: 4, strength: 1 }));
+    .filter(({ at, random }) => stormAt(at) >= TOWER && random(SALT.tower) < 0.62)
+    .map(({ at, random }) => ({ at, z: baseAt(at), wide: 2.1 + 0.8 * random(SALT.wide), kind: 4, strength: 1 }));
 
 export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly Puff[] {
   const cover = air?.thermalCloud?.cover ?? 0;
   const isClosed = air?.decks.some(deck => deck.level !== 'high' && deck.cover > RULES.coverBroken) ?? false;
   if (cover <= RULES.coverMin || isClosed) return [];
-  return places(world, 15).flatMap(({ at, luck }): readonly Puff[] => {
+  return places(world, 15).flatMap(({ at, random }): readonly Puff[] => {
     const ground = world.ground(...at);
     if (ground === null || stormAt(at) >= TOWER) return [];
     /* more over high ground */
     const isHigh = smoothstep(-300, 500, ground - (air?.hour.ground ?? ground) - 700);
-    const strength = clamp((cover * (0.55 + 0.9 * isHigh) - luck(SALT.share) * (0.95 - 0.35 * isHigh)) * 3.4);
+    const strength = clamp((cover * (0.55 + 0.9 * isHigh) - random(SALT.share) * (0.95 - 0.35 * isHigh)) * 3.4);
     if (strength < 0.15) return [];
     return [
       {
         at,
         z: baseAt(at),
-        wide: (0.7 + 0.75 * luck(SALT.wide)) * (0.5 + 0.5 * strength),
-        kind: Math.floor(luck(SALT.kind) * 4) as 0 | 1 | 2 | 3,
+        wide: (0.7 + 0.75 * random(SALT.wide)) * (0.5 + 0.5 * strength),
+        kind: Math.floor(random(SALT.kind) * 4) as 0 | 1 | 2 | 3,
         strength: Math.min(1, 0.5 + strength)
       }
     ];

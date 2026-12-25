@@ -115,7 +115,7 @@ export class Stage {
     new Gestures<Pos>(
       this.el,
       {
-        placeAt: toScreen => this.toWorld(...toScreen),
+        placeAt: at => this.toWorld(...at),
         touchStart: () => this.stop(),
         drag: (dx, dy) => {
           this.takeOver();

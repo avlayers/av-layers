@@ -11,7 +11,7 @@ import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
-import { glideNow, whyOf, type GlideNow } from './model.ts';
+import { glideNow, glideReason, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
 import { reachKey } from './reach/index.ts';
@@ -22,19 +22,19 @@ import { Wings } from './Wings.tsx';
 /** Weaker wind along the path is shown as none, m/s. */
 const NO_WIND = 0.3;
 /** The wind along the path, or at the start without a goal, and what a tap changes. */
-function windWords({ line, wind }: GlideNow): { readonly value: string; readonly say: string } {
+function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
-  if (S.glide.still) return { value: '0', say: 'Still air. Tap for the forecast wind' };
-  if (wind === null) return { value: '?', say: 'Wind not known, calculated for still air. Tap for still air' };
-  if (!line) return { value: speed(wind), say: 'Wind at the start. Tap for still air' };
+  if (S.glide.still) return { value: '0', label: 'Still air. Tap for the forecast wind' };
+  if (wind === null) return { value: '?', label: 'Wind not known, calculated for still air. Tap for still air' };
+  if (!line) return { value: speed(wind), label: 'Wind at the start. Tap for still air' };
   const { tailwind } = line;
-  if (Math.abs(tailwind) < NO_WIND) return { value: '0', say: 'No wind along the path. Tap for still air' };
-  return { value: signed(tailwind, speed), say: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
+  if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap for still air' };
+  return { value: signed(tailwind, speed), label: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
 }
 function WindButton({ now }: { readonly now: GlideNow }) {
-  const { value, say } = windWords(now);
+  const { value, label } = windText(now);
   return (
-    <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={say}>
+    <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={label}>
       <Face icon="gust" value={value} unit={format().units.wind} />
     </button>
   );
@@ -89,7 +89,7 @@ function Glide({ w }: { readonly w: number }) {
   const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} words={name} say={verdictText(now.verdict, whyOf(now))}>
+      <Head {...judged(now)} title={name} words={name} text={verdictText(now.verdict, glideReason(now))}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />

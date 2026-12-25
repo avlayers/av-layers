@@ -42,7 +42,7 @@ slider('height', {
   }
 });
 
-function sayHeight(height: Height): string {
+function heightLabel(height: Height): string {
   if ('metres' in height)
     return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
   return height.kind === 'top' ? 'Top of lift' : 'Launch height';
@@ -83,7 +83,7 @@ export function WindHeight() {
       role="slider"
       tabIndex={0}
       aria-label="Wind height"
-      aria-valuetext={sayHeight(height)}
+      aria-valuetext={heightLabel(height)}
       aria-valuenow={'metres' in height ? height.metres : 0}
       style={{ '--h': `${h}px`, '--y': `${f(arrowAt(height, h))}px` }}
     >

@@ -15,23 +15,23 @@ import { blank, unserved, type Reading } from '../../reading.ts';
 import { capeFactor, climbOf } from '../air.ts';
 import { fineGrid, nativeGrid } from '../cells.ts';
 import type { MapSource, MapView } from './source.ts';
-import { bits, changed, liftTops, noneIn, numbers, type Reader } from './tiles.ts';
+import { bits, converted, isEmptyIn, liftTops, numbers, type Reader } from './tiles.ts';
 
 /** The served layer of a field, and the conversion of its values. */
 interface Recipe {
   readonly layer: LayerId;
   readonly read: (mosaic: FieldMosaic, grid: Grid, build: PinnedBuild) => Reader;
 }
-const share: Recipe['read'] = (mosaic, grid) => changed(numbers(mosaic, grid), percent => percent / 100);
+const share: Recipe['read'] = (mosaic, grid) => converted(numbers(mosaic, grid), percent => percent / 100);
 
 /** @internal */
 export const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
-  climb: { layer: 'thermal-velocity', read: (mosaic, grid) => changed(numbers(mosaic, grid), climbOf) },
+  climb: { layer: 'thermal-velocity', read: (mosaic, grid) => converted(numbers(mosaic, grid), climbOf) },
   stars: {
     layer: 'star-rating',
     read: (mosaic, grid) => {
       const stars = numbers(mosaic, grid);
-      const isForbidden = noneIn(mosaic, mosaic.flags, grid);
+      const isForbidden = isEmptyIn(mosaic, mosaic.flags, grid);
       return (lat, lon) => (isForbidden(lat, lon) ? 0 : stars(lat, lon));
     }
   },
@@ -40,7 +40,7 @@ export const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>
     layer: 'cape-jkg',
     read: (mosaic, grid, build) => {
       const factor = capeFactor(build);
-      return changed(numbers(mosaic, grid), energy => energy * factor);
+      return converted(numbers(mosaic, grid), energy => energy * factor);
     }
   },
   sight: { layer: 'visibility', read: numbers },
@@ -67,19 +67,19 @@ const asField = (read: Reader): Field => ({
   }
 });
 /** The top of the lift has its own tiles on a finer grid. */
-function liftField(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Field> {
+function liftField(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Field> {
   const grid = fineGrid(mapView.frame.run.build);
   if (!grid) return blank('failed');
-  return maps.ask<Field>({
+  return maps.read<Field>({
     kind: 'lift',
-    about: mapView.frame.name,
+    key: mapView.frame.name,
     view: mapView.view,
     load: async (signal, hold) => {
       const mosaic = await maps.lift(mapView, signal, hold);
       return mosaic ? asField(liftTops(mosaic, grid)) : blank('failed');
     },
     max: 10,
-    again
+    repeat
   });
 }
 export function fieldAt(
@@ -92,23 +92,23 @@ export function fieldAt(
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const mapView = seen.value;
-  const again = (): unknown => fieldAt(maps, id, ms, box, choice);
-  if (id === 'top') return liftField(maps, mapView, again);
+  const repeat = (): unknown => fieldAt(maps, id, ms, box, choice);
+  if (id === 'top') return liftField(maps, mapView, repeat);
   const { layer, read } = RECIPES[id];
   const { build } = mapView.frame.run;
   const grid = nativeGrid(build);
   /* some models have no visibility, or lack other layers */
   const none = unserved(id === 'sight' ? 'sight' : 'layer');
   if (!grid || !build.manifest.layers.includes(layer)) return none;
-  return maps.ask<Field>({
+  return maps.read<Field>({
     kind: 'field',
-    about: `${mapView.frame.name}|${id}`,
+    key: `${mapView.frame.name}|${id}`,
     view: mapView.view,
     load: async (signal, hold) => {
       const mosaic = await maps.layer(layer, mapView, signal, hold);
       return mosaic ? asField(read(mosaic, grid, build)) : blank('failed');
     },
     max: 36,
-    again
+    repeat
   });
 }

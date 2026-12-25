@@ -18,7 +18,7 @@ import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
-interface Told {
+interface ModelRow {
   readonly run: Run;
   readonly assessments: readonly Assessment[];
   /** The model of the rest of the app. */
@@ -28,14 +28,14 @@ interface Told {
 }
 /** Models are told apart by the dashes of their lines. The stylesheet has this many patterns. */
 const PATTERNS = 5;
-const lookOf = ({ isUsed }: Told, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
+const lineStyle = ({ isUsed }: ModelRow, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
 
 /** The value of each model beside the time line, with its grid size. */
 function numbers(
-  told: readonly Told[],
+  told: readonly ModelRow[],
   w: number,
   y: number,
-  say: (assessment: Assessment) => string,
+  textOf: (assessment: Assessment) => string,
   verdictOf: (assessment: Assessment) => Verdict = () => 'ok'
 ): string {
   const { i, x: line, side } = nowOn(w);
@@ -43,7 +43,7 @@ function numbers(
   return told
     .map(({ run, assessments }) => {
       const assessment = assessments[i]!;
-      const text = say(assessment);
+      const text = textOf(assessment);
       const style = { tag: String(run.gridKm), verdict: verdictOf(assessment) };
       const wide = pillWidth(text, style);
       const isOut = side > 0 && x + wide > w - EDGE;
@@ -56,7 +56,7 @@ function numbers(
 
 const LIFT_H = 118;
 const GROUND_H = 4;
-function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
+function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
   const { lo, hi } = scaleOf(spot);
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   /* weak lift is drawn lower, so a line has no steps */
@@ -72,7 +72,7 @@ function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
       const middle = f((from + x) / 2);
       return `${d}C${middle} ${f(y(topOf(assessments[i - 1]!)))} ${middle} ${now} ${f(x)} ${now}`;
     }, '');
-  const say = ({ facts }: Assessment): string => {
+  const textOf = ({ facts }: Assessment): string => {
     if (!facts || facts.climb === null) return '?';
     return isLifting(facts) && facts.top !== null ? format().height(facts.top) : '0';
   };
@@ -84,19 +84,19 @@ function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
       rect('chart-sky', { x: GUTTER, width, height: LIFT_H }) +
       rowIcon('top', 0, LIFT_H, 'Top of lift in each forecast') +
       lines.map(d => path('model-lift', `${d}V${f(y(lo))}H${first}Z`)).join('') +
-      lines.map((d, n) => path('model-line lift-line', d, lookOf(told[n]!, n))).join('') +
+      lines.map((d, n) => path('model-line lift-line', d, lineStyle(told[n]!, n))).join('') +
       path('launch-line', `M${GUTTER} ${f(y(spot.alt))}H${w - EDGE}`) +
       rect('chart-ground', { x: GUTTER, y: LIFT_H - GROUND_H, width, height: GROUND_H })
     );
   };
-  return chart(w, LIFT_H, draw, { label: 'Top of lift in each forecast', over: numbers(told, w, 16, say) });
+  return chart(w, LIFT_H, draw, { label: 'Top of lift in each forecast', over: numbers(told, w, 16, textOf) });
 }
 
 const GUSTS_H = 74;
 /** The scale reaches at least this wind, m/s. */
 const LEAST_MOST = 13.3;
 /** Gusts are not forecast beyond the third day. Then the chart shows the mean wind, against the limit for it. */
-function gustChart(w: number, told: readonly Told[]): string {
+function gustChart(w: number, told: readonly ModelRow[]): string {
   const hasGusts = told.some(({ assessments }) => assessments.some(({ facts }) => facts?.gust != null));
   const what = hasGusts ? 'gust' : 'wind';
   const limit = S.limits[what];
@@ -114,8 +114,8 @@ function gustChart(w: number, told: readonly Told[]): string {
     rowIcon('sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
-    told.map((one, n) => path('model-line', hourLine(speeds[n]!, hours, y), lookOf(one, n))).join('');
-  const say = (assessment: Assessment): string => {
+    told.map((one, n) => path('model-line', hourLine(speeds[n]!, hours, y), lineStyle(one, n))).join('');
+  const textOf = (assessment: Assessment): string => {
     const speed = speedOf(assessment);
     return speed === null ? '?' : format().wind(speed);
   };
@@ -125,7 +125,7 @@ function gustChart(w: number, told: readonly Told[]): string {
     const verdict = hasGusts ? windVerdict(limitsNow(), 0, speed) : windVerdict(limitsNow(), speed);
     return isWarning(verdict) ? verdict : 'ok';
   };
-  return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, say, verdictOf) });
+  return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, textOf, verdictOf) });
 }
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
@@ -133,7 +133,7 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" size="tile" />;
   const day = dayOf(S.t);
   const used = runAt(spot, noonOf(day))?.model ?? S.model;
-  const all = runs.value.map((run): Told => {
+  const all = runs.value.map((run): ModelRow => {
     const assessments = assessDay(spot, day, { model: run.model });
     return { run, assessments, isUsed: run.model === used, isKnown: assessments.some(({ facts }) => facts) };
   });

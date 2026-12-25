@@ -11,7 +11,7 @@ import { HARD_LIMITS, isDark, latLon, type Box } from '@av/pilot';
 import type { Choice, Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import { nativeGrid } from '../../cells.ts';
-import type { Retain } from '../retained.ts';
+import type { Hold } from '../retained.ts';
 import type { MapSource, MapView } from '../source.ts';
 import { bits, NOTHING, numbers } from '../tiles.ts';
 import { between, LAUNCH_AGL, windReader, type Wind } from '../winds.ts';
@@ -23,12 +23,12 @@ const AT_50M = Math.log(5) / Math.log(10);
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
 /** Updraft per m/s of wind. Below the first value it is noise. Above the second one the flow separates and the lift is not known. */
-const GENTLE = 0.18;
-const CLIFF = 0.85;
+const MIN_SLOPE = 0.18;
+const MAX_SLOPE = 0.85;
 /** Sink rate in straight flight close to the least sink, m/s. */
 const SINK = 1;
 /** Up to these winds stable air flows around a hill instead of over it, m/s. */
-const HELD_DOWN: Readonly<Record<number, number>> = {
+const BLOCKED_UP_TO: Readonly<Record<number, number>> = {
   [STABLE_UNKNOWN]: -1,
   [STABLE_NONE]: -1,
   [STABLE_SLIGHT]: 5.7,
@@ -47,14 +47,14 @@ export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number
   const speed = Math.hypot(...wind);
   if (face.relief < MIN_RELIEF || speed >= HARD_LIMITS.wind) return 0;
   if (gust === null) return null;
-  if (gust >= HARD_LIMITS.gust || speed <= HELD_DOWN[stability]!) return 0;
-  if (Math.hypot(face.east, face.north) > CLIFF) return null;
+  if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability]!) return 0;
+  if (Math.hypot(face.east, face.north) > MAX_SLOPE) return null;
   const rise = wind[0] * face.east + wind[1] * face.north;
-  return rise <= GENTLE * speed ? 0 : Math.max(0, rise * Math.exp(-face.steep) - SINK);
+  return rise <= MIN_SLOPE * speed ? 0 : Math.max(0, rise * Math.exp(-face.steep) - SINK);
 }
 
 type AirAt = (lat: number, lon: number) => SlopeAir | null;
-async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Retain): Promise<AirAt | Blank> {
+async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Hold): Promise<AirAt | Blank> {
   const { frame, view } = mapView;
   const { build } = frame.run;
   const source = maps.wind(hold);
@@ -93,13 +93,13 @@ export function ridgeAt(
   if (seen.state !== 'ready') return seen;
   const { frame, view } = seen.value;
   const faces = facesOver(box);
-  const air = maps.ask<AirAt>({
+  const air = maps.read<AirAt>({
     kind: 'ridge',
-    about: frame.name,
+    key: frame.name,
     view,
     load: (signal, hold) => loadAir(maps, seen.value, signal, hold),
     max: 6,
-    again: () => ridgeAt(maps, facesOver, ms, box, choice)
+    repeat: () => ridgeAt(maps, facesOver, ms, box, choice)
   });
   if (faces.state !== 'ready' || air.state !== 'ready') return missing(faces, air)!;
   const isNight = isDark(view.middle, frame.at);

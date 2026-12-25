@@ -1,8 +1,8 @@
 /** Limits the number of simultaneous loads. The one that was read last goes first; those of the same draw keep their order. */
 interface Waiting {
   /** Time of the last read, ms. */
-  readonly seen: () => number;
-  go(): void;
+  readonly lastRead: () => number;
+  start(): void;
 }
 
 export class Limiter {
@@ -14,7 +14,7 @@ export class Limiter {
   }
 
   /** Waits for a slot. Resolves with the function that releases it. */
-  async take(signal: AbortSignal, seen: Waiting['seen']): Promise<() => void> {
+  async take(signal: AbortSignal, seen: Waiting['lastRead']): Promise<() => void> {
     if (this.running >= this.max) await this.wait(signal, seen);
     else this.running++;
     let isHeld = true;
@@ -24,9 +24,9 @@ export class Limiter {
     };
   }
   /** Resolves with a released slot. */
-  private wait(signal: AbortSignal, seen: Waiting['seen']): Promise<void> {
+  private wait(signal: AbortSignal, seen: Waiting['lastRead']): Promise<void> {
     return new Promise((done, stop) => {
-      const own: Waiting = { seen, go: done };
+      const own: Waiting = { lastRead: seen, start: done };
       this.waiting.add(own);
       signal.addEventListener('abort', () => {
         if (this.waiting.delete(own)) stop(signal.reason as Error);
@@ -35,12 +35,12 @@ export class Limiter {
   }
   private next(): void {
     let first: Waiting | null = null;
-    for (const one of this.waiting) if (!first || one.seen() > first.seen()) first = one;
+    for (const one of this.waiting) if (!first || one.lastRead() > first.lastRead()) first = one;
     if (!first) {
       this.running--;
       return;
     }
     this.waiting.delete(first);
-    first.go();
+    first.start();
   }
 }

@@ -20,7 +20,7 @@ export interface HeightMark {
   /** Of a launch. */
   readonly id?: string;
 }
-export interface Things {
+export interface SceneObjects {
   /** Hidden behind the land. */
   readonly flat: Corners;
   /** Drawn over the land. */

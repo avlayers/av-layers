@@ -10,8 +10,8 @@ it('releases everything once when the answer is removed', async () => {
     return 7;
   })) as Retained<number>;
   expect([held.value, back]).toEqual([7, []]);
-  held.free();
-  held.free();
+  held.release();
+  held.release();
   expect(back).toEqual(['winds', 'gusts']);
 });
 it('releases everything if a load fails or finds nothing, also what is added later', async () => {

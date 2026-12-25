@@ -22,7 +22,7 @@ export const launchWind = (day: Day): Row =>
     limit: S.limits.gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
-    say: wind => ({ text: speed(wind?.mean), small: speed(day.here.facts?.gust) })
+    textOf: wind => ({ text: speed(wind?.mean), small: speed(day.here.facts?.gust) })
   });
 export const windShear = (day: Day): Row =>
   barsRow(day, {
@@ -33,7 +33,7 @@ export const windShear = (day: Day): Row =>
     legend: 'Dotted: rough on a tow line',
     limit: RULES.towJump,
     windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
-    say: jump => ({ text: speed(jump?.mean) })
+    textOf: jump => ({ text: speed(jump?.mean) })
   });
 export const valleyWind = (day: Day, { name }: Landing): Row =>
   barsRow(day, {
@@ -47,7 +47,7 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
       const wind = landingWind(day.spot, day.midnight + hour);
       return wind ? { mean: wind.speed, gust: wind.speed } : null;
     },
-    say: wind => ({ text: speed(wind?.mean) })
+    textOf: wind => ({ text: speed(wind?.mean) })
   });
 
 const ABOVE: readonly CheckId[] = ['aloft', 'lee'];

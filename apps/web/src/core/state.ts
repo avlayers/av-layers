@@ -64,8 +64,8 @@ export interface MapState extends Record<Overlay, boolean> {
   k: number;
   layer: LayerId;
   /** `bare` hides the colours; `fade` is their opacity. */
-  bare: boolean;
-  fade: number;
+  hidesLayer: boolean;
+  opacity: number;
   height: WindHeight;
   /** Styles of the wind: moving lines, marks and numbers. */
   flow: boolean;
@@ -100,9 +100,9 @@ interface RouteState {
   /** Drawing by hand is on. */
   drawing: boolean;
   /** The line or a turnpoint is being dragged. */
-  pulling: boolean;
+  isDragged: boolean;
   /** Earlier versions for undo, newest last. */
-  past: readonly RouteStep[];
+  history: readonly RouteStep[];
 }
 interface RouteStep {
   readonly points: readonly Pos[];
@@ -149,7 +149,7 @@ export interface State {
   week: boolean;
   /** The open full page, and the ones it was opened from. */
   full: FullPage | null;
-  trail: readonly FullPage[];
+  fullHistory: readonly FullPage[];
   /** An opened link: when it was sent, epoch ms; its time if that day is not available; and the limits of the reader. */
   sent: {
     readonly ms: number;
@@ -162,24 +162,24 @@ export interface State {
     readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null;
   };
   /** Index of the selected topic of a report. */
-  wrong: number;
+  reportTopic: number;
   /** Side of the square to save for offline use, px. */
   areaSize: number;
   /** The 3D view, and in it the view from launch. */
   relief: boolean;
-  stand: boolean;
+  fromLaunch: boolean;
   naming: boolean;
   board: 'mine' | 'view';
-  pair: boolean;
+  sideBySide: boolean;
   /** Wide layout: the launch covers the map. */
-  big: boolean;
+  isLarge: boolean;
   models: boolean;
   /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
   query: string;
   message: Message | null;
-  hello: boolean;
-  peek: boolean;
+  showsNames: boolean;
+  hidesColours: boolean;
   /** Heights above the launch or the ground, not above the sea. */
   above: boolean;
   /** Kept in view while the pane changes its height, until the map is moved. */
@@ -193,7 +193,7 @@ export interface State {
   wing: Wing;
   units: Units;
   words: boolean;
-  keysOff: boolean;
+  hasNoLetterKeys: boolean;
   still: boolean;
   theme: Theme;
   /** Null selects the best model for the place. */
@@ -215,23 +215,23 @@ const initial = (): State => ({
   tall: false,
   week: false,
   full: null,
-  trail: [],
+  fullHistory: [],
   sent: null,
   guide: { page: 'sky', topic: null, probe: null },
-  wrong: 0,
+  reportTopic: 0,
   areaSize: 250,
   relief: false,
-  stand: false,
+  fromLaunch: false,
   naming: false,
   board: 'mine',
-  pair: false,
-  big: false,
+  sideBySide: false,
+  isLarge: false,
   models: false,
   zone: null,
   query: '',
   message: null,
-  hello: false,
-  peek: false,
+  showsNames: false,
+  hidesColours: false,
   above: false,
   frame: null,
   glide: { from: { kind: 'site' }, goal: null, startHeight: 10, goalHeight: 50, still: false, back: null },
@@ -243,8 +243,8 @@ const initial = (): State => ({
     selected: null,
     group: [5, 22 / 3.6, 7.5],
     drawing: false,
-    pulling: false,
-    past: []
+    isDragged: false,
+    history: []
   },
   routes: [],
   pilot: 'local',
@@ -252,7 +252,7 @@ const initial = (): State => ({
   wing: { ...WINGS.std },
   units: METRIC,
   words: false,
-  keysOff: false,
+  hasNoLetterKeys: false,
   still: false,
   theme: 'stone',
   model: null,
@@ -263,8 +263,8 @@ const initial = (): State => ({
     y: 129_300,
     k: 0.92,
     layer: 'call',
-    bare: false,
-    fade: 1,
+    hidesLayer: false,
+    opacity: 1,
     wind: false,
     height: { kind: 'launch' },
     flow: true,

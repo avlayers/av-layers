@@ -30,7 +30,7 @@ let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
 /** From the hour of the map, or from the full forecast if the launch is open. */
-const lookAt = (spot: Spot): Assessment =>
+const assessmentOf = (spot: Spot): Assessment =>
   S.site?.id === spot.id ? assessNow(spot) : assessHour(spot, launchHour(spot, S.t));
 
 /** The open launch first, then saved ones, then by the call. */
@@ -42,15 +42,15 @@ export function updateLaunches(stage: Stage): readonly Shown[] {
   const shown = (isMissing ? [...all, open] : all).flatMap(spot => {
     const [x, y] = stage.at(...spot.at);
     const isIn = x > -RIM && y > 4 && x < right + RIM && y < floor + RIM;
-    return isIn ? [{ spot, x, y, assessment: lookAt(spot) }] : [];
+    return isIn ? [{ spot, x, y, assessment: assessmentOf(spot) }] : [];
   });
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
-  const mine = [({ spot }: Shown) => first(spot.id === open?.id), ({ spot }: Shown) => first(saved.has(spot.id))];
+  const priority = [({ spot }: Shown) => first(spot.id === open?.id), ({ spot }: Shown) => first(saved.has(spot.id))];
   const order = isWaiting
-    ? by(...mine, ({ spot }) => places.get(spot.id) ?? MAX)
+    ? by(...priority, ({ spot }) => places.get(spot.id) ?? MAX)
     : by<Shown>(
-        ...mine,
+        ...priority,
         ({ assessment }) => RANK[assessment.call.verdict],
         ({ assessment }) => Number(assessment.call.soft),
         ({ spot, assessment }) => -heightOf(assessment.call.verdict, assessment.facts, spot.alt)

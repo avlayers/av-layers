@@ -19,7 +19,7 @@ import { HourRow } from '../parts/HourRow.tsx';
 /** Runs before the newest one. */
 const BACK = [0, 1, 2, 3, 4] as const;
 const HOUR_MS = 3_600_000;
-interface Told {
+interface RunRow {
   readonly before: number;
   readonly run: Run | null;
   /** Hours before the newest one. */
@@ -27,7 +27,7 @@ interface Told {
   /** Wind above launch at the current hour, m/s. */
   readonly aloft: number | null;
 }
-function runsOf(spot: Spot, day: number): readonly Told[] {
+function runsOf(spot: Spot, day: number): readonly RunRow[] {
   const runs = BACK.map(before => runAt(spot, noonOf(day), { model: S.model, before }));
   const newest = runs[0]?.cycle ?? null;
   return runs.map((run, before) => ({
@@ -43,7 +43,7 @@ const HIGH = 86;
 const LEAST_MOST = 11;
 /** The time axis covers at least this many hours. */
 const MIN_AGE = 12;
-function windChart(w: number, told: readonly Told[]): string {
+function windChart(w: number, told: readonly RunRow[]): string {
   const points = told.flatMap(({ age, aloft }) => (age === null || aloft === null ? [] : [{ age, aloft }]));
   const max = Math.max(LEAST_MOST, ...points.map(({ aloft }) => aloft)) * 1.15;
   const oldest = Math.max(MIN_AGE, ...points.map(({ age }) => age));
@@ -68,7 +68,7 @@ function windChart(w: number, told: readonly Told[]): string {
   return chart(w, HIGH, draw, { label, still: true });
 }
 
-function nameOf({ before, run, age }: Told): string {
+function nameOf({ before, run, age }: RunRow): string {
   if (before) return run ? `The run from ${age} hours earlier` : 'An older run';
   return `Newest run${run ? `, ${format().clock(clockNow().t(run.cycle))}` : ''}`;
 }

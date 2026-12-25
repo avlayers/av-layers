@@ -3,9 +3,9 @@ import { band, type FrameContext } from '@av/map/relief';
 import { isLifting } from '@av/pilot';
 import { liftColor } from '@av/tokens';
 import { launchesInView } from '../../map/launches.ts';
-import { HALO, shade, type Things } from './shared.ts';
+import { HALO, shade, type SceneObjects } from './shared.ts';
 
-export function stems({ flat, marks }: Things, { world, axes, zoom }: FrameContext): void {
+export function stems({ flat, marks }: SceneObjects, { world, axes, zoom }: FrameContext): void {
   const back = axes.z;
   for (const { spot, assessment } of launchesInView()) {
     const { facts } = assessment;

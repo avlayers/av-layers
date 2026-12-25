@@ -4,7 +4,7 @@ import type { Box } from '@av/pilot';
 import { mapSourceWith } from '../../../test/mapsource.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 import { viewOf } from '../view.ts';
-import type { Retain } from './retained.ts';
+import type { Hold } from './retained.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -15,25 +15,25 @@ afterEach(() => {
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
 function openDoor() {
   const { maps } = mapSourceWith({});
-  const ask = (about: string, load: (hold: Retain) => Promise<string>, box = BOX): Reading<string> =>
-    maps.ask({
+  const read = (about: string, load: (hold: Hold) => Promise<string>, box = BOX): Reading<string> =>
+    maps.read({
       kind: 'wind',
-      about,
+      key: about,
       view: viewOf(box),
       load: (_signal, hold) => load(hold),
       max: 10,
-      again: () => ask(about, load, box)
+      repeat: () => read(about, load, box)
     });
-  return ask;
+  return read;
 }
 
 it('removes answers that are not visible if the memory is full, and tries again', async () => {
-  const ask = openDoor();
+  const read = openDoor();
   let isFull = true;
   const free = vi.fn(() => {
     isFull = false;
   });
-  ask('noon', async hold => {
+  read('noon', async hold => {
     hold(free);
     return 'noon';
   });
@@ -42,23 +42,23 @@ it('removes answers that are not visible if the memory is full, and tries again'
     if (isFull) throw new WindCapacityError();
     return 'one';
   };
-  ask('one', load);
+  read('one', load);
   await vi.advanceTimersByTimeAsync(200);
-  expect([free.mock.calls.length, ask('one', load)]).toEqual([1, ready('one')]);
+  expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
 });
 it('fails if only visible answers fill the memory', async () => {
-  const ask = openDoor();
+  const read = openDoor();
   const load = async (): Promise<string> => {
     throw new WindCapacityError();
   };
-  ask('noon', load);
+  read('noon', load);
   await vi.advanceTimersByTimeAsync(200);
-  expect(ask('noon', load)).toEqual(blank('failed'));
+  expect(read('noon', load)).toEqual(blank('failed'));
 });
 it('returns the answer of a neighbouring view while the exact one is loading', async () => {
-  const ask = openDoor();
+  const read = openDoor();
   const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
-  const mapView = (view: Box, load: () => Promise<string>): Reading<string> => ask('noon', load, view);
+  const mapView = (view: Box, load: () => Promise<string>): Reading<string> => read('noon', load, view);
   mapView(at(195_000), async () => 'west');
   await vi.advanceTimersByTimeAsync(200);
   const broken = async (): Promise<string> => {

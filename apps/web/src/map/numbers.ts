@@ -5,14 +5,14 @@ import { clamp, polar, RAD } from '@av/sky/math';
 import type { MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { heightKey, stamp, valueReader, windNow } from './fields.ts';
+import { dataKey, heightKey, valueReader, windNow } from './fields.ts';
 import { LAYERS, shownLayer } from './layers.ts';
 import { GAP } from './windmarks.ts';
 
 interface Metric {
   readonly key: string;
   readonly at: Field['at'];
-  readonly say: (value: number) => string;
+  readonly format: (value: number) => string;
   /** Lower values get no number. */
   readonly min: number;
   /** Also tag the lowest places. */
@@ -22,12 +22,12 @@ function metricNow(): Metric | null {
   const layer = shownLayer();
   if (!layer) {
     const at = S.map.wind ? valueReader('speed') : null;
-    return at && { key: 'wind', at, say: value => format().wind(value), min: -1, hasLows: true };
+    return at && { key: 'wind', at, format: format().wind, min: -1, hasLows: true };
   }
-  const { scale, say, step, below, tone, lows } = LAYERS[layer];
+  const { scale, step, below, tone, lows, ...info } = LAYERS[layer];
   const at = valueReader(layer);
   const min = below || tone ? -Infinity : scale().steps[0]! * 0.5;
-  return at && { key: layer, at, say: say ?? step, min, hasLows: lows };
+  return at && { key: layer, at, format: info.format ?? step, min, hasLows: lows };
 }
 
 /** Half the width of a number, px. */
@@ -41,7 +41,7 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
   spread(stage.bounds(10), 1 / stage.view.k, GAP, (x, y) => {
     const value = metric.at(x, y);
     if (value === null || !Number.isFinite(value) || value < metric.min) return;
-    const words = metric.say(value);
+    const words = metric.format(value);
     const half = halfOf(words);
     const [dx, dy] = behind(wind?.(x, y) ?? null, half);
     const [px, py] = stage.at(x, y);
@@ -85,7 +85,7 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
 function findPeaks(stage: Stage, metric: Metric, room: Room): void {
   const { view, size } = stage;
   const place = [view.x.toFixed(0), view.y.toFixed(0), view.k.toFixed(2), ...edges(size)];
-  const key = [metric.key, S.t, heightKey(), stamp(), ...place].join();
+  const key = [metric.key, S.t, heightKey(), dataKey(), ...place].join();
   if (key === found.key || stage.busy || S.scrub) return;
   const samples = samplesOf(stage, metric, room);
   const apart = APART / view.k;
@@ -117,7 +117,7 @@ export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room)
   findPeaks(stage, metric, room);
   const write = ({ x, y, v }: Value, isHigh: boolean): void => {
     const at = stage.at(x, y);
-    const words = metric.say(v);
+    const words = metric.format(v);
     const wide = words.length * 8.2 + 25;
     const box = placeTag(stage, at, wide, room);
     if (box) writePeak(c, words, at, [box[0] + 2, box[1] + 2], wide, isHigh);

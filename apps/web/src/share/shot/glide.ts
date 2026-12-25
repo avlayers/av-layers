@@ -4,9 +4,9 @@ import { placed } from '@av/sky/svg';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { glideNow, whyOf } from '../../glide/model.ts';
+import { glideNow, glideReason } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
-import { card, foot, FOOT_H, head, headHeight, SHOT_W, stamp, type Shot } from './card.ts';
+import { card, foot, FOOT_H, head, headHeight, SHOT_W, timeText, type Shot } from './card.ts';
 
 const SIDE_H = 150;
 /** Null without a goal, and for a goal that is too far to calculate. */
@@ -16,9 +16,9 @@ export function glideShot(): Shot | null {
   const { line, start, map, zones, verdict, soft } = now;
   const { altitude, distance, wind, units } = format();
   const title = line.ok && line.arrivalHeight >= 0 ? `Arrives ${altitude(line.arrivalHeight)} up` : 'Too low';
-  const why = whyOf(now);
+  const why = glideReason(now);
   const reason = why && why !== title ? `${why}. ` : '';
-  const where = `${reason}${start.spot?.name || 'Glide'}, ${distance(line.metres)}, ${stamp(S.t)}`;
+  const where = `${reason}${start.spot?.name || 'Glide'}, ${distance(line.metres)}, ${timeText(S.t)}`;
   const text = { verdict, soft, title, line: where };
   const top = headHeight(text);
   const side = glideProfile(line, { start, relief: map.relief, zones }, SHOT_W, SIDE_H);
