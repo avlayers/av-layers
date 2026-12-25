@@ -6,16 +6,18 @@ import { blow, GROUND, judge, noon, say } from '../packages/pilot/test/noon.ts';
 import { openAlps, type Alps } from './fixtures/alps-feed.js';
 import type { Cell } from './fixtures/alps.js';
 
-/** The calm noon of the tests of `@av/pilot`, moved to another ground. Heights of clouds are above the sea. */
+/** Temperature above a ground with 24 °C, in air that thermals mix up to 1,600 m. */
+const MIXED = 1600;
+const tempAt = (up: number): number => 24 - 0.01 * Math.min(up, MIXED) - 0.004 * Math.max(0, up - MIXED);
+/** The calm noon of the tests of `@av/pilot`, moved to another ground, with thermals. Heights of clouds are above the sea. */
 function over(ground: number, { wet = [], ...change }: Parameters<typeof noon>[0] = {}): Hour {
   const up = ground - GROUND;
   const hour = noon({ wet: wet.map(([lo, hi]) => [lo - up, hi - up]), ...change });
-  return {
-    ...hour,
-    ground,
-    levels: hour.levels.map(level => ({ ...level, z: level.z + up })),
-    lift: { ...hour.lift, top: hour.lift.top! + up }
-  };
+  const levels = hour.levels.map(level => {
+    const temp = tempAt(level.z - GROUND);
+    return { ...level, z: level.z + up, temp, dew: temp - (level.temp! - level.dew!) };
+  });
+  return { ...hour, ground, levels, lift: { ...hour.lift, top: ground + MIXED } };
 }
 /** A layer at the height of many launches. */
 const cloudy = (low: number) => ({ wet: [[1650, 2300]], cover: { all: low, low, mid: 0, high: 0 } }) as const;
@@ -62,9 +64,12 @@ it.each(Object.entries(WEATHER))('the map knows what the page of a launch knows,
   const wrong: string[] = [];
   for (const [i, spot] of spots.entries()) {
     const own = (await alps.weekAt(spot)).at(at)!;
+    const { verdict, reason: why } = judge(own, { at: spot });
     const [page, map] = [say(own, { at: spot }), say(marks[i]!, { at: spot })];
-    reasons.add(judge(own, { at: spot }).reason);
-    if (page !== 'ok' && map === 'ok') wrong.push(`${spot.name}: ${page}, map ${map}`);
+    reasons.add(why);
+    /* a cloud can be left open on the map, which does not know its height */
+    const isMissed = verdict === 'no' && why !== 'in-cloud' ? /^ok/.test(map) : page !== 'ok' && map === 'ok';
+    if (isMissed) wrong.push(`${spot.name}: ${page}, map ${map}`);
   }
   expect(wrong).toEqual([]);
   expect([...reasons]).toContain(reason);
