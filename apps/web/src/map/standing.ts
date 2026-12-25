@@ -13,8 +13,8 @@ export function standingMarks(): readonly Extra[] {
   if (me) {
     const { at, ms } = me;
     const how = hasPosition()
-      ? ({ kind: 'me', name: 'You are here' } as const)
-      : ({ kind: 'was', name: `You were here at ${momentText(ms)}` } as const);
+      ? ({ kind: 'me', name: 'Your position' } as const)
+      : ({ kind: 'was', name: `Your position at ${momentText(ms)}` } as const);
     marks.push({ id: 'me', at, act: opening(at), ...how });
   }
   const open = openPlace(S);

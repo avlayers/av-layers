@@ -5,13 +5,13 @@ import { PageHead } from '../../parts/Head.tsx';
 import { CONTACT } from './contact.ts';
 
 const LINES = [
-  'No cookies, no ads, no account. Your launches, limits and routes stay on this device.',
-  "To get you a forecast, the app asks our server about the spot you're looking at. The page address holds what you have open, so our server sees that too when you load or share it.",
-  'The map comes from OpenFreeMap and Mapterhorn. They see which area you look at.',
-  'We count page views with Cloudflare Web Analytics, without the details in the address.',
+  'No cookies, no ads, no account. Launches, limits and routes stay on this device',
+  'Sent to our server: the spot of every forecast, and the page address with the open view when you load or share it',
+  'Sent to OpenFreeMap and Mapterhorn: the area on the map',
+  'Page views counted with Cloudflare Web Analytics, without the details in the address',
   CONTACT
 ];
-const GONE = 'Your launches, limits, routes and saved areas will be gone, in v1 too.';
+const GONE = 'Deletes launches, limits, routes and saved areas, in v1 too';
 /** Deleted data cannot be restored, so a second tap at the same place keeps them. */
 function Clear() {
   const [isAsked, ask] = useState(false);

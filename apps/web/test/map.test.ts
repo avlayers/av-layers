@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
+import { MAIN_COLOURS } from '../src/map/layers.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
@@ -176,6 +177,10 @@ describe('weather', () => {
   });
 });
 
+it.each(MAIN_COLOURS)('has a legend for the layer %s, named with its visible words', async id => {
+  expect(await phone.walk([`layer:${id}`])).toEqual([]);
+  expect(phone.root.querySelector('.key b')?.textContent).toMatch(/[a-z]/);
+});
 describe('the number of a layer', () => {
   const numbersAt = (selector: string): readonly (string | null)[] =>
     [...root.querySelectorAll(selector)].map(({ textContent }) => textContent);

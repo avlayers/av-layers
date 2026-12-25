@@ -57,7 +57,7 @@ describe('a number beside a sign', () => {
     const differenceAt = async (metres: number): Promise<string | undefined> => {
       connect(withHours(feed, hour => hour && { ...hour, ground: S.site!.alt + metres }));
       await phone.walk(['open:elfer', 'page:info']);
-      return root.querySelector('.place dt[aria-label^="How high"] + dd small')?.textContent;
+      return root.querySelector('.place dt[aria-label^="Ground height in"] + dd small')?.textContent;
     };
     await phone.walk(['open:elfer']);
     expect([await differenceAt(100), await differenceAt(-200)]).toEqual(['+100', '−200']);

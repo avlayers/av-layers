@@ -6,7 +6,7 @@ import type { Outside } from './outside.ts';
 /** `reach` is the last day of a model. The finest comes first. */
 const MODELS = {
   'icon-eu': { name: 'ICON-EU', gridKm: 7, reach: 2 },
-  gfs: { name: 'GFS', gridKm: 25, reach: 6 }
+  gfs: { name: 'GFS', gridKm: 28, reach: 6 }
 } as const;
 type ModelId = keyof typeof MODELS;
 const IDS = Object.keys(MODELS) as readonly ModelId[];

@@ -46,7 +46,7 @@ function undo(): void {
 function change(points: readonly Pos[], name = ''): void {
   const line = withoutRepeats(points);
   if (!isSendable(line)) {
-    toastError('route', `A route can't go over ${MAX_POINTS} turnpoints or ${format().distance(MAX_LENGTH_M)}`);
+    toastError('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
   }
   if (lineKey(line) === lineKey(S.route.points)) return;

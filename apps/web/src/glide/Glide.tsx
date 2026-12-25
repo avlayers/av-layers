@@ -25,7 +25,7 @@ const NO_WIND = 0.3;
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
   if (S.glide.still) return { value: '0', label: 'Still air. Tap for the forecast wind' };
-  if (wind === null) return { value: '?', label: 'No wind forecast, so this is for still air' };
+  if (wind === null) return { value: '?', label: 'No wind forecast, shown for still air' };
   if (!line) return { value: speed(wind), label: 'Wind at the start. Tap for still air' };
   const { tailwind } = line;
   if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap for still air' };
@@ -70,7 +70,7 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 }
 const NoFields = () => (
   <div class="glide-blank">
-    <Blank icon="flag" label="No landing fields here. Tap the map to set a goal" size="tile" />
+    <Blank icon="flag" label="No landing here. Tap the map for a goal" size="tile" />
   </div>
 );
 /** While the start or its ground is loading. */

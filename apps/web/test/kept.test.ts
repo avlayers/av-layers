@@ -83,7 +83,7 @@ describe('the storage of the device', () => {
       isFull = false;
       return phone.said.map(({ words }) => words);
     };
-    const LOST = ['Saved', "Can't save on this device"];
+    const LOST = ['Saved', 'Saving failed on this device'];
     expect(await saveWhileFull('elfer')).toEqual(LOST);
     expect(store.getItem(PLACES)).not.toContain('47.0986');
     await phone.go('later:1');

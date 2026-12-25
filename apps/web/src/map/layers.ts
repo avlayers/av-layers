@@ -85,7 +85,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => (v > 0 ? format().climb(v) : '–')
   },
   vertical: {
-    short: 'Up, down',
+    short: 'Rising',
     name: 'Rising and sinking air',
     lows: true,
     scale: () => scales.climb,
@@ -149,7 +149,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   sight: {
     short: 'Haze',
-    name: 'How far you can see',
+    name: 'Haze and visibility',
     lows: false,
     tone: v => CLEAR - v,
     scale: () => scales.haze,

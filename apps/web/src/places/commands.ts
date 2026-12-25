@@ -33,7 +33,7 @@ function save(spot: Spot): void {
 }
 function copy(text: string): void {
   const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-  const fail = (): void => toastError('copy', "Couldn't copy");
+  const fail = (): void => toastError('copy', 'Copying failed');
   if (clipboard) clipboard.writeText(text).then(() => toast('copy', 'Copied'), fail);
   else fail();
 }

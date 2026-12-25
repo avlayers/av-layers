@@ -2,6 +2,7 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
+import { DAY_MS } from '@av/sky/math';
 import type { AirZone, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Areas } from './areas.ts';
@@ -12,6 +13,7 @@ export interface Run {
   readonly model: string;
   /** Display name, such as `ICON-EU`. */
   readonly name: string;
+  /** Size of a grid cell as displayed. */
   readonly gridKm: number;
   /** Epoch ms: start of the run, and its last hour. */
   readonly cycle: number;
@@ -21,6 +23,10 @@ export interface Run {
   /** From the storage of the phone, because the server did not answer. It can have a newer one. */
   readonly isStored?: boolean;
 }
+
+/** The days that a run covers, at least one. */
+export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
+  Math.max(1, Math.round((end - cycle) / DAY_MS));
 
 /** The forecast of a place for all days of its runs. All times in the feed are epoch ms. */
 export interface Week {

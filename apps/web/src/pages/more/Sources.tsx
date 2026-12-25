@@ -1,6 +1,5 @@
 /** The models of this place with their last run, and the data sources of the app. */
-import { DAY_MS } from '@av/sky/math';
-import { valueOf, type Run } from '@av/feed';
+import { daysOf, valueOf, type Run } from '@av/feed';
 import type { Credit } from '@av/map';
 import { Icon } from '@av/ui';
 import { momentText } from '../../core/clock.ts';
@@ -25,21 +24,21 @@ const SOURCES: readonly Credit[] = [
   { name: 'WRF', what: 'Regional models', url: 'https://www2.mmm.ucar.edu/wrf/users/' }
 ];
 const SOURCE_CODE = 'https://github.com/avlayers/av-layers';
-function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Run }) {
+function RunLine({ run }: { readonly run: Run }) {
   return (
     <div class="line" data-size="tall">
       <b class="grid-km">
-        {Math.round(gridKm * 10) / 10}
+        {run.gridKm}
         <small>km</small>
       </b>
       <b>
-        {name}
+        {run.name}
         <small>
-          {momentText(cycle)}
-          {late && <Icon id="clock" size="xs" />}
+          {momentText(run.cycle)}
+          {run.late && <Icon id="clock" size="xs" />}
         </small>
       </b>
-      <span>{Math.max(1, Math.round((end - cycle) / DAY_MS))} d</span>
+      <span>{daysOf(run)} d</span>
     </div>
   );
 }

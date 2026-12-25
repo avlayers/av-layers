@@ -154,7 +154,7 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
             state={isUsed ? 'open' : 'dim'}
             signs
             bars={isKnown ? ready(launchBars(spot, day, { model })) : blank('outside')}
-            name={`${name}, ${gridKm} km grid${isKnown ? '' : ", doesn't reach this day"}`}
+            name={`${name}, ${gridKm} km grid${isKnown ? '' : ', ends before this day'}`}
           />
         ))}
       </div>

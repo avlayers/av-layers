@@ -14,7 +14,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   const write = (): void => {
     waiting = undefined;
     const isStored = save(store);
-    if (!isStored && !hasFailed) toastError('save', "Can't save on this device");
+    if (!isStored && !hasFailed) toastError('save', 'Saving failed on this device');
     hasFailed = !isStored;
     /* the address of an opened link stays as it is */
     if (S.full !== 'guest' && S.full !== 'driver')

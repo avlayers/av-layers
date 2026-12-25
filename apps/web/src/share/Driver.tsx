@@ -29,8 +29,8 @@ interface End {
   /** Where the time is from. */
   readonly source: string;
 }
-const FORECAST = 'Planned landing, timed with the forecast wind.';
-const NO_WIND = 'Planned landing. The time leaves out the wind.';
+const FORECAST = 'Planned landing, timed with the forecast wind';
+const NO_WIND = 'Planned landing, timed without wind';
 function nameOf(at: Pos): string {
   const fields = valueOf(feed().landings(boxAround(at, FIELD_M))) ?? [];
   const field = minBy(fields, one => distance(one.at, at));
@@ -55,7 +55,7 @@ function glideEnd(): End | null {
 /** The landing of the open launch, without a time. */
 function launchEnd(): End | null {
   const landing = S.site && valueOf(landingAt(S.site));
-  return landing ? { at: landing.at, t: null, source: 'Wait for the pilot to call.' } : null;
+  return landing ? { at: landing.at, t: null, source: 'Wait for the pilot to call' } : null;
 }
 const endNow = (): End | null => routeEnd() ?? glideEnd() ?? launchEnd();
 
@@ -83,7 +83,7 @@ function weatherNote(at: Pos, t: number): Note | null {
   const start = wet.hour - 1;
   const from = format().clock(start);
   const falls = `${name} from ${from}`;
-  if (midnight + start < t + AFTER) return { icon, text: `${falls}, so they may land early or somewhere else` };
+  if (midnight + start < t + AFTER) return { icon, text: `${falls}, early or other landing possible` };
   return { icon, text: isKnown ? `Dry until ${from}` : falls };
 }
 

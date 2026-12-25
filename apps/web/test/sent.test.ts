@@ -26,7 +26,7 @@ it('shows a shared forecast with the limits of the sender, then the map with tho
   follow(readLink(SENT));
   await phone.settle();
   expect([S.full, S.site?.id]).toEqual(['guest', 'elfer']);
-  expect(words()).toBe("Checked against the sender's limits: wind 15, gusts 20, landing 15 km/h.");
+  expect(words()).toBe("Sender's limits: wind 15, gusts 20, landing 15 km/h");
   expect(faults(phone.root)).toEqual([]);
   await phone.go('show:guide', 'shut');
   expect(S.full).toBe('guest');
@@ -95,7 +95,7 @@ it('sends a route to the driver, who sees the end of it', async () => {
   await phone.go('show:driver');
   const page = (): string | undefined => phone.root.querySelector('.driver')?.textContent;
   const own = page();
-  expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Planned landing, timed with the forecast wind\.$/);
+  expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Planned landing, timed with the forecast wind$/);
   await phone.go('send-driver');
   const [link] = copied;
   await phone.walk([]);
@@ -112,9 +112,7 @@ it.each([
 ])('says that the time of a $pane leaves out a wind that is not known', async ({ acts }) => {
   connect(withHours(phone.feed, () => null));
   await phone.walk([...acts, 'show:driver']);
-  expect(phone.root.querySelector('.driver .quiet')?.textContent).toBe(
-    'Planned landing. The time leaves out the wind.'
-  );
+  expect(phone.root.querySelector('.driver .quiet')?.textContent).toBe('Planned landing, timed without wind');
 });
 describe('a shared picture', () => {
   const glide = async (hour: Parameters<typeof withHours>[1]) => {

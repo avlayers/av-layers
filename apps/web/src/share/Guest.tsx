@@ -36,7 +36,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
     </div>
   );
 }
-const Checked = () => <p class="guest-words">Checked against the sender's limits: {limitsText()}.</p>;
+const Checked = () => <p class="guest-words">Sender's limits: {limitsText()}</p>;
 const Loading = () => (
   <>
     <PageHead />

@@ -7,7 +7,7 @@ import type { IconName } from '@av/tokens/icons';
 import type { MainColour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
 
-const BASE_IS_WITHIN = `within ${CHECKED.base.half} m half the time, more than ${CHECKED.base.far} m out four times in ten.`;
+const BASE_ERROR = `Error: half within ${CHECKED.base.half} m, 4 in 10 over ${CHECKED.base.far} m`;
 
 /* ---- sky: every topic with an example ---- */
 const WINDY: Partial<Limits> = { wind: 7, gust: 11, land: 5 };
@@ -92,28 +92,16 @@ export const TALL: Readonly<Record<string, number>> = {
 /** What a sign means, and the small print. */
 export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
-  ok: ["Everything's inside your limits.", 'The landing counts too, if the app knows where it is.'],
-  care: [
-    "One thing isn't quite right. The sign next to the name tells you what.",
-    'Wind a bit over your limit, showers about, or a storm within 30 km, for example.'
-  ],
-  no: ["Don't fly.", 'Storm within 15 km, launch in cloud, on the lee side, or wind way over your limit.'],
-  soft: [
-    "Looks fine, but something couldn't be checked.",
-    'Gusts only go out three days, and for some launches nobody has recorded which way they face.'
-  ],
-  unknown: ['No forecast.', "You're offline, or this place or day isn't saved on your phone."]
+  ok: ['All checks in your limits', 'Landing included if known'],
+  care: ['Borderline, sign shows why', 'Wind just over limit, showers, storm within 30 km'],
+  no: ["Don't fly", 'Storm within 15 km, cloud, lee side, wind far over limit'],
+  soft: ['In limits, one check missing', 'Gusts after day three, launch directions unknown'],
+  unknown: ['No forecast', 'Offline, place or day not saved']
 } as const satisfies Record<string, Entry>;
-export const BLANK: Entry = ['Nothing to show here yet.', "There's no data for it so far. Tap to try again."];
+export const BLANK: Entry = ['No data yet', 'Tap to retry'];
 export const BAR = {
-  hill: [
-    'The hours you can fly. The higher the bar, the higher the lift.',
-    'Green is inside your limits. Amber has a sign for what is over. A red line is a no. With no launch open, it follows the map.'
-  ],
-  turned: [
-    'This day looks better than it did in the last forecast.',
-    'Pointing down, it looks worse. You only see it when three or more flyable hours have changed.'
-  ]
+  hill: ['Flyable hours. Height: lift', 'Red line: no. No launch open: hours of the map'],
+  turned: ['Better than the last forecast', 'Pointing down: worse. From three changed hours']
 } as const satisfies Record<string, Entry>;
 
 export type NumberId =
@@ -141,205 +129,121 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
   [
     'At launch',
     [
-      [
-        'wind',
-        'Wind and gusts',
-        "They turn amber, then red, when they're over your limit.",
-        "Models can't see small ridges. If Place shows the model's ground far below launch, expect more wind than this."
-      ],
-      [
-        'from',
-        'Wind direction',
-        'The arrow flies with the wind. Green is what the launch takes.',
-        'Dashed green is a guess from the shape of the slope.'
-      ],
+      ['wind', 'Wind and gusts', 'Amber, red: over your limit', 'Model ground far below launch: expect more wind'],
+      ['from', 'Wind direction', 'Arrow downwind, launch directions green', 'Dashed: guessed from the slope'],
       [
         'land',
         'Landing',
-        `Wind ${OVER_LANDING} m above the field. A question mark means the app has no landing for this launch.`,
-        'Expect more on a sunny afternoon. Models make valley winds too weak.'
+        `Wind ${OVER_LANDING} m above the field`,
+        'Question mark: no landing known. Sunny afternoon: expect more'
       ],
-      [
-        'top',
-        'Top of lift',
-        'Above sea level. Tap the scale to see it above launch instead.',
-        'Any higher and thermals rise slower than you sink.'
-      ],
+      ['top', 'Top of lift', 'Above sea level', 'Higher up: climb below your sink. Tap the scale: above launch'],
       [
         'jump',
         'Wind gradient on tow',
-        `Between ${R.towLow} and ${R.towHigh} m up.`,
-        `Amber from ${Math.round(R.towJump * KMH)} km/h of difference.`
+        `Between ${R.towLow} and ${R.towHigh} m`,
+        `Amber from ${Math.round(R.towJump * KMH)} km/h`
       ],
-      [
-        'climb',
-        'Climb rate',
-        'One arrow for each m/s.',
-        `The average updraft in the core minus the ${R.sink} m/s you sink. Roughly what your vario reads.`
-      ],
-      ['base', 'Cloud base', 'Above sea level.', `Checked against airport reports: ${BASE_IS_WITHIN}`],
-      ['freeze', 'Freezing level', 'Above sea level.', 'If there are several, the highest one.']
+      ['climb', 'Climb rate', 'One arrow per m/s', `Core updraft minus ${R.sink} m/s sink, like a vario`],
+      ['base', 'Cloud base', 'Above sea level', BASE_ERROR],
+      ['freeze', 'Freezing level', 'Above sea level', 'Several: the highest']
     ]
   ],
   [
     'In a glide',
     [
-      [
-        'get',
-        "The glide you'll get",
-        "Your wing's glide in this wind.",
-        'Still-air glide, corrected for the wind at each height and any extra sink you set.'
-      ],
+      ['get', 'Available glide', 'Your wing in this wind', 'Extra sink included'],
       [
         'need',
-        'The glide you need',
-        "To get there with height to spare. If the flag is left of the wing, you'll make it.",
-        'Distance divided by the height you can use up.'
+        'Needed glide',
+        'Distance ÷ usable height',
+        'Height to spare included. Flag left of the wing: you make it'
       ],
       [
         'tight',
         'Closest to the ground',
-        "The lowest you'll be on the way.",
-        `The line clears ridges by ${CLEARANCE} m and goes around anything higher. It doesn't know about trees, cables or sink in the lee.`
+        'Least height on the way',
+        `Clears ridges by ${CLEARANCE} m or goes around. Without trees, cables, lee sink`
       ]
     ]
   ],
   [
     'On a route',
     [
-      [
-        'flown',
-        'The line',
-        'One way the flight could go: up to just under the top of lift, then glide.',
-        'Worked out from the lift and the wind on the way. The times at the turnpoints are arrivals.'
-      ],
-      [
-        'along',
-        'Wind on a leg',
-        'Plus pushes you along, minus is a headwind.',
-        "At the height you'd be flying, and already counted in the arrival time."
-      ],
-      [
-        'group',
-        'Group',
-        'Three wings set off together: one at your speed, one a quarter slower, one a quarter faster.',
-        'The ring is the landing if they leave 45 minutes later.'
-      ]
+      ['flown', 'Flight line', 'Thermal to near the top, then glide', 'Times: arrival at the turnpoints'],
+      ['along', 'Wind on a leg', 'Plus tailwind, minus headwind', 'At flying height, included in the times'],
+      ['group', 'Group', 'Your speed, ¼ slower, ¼ faster', 'Ring: landing if started 45 min later']
     ]
   ],
   [
     'Comparing forecasts',
     [
-      [
-        'models',
-        'Models',
-        "One row each, with the size of its grid in km. The bold one is the one you're using.",
-        'When they disagree, nobody knows yet.'
-      ],
-      [
-        'runs',
-        'Runs',
-        'Older forecasts for the same day, with their age in hours.',
-        'If the day keeps changing, it will probably change again.'
-      ]
+      ['models', 'Models', 'Grid size in km. Bold: in use', 'Far apart: uncertain day'],
+      ['runs', 'Runs', 'Older forecasts, age in hours', 'Still changing: uncertain day']
     ]
   ],
   [
     'In the sounding',
     [
-      [
-        'temperature',
-        'Temperature',
-        "The red line. Where it leans right, there's an inversion.",
-        'The chart is skewed so that a dry thermal goes straight up.'
-      ],
-      [
-        'dew',
-        'Dew point',
-        "The blue line. Where it meets the red one, there's cloud.",
-        'The closer the two, the damper the air.'
-      ],
-      [
-        'trigger',
-        'Trigger temperature',
-        'How warm the valley has to get before thermals reach launch.',
-        'The warmest layer on the way up decides.'
-      ]
+      ['temperature', 'Temperature', 'Red. Leaning right: inversion', 'Dry thermal: straight up'],
+      ['dew', 'Dew point', 'Blue. Touching red: cloud', 'Small gap: damp air'],
+      ['trigger', 'Trigger temperature', 'In the valley, for thermals at launch', 'Set by the warmest layer above']
     ]
   ]
 ];
 
 /* ---- map ---- */
 export const LAYER: Readonly<Record<MainColour, Entry>> = {
-  climb: [
-    "How fast you'd climb in the core of an average thermal.",
-    'From how hard the sun heats the ground and how deep the mixed layer gets, minus your sink. The best thermals beat it.'
-  ],
-  top: [
-    'How high the thermals take you.',
-    "Up to where they rise slower than you sink, or to cloud base if that's lower."
-  ],
-  base: [
-    'Only of cumulus. No colour, no cumulus.',
-    `Compared with airport reports it comes out about ${CHECKED.base.tooHigh} m too high.`
-  ],
-  stars: [
-    'Climb, height and wind in one score, up to five stars.',
-    'Good for comparing areas. For a launch, go by its own mark.'
-  ],
-  ridge: [
-    'Slopes that face the wind. No colour in the lee, or where it blows too hard to fly.',
-    'Wind 50 m above the terrain, minus 1 m/s of sink. Only checked at one site so far.'
-  ],
-  vertical: ['Warm colours go up, brown goes down.', 'Thermals and wind pushed over the terrain, together.'],
-  speed: ['Pick the height on the ruler. Amber and red are over your limit.'],
-  gust: ['10 m up, for the next three days.', 'Exposed launches get more.'],
-  cape: [
-    'What storms feed on, also called CAPE.',
-    `In J/kg. Under ${R.stormCape} storms are rare, over 1000 they build fast.`
-  ],
-  cover: ['How much of the sky is covered.'],
-  sight: ['Few models forecast it. In the Alps only the 25 km one does.']
+  climb: ['Core of an average thermal', 'Your sink subtracted. Best thermals: more'],
+  top: ['Height the thermals reach', 'Cloud base, if lower'],
+  base: ['No colour: no cumulus', `On average ${CHECKED.base.tooHigh} m too high`],
+  stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
+  ridge: ['Slopes facing the wind', 'Wind 50 m up minus 1 m/s sink. No colour: lee, too windy. Checked at one site'],
+  vertical: ['Warm colours up, brown down', 'Thermals plus wind over the terrain'],
+  speed: ['Height on the ruler', 'Amber, red: over your limit'],
+  gust: ['10 m up, next three days', 'Exposed launches: more'],
+  cape: ['Energy for storms (CAPE), J/kg', `Under ${R.stormCape}: storms rare. Over 1000: fast growth`],
+  cover: ['Share of the sky covered'],
+  sight: ['Some models only', 'In the Alps GFS']
 };
 export const WIND = {
-  barbs:
-    'Moving lines, or barbs if you like those better. A barb points into the wind: half a feather is 5 knots, a full one 10, a flag 50.',
-  numbers: 'The value at that spot, for the layer or the wind.',
-  peaks: 'The highest and the lowest value on the screen.'
+  barbs: 'A barb points into the wind. Half feather 5 knots, full 10, flag 50.',
+  numbers: 'Value at that spot',
+  peaks: 'Highest and lowest on the screen'
 } as const;
 export const LIVE = {
-  what: 'The dot is the station, and the streamer blows downwind. Each gap is 10 km/h. The dotted end is the gust.',
-  where: 'This is wind right now, so only near a station. In the Alps most of them belong to clubs.'
+  what: 'Dot: station. Streamer: downwind, 10 km/h per gap. Dotted end: gust',
+  where: 'Near stations only. In the Alps mostly club stations'
 } as const;
 export const ZONES = {
-  roof: ['Class and floor. Stay below it and you need no clearance.', 'Tap it to see the airspace from the side.'],
-  ground: ['Starts at the ground. You need clearance to fly here.']
+  roof: ['Class and floor. Below: no clearance needed', 'Tap: view from the side'],
+  ground: ['From the ground up. Clearance needed']
 } as const satisfies Record<string, Entry>;
 export const ZONE_KINDS = [
-  ['ctl', 'Controlled. You need clearance.'],
-  ['radio', 'You need a radio or a transponder.'],
-  ['nogo', 'Closed.'],
-  ['danger', 'Might be active.', "The data doesn't say when, so check the NOTAMs."],
-  ['notice', 'Good to know, but no restriction.', 'A gliding area, for example.']
+  ['ctl', 'Clearance needed'],
+  ['radio', 'Radio or transponder needed'],
+  ['nogo', 'Closed'],
+  ['danger', 'Active at times', 'Times unknown, check NOTAMs'],
+  ['notice', 'No restriction', 'Gliding areas, for example']
 ] as const;
 export const RELIEF = {
-  sun: 'The light shows which slopes are in the sun at that hour.',
+  sun: 'Light: sun at that hour',
   lines: [
-    [slopeLines.lift, 'Orange on the slopes: top of lift.'],
-    [slopeLines.base, 'Grey: cloud base.'],
-    [slopeLines.freezing, 'Blue: freezing level.']
+    [slopeLines.lift, 'Top of lift, on the slopes'],
+    [slopeLines.base, 'Cloud base'],
+    [slopeLines.freezing, 'Freezing level']
   ],
-  stand: 'The view from launch.'
+  stand: 'View from launch'
 } as const;
 
 /* ---- accuracy ---- */
 export const ACCURACY = {
-  grid: 'One cell of a 7 km grid is as wide as a side valley, so the model has never heard of your slope.',
-  clouds: 'How often airports really had cloud when the forecast said:',
-  against: `From GFS in July, compared with ${CHECKED.airports} airports in the US. The other models haven't been compared yet.`,
-  base: `About ${CHECKED.base.tooHigh} m too high on average, ${BASE_IS_WITHIN}`,
-  storms: `${CHECKED.storms} So no bolt doesn't mean no storm.`,
-  last: 'If the sky looks different from the forecast, believe the sky.'
+  grid: 'One 7 km cell: a whole side valley. Single slopes missing',
+  clouds: 'Real cloud at airports when the forecast said:',
+  against: `GFS in July, ${CHECKED.airports} US airports. Other models not compared yet`,
+  base: `${CHECKED.base.tooHigh} m too high on average. ${BASE_ERROR}`,
+  storms: `${CHECKED.storms}. No bolt: storm still possible`,
+  last: 'Sky different from the forecast: trust the sky'
 } as const;
 export const CLOUDY = [
   ['Clear', 33],
@@ -348,10 +252,10 @@ export const CLOUDY = [
   ['Spreading', 73]
 ] as const;
 export const NOT_FORECAST: readonly (readonly [IconName, ...Entry])[] = [
-  ['lee', 'Rotor and lee turbulence.', "There's only one simple rule: strong wind over the back is a no."],
-  ['flag', 'How strong the valley wind really gets.'],
-  ['storm', 'Gusts from a single storm.'],
-  ['wind', 'Dust devils, cables and other pilots.']
+  ['lee', 'Rotor and lee turbulence', 'Only rule: strong wind over the back is a no'],
+  ['flag', 'Real strength of the valley wind'],
+  ['storm', 'Gusts from single storms'],
+  ['wind', 'Dust devils, cables, other pilots']
 ];
 
 /* ---- controls ---- */
@@ -361,35 +265,35 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
   [
     'Time bar',
     [
-      ['swipe', 'Drag the hours, or the days underneath. Keep going at the edge for the next day.'],
-      ['tap', 'Tap the open day to see the whole week.'],
-      ['play', 'Play the day.']
+      ['swipe', 'Drag hours or days. Past the edge: next day'],
+      ['tap', 'Tap the open day: whole week'],
+      ['play', 'Play the day']
     ]
   ],
   [
     'Pane',
     [
-      ['pull-up', 'Pull up for the whole day. Pull again for all pages.'],
-      ['pull-down', 'Pull down to close.'],
-      ['swipe', 'Swipe across a picture to move through the day.'],
-      ['tap', 'Touch the sky to read height, wind, temperature and humidity.'],
-      ['hold', "Hold anything you don't recognise."]
+      ['pull-up', 'Pull up: whole day. Again: all pages'],
+      ['pull-down', 'Pull down: close'],
+      ['swipe', 'Swipe a picture: other hours'],
+      ['tap', 'Touch the sky: height, wind, temperature, humidity'],
+      ['hold', 'Hold anything: its name']
     ]
   ],
   [
     'Map',
     [
-      ['tap', 'Tap anywhere for a forecast. Tap the mark again to close it.'],
-      ['swipe', 'Swipe the legend to switch layers.']
+      ['tap', 'Tap anywhere: forecast. Tap the mark again: close'],
+      ['swipe', 'Swipe the legend: next layer']
     ]
   ],
   [
     'Glide and route',
     [
-      ['tap', 'Tap the map to set the goal or add a turnpoint.'],
-      ['move', 'Drag the start, the goal or a turnpoint. Pull a small dot to bend a leg.'],
-      ['swipe', 'Drag a number sideways to change it.'],
-      ['edit', 'Draw a route with your finger.']
+      ['tap', 'Tap the map: goal or turnpoint'],
+      ['move', 'Drag start, goal or turnpoint. Small dot: bend a leg'],
+      ['swipe', 'Drag a number sideways: change it'],
+      ['edit', 'Draw a route with a finger']
     ]
   ]
 ];

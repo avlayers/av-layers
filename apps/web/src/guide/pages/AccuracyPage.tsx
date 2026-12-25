@@ -1,6 +1,5 @@
 /** The models behind the numbers, and their accuracy. */
-import { DAY_MS } from '@av/sky/math';
-import { valueOf } from '@av/feed';
+import { daysOf, valueOf } from '@av/feed';
 import { feed } from '../../core/feed.ts';
 import { middle } from '../../core/state.ts';
 import { Line, Sign, Text } from '../parts.tsx';
@@ -9,14 +8,14 @@ import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 const Models = () => (
   <>
     <h2>Models</h2>
-    {(valueOf(feed().runs(middle())) ?? []).map(({ model, name, gridKm, cycle, end }) => {
+    {(valueOf(feed().runs(middle())) ?? []).map(run => {
       const grid = (
         <b class="guide-number">
-          {Math.round(gridKm * 10) / 10}
+          {run.gridKm}
           <small>km</small>
         </b>
       );
-      return <Line key={model} sign={grid} title={name} of={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
+      return <Line key={run.model} sign={grid} title={run.name} of={[`${daysOf(run)} days`]} />;
     })}
     <Text of={ACCURACY.grid} />
   </>

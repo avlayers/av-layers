@@ -19,7 +19,7 @@ const Option = ({ id, isOn, label, icon, text }: OptionProps) => (
 );
 function WindOptions() {
   const { flow, marks, mark } = S.map;
-  const barbs = 'Barbs: half a feather is 5 knots, a full one 10';
+  const barbs = 'Barbs: half feather 5 knots, full 10';
   return (
     <>
       <Option id="flow" isOn={flow} label="Flow: moving lines" icon="flow" text="Flow" />

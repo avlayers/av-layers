@@ -62,6 +62,6 @@ define({
   async 'send-picture'() {
     const shot = await shotNow();
     if (shot) await sendPicture(await pngOf(shot));
-    else toastError('camera', "The picture isn't ready yet");
+    else toastError('camera', 'Picture not ready yet');
   }
 });

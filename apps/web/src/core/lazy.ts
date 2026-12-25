@@ -1,6 +1,6 @@
 /** Parts of the app that load on first use. */
 import { render } from './frames.ts';
-import { toastError } from './run.ts';
+import { toastNotLoaded } from './run.ts';
 
 export interface Lazy<T> {
   readonly load: () => Promise<T>;
@@ -21,7 +21,7 @@ export function loaded<T>(part: Lazy<T>, close: () => void): T | null {
       () => {
         part.isLoading = false;
         close();
-        toastError('off', "That didn't load");
+        toastNotLoaded();
       }
     );
   }

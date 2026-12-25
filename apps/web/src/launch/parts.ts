@@ -41,7 +41,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number) => string | null>>
   },
   compass(spot, t) {
     const { wind } = assess(spot, t).facts ?? {};
-    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green is what the launch takes`;
+    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: directions the launch takes`;
   }
 };
 

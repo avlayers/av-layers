@@ -4,7 +4,7 @@ import { render } from '../core/frames.ts';
 import { toastError } from '../core/run.ts';
 import { S } from '../core/state.ts';
 
-const FAILED = "Can't find your position";
+const FAILED = 'Position not found';
 const OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 };
 /** Requests the position once. `done` runs before the next draw. */
 export function locate(done: () => void): void {

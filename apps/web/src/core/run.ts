@@ -85,7 +85,7 @@ function loadThenAct(name: string, text: string): void {
       if (!commands.has(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
       act(text);
     }),
-    finish(() => toastError('off', "That didn't load"))
+    finish(toastNotLoaded)
   );
 }
 
@@ -107,3 +107,5 @@ function show(message: Message): void {
 export const toast = (icon: IconName, words: string, more: Pick<Message, 'text' | 'undo'> = {}): void =>
   show({ icon, words, done: true, ...more });
 export const toastError = (icon: IconName, words: string): void => show({ icon, words, done: false });
+/** A part of the app could not be loaded. */
+export const toastNotLoaded = (): void => toastError('off', 'Not loaded');

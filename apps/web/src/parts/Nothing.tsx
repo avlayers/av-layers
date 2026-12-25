@@ -4,8 +4,8 @@ import { Blank, Button, Icon, Loading } from '@av/ui';
 
 const WORDS = {
   outside: 'No forecast here',
-  offline: "No signal, and this place isn't saved on your phone",
-  unserved: 'Nothing here yet'
+  offline: 'No signal, place not saved',
+  unserved: 'No data yet'
 } as const;
 export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
   if (of?.state !== 'blank')
@@ -17,7 +17,7 @@ export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
   if (of.why === 'failed')
     return (
       <div class="nothing">
-        <Button act="retry" label="That didn't load. Try again" tone="strong">
+        <Button act="retry" label="Not loaded. Try again" tone="strong">
           <Icon id="off" size="lg" />
           <Icon id="loop" size="lg" />
         </Button>

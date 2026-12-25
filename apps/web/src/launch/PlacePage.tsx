@@ -130,7 +130,7 @@ function GroundFact({ spot }: { readonly spot: Spot }) {
   return (
     <Fact
       icon="pyramid"
-      name={`How high ${model} has the ground here, and how far that is from the real launch`}
+      name={`Ground height in ${model}, difference to the launch`}
       value={ground === null ? null : altitude(ground)}
       more={ground === null ? '' : signed(ground - spot.alt, height)}
     />

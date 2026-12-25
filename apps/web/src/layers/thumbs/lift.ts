@@ -28,8 +28,9 @@ export const topThumb: Draw = ({ facts }, spot) => {
   return lift + HILL + placed({ x: 30, y: Math.max(11, y - 1) }, wing(1.05));
 };
 const CORNERS = 10;
+const STARS = [0, 1, 2, 3, 4] as const;
 function star(x: number, isLit: boolean): string {
-  const [y, r] = [7.5, 6.6];
+  const [y, r] = [7, 5.6];
   const points = Array.from({ length: CORNERS }, (_, i) => {
     const angle = (i * 2 * Math.PI) / CORNERS - Math.PI / 2;
     const reach = i % 2 ? r * 0.44 : r;
@@ -39,7 +40,7 @@ function star(x: number, isLit: boolean): string {
 }
 export const starsThumb: Draw = ({ facts }) => {
   const count = Math.floor(facts?.hour.stars ?? 0);
-  return HILL + FOUR.map(i => star(9.5 + i * 13.6, i < count)).join('');
+  return HILL + STARS.map(i => star(7.6 + i * 11.2, i < count)).join('');
 };
 /** Wind up a ridge. */
 export const ridgeThumb: Draw = ({ facts }) => {

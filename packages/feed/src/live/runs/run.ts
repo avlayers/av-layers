@@ -6,11 +6,15 @@ import type { Clock } from '../../clock.ts';
 import type { Run } from '../../feed.ts';
 import { momentIn, type Moment } from '../frames.ts';
 
+/** Grid of a model that is not in the list, m. */
+const UNLISTED_GRID = 28_000;
 export interface LiveRun extends Run {
   readonly build: PinnedBuild;
   readonly id: ModelId;
   readonly isStored: boolean;
 }
+/** Size of a grid cell, km: in steps of 0.5 below 5 km, whole above it. */
+const gridOf = (metres: number): number => (metres < 5000 ? Math.round(metres / 500) / 2 : Math.round(metres / 1000));
 export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
   const { manifest } = build;
   const { model } = manifest;
@@ -19,7 +23,7 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
     id: model,
     model,
     name: option?.label ?? model.toUpperCase(),
-    gridKm: (option?.nominalDxMeters ?? 25_000) / 1000,
+    gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),
     cycle: Date.parse(manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
     isStored: build.fromDevice === true,

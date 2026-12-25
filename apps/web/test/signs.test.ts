@@ -56,7 +56,7 @@ describe('the status chip', () => {
     const YESTERDAY = Date.UTC(2026, 7, 12, 12);
     await change({ ...runIs({ late: true, cycle: YESTERDAY }) });
     expect(root.querySelector('.signal')?.textContent).toBe('Wed 14:00');
-    expect(sign()).toBe('The new forecast is late. This one is from Wed 14:00. Try again');
+    expect(sign()).toBe('New forecast late. Showing Wed 14:00. Try again');
     const TODAY = Date.UTC(2026, 7, 13, 6);
     await change({ ...runIs({ cycle: TODAY }), online: false });
     expect(sign()).toBe('Offline. Forecast from 08:00. Try again');
@@ -69,7 +69,7 @@ describe('the status chip', () => {
     await change(runIs({ name: 'GFS', model: 'gfs' }));
     expect([root.querySelector('.signal')?.textContent, sign()]).toEqual([
       'GFS',
-      "Your model doesn't cover this area. Showing GFS. Use the best model"
+      'Chosen model not available here. Showing GFS. Use the best model'
     ]);
     root.querySelector<HTMLElement>('.signal button')!.click();
     await phone.settle();
@@ -80,7 +80,7 @@ describe('the status chip', () => {
     await change(runIs({ name: 'GFS' }, blank('failed')));
     expect(root.querySelector('.signal')?.textContent).toBe('GFS');
     await change({ week: () => blank('failed') });
-    expect(sign()).toBe("The forecast didn't load. Try again");
+    expect(sign()).toBe('Forecast not loaded. Try again');
   });
 });
 it('is the same in the wide layout', async () => {
