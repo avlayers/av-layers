@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { hour, levelsAt } from '../../test/make.ts';
+import type { Hour } from '../hour.ts';
+import { read } from '../read/index.ts';
+import { arrivals } from './arrivals.ts';
+
+const RAD = Math.PI / 180;
+interface Air {
+  readonly from: number;
+  readonly speed?: number;
+  readonly temp: number;
+  /** The new air reaches this high over the ground, m, under a wind from the west. */
+  readonly deep?: number;
+  /** The temperature 1,500 m over the ground. */
+  readonly high?: number;
+  readonly storm?: Hour['storm'];
+}
+const GROUND = 600;
+function hourOf(at: number, { from, speed = 4, temp, deep = 0, high = 5, storm = 0 }: Air): Hour {
+  const [u, v] = [-Math.sin(from * RAD) * speed, -Math.cos(from * RAD) * speed];
+  const heights = Array.from({ length: 32 }, (_, i) => 100 + i * 100);
+  const levels = levelsAt(
+    ...heights.map(z => {
+      const [east, north] = z <= deep ? [u, v] : [4, 0];
+      return [GROUND + z, temp + ((high - temp) * z) / 1500, -10, east, north] as const;
+    })
+  );
+  return hour(at, { ground: GROUND, temp, dew: 5, u, v, storm, levels });
+}
+const day = (...hours: readonly Air[]) => arrivals(hours.map((air, i) => read(hourOf(10 + i, air))));
+const kinds = (...hours: readonly Air[]) => day(...hours).map(({ kind }) => kind);
+
+/* a warm morning with a south wind, 20 to 22 °C */
+const WARM: readonly Air[] = [
+  { from: 180, temp: 20 },
+  { from: 180, temp: 21 },
+  { from: 180, temp: 22 }
+];
+const warm = WARM.at(-1)!;
+
+describe('new air', () => {
+  it('is a front where it is colder up high too, and stays', () => {
+    const cold = { from: 300, speed: 6, temp: 17, deep: 2000, high: 3 };
+    const [front, ...more] = day(...WARM, cold, cold, cold, cold);
+    expect([front!.kind, more]).toEqual(['front', []]);
+    /* the day itself had gone on warming by a degree */
+    expect(front!.fact).toMatchObject({ was: expect.closeTo(180), now: expect.closeTo(300), cooler: 6 });
+    expect([front!.hours, front!.lo, front!.hi]).toEqual([[12.5], [GROUND], [GROUND + 2000]]);
+  });
+  it('is a breeze off the water where only the lowest air is new', () => {
+    const cool = { from: 60, temp: 20, deep: 500 };
+    expect(day(...WARM, cool, cool)).toMatchObject([{ kind: 'breeze', hi: [GROUND + 500] }]);
+    expect(kinds(...WARM, { ...cool, deep: 1500 }, cool)).toEqual([]);
+    expect(kinds(...WARM, { ...cool, temp: 22.1 }, { ...cool, temp: 22.1 })).toEqual([]);
+  });
+  it('is blown out of a storm where that was near, and gone soon', () => {
+    const gust = { from: 300, speed: 9, temp: 17, deep: 900, high: 3, storm: 2 } as const;
+    expect(kinds(...WARM, gust, warm, warm, warm)).toEqual(['outflow']);
+    expect(kinds(...WARM, gust, { ...gust, storm: 0 }, { ...gust, storm: 0 }, { ...gust, storm: 0 })).toEqual([
+      'front'
+    ]);
+  });
+  it('needs a wind that turns or jumps', () => {
+    const cool = (from: number, speed = 4) =>
+      kinds(...WARM, { from, speed, temp: 20, deep: 500 }, { from, speed, temp: 20 });
+    expect([cool(231), cool(229), cool(231, 2.4), cool(180, 9.6)]).toEqual([['breeze'], [], [], ['breeze']]);
+  });
+  it('is not told across a gap, nor twice within four hours', () => {
+    const cool = { from: 60, temp: 20, deep: 500 };
+    const apart = [hourOf(10, WARM[1]!), hourOf(12, cool), hourOf(13, cool)].map(read);
+    expect(arrivals(apart)).toEqual([]);
+    const back = { from: 180, temp: 18, deep: 500 };
+    expect(kinds(...WARM, cool, back, back)).toEqual(['breeze']);
+  });
+  it('says nothing where the wind is not known', () => {
+    const [before, now] = [hourOf(10, warm), hourOf(11, { from: 60, temp: 20, deep: 500 })];
+    expect(arrivals([before, { ...now, u: null }].map(read))).toEqual([]);
+    expect(arrivals([{ ...before, v: null }, now].map(read))).toEqual([]);
+    expect(arrivals([])).toEqual([]);
+  });
+});

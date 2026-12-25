@@ -16,6 +16,20 @@ function column(ground: number, knots: readonly Knot[], step = 150): Level[] {
   }
   return out;
 }
+/** Levels at exactly these heights above the sea. What is left out is calm air. */
+export const levelsAt = (...rows: readonly Knot[]): Level[] =>
+  rows.map(([z, temp, dew, u = 0, v = 0, up = 0]) => ({ z, temp, dew, u, v, up }));
+/** Air that cools by 6.5 °C a kilometre from 15 °C at 500 m, dry but for layers with their dew point `spread` degrees lower: 0 is cloud, 2 is damp. */
+export function airWith(layers: readonly (readonly [lo: number, hi: number, spread?: number])[], top = 9000): Level[] {
+  const heights = Array.from({ length: (top - 500) / 50 + 1 }, (_, i) => 500 + i * 50);
+  return levelsAt(
+    ...heights.map((z): Knot => {
+      const temp = 15 - (z - 500) * 0.0065;
+      const layer = layers.find(([lo, hi]) => z >= lo && z <= hi);
+      return [z, temp, temp - (layer ? (layer[2] ?? 0) : 12)];
+    })
+  );
+}
 const FAIR: readonly Knot[] = [
   [60, 21, 9, 1.5, 1],
   [1500, 7.5, 4.5, 3, 2],
