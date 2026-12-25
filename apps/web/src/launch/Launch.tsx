@@ -4,17 +4,18 @@
  */
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
+import { useLayoutEffect } from 'preact/hooks';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, S } from '../core/state.ts';
 import { awaited } from '../core/world.ts';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
-import { isDeep, isTight, scrollTo } from '../parts/pane/index.ts';
+import { isDeep, isTight, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
-import { Page, pagesOf } from './pages.tsx';
+import { Page, pagesOf, type PageView } from './pages.tsx';
 import { Reading } from './reading.tsx';
 import { Wanted } from './Wanted.tsx';
 
@@ -33,6 +34,28 @@ const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>
 );
+interface StoryProps {
+  readonly spot: Spot;
+  readonly w: number;
+  readonly pages: readonly PageView[];
+  readonly open: PageView;
+}
+/** At the middle stop the open page lies over the day. On the full screen all pages follow each other, starting at the open one. */
+function Story({ spot, w, pages: [sky, ...others], open }: StoryProps) {
+  const deep = isDeep();
+  useLayoutEffect(() => {
+    if (deep) showPage(open.id);
+  }, [deep]);
+  const shown = deep ? others : others.filter(page => page === open);
+  return (
+    <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
+      <Page of={sky!} spot={spot} w={w} />
+      {shown.map(page => (
+        <Page key={page.id} of={page} isOver={!deep} spot={spot} w={w} />
+      ))}
+    </div>
+  );
+}
 function Launch({ w }: { readonly w: number }) {
   const spot = S.site;
   if (!spot) return <Wanted />;
@@ -45,10 +68,7 @@ function Launch({ w }: { readonly w: number }) {
       </>
     );
   const pages = pagesOf(spot);
-  const [sky, ...others] = pages;
-  const open = others.find(({ id }) => id === S.page) ?? sky!;
-  const deep = isDeep();
-  const shown = deep ? others : others.filter(page => page === open);
+  const open = pages.find(({ id }) => id === S.page) ?? pages[0]!;
   return (
     <>
       <PhoneHead spot={spot} />
@@ -60,12 +80,7 @@ function Launch({ w }: { readonly w: number }) {
           </button>
         ))}
       </div>
-      <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
-        <Page of={sky!} spot={spot} w={w} />
-        {shown.map(page => (
-          <Page key={page.id} of={page} isOver={!deep} spot={spot} w={w} />
-        ))}
-      </div>
+      <Story spot={spot} w={w} pages={pages} open={open} />
       <Reading />
     </>
   );

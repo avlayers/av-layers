@@ -7,7 +7,7 @@ import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, calm } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
-import { frame, isLow, isWide } from '../../core/size.ts';
+import { frame, isLow, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
 import { barHeight, dayHeight, goal, launchStops, paneBody, scrollIfTall, setBody, stops, unrolls } from './stops.ts';
@@ -68,7 +68,9 @@ function moveTo(to: number): void {
 }
 const px = (value: number): string => `${Math.max(0, value).toFixed(1)}px`;
 function putBeside(body: HTMLElement): void {
-  body.closest<HTMLElement>('.app')!.style.setProperty('--beside', px(height));
+  const { style } = body.closest<HTMLElement>('.app')!;
+  style.setProperty('--beside', px(height));
+  style.setProperty('--beside-share', (height / paneWidth()).toFixed(3));
   body.style.setProperty('--open', S.page ? '1' : '0');
   setDeep(S.page !== null && S.tall);
   cover(barHeight(), Math.round(height));

@@ -51,14 +51,17 @@
   .story > .over {
     position: absolute;
     inset: 0;
-    overflow: hidden;
     background: var(--wm-paper);
     opacity: var(--open);
+  }
+  .story > .over:not([data-scroll]) {
+    overflow: hidden;
   }
   .story[data-deep] > section + section {
     border-top: 9px solid var(--wm-tile);
   }
-  .story[data-deep] [data-slide] {
+  .story[data-deep] [data-slide],
+  .over[data-scroll] [data-slide] {
     touch-action: pan-y;
   }
   .story [data-slide] {

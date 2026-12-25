@@ -78,6 +78,10 @@
     outline: 3px solid var(--wm-plan);
     outline-offset: 1px;
   }
+  /* inside boxes that cut off what lies outside of them */
+  :is(.sky, .guide-card > button):focus-visible {
+    outline-offset: -3px;
+  }
   .tap {
     cursor: pointer;
   }

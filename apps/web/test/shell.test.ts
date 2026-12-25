@@ -11,8 +11,10 @@ const phone = await openPhone();
 const { root } = phone;
 const find = (query: string): HTMLElement | null => root.querySelector<HTMLElement>(query);
 const focus = (query: string): void => find(query)!.focus();
-function press(key: string, on: Element = document.activeElement ?? document.body): void {
-  on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+function press(key: string, on: Element = document.activeElement ?? document.body, code = ''): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
+  on.dispatchEvent(event);
+  return event;
 }
 describe('the keyboard', () => {
   it('stays on a page that covers everything, and goes back to what opened it', async () => {
@@ -20,11 +22,11 @@ describe('the keyboard', () => {
     focus('[data-act="show:share"]');
     press('?');
     await phone.settle();
-    expect(document.activeElement).toBe(find('.page'));
+    expect(document.activeElement).toBe(find('.page > [data-scroll]'));
     const beside = [...find('.app')!.children].filter(el => !el.matches('.page,[role=status]')) as HTMLElement[];
     expect(beside.map(({ inert }) => inert)).not.toContain(false);
     await phone.go('show:you');
-    expect(document.activeElement).toBe(find('.page'));
+    expect(find('.page')!.contains(document.activeElement)).toBe(true);
     await phone.go('shut', 'shut');
     expect(document.activeElement).toBe(find('[data-act="show:share"]'));
     expect(beside.map(({ inert }) => inert)).not.toContain(true);
@@ -42,6 +44,42 @@ describe('the keyboard', () => {
     await phone.go('glide');
     expect(document.activeElement).toBe(find('.head'));
     expect(find('.head .mark, .head .title')!.getAttribute('aria-label')).toMatch(/In limits|Care|No/);
+  });
+  it.each(['layers', 'board', 'show:find'])('moves into %s, and back to the button that opened it', async opens => {
+    await phone.walk([]);
+    focus(`[data-act="${opens}"]`);
+    await phone.go(opens);
+    const opened = document.activeElement!;
+    expect(opened.closest('[data-pane-page], .page')).not.toBeNull();
+    press('Escape');
+    await phone.settle();
+    expect(document.activeElement).toBe(find(`[data-act="${opens}"]`));
+  });
+  it('raises the pane for a control below its edge', async () => {
+    await phone.walk(['open:elfer', 'glide']);
+    expect(S.tall).toBe(false);
+    focus('[data-later] button');
+    expect(S.tall).toBe(true);
+  });
+  it('leaves a page the keys that scroll it', async () => {
+    await phone.walk(['show:guide']);
+    const { t } = S;
+    const taken = ['PageDown', 'PageUp', 'ArrowDown', 'ArrowRight', ' ', 'Enter', 'g'].filter(
+      key => press(key).defaultPrevented
+    );
+    expect([taken, S.t, S.map.bare]).toEqual([[], t, false]);
+  });
+  it('presses a drawing that is a button', async () => {
+    await phone.walk(['open:elfer']);
+    press('Enter', find('.sky')!);
+    await phone.settle();
+    expect(S.page).toBe('sky');
+  });
+  it('reads the letters of other keyboards by the place of the key', async () => {
+    await phone.walk([]);
+    press('п', document.body, 'KeyG');
+    await phone.settle();
+    expect(S.pane).toBe('glide');
   });
   it('turns whatever slider it is on, and back', async () => {
     const dead: string[] = [];

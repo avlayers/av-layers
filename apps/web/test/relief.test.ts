@@ -5,6 +5,7 @@ import { blank, LOADING, ready } from '@av/feed';
 import { shownT } from '../src/core/clockwork.ts';
 import { S } from '../src/core/state.ts';
 import { connect } from '../src/core/world.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import { finger } from './hand.ts';
 import { changed, eventually, openPhone, quietly } from './phone.ts';
 
@@ -63,6 +64,14 @@ it('turns the needle of the compass with the picture', async () => {
   await eventually(() => {
     expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
   });
+});
+it('takes the marks of the flat map out of reach while it covers them', async () => {
+  await open('open:elfer');
+  const { marks } = mapStage()!;
+  expect(marks.inert).toBe(true);
+  await phone.go('relief');
+  await closed();
+  expect(marks.inert).toBe(false);
 });
 it('completes its ground when missing heights arrive', async () => {
   const pins = (): string =>

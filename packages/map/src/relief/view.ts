@@ -45,6 +45,8 @@ interface ReliefHost {
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
   calm(): boolean;
+  /** The picture covers the flat map and takes its input, or no longer does. */
+  live(is: boolean): void;
   /** After every frame, with the direction of north in it, degrees clockwise from the top. */
   drawn(north: number): void;
 }
@@ -92,7 +94,7 @@ export class ReliefView {
       event.preventDefault();
       this.painter = null;
       this.canvas.hidden = true;
-      this.mark('live', false);
+      this.setLive(false);
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.painter = this.startPainter();
@@ -123,9 +125,9 @@ export class ReliefView {
   get riding(): Vec3 | null {
     return this.rider?.now ?? null;
   }
-  /** For the style sheet: `live` while there is a picture that takes fingers, `waits` while its ground loads. */
-  private mark(state: 'live' | 'waits', is: boolean): void {
-    this.el?.toggleAttribute(`data-${state}`, is);
+  private setLive(is: boolean): void {
+    this.el?.toggleAttribute('data-live', is);
+    this.host.live(is);
   }
 
   show(el: HTMLElement): void {
@@ -151,7 +153,7 @@ export class ReliefView {
     this.land();
     const { world, orbit } = this;
     this.isLeaving = true;
-    this.mark('live', false);
+    this.setLive(false);
     if (!world || !this.el?.isConnected || this.host.calm()) {
       this.el = null;
       done(world && this.middleOf(world));
@@ -381,7 +383,7 @@ export class ReliefView {
     const { w, h } = this.host.size();
     if (!painter || w < LEAST_PX || h < LEAST_PX) return;
     const world = this.settle();
-    this.mark('waits', !world);
+    this.el?.toggleAttribute('data-waits', !world);
     if (!world) return;
     const scene = this.host.scene(world);
     this.fit(w, h);
@@ -393,7 +395,7 @@ export class ReliefView {
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
     scene.words(kit);
-    this.mark('live', !this.isLeaving);
+    this.setLive(!this.isLeaving);
     this.host.drawn(this.yaw * DEG);
     if (moves && !this.host.calm()) this.redraw();
   }

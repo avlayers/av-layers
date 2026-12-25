@@ -114,20 +114,28 @@ function byItself(key: string, isRepeat: boolean): Meaning {
   if (does === undefined) return null;
   return command(typeof does === 'string' ? does : does());
 }
-/** Buttons and links answer to these themselves, and a slider has nothing to press. */
-const isPressed = (key: string, focus: Element): boolean =>
-  isPress(key) && focus.matches('button,a,[role=slider],[role=button]');
-/** Letters are for the map: not on a page that covers it, except for the one that opens and closes the list of them, and not once turned off. */
-const isShortcut = (key: string): boolean => key.length > 1 || (!S.keysOff && (!S.full || key === '?'));
+/** Buttons and links handle these keys themselves, and a slider has nothing to press. */
+const isPressed = (key: string, focus: Element): boolean => isPress(key) && focus.matches('button,a,[role=slider]');
+/** A drawing with a command is no native button. */
+function onDrawing(key: string, focus: Element): Meaning {
+  const { act: text } = (focus as HTMLElement).dataset;
+  return isPress(key) && focus.matches('[role=button]') && text ? command(text) : null;
+}
+/** While a page covers the map only `?` works, which closes the list of keys. Letters can be turned off. */
+const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.keysOff);
+/** The Latin letter on a key of a Cyrillic or Greek keyboard. */
+const latin = ({ key, code }: KeyboardEvent): string =>
+  key.length === 1 && key > '\u036f' && code.startsWith('Key') ? code.slice(3).toLowerCase() : key;
 function meaningOf(event: KeyboardEvent, root: HTMLElement): Meaning {
-  const { key, repeat, altKey, metaKey, ctrlKey } = event;
+  const { repeat, altKey, metaKey, ctrlKey } = event;
+  const key = latin(event);
   const target = event.target as Element;
   if (target.matches('input,textarea')) return whileTyping(event);
   if (metaKey || ctrlKey) return key === 'z' && S.pane === 'route' ? command('route-undo') : null;
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside ? onSlider(key, target) : null;
+  const own = isInside ? (onSlider(key, target) ?? onDrawing(key, target)) : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? byItself(key, repeat) : null;
 }

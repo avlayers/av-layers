@@ -22,7 +22,7 @@ import './places/commands.ts';
 import { adopt, arrive } from './places/open.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
-import { followFocus } from './shell/focus.ts';
+import { followFocus, listenFocus } from './shell/focus.ts';
 import { mourn, remember } from './shell/ghosts.ts';
 import { listen } from './shell/hands/index.ts';
 import { listenKeys } from './shell/keys.ts';
@@ -109,6 +109,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   onTurned(beat);
   listen(root);
   listenKeys(root);
+  listenFocus(root);
   listenBack();
   void settled.then(() => whenIdle(() => void warmUp()));
 }

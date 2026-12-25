@@ -14,12 +14,21 @@ const QUIET_MS = 420;
 const READ = 0.3;
 let quietUntil = 0;
 
-export function scrollTo(page: LaunchPage): void {
+/** The scroller and the position in it at which a page starts. */
+function startOf(page: LaunchPage): { readonly story: HTMLElement; readonly top: number } | null {
   const part = findIn(`[data-section="${page}"]`);
-  const story = part?.closest<HTMLElement>('[data-scroll]');
-  if (!part || !story) return;
+  const story = part?.parentElement?.closest<HTMLElement>('[data-scroll]');
+  return part && story ? { story, top: Math.min(part.offsetTop, story.scrollHeight - story.clientHeight) } : null;
+}
+export function showPage(page: LaunchPage): void {
+  const start = startOf(page);
+  if (start) start.story.scrollTop = start.top;
+}
+export function scrollTo(page: LaunchPage): void {
+  const start = startOf(page);
+  if (!start) return;
+  const { story, top: to } = start;
   const from = story.scrollTop;
-  const to = Math.min(part.offsetTop, story.scrollHeight - story.clientHeight);
   quietUntil = performance.now() + QUIET_MS;
   animate(
     'story',

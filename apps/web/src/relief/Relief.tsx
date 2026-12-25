@@ -17,6 +17,7 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
 import { feed } from '../core/world.ts';
 import { blockedBy } from '../map/blocked.ts';
+import { mapStage } from '../map/MapView.tsx';
 import { barHeight, covered, onCover } from '../parts/pane/index.ts';
 import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
@@ -39,6 +40,11 @@ function sizeNow(): { readonly w: number; readonly h: number } {
   if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h };
   const [below, beside] = covered();
   return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? barHeight() : below) + UNDER) };
+}
+/** Marks under the 3D picture are out of reach for the keyboard too. */
+function coverMarks(is: boolean): void {
+  const stage = mapStage();
+  if (stage) stage.marks.inert = is;
 }
 const blocked = (): readonly Rect[] => (sheet ? blockedBy(sheet) : []);
 function giveUp(why: string): void {
@@ -71,6 +77,7 @@ const makeView = (): ReliefView =>
     },
     lost: () => giveUp('The mountains did not load'),
     tap: ([x, y]) => act(`here:${x},${y}`),
+    live: coverMarks,
     drawn: north => turnNeedle?.(Math.round(north))
   });
 function Relief() {
@@ -87,6 +94,7 @@ function Relief() {
     const stop = onBeat(redraw);
     return () => {
       stop();
+      coverMarks(false);
       sheet = null;
       renderInto(null, own);
     };

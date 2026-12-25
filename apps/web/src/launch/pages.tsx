@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
 import { Svg } from '@av/ui';
-import { isWide } from '../core/size.ts';
+import { isLow, isWide } from '../core/size.ts';
 import type { LaunchPage } from '../core/state.ts';
 import { LivePage } from '../live/LivePage.tsx';
 import { nearest } from '../live/stations.ts';
@@ -19,7 +19,7 @@ interface PageProps {
   readonly spot: Spot;
   readonly w: number;
 }
-interface PageView {
+export interface PageView {
   readonly id: LaunchPage;
   readonly name: string;
   /** The question it answers, for screen readers. */
@@ -51,7 +51,7 @@ function mayMeasure(spot: Spot): boolean {
 }
 export const pagesOf = (spot: Spot): readonly PageView[] => PAGES.filter(({ id }) => id !== 'live' || mayMeasure(spot));
 
-/** One page. `isOver`: it lies over the day, which stays drawn below it. */
+/** One page. `isOver`: it lies over the day, which stays drawn below it. Beside the map it scrolls by itself, elsewhere the pane is pulled up. */
 export function Page({
   of: { id, Body },
   isOver = false,
@@ -59,7 +59,7 @@ export function Page({
   w
 }: PageProps & { readonly of: PageView; readonly isOver?: boolean }) {
   return (
-    <section class={isOver ? 'over' : undefined} data-section={id}>
+    <section class={isOver ? 'over' : undefined} data-section={id} data-scroll={isOver && isLow() ? '' : undefined}>
       <Body spot={spot} w={w} />
     </section>
   );

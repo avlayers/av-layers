@@ -60,3 +60,17 @@ it('keeps the ground still under a finger that draws a route', async () => {
   await rested();
   expect(covered()[0]).toBeGreaterThan(below);
 });
+it('opens the full screen at the page that was open', async () => {
+  const offsets = new Map(['sky', 'why', 'sound', 'models'].map((id, i) => [id, i * 700]));
+  Object.defineProperties(HTMLElement.prototype, {
+    offsetTop: { configurable: true, get: function (this: HTMLElement) { return offsets.get(this.dataset['section'] ?? '') ?? 0; } },
+    scrollHeight: { configurable: true, get: () => 5000 }
+  });
+  await phone.walk(['open:elfer', 'page:sound']);
+  await rested();
+  S.tall = true;
+  await phone.settle();
+  await rested();
+  expect(root.querySelector('.story')!.scrollTop).toBe(1400);
+  expect(S.page).toBe('sound');
+});

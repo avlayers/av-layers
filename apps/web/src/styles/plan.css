@@ -129,7 +129,7 @@
   .ruler {
     position: absolute;
     top: 64px;
-    left: 10px;
+    left: calc(10px + env(safe-area-inset-left));
     z-index: var(--wm-z-buttons);
     display: grid;
     grid-template-columns: 12px auto;

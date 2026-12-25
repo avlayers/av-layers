@@ -3,7 +3,8 @@
   .map-stage {
     position: absolute;
     inset: 0;
-    overflow: hidden;
+    /* not `hidden`: a mark that gets the focus at the edge would scroll the map away */
+    overflow: clip;
   }
   .map {
     background: var(--wm-map);
@@ -274,7 +275,7 @@
     left: 0;
     z-index: 1;
     height: 100%;
-    overflow: hidden;
+    overflow: clip;
     touch-action: none;
     cursor: grab;
   }
