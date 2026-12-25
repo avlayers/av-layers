@@ -27,10 +27,10 @@ export function modelOn(day: number, { model }: Choice): ModelId | null {
   const chosen = IDS.filter(id => id === model);
   return (chosen.length ? chosen : IDS).find(id => day <= MODELS[id].reach) ?? null;
 }
-/** The version of the weather for a model and a choice. */
-export function versionOf(id: ModelId, { model, before = 0 }: Choice): Version {
+/** The version of the weather for a day of a model. GFS has other weather than ICON-EU on the days of both. */
+export function versionOf(id: ModelId, day: number, { before = 0 }: Choice): Version {
   if (before > 0) return `run${Math.min(MAX_BEFORE, before)}` as Version;
-  return model === 'gfs' && id === 'gfs' ? 'gfs' : '';
+  return id === 'gfs' && !isOutlook(day) ? 'gfs' : '';
 }
 
 export function createRuns(outside: Outside) {

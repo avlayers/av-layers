@@ -40,7 +40,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
         if (!id || (outside.net === 'off' && !isOnPhone(place, slot))) return null;
         const cached = hours.get(slot);
         if (cached) return cached;
-        const hour = sampleHour(weather(versionOf(id, choice)), {
+        const hour = sampleHour(weather(versionOf(id, day, choice)), {
           x,
           y,
           t: slot,

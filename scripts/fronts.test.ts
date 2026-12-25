@@ -139,10 +139,7 @@ describe('the report', () => {
     expect([log.mock.lastCall, await isFile(output)]).toEqual([['v1 at /, v2 at /v2/'], false]);
     await put(site, V1);
     await joinAndReport({ ...joining, buildWeb: () => build(() => ({ status: 1 })) }, output);
-    expect([log.mock.lastCall, await readFile(output, 'utf8')]).toEqual([
-      ['v1 at /, without v2'],
-      'v2_missing=true\n'
-    ]);
+    expect([log.mock.lastCall, await readFile(output, 'utf8')]).toEqual([['v1 at /, without v2'], 'v2_missing=true\n']);
   });
   it('counts a build that was stopped as failed', async () => {
     await expect(build(() => ({ status: null }))).rejects.toThrow('The build of v2 failed');

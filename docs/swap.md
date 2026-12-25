@@ -28,11 +28,14 @@ it. On an iPhone each icon has its own storage and does not share saved places.
 ## Comparing
 
 ```sh
-pnpm build:site       # both apps, as deployed
+pnpm build:site       # both apps in one site
 pnpm build:site v2    # with v2 in front
 pnpm compare          # both apps side by side at the same place and hour
 pnpm smoke:web        # both apps against a local API, the swap, and the way back
 ```
+
+`build:site` takes the address of the API from `AV_API_BASE`. Without it the
+site asks a local one.
 
 - Links work in both apps. `/v2` before the `?` opens a link in v2; **You → v1**
   opens the view of v2 in v1.
@@ -46,6 +49,9 @@ pnpm smoke:web        # both apps against a local API, the swap, and the way bac
 
 ## Intended differences
 
+- Verdict: v2 compares the wind, gusts, direction, storms and rain of an hour
+  with the limits of the pilot, and names what is over. It asks for the limits
+  when the first launch opens. v1 rates hours with stars, the same for everyone.
 - Units: v2 uses those of the settings. v1 uses those of a link if none are
   saved.
 - Forecast: v2 shows the newest run and ignores `run=` in links of v1. It changes
@@ -53,12 +59,17 @@ pnpm smoke:web        # both apps against a local API, the swap, and the way bac
   v1 asks first.
 - Time bar without an open place: v2 shows the launch closest to the centre of
   the map, with its name on the map. v1 shows the centre of the map.
+- Hours: a day of v2 has the hours with light, a day of v1 all 24.
 - Launches without a known height have a name but no verdict until the height is
   loaded.
 - Wind at a launch: v2 reads it at the height of the launch, v1 at 10 m above
   the ground of the model.
+- Lowest wind on the map: 100 m above the ground in v2, 10 m in v1.
+- Heights at a tow field: v2 counts from the field, v1 from the sea.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.
+- Layout: v2 has lists beside the map from 1,180 px, v1 from 761 px.
+- Links with `driver=1` open the pickup page of v2. v1 ignores it.
 
 ## Before the swap
 
@@ -92,7 +103,15 @@ stay valid in both directions.
 
 ## After the swap
 
-When v1 is no longer needed, move the shared public files, the launch pages and
-the service worker into `apps/web`. Then delete `apps/preview`,
-`apps/web/test/parity`, the packages that `knip` reports as unused, and
-`scripts/fronts.ts`.
+When v1 is no longer needed, `apps/web` takes over what the site still gets
+elsewhere:
+
+- from `apps/preview`: the files in `public`, the launch pages with their
+  `_worker.js`, the service worker, the content security policy in `_headers`
+  and both files with licences;
+- from `scripts/fronts.ts`: the page and the manifest at `/v2/`, where apps
+  installed from there start.
+
+Add permanent redirects from `/v1` and `/v1/` to `/`. Then delete `apps/preview`,
+`apps/web/test/parity`, `scripts/fronts.ts` and the packages that `knip` reports
+as unused.

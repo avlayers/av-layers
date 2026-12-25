@@ -60,7 +60,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
     const id = modelOn(day, choice);
     if (shut) return shut;
     if (!id) return blank('outside');
-    return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, choice)));
+    return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, day, choice)));
   };
   const grids = new Cache<string, Map<number, unknown>>(MAX_GRIDS);
   /** Values on a grid of cells, calculated when they are read. */

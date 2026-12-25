@@ -55,7 +55,7 @@ export type FieldId =
 export interface Field {
   at(x: number, y: number): number | null;
 }
-/** Height of the wind: at launch, at the top of the lift, or in metres above the sea or the ground. */
+/** Height of the wind on the map: at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight = { readonly kind: 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
 /** The lowest wind on the map. */
 export const LOWEST_WIND = { kind: 'ground', metres: 100 } as const satisfies WindHeight;

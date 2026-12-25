@@ -229,9 +229,10 @@ A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next production
 deploy that releases and passes its checks closes it. A run that skips its
 release closes nothing. A green deploy serving stale airspace (below)
-does the same with `fix(airspace): deploy serving stale airspace`, and a failed
-MCP deploy with `fix(api-ops): MCP deploy failing`, which closes only on a run
-that deployed and checked the MCP Worker.
+does the same with `fix(airspace): deploy serving stale airspace`, one without v2
+([swap.md](swap.md)) with `fix(web): deploy without v2`, and a failed MCP deploy
+with `fix(api-ops): MCP deploy failing`, which closes only on a run that deployed
+and checked the MCP Worker.
 
 For early withdrawal, purge the build's [front-cached paths](serving-budgets.md#api-caches-and-concurrency)
 from [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).

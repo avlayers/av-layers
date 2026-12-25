@@ -58,14 +58,14 @@ export default defineConfig(({ command, mode }) => ({
   plugins: [
     preact(),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
-    /* a few percent above the current size: enough for a fix, too little for another library */
+    /* 2 to 3 % above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 84_000,
-      firstForecast: 500_000,
-      lazy: 154_000,
+      entry: 88_000,
+      firstForecast: 512_000,
+      lazy: 149_000,
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
-      worker: { file: MAP_WORKER, limit: 152_000 },
-      css: { entry: 17_000, firstForecast: 17_000, lazy: 500 }
+      worker: { file: MAP_WORKER, limit: 150_000 },
+      css: { entry: 17_800, firstForecast: 17_800, lazy: 0 }
     })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],
