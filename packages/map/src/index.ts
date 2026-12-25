@@ -12,9 +12,9 @@ export {
   type View
 } from './camera.ts';
 export { paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
-export { HOLD_MS } from './gestures.ts';
+export { DOUBLE_TAP_PX, HOLD_MS, TAP_PX } from './gestures.ts';
 export { Flow } from './flow.ts';
-export { placeLabel, placeMarks, type PlacedMark } from './marks.ts';
+export { placeLabel, placeMarks, type LabelPlace, type PlacedMark } from './marks.ts';
 export { PEAK, writeNames, writePeak, type Name } from './names.ts';
 export { strokeOn, textWidth, trace, writeOn } from './pen.ts';
 export { Room, type Rect } from './room.ts';

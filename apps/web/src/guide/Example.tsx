@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Limits } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import { circle, drawing } from '@av/sky/svg';
+import { asSlider, circle, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
@@ -43,10 +43,7 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
       <div
         class="guide-live"
         data-slide={`probe:${key}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Readout of the picture"
-        aria-valuenow={Math.round(hour)}
+        {...asSlider({ label: 'Readout of the picture', now: Math.round(hour), range: [from, to] })}
       >
         <Svg of={drawing('sky-art', { width: w, height: h }, paintSky(sky, paper) + marker)} />
       </div>

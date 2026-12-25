@@ -14,14 +14,18 @@ export interface MarkRequest {
   /** The value of the coloured layer at this launch. */
   readonly value?: string;
 }
+/** Where a label is: its side of the mark, its distance from the centre, and its width if it is cut, px. */
+export interface LabelPlace {
+  readonly side: 'left' | 'right' | 'below';
+  readonly from: number;
+  readonly max?: number;
+}
 export interface PlacedMark {
   readonly id: string;
   readonly x: number;
   readonly y: number;
   readonly form: 'full' | 'value' | 'dot';
-  readonly side: 'left' | 'right' | 'below' | null;
-  /** Width for the name of the open launch if it fits on neither side, px. */
-  readonly max?: number;
+  readonly label: LabelPlace | null;
 }
 interface MarkStyle {
   /** At small scales every mark is a dot. */
@@ -33,7 +37,7 @@ interface MarkStyle {
 const FULL = 21;
 const DOT = 9;
 const VALUE = 14;
-/** From the centre of a mark to its label, and the same with a ring around the mark, px. The same as `--beside` in the stylesheet. */
+/** From the centre of a mark to its label, and the same with a ring around the mark, px. */
 const BESIDE = 20;
 const BESIDE_RING = 28;
 /** Distance of a name from the edges of the map, px. */
@@ -52,7 +56,7 @@ export function placeMarks(
   const dot = ({ x, y }: MarkRequest): Place | null => {
     if (!room.free(square(x, y, DOT))) return null;
     room.take(square(x, y, DOT + 2));
-    return { form: 'dot', side: null };
+    return { form: 'dot', label: null };
   };
   const value = (wish: MarkRequest, words: string): Place | null => {
     const { x, y } = wish;
@@ -61,16 +65,18 @@ export function placeMarks(
     const isSeen = box[0] > 3 && box[2] < edge - 3 && box[1] > 0 && box[3] < floor;
     if (!wish.open && !(isSeen && room.free(box))) return dot(wish);
     room.take(box);
-    return { form: 'value', side: null };
+    return { form: 'value', label: null };
   };
   const full = (wish: MarkRequest): Place | null => {
     const { x, y, name, open, named } = wish;
     if (!open && (isFar || !room.free(square(x, y, FULL)))) return dot(wish);
     room.take(square(x, y, FULL));
-    if (!named && !open) return { form: 'full', side: null };
-    const side = placeLabel({ x, y, wide: measure(name, 'name') + 6, ring: open }, size, room);
-    if (side || !open) return { form: 'full', side };
-    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', max: Math.max(x, edge - x) - BESIDE_RING - 6 };
+    if (!named && !open) return { form: 'full', label: null };
+    const label = placeLabel({ x, y, wide: measure(name, 'name') + 6, ring: open }, size, room);
+    if (label || !open) return { form: 'full', label };
+    /* the open launch always has its name, cut if it fits on neither side */
+    const side = x > edge / 2 ? 'left' : 'right';
+    return { form: 'full', label: { side, from: BESIDE_RING, max: Math.max(x, edge - x) - BESIDE_RING - 6 } };
   };
   const placed = requests.flatMap((wish): (PlacedMark & { readonly wish: MarkRequest })[] => {
     const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
@@ -83,7 +89,9 @@ export function placeMarks(
     return under[0] > MARGIN && under[2] < edge - MARGIN && under[3] < floor && room.claim(under);
   };
   return placed.map(({ wish, ...mark }) =>
-    mark.form === 'value' && (wish.named || wish.open) && fitsBelow(wish) ? { ...mark, side: 'below' } : mark
+    mark.form === 'value' && (wish.named || wish.open) && fitsBelow(wish)
+      ? { ...mark, label: { side: 'below', from: VALUE } }
+      : mark
   );
 }
 
@@ -95,13 +103,14 @@ interface LabelRequest {
   readonly ring?: boolean;
   readonly leftFirst?: boolean;
 }
-/** The side of a point with room for its label, or null. */
+/** The side of a point with room for its label; null if neither has room. */
 export function placeLabel(
   { x, y, wide, ring = false, leftFirst = false }: LabelRequest,
   size: Size,
   room: Room
-): 'left' | 'right' | null {
-  const near = (ring ? BESIDE_RING : BESIDE) + 2;
+): LabelPlace | null {
+  const from = ring ? BESIDE_RING : BESIDE;
+  const near = from + 2;
   const far = near + 2 + wide;
   const boxes = {
     right: [x + near, y - 10, x + far, y + 10],
@@ -109,5 +118,6 @@ export function placeLabel(
   } as const;
   const isSeen = (box: Rect) => box[0] > MARGIN && box[2] < edges(size)[0] - MARGIN;
   const order = leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const);
-  return order.find(side => isSeen(boxes[side]) && room.claim(boxes[side])) ?? null;
+  const side = order.find(one => isSeen(boxes[one]) && room.claim(boxes[one]));
+  return side ? { side, from } : null;
 }

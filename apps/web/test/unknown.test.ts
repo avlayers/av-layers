@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { valueOf } from '@av/feed';
+import { LOADING, ready, valueOf, type Feed } from '@av/feed';
 import type { Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { dayVerdictText } from '../src/core/bar.ts';
@@ -103,6 +103,17 @@ describe('texts for hours that were not checked in full', () => {
   });
 });
 
+it('the launches on the map are awaited, not added, while they load', async () => {
+  const shows = (query: string): boolean => root.querySelector(`.board-list ${query}`) !== null;
+  for (const [launches, isEmpty] of [
+    [LOADING, false],
+    [ready([]), true]
+  ] as const) {
+    connect(Object.assign(Object.create(feed) as Feed, { launches: () => launches }));
+    await phone.walk(['list:view', 'board']);
+    expect([shows('.loading'), shows('.board-none')]).toEqual([!isEmpty, isEmpty]);
+  }
+});
 it('a region is unsure if every flyable launch is, also with others out of limits', async () => {
   await phone.walk([]);
   const flyable = valueOf(regionBars(6))!.filter(({ verdict }) => verdict === 'ok' || verdict === 'care');

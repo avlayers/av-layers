@@ -60,8 +60,8 @@
   .gap {
     position: absolute;
     top: 0;
-    left: -26px;
-    width: 26px;
+    left: calc(-1 * var(--night));
+    width: var(--night);
     height: var(--wm-hit);
     background: radial-gradient(circle at 50% 30%, var(--wm-moon) 0 3.5px, transparent 4px), var(--wm-night);
   }
@@ -115,7 +115,8 @@
     right: 0;
     left: 0;
     color: var(--wm-ink-soft);
-    font-size: var(--wm-text-2xs);
+    /* large text grows until it fills the tab */
+    font-size: min(var(--wm-text-2xs), 25cqi);
     font-weight: var(--wm-weight-text);
     letter-spacing: var(--wm-tracking-tight);
     line-height: 1.2;

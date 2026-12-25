@@ -1,10 +1,11 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
+import { asSlider } from '@av/sky/svg';
 import { land } from '@av/tokens';
-import { Icon, Svg } from '@av/ui';
+import { Icon, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { middle, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
+import { middle, OPACITY, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
@@ -28,11 +29,12 @@ interface LayerProps {
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const info = id === 'call' ? null : LAYERS[id];
   const isBlank = id !== 'call' && layerReading(id).state === 'blank';
-  const name = info?.name ?? 'Map without colours';
+  const short = info?.short ?? 'Plain';
+  const label = spoken(short, info?.name ?? 'Map without colours');
   return (
     <button
       aria-pressed={isOpen}
-      aria-label={isBlank ? `${name}, no data for this hour` : name}
+      aria-label={isBlank ? `${label}, no data for this hour` : label}
       data-act={`layer:${id}`}
       data-blank={isBlank ? '' : undefined}
     >
@@ -40,7 +42,7 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
         {now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}
         {isBlank && <Icon id="off" />}
       </i>
-      <span>{info?.short ?? 'Plain'}</span>
+      <span>{short}</span>
     </button>
   );
 }
@@ -50,10 +52,7 @@ function Fade() {
     <div
       class="opacity"
       data-slide="fade"
-      role="slider"
-      tabIndex={0}
-      aria-label="Opacity of the colours"
-      aria-valuenow={share}
+      {...asSlider({ label: 'Opacity of the colours', now: share, range: [OPACITY[0] * 100, OPACITY[1] * 100] })}
       style={{ '--share': `${share}%` }}
     >
       <i />
@@ -75,7 +74,8 @@ const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
   <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
 );
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
-  const { name, label } = OVERLAY_INFO[id];
+  const { name, label: long } = OVERLAY_INFO[id];
+  const label = spoken(name, long);
   const isOn = S.map[id];
   const isBlank = overlayLack(id)?.state === 'blank';
   return (

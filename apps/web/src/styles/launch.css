@@ -7,6 +7,7 @@
     padding: 0 var(--wm-space-xs);
     background: var(--wm-paper);
     scrollbar-width: none;
+    touch-action: pan-x;
   }
   /* opens with the pane (parts/pane) */
   [data-pane-page='launch'] > .page-names {

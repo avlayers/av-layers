@@ -134,7 +134,7 @@ function compassArt({ w, h }: Paper): string {
     path('cut-needle', `M${f(-east)} ${f(north)}L${f(east)} ${f(-north)}`) +
     circle('cut-needle-tip', east, -north, 5.5) +
     circle('cut-needle-hub', 0, 0, 2.6);
-  const value = { label: 'Direction of the cut', now: azimuth, text: `${back} to ${there}` };
+  const value = { label: 'Direction of the cut', now: azimuth, range: [0, 360], text: `${back} to ${there}` } as const;
   return (
     words('number', 8, h - 8, back, { size: 'sm', on: 'ground' }) +
     words('number', w - 8, h - 8, there, { size: 'sm', on: 'ground', anchor: 'end' }) +

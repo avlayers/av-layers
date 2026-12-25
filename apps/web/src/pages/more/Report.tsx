@@ -28,7 +28,7 @@ export function Report() {
   const about = [TOPICS[S.reportTopic]!.name, spot?.name, when].filter(Boolean).join(', ');
   return (
     <>
-      <PageHead title="" />
+      <PageHead />
       <div class="report" data-scroll>
         <div class="who">
           {TOPICS.map(({ icon, name }, i) => (

@@ -1,5 +1,5 @@
 /** A long press shows the name of an element, or the explanation of a position in a drawing. */
-import { HOLD_MS } from '@av/map';
+import { HOLD_MS, TAP_PX } from '@av/map';
 import { explanationOf } from '../../core/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
@@ -7,8 +7,6 @@ import { hideTip, showTip } from './tip.ts';
 const HIDE_MS = 900;
 /** Distance of an explanation above the touch, px. */
 const OVER_TOUCH = 26;
-/** A movement of this distance cancels the hold, px. */
-const MOVED = 6;
 /** The start of the hold. */
 let from: PointerEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,7 +40,7 @@ export function cancelHold(): void {
 /** A movement cancels the hold, unless the text is already visible. */
 export function moveHold({ pointerId, clientX, clientY }: PointerEvent): void {
   if (from?.pointerId !== pointerId || isShown) return;
-  if (Math.hypot(clientX - from.clientX, clientY - from.clientY) > MOVED) cancelHold();
+  if (Math.hypot(clientX - from.clientX, clientY - from.clientY) > TAP_PX) cancelHold();
 }
 export const isTipShown = (): boolean => isShown;
 export function hideSoon(): void {

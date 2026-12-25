@@ -6,10 +6,10 @@ const ADDRESS = 'mcp.windmark.app/mcp';
 const TEXT = 'AI assistants can read the forecast of a launch from this MCP server.';
 export const Robot = () => (
   <>
-    <PageHead title="" />
+    <PageHead />
     <div class="words" data-scroll>
       <p>{TEXT}</p>
-      <Button act={`copy:https://${ADDRESS}`} label="Copy the address" wide>
+      <Button act={`copy:https://${ADDRESS}`} label={`Copy ${ADDRESS}`} wide>
         <Icon id="copy" />
         {ADDRESS}
       </Button>

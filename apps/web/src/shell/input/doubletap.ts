@@ -1,8 +1,8 @@
 /** The first tap of a double tap can move another element under the finger. The second one counts only for the element of the first. */
+import { DOUBLE_TAP_PX } from '@av/map';
 
-/** Two taps this close in time and place are a double tap, ms and px. */
+/** Longest time between the two taps, ms. */
 const WITHIN_MS = 350;
-const NEAR = 24;
 interface Tap {
   readonly ms: number;
   readonly x: number;
@@ -18,6 +18,6 @@ export function rememberTap({ timeStamp, clientX, clientY }: MouseEvent, act: st
 /** Whether a touch is the second tap of a double tap, on an element that the first one brought here. */
 export function isStray({ timeStamp, clientX, clientY, target }: PointerEvent): boolean {
   if (!last || timeStamp - last.ms > WITHIN_MS) return false;
-  if (Math.hypot(clientX - last.x, clientY - last.y) > NEAR) return false;
+  if (Math.hypot(clientX - last.x, clientY - last.y) > DOUBLE_TAP_PX) return false;
   return (target as Element).closest<HTMLElement>('[data-act]')?.dataset['act'] !== last.act;
 }

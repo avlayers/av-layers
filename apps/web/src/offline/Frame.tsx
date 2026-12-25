@@ -41,7 +41,7 @@ function Frame() {
   return (
     <Head
       tone="plain"
-      title={
+      tools={
         <span class="sizer">
           <IconButton act="area-size:-1" icon="minus" label="Smaller" bold />
           <output class="numbers">{areas ? sizeText(areas.weigh(extentNow())) : ''}</output>

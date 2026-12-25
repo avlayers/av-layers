@@ -1,11 +1,10 @@
 /** A touch or the mouse on a slider. */
+import { TAP_PX } from '@av/map';
 import { S } from '../../core/state.ts';
 import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
 import type { Gesture } from './gesture.ts';
 import { cancelHold, isTipShown } from './hold.ts';
 
-/** Greatest movement of a tap, px. */
-const TAP_PX = 10;
 export class SlideGesture implements Gesture {
   readonly id: number;
   isDrag: boolean;

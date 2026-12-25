@@ -1,8 +1,9 @@
 /** The scrolling row of days in the time bar, and the marker on it: dragged, scrolling on at an edge, or animated to the current time. */
+import { TAP_PX } from '@av/map';
 import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
-import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
-import type { BarId } from '../core/bars.ts';
+import { bestOf, type Bar, type Bars } from '../core/bar.ts';
+import { openBar, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
@@ -10,7 +11,7 @@ import { beat, nextFrame } from '../core/frames.ts';
 import { animate, isStill, stopAnimation } from '../core/motion.ts';
 import { isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { barHour, dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf, HOURS } from '../core/time.ts';
+import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -22,9 +23,8 @@ import { Pages } from './pages.ts';
 const PAN_MS = 300;
 const EACH_DAY_MS = 60;
 const REST_MS = 260;
-/** A drag of this length that ends this close to an edge scrolls the days after this time, px and ms. */
+/** A drag that ends this close to an edge scrolls the days after this time, px and ms. */
 const RIM = 9;
-const MOVED = 12;
 const ROLL_AFTER_MS = 260;
 /** Speed of that scroll, px/s, the most it gains, and the time to gain it, s. */
 const ROLL = { from: 250, more: 330, within: 1.6 };
@@ -75,7 +75,7 @@ export class Rail {
   }
   /** The bar of the hour at the marker. */
   get bar(): Bar {
-    return this.pages.bars(this.open)[HOURS.indexOf(barHour(S.t))] ?? NO_BAR;
+    return openBar(this.pages.bars(this.open));
   }
   get dayW(): number {
     return this.w - GUTTER - EDGE;
@@ -137,7 +137,7 @@ export class Rail {
     if (edge !== drag.edge) {
       drag.edge = edge;
       clearTimeout(drag.timer);
-      if (edge && Math.abs(touch.clientX - drag.from) > MOVED)
+      if (edge && Math.abs(touch.clientX - drag.from) > TAP_PX)
         drag.timer = window.setTimeout(() => this.roll(performance.now(), 0), ROLL_AFTER_MS);
     }
     this.read(drag);

@@ -3,13 +3,15 @@ import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '
 import type { LatLon, Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
-import { barOf, type Bars } from './bar.ts';
-import { hoursThere } from './clock.ts';
+import { barOf, barText, NO_BAR, type Bar, type Bars } from './bar.ts';
+import { dayLabel, hoursThere } from './clock.ts';
 import { chosen, feed } from './feed.ts';
+import { format } from './format.ts';
 import { weekOf } from './forecast.ts';
 import { regionBars } from './region.ts';
 import { isWide } from './size.ts';
 import { middle, S, type Pane } from './state.ts';
+import { barHour, dayOf, HOURS } from './time.ts';
 import { isMapMoving, viewBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
@@ -71,4 +73,12 @@ export function forecastPlace(): LatLon | null {
   const launch = representative();
   if (launch) return launch;
   return S.pane !== 'launch' && feed().launches(viewBox()).state === 'loading' ? null : middle();
+}
+
+/** The bar of the open hour, from those of its day. */
+export const openBar = (bars: Bars): Bar => bars[HOURS.indexOf(barHour(S.t))] ?? NO_BAR;
+/** The open hour in words, for the sliders of the time. */
+export function openHourText(bar: Bar): string {
+  const { long, number } = dayLabel(dayOf(S.t));
+  return `${long} ${number}, ${format().clock(S.t)}, ${barText(bar)}`;
 }

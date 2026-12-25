@@ -5,20 +5,19 @@ import { rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
-import { paneWidth } from '../core/size.ts';
 
 interface HeadProps {
   /** Sets the colour: `plain` without a verdict, `plan` for lines the pilot draws. */
   readonly tone: MarkKind | 'plain' | 'plan';
   readonly soft?: boolean;
-  readonly title: ComponentChildren;
-  /** The title as text, to choose its size. `isCrowded`: there is more than buttons beside it. */
-  readonly words?: string;
-  readonly isCrowded?: boolean;
+  /** The name of what is open. */
+  readonly title?: string;
+  /** In place of the title: a field or buttons. */
+  readonly tools?: ComponentChildren;
   readonly sub?: string | undefined;
   /** The verdict in words, if the mark does not say all of it. */
   readonly text?: string | undefined;
-  /** Command and label of the title. */
+  /** Command of the title, and its label if the title does not say what it is. */
   readonly act?: string | undefined;
   readonly name?: string;
   /** The sign after the title: the climb rate, else the reason of the verdict. */
@@ -35,33 +34,25 @@ export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' 
   text: callText(call)
 });
 
-/** Narrower panes have room for fewer letters, px. */
-const NARROW = 376;
-const NARROWEST = 350;
-/** Letters that fit in full size, and the longest word that fits in the next smaller size. */
-const lettersThatFit = (): number => (paneWidth() < NARROW ? 8 : 10);
-const longestWord = (): number => (paneWidth() < NARROWEST ? 9 : 11);
-/** Letters fewer in a crowded head. */
-const CROWD = 2;
-function sizeOf(words: string, isCrowded: boolean): 'sm' | 'xs' | undefined {
-  const taken = isCrowded ? CROWD : 0;
-  if (words.length <= lettersThatFit() - taken) return undefined;
-  return words.split(' ').some(word => word.length > longestWord() - taken) ? 'xs' : 'sm';
-}
+/** Letters of the longest word. The stylesheet chooses the size of a name by it and by the length of the whole. */
+const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).map(word => word.length));
 
 /** Marks in words. */
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
 
-export function Head({ tone, soft = false, title, words = '', climb, sign, children, ...rest }: HeadProps) {
-  const { sub, act, name, isCrowded = false } = rest;
+export function Head({ tone, soft = false, title, tools, climb, sign, children, ...rest }: HeadProps) {
+  const { sub, act, name = title } = rest;
   const kind = tone === 'plain' || tone === 'plan' ? null : tone;
   const verdictLabel = kind && (rest.text ?? MARKS[kind]);
   const inside = (
     <>
-      <h1 data-size={sizeOf(words, isCrowded)}>
-        {title}
-        {sub && <small>{sub}</small>}
-      </h1>
+      {tools}
+      {title && (
+        <h1 style={{ '--letters': title.length, '--longest': longestIn(title) }}>
+          {title}
+          {sub && <small>{sub}</small>}
+        </h1>
+      )}
       {rises(climb) ? <Chevrons climb={climb} /> : sign && <Icon id={sign} size="lg" />}
     </>
   );
@@ -89,7 +80,7 @@ export const PageHead = ({ title, children }: PageHeadProps) => (
     <button class="icon-button" data-act="shut" aria-label="Back">
       <Icon id="back" size="lg" bold />
     </button>
-    {title !== undefined && <h1>{title}</h1>}
+    {title && <h1>{title}</h1>}
     {children}
   </header>
 );

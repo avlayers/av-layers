@@ -89,7 +89,7 @@ export function Offline() {
   const areas = valueOf(feed().areas());
   return (
     <>
-      <PageHead title="">{areas && <IconButton act="frame" icon="plus" label="Save another area" bold />}</PageHead>
+      <PageHead>{areas && <IconButton act="frame" icon="plus" label="Save another area" bold />}</PageHead>
       <div data-scroll>
         {areas ? (
           <>

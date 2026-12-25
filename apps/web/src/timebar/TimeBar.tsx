@@ -1,12 +1,12 @@
 /** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
 import { clamp, f } from '@av/sky/math';
-import { drawing } from '@av/sky/svg';
+import { TAP_PX } from '@av/map';
+import { asSlider, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
-import { barText, dayVerdictText } from '../core/bar.ts';
-import { BAR_IDS, type BarId } from '../core/bars.ts';
+import { dayVerdictText } from '../core/bar.ts';
+import { BAR_IDS, openHourText, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
-import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { act, named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
@@ -47,7 +47,7 @@ slider('days', {
   },
   move(touch) {
     pickDay(touch.x);
-    if (Math.abs(touch.dx) > 7) railOf(touch).sayDay();
+    if (Math.abs(touch.dx) > TAP_PX) railOf(touch).sayDay();
   },
   end(touch, isTap) {
     holdDays(false);
@@ -71,7 +71,7 @@ function HoursOfDays({ rail }: RailProps) {
   const step = dayW + NIGHT;
   return (
     <div class="pages">
-      <div style={{ '--x': `${f(-rail.off * step)}px` }}>
+      <div style={{ '--x': `${f(-rail.off * step)}px`, '--night': `${NIGHT}px` }}>
         {PAGES.filter(i => Math.abs(i - rail.off) < 1.2).map(i => (
           <div
             key={first + i}
@@ -137,13 +137,12 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
       <div
         class="hours"
         data-slide={`bar:${bar}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Hour"
-        aria-valuemin={FIRST_HOUR}
-        aria-valuemax={LAST_HOUR}
-        aria-valuenow={hourOf(S.t)}
-        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${format().clock(S.t)}, ${barText(rail.bar)}`}
+        {...asSlider({
+          label: 'Hour',
+          now: hourOf(S.t),
+          range: [FIRST_HOUR, LAST_HOUR],
+          text: openHourText(rail.bar)
+        })}
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />

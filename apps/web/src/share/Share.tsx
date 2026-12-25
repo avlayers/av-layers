@@ -40,7 +40,7 @@ export function Share() {
   const shot = useShot();
   return (
     <>
-      <PageHead title="" />
+      <PageHead />
       <div class="share" data-scroll>
         <div class="shot" data-wait={shot ? undefined : ''}>
           {shot && <Svg of={shot.svg} />}

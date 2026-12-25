@@ -50,7 +50,7 @@ export function Install() {
   const Steps = stepsHere();
   return (
     <>
-      <PageHead title="" />
+      <PageHead />
       <div class="install" data-scroll>
         <img src="/icons/icon-192.png" width="104" height="104" alt="" />
         <b>{canSaveAreas() ? 'Works offline' : 'Opens in its own window'}</b>

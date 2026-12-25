@@ -1,5 +1,5 @@
 /** The launches of a list, best first, and their hours. */
-import { valueOf } from '@av/feed';
+import { valueOf, type Reading } from '@av/feed';
 import { viewBounds } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
@@ -11,7 +11,7 @@ import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
-import { launchesIn } from '../map/launches.ts';
+import { readLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight } from '../parts/pane/index.ts';
 import { register } from '../places/known.ts';
@@ -29,9 +29,11 @@ function mapBox(): Box {
   const { w, h } = stage.size;
   return viewBounds(S.map, { w, h, below: barHeight() });
 }
+/** What is known of the launches on the map. */
+export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(mapBox());
 /** `isMine`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
 export function rows(isMine: boolean, isLoaded: (row: number) => boolean): readonly Row[] {
-  const spots = isMine ? S.saved : launchesIn(mapBox());
+  const spots = isMine ? S.saved : (valueOf(launchesHere()) ?? []);
   const assessments = assessAll(spots, row => isMine && isLoaded(row));
   const best = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))

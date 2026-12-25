@@ -44,7 +44,7 @@ function Zone({ w }: { readonly w: number }) {
   if (reading.state !== 'ready')
     return (
       <>
-        <Head tone="plain" title=" " />
+        <Head tone="plain" />
         <Nothing of={reading} />
       </>
     );
@@ -53,7 +53,7 @@ function Zone({ w }: { readonly w: number }) {
   const name = zone?.name ?? '';
   return (
     <>
-      <Head {...judged(callAt(cut, S.t))} title={name} words={name} isCrowded>
+      <Head {...judged(callAt(cut, S.t))} title={name}>
         {zone && <Facts zone={zone} />}
         {cut.zones.length > 1 && <Others />}
       </Head>

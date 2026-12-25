@@ -81,9 +81,9 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
   for (const { extra, x, y } of seen) if (extra.room !== 0) room.take(square(x, y, extra.room ?? EXTRA));
   return seen.map(({ extra, x, y }) => {
     const { label, on: ring = false, labelLeft: leftFirst = false } = extra;
-    if (!label) return { extra, x, y, side: null };
+    if (!label) return { extra, x, y, label: null };
     const wide = textWidth(stage.sheet('top'), label, markFonts.label) + 6;
-    return { extra, x, y, side: placeLabel({ x, y, wide, ring, leftFirst }, size, room) };
+    return { extra, x, y, label: placeLabel({ x, y, wide, ring, leftFirst }, size, room) };
   });
 }
 /** The value of the coloured layer at a launch: from its own forecast if the layer has one there, else from the map. */

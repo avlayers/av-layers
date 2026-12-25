@@ -137,6 +137,15 @@ it('reaches airspace, and skips hidden parts', async () => {
   await phone.settle();
   expect(S.pane).toBe('zone');
 });
+it('leaves out the map below a pane that covers it', async () => {
+  const inert = (): boolean[] => ['.map', '.corner'].map(query => find(query)!.inert);
+  await phone.walk(['open:elfer', 'page:sky']);
+  expect(inert()).toEqual([false, false]);
+  await phone.go('step');
+  expect([S.tall, ...inert()]).toEqual([true, true, true]);
+  await phone.go('step');
+  expect([S.tall, ...inert()]).toEqual([false, false, false]);
+});
 it('escapes names in drawings', async () => {
   await phone.walk(['open:elfer']);
   S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };

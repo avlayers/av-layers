@@ -1,5 +1,6 @@
 /** Launches and other marks as buttons over the map, for touch, keyboard and screen readers. */
-import type { PlacedMark } from '@av/map';
+import type { ComponentChildren } from 'preact';
+import type { LabelPlace, PlacedMark } from '@av/map';
 import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
@@ -16,9 +17,14 @@ export interface PlacedExtra {
   readonly extra: Extra;
   readonly x: number;
   readonly y: number;
-  readonly side: 'left' | 'right' | null;
+  readonly label: LabelPlace | null;
 }
 const px = (value: number): string => `${value.toFixed(1)}px`;
+const Label = ({ at: { from, max }, children }: { readonly at: LabelPlace; readonly children: ComponentChildren }) => (
+  <span data-cut={max && ''} style={{ '--from': px(from), '--max-width': max && px(max) }}>
+    {children}
+  </span>
+);
 
 /** The Tab key stops at this many launches. The list of launches has all of them. */
 const STOPS = 12;
@@ -28,7 +34,7 @@ interface LaunchProps extends LaunchMark {
 }
 function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
   const { spot, assessment } = shown;
-  const { form, side, max } = placed;
+  const { form, label } = placed;
   const { call } = assessment;
   return (
     <button
@@ -36,7 +42,7 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       data-mark={opening(spot.at, `pin:${spot.id}`)}
       data-id={spot.id}
       data-form={form}
-      data-side={side}
+      data-side={label?.side}
       tabIndex={isStop ? undefined : -1}
       aria-current={isOpen ? 'true' : undefined}
       aria-label={`${spot.name}, ${callText(call)}${value ? `, ${value}` : ''}`}
@@ -46,11 +52,11 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
         <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
         {form === 'value' && <b>{value}</b>}
       </i>
-      {side && <span style={max === undefined ? undefined : { '--max-width': px(max) }}>{spot.name}</span>}
+      {label && <Label at={label}>{spot.name}</Label>}
     </button>
   );
 }
-function Other({ extra: { id, act, kind, on, name, art, text, label }, x, y, side }: PlacedExtra) {
+function Other({ extra: { id, act, kind, on, name, art, text, label: words }, x, y, label }: PlacedExtra) {
   const Tag = act === null ? 'span' : 'button';
   return (
     <Tag
@@ -59,13 +65,13 @@ function Other({ extra: { id, act, kind, on, name, art, text, label }, x, y, sid
       data-mark={act ?? ''}
       data-id={id}
       data-kind={kind}
-      data-side={side}
+      data-side={label?.side}
       aria-current={on ? 'true' : undefined}
       aria-label={name}
       style={{ '--x': px(x), '--y': px(y) }}
     >
       <i>{art ? <Svg of={art} /> : text}</i>
-      {side && <span>{label}</span>}
+      {label && <Label at={label}>{words}</Label>}
     </Tag>
   );
 }

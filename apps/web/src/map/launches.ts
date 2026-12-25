@@ -1,5 +1,5 @@
 /** Launches in view with their calls for the hour, most important first. */
-import { valueOf } from '@av/feed';
+import { ready, valueOf, type Reading } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
@@ -11,8 +11,9 @@ import { launchHour } from '../core/view.ts';
 
 /** The map shows launches from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
-export const launchesIn = (box: Box): readonly Spot[] =>
-  S.map.k < LAUNCHES_FROM ? [] : (valueOf(feed().launches(box)) ?? []);
+export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
+  S.map.k < LAUNCHES_FROM ? ready([]) : feed().launches(box);
+export const launchesIn = (box: Box): readonly Spot[] => valueOf(readLaunches(box)) ?? [];
 const MAX = 260;
 /** Also launches this far outside the screen, so marks slide in at the edge, px. */
 const RIM = 10;

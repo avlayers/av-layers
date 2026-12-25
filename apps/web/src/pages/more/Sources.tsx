@@ -48,7 +48,7 @@ function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Ru
 }
 export const Sources = () => (
   <>
-    <PageHead title="" />
+    <PageHead />
     <div data-scroll>
       {(valueOf(feed().runs(middle())) ?? []).map(run => (
         <RunLine key={run.model} run={run} />

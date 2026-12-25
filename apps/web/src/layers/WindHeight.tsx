@@ -1,7 +1,7 @@
 /** A ruler for the height of the wind on the map, from the lowest one to the top of the lift. */
 import { LOWEST_WIND, type WindHeight as Height } from '@av/feed';
 import { f } from '@av/sky/math';
-import { drawing, path } from '@av/sky/svg';
+import { asSlider, drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
@@ -74,15 +74,17 @@ export function WindHeight() {
   const { wind, height } = S.map;
   if (!wind || S.full || S.tall) return null;
   const h = rulerHeight();
+  const { to } = RANGE[reference()];
   return (
     <div
       class="wind-height"
       data-slide="height"
-      role="slider"
-      tabIndex={0}
-      aria-label="Wind height"
-      aria-valuetext={heightLabel(height)}
-      aria-valuenow={height.kind === 'top' ? RANGE[reference()].to : height.metres}
+      {...asSlider({
+        label: 'Wind height',
+        now: height.kind === 'top' ? to : height.metres,
+        range: [LOWEST_WIND.metres, to],
+        text: heightLabel(height)
+      })}
       style={{ '--h': `${h}px`, '--y': `${f(arrowAt(height, h))}px` }}
     >
       <Ruler h={h} />

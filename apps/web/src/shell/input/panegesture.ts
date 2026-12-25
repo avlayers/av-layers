@@ -1,4 +1,5 @@
 /** A touch on the pane: horizontal movements change the time, vertical ones move the pane or scroll, and no movement is a tap. */
+import { TAP_PX } from '@av/map';
 import { isPaneBeside } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { sliderOf } from '../../core/touch.ts';
@@ -7,8 +8,6 @@ import type { Gesture } from './gesture.ts';
 import { cancelHold, isTipShown } from './hold.ts';
 import { SlideGesture } from './slidegesture.ts';
 
-/** Movement after which the direction is known, px. */
-const THRESHOLD = 7;
 /** What the touch moves. A list is scrolled by the browser. */
 type Target = 'unknown' | 'pane' | 'list' | 'none';
 
@@ -36,7 +35,7 @@ export class PaneGesture implements Gesture {
     const dx = event.clientX - from.clientX;
     const dy = event.clientY - from.clientY;
     if (this.target === 'pane') drag(event.clientY);
-    if (this.target !== 'unknown' || Math.max(Math.abs(dx), Math.abs(dy)) < THRESHOLD) return this;
+    if (this.target !== 'unknown' || Math.max(Math.abs(dx), Math.abs(dy)) <= TAP_PX) return this;
     cancelHold();
     if (Math.abs(dx) >= Math.abs(dy)) {
       this.target = 'none';

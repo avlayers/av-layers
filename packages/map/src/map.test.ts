@@ -98,11 +98,19 @@ describe('marks of launches', () => {
   });
   it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
-    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', max: 216 });
-    expect(place([wish('a', 250, 100, { name })])[0]).toEqual({ id: 'a', x: 250, y: 100, form: 'full', side: null });
+    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({
+      label: { side: 'left', from: 28, max: 216 }
+    });
+    expect(place([wish('a', 250, 100, { name })])[0]).toEqual({
+      id: 'a',
+      x: 250,
+      y: 100,
+      form: 'full',
+      label: null
+    });
   });
   it('have the name on the side with space', () => {
-    expect(place([wish('a', 370, 100)])[0]!.side).toBe('left');
+    expect(place([wish('a', 370, 100)])[0]!.label).toEqual({ side: 'left', from: 20 });
     expect(
       place(
         [wish('a', 100, 100)],
@@ -111,7 +119,7 @@ describe('marks of launches', () => {
           [110, 80, 390, 120],
           [0, 80, 80, 120]
         ])
-      )[0]!.side
+      )[0]!.label
     ).toBeNull();
   });
   it('are dots at small scales and are not below the pane', () => {
@@ -128,17 +136,17 @@ describe('marks of launches', () => {
       place([
         wish('a', 100, 100, { value: '2.4' }),
         wish('b', 8, 300, { value: '2.4', open: true, name: 'A long name' })
-      ]).map(({ side }) => side)
-    ).toEqual(['below', null]);
+      ]).map(({ label }) => label)
+    ).toEqual([{ side: 'below', from: 14 }, null]);
   });
   const label = { x: 100, y: 100, wide: 40 };
   it('have labels that do not overlap', () => {
     const room = new Room();
-    const side = () => placeLabel(label, phone, room);
-    expect([side(), side(), side()]).toEqual(['right', 'left', null]);
+    const side = () => placeLabel(label, phone, room)?.side;
+    expect([side(), side(), side()]).toEqual(['right', 'left', undefined]);
   });
   it('have no label below a button', () => {
-    expect(placeLabel(label, phone, new Room([[110, 90, 200, 110]]))).toBe('left');
+    expect(placeLabel(label, phone, new Room([[110, 90, 200, 110]]))?.side).toBe('left');
     expect(placeLabel({ ...label, wide: 400 }, phone, new Room())).toBeNull();
   });
 });

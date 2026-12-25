@@ -30,7 +30,7 @@ function Clear() {
 }
 export const Privacy = () => (
   <>
-    <PageHead title="" />
+    <PageHead />
     <div class="words" data-scroll>
       {LINES.map(line => (
         <p key={line}>{line}</p>

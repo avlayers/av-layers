@@ -6,7 +6,7 @@ import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
-import { Icon, Svg } from '@av/ui';
+import { Icon, spoken, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { clockNow, momentText, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
@@ -67,7 +67,8 @@ interface TileProps {
   readonly href?: string;
 }
 /** A tile with one action, or only a fact without `act` and `href`. */
-function Tile({ icon, label, name, act, href }: TileProps) {
+function Tile({ icon, label, name: long, act, href }: TileProps) {
+  const name = spoken(label ?? '', long);
   const inside: ComponentChildren = (
     <>
       <Icon id={icon} size="lg" />
@@ -192,7 +193,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <Tile
           icon="copy"
           label="GPS"
-          name={`Copy ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
+          name={`Copy the GPS position ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
           act={`copy:${lat.toFixed(DECIMALS)}, ${lon.toFixed(DECIMALS)}`}
         />
       </div>

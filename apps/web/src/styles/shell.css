@@ -1,10 +1,12 @@
 @layer app {
-  .app-root,
-  .app {
+  /* colours carry the verdicts and the scales, so they stay in a contrast theme of the system */
+  .app-root {
     height: 100%;
+    forced-color-adjust: none;
   }
   .app {
     position: relative;
+    height: 100%;
     isolation: isolate;
     overflow: clip;
     background: var(--wm-paper);
@@ -324,29 +326,32 @@
     min-width: 0;
     min-height: var(--wm-hit);
     text-align: left;
+    container-type: inline-size;
   }
+  /*
+   * The largest size at which the name fits into one line, or else into two smaller ones. `--letters` and `--longest` are the letters of the
+   * name and of its longest word (parts/Head.tsx). A letter is about 0.56 em wide.
+   */
   .title h1 {
+    --letters: 10;
+    --longest: 10;
+    --room: calc(100cqi - 30px);
+    --one-line: calc(var(--room) / (0.56 * var(--letters)));
+    --two-lines: calc(var(--room) / (0.56 * max(var(--longest), 0.6 * var(--letters))));
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
-    font-size: var(--wm-text-xl);
+    font-size: clamp(
+      var(--wm-drawn-xs),
+      max(var(--one-line), min(var(--two-lines), var(--wm-text-lg))),
+      var(--wm-text-xl)
+    );
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
-    line-height: 1.1;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .title h1[data-size] {
-    display: -webkit-box;
-    font-size: var(--wm-text-lg);
     line-height: 1.08;
     overflow-wrap: anywhere;
-    white-space: normal;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-  }
-  .title h1[data-size='xs'] {
-    font-size: clamp(var(--wm-text-xs), 3.35vw, var(--wm-text-sm));
-    letter-spacing: var(--wm-tracking-tight);
   }
   .title h1 small {
     display: block;
@@ -418,6 +423,10 @@
     gap: var(--wm-space-sm);
     min-height: 54px;
     padding: var(--wm-space-xs) var(--wm-space-sm) var(--wm-space-xs) var(--wm-space-md);
+  }
+  /* everything after the button to go back is at the other end */
+  .page-head > [data-act='shut'] {
+    margin-right: auto;
   }
   .page-head h1 {
     flex: 1;

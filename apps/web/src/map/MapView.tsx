@@ -7,7 +7,7 @@ import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { isDarkMap, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { covered, onCover } from '../parts/pane/index.ts';
+import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
 import { shownLayer } from './layers.ts';
 import { paint } from './scene.tsx';
@@ -36,10 +36,9 @@ define({
   },
   hold: text => touch('hold', text)
 });
-/** A pane that leaves less of the map than this, px, does not move it. */
-const MIN_FREE = 40;
+/** The map keeps its place below a pane that covers it. */
 function follow(below: number, beside: number): void {
-  if (stage && below < stage.size.h - MIN_FREE) stage.cover(below, beside);
+  if (stage && !leavesNoMap(below, stage.size.h)) stage.cover(below, beside);
 }
 function create(): Stage {
   const made = new Stage(

@@ -25,13 +25,17 @@ interface Act {
   readonly label: string;
 }
 
+/** The label for screen readers. It starts with the visible word, so that voice control finds the button by it. */
+export const spoken = (word: string, label: string): string =>
+  label.toLowerCase().includes(word.toLowerCase()) ? label : `${word}: ${label}`;
+
 /** A button on the map. `word` is its name, shown on the first visits. */
 export function Fab({
   act,
   label,
   icon,
   on,
-  word,
+  word = '',
   children
 }: Act & {
   readonly icon?: IconName;
@@ -40,7 +44,7 @@ export function Fab({
   readonly children?: ComponentChildren;
 }) {
   return (
-    <button class="fab" data-act={act} aria-label={label} title={label} aria-pressed={on}>
+    <button class="fab" data-act={act} aria-label={spoken(word, label)} title={label} aria-pressed={on}>
       {children ?? <Icon id={icon!} />}
       {word && <em aria-hidden="true">{word}</em>}
     </button>

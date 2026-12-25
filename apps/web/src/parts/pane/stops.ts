@@ -4,7 +4,7 @@ import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '..
 import { S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
-import type { Cover } from './cover.ts';
+import { leavesNoMap, type Cover } from './cover.ts';
 
 /** Height of the time bar before it is measured, of the head of a launch and of its tabs, px. */
 const BAR = 88;
@@ -104,5 +104,7 @@ export function rests(): Cover {
   if (isLandscape()) return [barHeight(), goal()];
   return [goal() + barHeight(), 0];
 }
+/** Whether the pane covers the whole map. */
+export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
 /** Whether the map above an open page has room for only one button. */
 export const isTight = (): boolean => !isPaneBeside() && S.page !== null && frame.h - goal() - barHeight() < MIN_MAP;

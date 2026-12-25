@@ -103,6 +103,11 @@
     font-weight: var(--wm-weight-text);
     letter-spacing: var(--wm-tracking-tight);
     white-space: nowrap;
+    container-type: inline-size;
+  }
+  /* large text grows until it fills the width */
+  .overlay-row button > span {
+    font-size: min(var(--wm-text-2xs), 24cqi);
   }
   .overlay-row i {
     position: relative;

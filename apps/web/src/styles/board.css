@@ -3,7 +3,9 @@
     display: flex;
     flex: none;
     height: var(--wm-hit);
+    overflow: auto hidden;
     padding: 0 var(--wm-space-sm);
+    scrollbar-width: none;
   }
   .board-names > span {
     flex: 1;
@@ -16,6 +18,7 @@
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-text);
+    white-space: nowrap;
   }
   .board-names [aria-pressed='true'] {
     color: var(--wm-ink);
@@ -67,6 +70,10 @@
     font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
+    /* large text reaches into the drawing */
+    text-shadow:
+      0 0 2px var(--wm-paper),
+      0 0 3px var(--wm-paper);
   }
   .board-hours > b > small {
     color: var(--wm-ink-soft);

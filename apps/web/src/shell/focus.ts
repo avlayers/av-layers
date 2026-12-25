@@ -2,6 +2,7 @@
 import { render } from '../core/frames.ts';
 import { isPaneBeside, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
+import { hidesMap } from '../parts/pane/index.ts';
 
 const FOCUSABLE = ':is(button, a, input, textarea, [tabindex="0"])';
 /** Controls are in the page and in drawings. */
@@ -43,11 +44,12 @@ function paneStart(root: HTMLElement): Element | null {
   const body = root.querySelector('[data-pane-page]:not([data-leaving], [data-pane-page="none"])') ?? root;
   return body.querySelector('.head') ?? body.querySelector(FOCUSABLE);
 }
-/** While a page is open everything else is inert, except status messages. */
+/** While a page is open everything else is inert, except status messages. Below a pane that covers it, the map is. */
 function setInert(app: Element): void {
+  const isMapHidden = hidesMap();
   for (const el of app.children) {
     const isOwn = el === page || el.matches('.page-veil,[role=status],[data-leaving]');
-    if (el instanceof HTMLElement && !isOwn) el.inert = page !== null;
+    if (el instanceof HTMLElement && !isOwn) el.inert = page !== null || (isMapHidden && el.matches('.map,.corner'));
   }
 }
 /** A field with `data-focus` gets the focus once, with its text selected. */

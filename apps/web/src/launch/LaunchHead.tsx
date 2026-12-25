@@ -32,7 +32,7 @@ function Naming({ spot }: { readonly spot: Spot }) {
     />
   );
   return (
-    <Head {...judged(call)} title={field}>
+    <Head {...judged(call)} tools={field}>
       <IconButton act="named" icon="check" label="Done" bold />
     </Head>
   );
@@ -65,11 +65,9 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
       <Head
         {...judged(call)}
         title={name}
-        words={name}
         sub={S.words && reason ? REASONS[reason].name : undefined}
         climb={verdict === 'ok' ? (facts?.climb ?? null) : null}
         act={command}
-        name={name}
       >
         {children}
       </Head>

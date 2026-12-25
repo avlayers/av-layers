@@ -10,6 +10,7 @@ export {
   Loading,
   Mark,
   Segments,
+  spoken,
   Stepper,
   Switch
 } from './controls.tsx';

@@ -39,7 +39,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
 ];
 export const Keys = () => (
   <>
-    <PageHead title="" />
+    <PageHead />
     <div class="keys" data-scroll>
       <dl>
         {KEYS.map(({ keys, does }) => (

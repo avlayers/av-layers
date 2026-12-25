@@ -24,6 +24,27 @@ const nameless = (root: ParentNode): string[] =>
   all(root, 'button,a,[role=button],input,textarea,select')
     .filter(el => !el.closest('[aria-hidden=true],label') && !nameOf(el))
     .map(el => `no name: ${el.outerHTML.slice(0, 120)}`);
+/** Voice control finds a button by its visible words, so its name has to contain them. */
+function misnamed(root: ParentNode): string[] {
+  return all(root, 'button[aria-label],a[aria-label]').flatMap(el => {
+    const label = el.getAttribute('aria-label')!.toLowerCase();
+    const words = [...el.querySelectorAll('*'), el]
+      .filter(part => !part.closest('svg,.sr-only,small'))
+      .flatMap(({ childNodes }) => [...childNodes].filter(({ nodeType }) => nodeType === Node.TEXT_NODE))
+      .map(({ textContent }) => textContent!.trim().toLowerCase())
+      .filter(text => /[a-z]{2}/.test(text));
+    return words.every(text => label.includes(text)) ? [] : [`shows ${words.join(' ')}, named ${label}`];
+  });
+}
+const outOfRange = (root: ParentNode): string[] =>
+  all(root, '[role=slider]').flatMap(el => {
+    const [from, now, to] = ['min', 'now', 'max'].map(name => Number(el.getAttribute(`aria-value${name}`) ?? NaN));
+    return from! <= now! && now! <= to! ? [] : [`${el.getAttribute('aria-label')}: ${now} in ${from} to ${to}`];
+  });
+const emptyHeadings = (root: ParentNode): string[] =>
+  all(root, 'h1,h2,h3')
+    .filter(el => !el.textContent.trim() && !el.querySelector('input'))
+    .map(el => `empty heading in ${el.parentElement!.className}`);
 function doubleIds(root: ParentNode): string[] {
   const seen = new Set<string>();
   return all(root, '[id]').flatMap(({ id }) => {
@@ -43,6 +64,9 @@ export function faults(root: HTMLElement): string[] {
       ...brokenPaths(html),
       ...deadCommands(root),
       ...nameless(root),
+      ...misnamed(root),
+      ...outOfRange(root),
+      ...emptyHeadings(root),
       ...doubleIds(root),
       ...nested(root)
     ])

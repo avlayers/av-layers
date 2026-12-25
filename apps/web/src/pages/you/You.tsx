@@ -17,7 +17,7 @@ export function You() {
   const isLive = !feed().invented;
   return (
     <>
-      <PageHead title="">
+      <PageHead>
         <IconButton act="words" icon="words" label={S.words ? 'Hide labels' : 'Show labels'} pressed={S.words} />
       </PageHead>
       <div data-scroll>

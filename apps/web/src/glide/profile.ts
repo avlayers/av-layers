@@ -1,6 +1,6 @@
 /** The glide from the side: the ground, the glide path, its height at the goal, and the lowest place on the way. */
 import type { Airspace } from '@av/feed';
-import { bearing, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
+import { bearing, GLIDE_RANGES, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
 import { clamp, f, RAD } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
@@ -118,6 +118,7 @@ function handleArt({ first, end, w, h, y }: Paper): string {
   const value = {
     label: 'Height at the start',
     now: Math.round(S.glide.startHeight),
+    range: GLIDE_RANGES.start,
     text: format().altitude(first.z)
   };
   const is = { slide: 'glide-start', drop: String(drop) };

@@ -1,15 +1,14 @@
 /** The time bar of a wide screen: all seven days in one row. */
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
-import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { asSlider, circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
-import { barsOf, GLIDE_DOWN, liftIn, type Bars } from '../core/bar.ts';
-import { dayBars } from '../core/bars.ts';
+import { barsOf, GLIDE_DOWN, liftIn, NO_BARS, type Bars } from '../core/bar.ts';
+import { dayBars, openBar, openHourText } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
 import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
-import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { barHour, dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
 import { flats, groundOf, hillAt, hills, signs, type Tall } from '../paint/hills.ts';
@@ -117,7 +116,6 @@ export function WeekLine() {
   const page = clamp(dayOf(t) - first, 0, DAYS - 1);
   const place = placeOf(hourOf(t));
   const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
-  const { long, number } = dayLabel(open);
   return (
     <div class="weekline">
       <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the days'}>
@@ -127,11 +125,12 @@ export function WeekLine() {
         class="weekline-days"
         ref={ref}
         data-slide={`weekline:${w}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Day and hour"
-        aria-valuenow={barHour(S.t)}
-        aria-valuetext={`${long} ${number}, ${format().clock(hourOf(S.t))}`}
+        {...asSlider({
+          label: 'Day and hour',
+          now: (open - first) * 24 + hourOf(S.t),
+          range: [FIRST_HOUR, (DAYS - 1) * 24 + LAST_HOUR],
+          text: openHourText(openBar(days[open - first]?.bars ?? NO_BARS))
+        })}
       >
         <Svg
           of={drawing('strip', { width: w, height: HIGH }, art + placed({ x: left(page) + place * hour }, marker))}

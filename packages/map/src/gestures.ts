@@ -41,10 +41,10 @@ interface GestureOptions {
 /** Duration of a long press, ms. */
 export const HOLD_MS = 450;
 /** Movements up to this far are still a tap, px. */
-const TAP_PX = 6;
+export const TAP_PX = 8;
 /** Second tap of a double tap: within this time, ms, and this distance, px. */
 const DOUBLE_TAP_MS = 260;
-const DOUBLE_TAP_PX = 28;
+export const DOUBLE_TAP_PX = 28;
 /** The speed of a release is measured over this time, ms. */
 const TRAIL_MS = 90;
 const FRESH_MS = 50;

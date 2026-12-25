@@ -76,7 +76,7 @@ const NoFields = () => (
 /** While the start or its ground is loading. */
 const Waiting = () => (
   <>
-    <Head tone="plain" title=" ">
+    <Head tone="plain">
       <IconButton act="leave" icon="close" label="Back" />
     </Head>
     <Nothing of={glideGround()} />
@@ -89,7 +89,7 @@ function Glide({ w }: { readonly w: number }) {
   const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} words={name} text={verdictText(now.verdict, glideReason(now))}>
+      <Head {...judged(now)} title={name} text={verdictText(now.verdict, glideReason(now))}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />

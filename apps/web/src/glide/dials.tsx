@@ -1,6 +1,7 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
-import { GLIDE_RANGES, WING_RANGES, type Wing } from '@av/pilot';
+import { GLIDE_RANGES, WING_RANGES, type ValueRange, type Wing } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
+import { asSlider } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -14,6 +15,7 @@ type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
   readonly icon: IconName;
   readonly name: string;
+  readonly range: ValueRange;
   readonly value: () => number;
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
@@ -43,6 +45,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
     icon: 'ang',
     name: 'Glide ratio in still air',
+    range: WING_RANGES.ratio,
     value: () => glideWing(S).ratio,
     turn: steps => refit({ ratio: clamp(glideWing(S).ratio + steps * 0.5, ...WING_RANGES.ratio) }),
     say: () => [`${glideWing(S).ratio}:1`, '']
@@ -50,6 +53,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   speed: {
     icon: 'gauge',
     name: 'Airspeed',
+    range: WING_RANGES.speed,
     value: () => glideWing(S).speed,
     turn: steps =>
       refit({ speed: clamp(stepped(glideWing(S).speed, format().turns.wind, steps), ...WING_RANGES.speed) }),
@@ -58,6 +62,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   sink: {
     icon: 'sink',
     name: 'Extra sink',
+    range: WING_RANGES.sink,
     value: () => glideWing(S).sink,
     turn: steps => refit({ sink: clamp(stepped(glideWing(S).sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
     say: () => [glideWing(S).sink ? `+${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
@@ -65,6 +70,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   startHeight: {
     icon: 'top',
     name: 'Height above the ground at the start',
+    range: GLIDE_RANGES.start,
     value: () => S.glide.startHeight,
     turn: climbSteps,
     say: () => [`+${plain(S.glide.startHeight)}`, format().units.height]
@@ -72,6 +78,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   goalHeight: {
     icon: 'flag',
     name: 'Least height at the goal',
+    range: GLIDE_RANGES.goal,
     value: () => S.glide.goalHeight,
     turn(steps) {
       S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, format().turns.height, steps), ...GLIDE_RANGES.goal);
@@ -97,17 +104,13 @@ export const Face = ({ icon, value, unit }: FaceProps) => (
 /** A longer unit does not fit between the ends of a dial. It is on the wind button, and read aloud. */
 const SHORT = 2;
 function DialView({ id }: { readonly id: DialId }) {
-  const { icon, name, value, say } = DIALS[id];
+  const { icon, name, range, value, say } = DIALS[id];
   const [words, unit] = say();
   return (
     <div
       class="dial"
       data-slide={`dial:${id}`}
-      role="slider"
-      tabIndex={0}
-      aria-label={name}
-      aria-valuenow={Math.round(value() * 10) / 10}
-      aria-valuetext={`${words} ${unit}`}
+      {...asSlider({ label: name, now: Math.round(value() * 10) / 10, range, text: `${words} ${unit}` })}
     >
       <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
         <Icon id="prev" size="xs" />

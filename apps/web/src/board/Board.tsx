@@ -7,11 +7,12 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { LayersButton } from '../parts/doors.tsx';
 import { useLoadedRows } from '../parts/loadedRows.ts';
+import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { DayRow } from './DayRow.tsx';
-import { barsFor, rows } from './rows.ts';
+import { barsFor, launchesHere, rows } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
 const Names = ({ isMine }: { readonly isMine: boolean }) => (
@@ -33,12 +34,16 @@ const Names = ({ isMine }: { readonly isMine: boolean }) => (
     </button>
   </div>
 );
-const Empty = () => (
-  <button class="board-none" data-act="show:find" aria-label="Add a launch">
-    <Icon id="star" size="xl" />
-    <Icon id="plus" bold />
-  </button>
-);
+function Empty({ isMine }: { readonly isMine: boolean }) {
+  const here = launchesHere();
+  if (!isMine && here.state !== 'ready') return <Nothing of={here} />;
+  return (
+    <button class="board-none" data-act="show:find" aria-label="Add a launch">
+      <Icon id="star" size="xl" />
+      <Icon id="plus" bold />
+    </button>
+  );
+}
 /** Least height of a row, px. */
 const ROW_H = 52;
 function Board({ w }: { readonly w: number }) {
@@ -66,7 +71,7 @@ function Board({ w }: { readonly w: number }) {
             />
           )
         )}
-        {!shown.length && <Empty />}
+        {!shown.length && <Empty isMine={isMine} />}
       </div>
     </>
   );

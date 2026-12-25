@@ -306,7 +306,7 @@
   .keys dl > div {
     display: grid;
     break-inside: avoid;
-    grid-template-columns: 124px 1fr;
+    grid-template-columns: minmax(124px, 36%) 1fr;
     align-items: center;
     min-height: 43px;
     border-bottom: 1px solid var(--wm-line);
@@ -315,13 +315,14 @@
   }
   .keys dt {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--wm-space-xs);
   }
   kbd {
     display: inline-grid;
     place-items: center;
     min-width: 28px;
-    height: 28px;
+    min-height: 28px;
     padding: 0 var(--wm-space-md);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-tile);

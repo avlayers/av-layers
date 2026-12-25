@@ -77,16 +77,29 @@ interface Place {
 }
 export const group = (name: string, content: string, data: Data = {}): string =>
   `<g${attributes(name, data)}>${content}</g>`;
-interface Control {
+interface SliderValue {
   readonly label: string;
   readonly now: number;
+  /** The lowest and the highest value. */
+  readonly range: readonly [from: number, to: number];
   /** The value in words. */
   readonly text?: string;
 }
+/** The attributes of a slider for the keyboard and screen readers. */
+export const asSlider = ({ label, now, range: [from, to], text }: SliderValue) =>
+  ({
+    role: 'slider',
+    tabindex: 0,
+    'aria-label': label,
+    'aria-valuenow': now,
+    'aria-valuemin': from,
+    'aria-valuemax': to,
+    ...(text === undefined ? {} : { 'aria-valuetext': text })
+  }) as const;
 /** A part that is dragged, or moved with the arrow keys. `slide` names its slider (apps/web/src/core/touch.ts). */
-export function control(name: string, content: string, { label, now, text }: Control, data: Data): string {
-  const value = `aria-valuenow="${now}"${text === undefined ? '' : ` aria-valuetext="${escapeText(text)}"`}`;
-  return `<g${attributes(name, data)} role="slider" tabindex="0" aria-label="${escapeText(label)}" ${value}>${content}</g>`;
+export function control(name: string, content: string, value: SliderValue, data: Data): string {
+  const slider = Object.entries(asSlider(value)).map(([key, is]) => ` ${key}="${escapeText(String(is))}"`);
+  return `<g${attributes(name, data)}${slider.join('')}>${content}</g>`;
 }
 /** Moves, turns and scales a drawing. */
 export function placed({ x = 0, y = 0, turn = 0, scale = 1, side = 1 }: Place, content: string): string {
