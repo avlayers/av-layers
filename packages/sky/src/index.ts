@@ -12,7 +12,7 @@ export { paintColumn } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
 export { inversionAt, probe } from './probe.ts';
 export { isCalm, isStormy, isWet, rises, RULES } from './rules.ts';
-export { sideOf, type Side } from './slope.ts';
+export { sideOf } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';
 export { CHECKED, topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';

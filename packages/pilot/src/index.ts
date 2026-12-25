@@ -81,7 +81,6 @@ export {
   isWarning,
   windVerdict,
   type Call,
-  type Check,
   type CheckId,
   type Reason,
   type Settled,

@@ -86,7 +86,7 @@ function foot(y: number, { facts, run }: ShotContent): string {
 }
 
 /* ---- the picture ---- */
-export interface ShotContent {
+interface ShotContent {
   readonly call: Settled;
   /** The reason of the verdict in words, if there is more to say than that of the call. */
   readonly why?: string;

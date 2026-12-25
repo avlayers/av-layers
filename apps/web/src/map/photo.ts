@@ -1,18 +1,12 @@
-/** Satellite pictures and their credits. The tile server (apps/tiles) announces their size and lists the providers by area. */
+/** Satellite pictures. The tile server (apps/tiles) announces their size and lists the providers by area. */
 import { zoomOf, type Photo } from '@av/map';
 import { latLon } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
+import { creditsIn, type Source } from './credits.ts';
 
-type Box = readonly [west: number, south: number, east: number, north: number];
-interface Source {
-  readonly attribution: string;
-  readonly minZoom?: number;
-  readonly bounds?: readonly Box[];
-  readonly seasons?: readonly string[];
-}
 interface Meta {
   readonly tileSize?: number;
   readonly maxZoom?: number;
@@ -57,29 +51,12 @@ function picturesNow(): Pictures | null {
 }
 export const photoNow = (): Photo | null => picturesNow()?.photo ?? null;
 
-/** Credits are HTML; only their text is shown. @internal */
-export const wordsOf = (markup: string): string =>
-  markup
-    .replace(/<[^>]*>/g, '')
-    .replaceAll('&copy;', '©')
-    .replaceAll('&amp;', '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-const overlaps = ([west, south, east, north]: Box, [w, s, e, n]: Box): boolean =>
-  w < east && e > west && s < north && n > south;
-/** @internal */
-export function creditsIn(sources: readonly Source[], view: Box, zoom: number): readonly string[] {
-  const isHere = ({ minZoom = 0, bounds, seasons }: Source): boolean =>
-    zoom >= minZoom && (seasons?.includes('base') ?? true) && (bounds?.some(box => overlaps(view, box)) ?? true);
-  const words = sources.filter(isHere).map(({ attribution }) => wordsOf(attribution));
-  return [...new Set(words.filter(Boolean))];
-}
 /** Credits of the pictures in view. */
 export function photoCredits(): readonly string[] {
   const now = picturesNow();
   if (!now) return [];
   const [x0, y0, x1, y1] = viewBox();
   const [southWest, northEast] = [latLon([x0, y1]), latLon([x1, y0])];
-  const view: Box = [southWest.lon, southWest.lat, northEast.lon, northEast.lat];
-  return creditsIn(now.sources, view, Math.min(zoomOf(S.map.k), now.photo.deepest));
+  const area = [southWest.lon, southWest.lat, northEast.lon, northEast.lat] as const;
+  return creditsIn(now.sources, area, Math.min(zoomOf(S.map.k), now.photo.deepest));
 }

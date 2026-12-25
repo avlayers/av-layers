@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reset } from '../core/state.ts';
 
-const SOURCES = [
-  { attribution: '<a href="https://x">&copy; World</a>' },
-  { attribution: 'Tirol &amp; Co', bounds: [[10, 46, 13, 48]] as const },
-  { attribution: 'Close up', minZoom: 14 },
-  { attribution: 'Snow', seasons: ['q1'] }
-];
 /** Loads the module for a site with a tile server that gives these answers in turn; null is a failure. */
 async function siteWith(...answers: readonly (object | null)[]) {
   vi.stubEnv('VITE_SATELLITE_TILES', 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}');
@@ -35,13 +29,17 @@ afterEach(() => {
 describe('satellite pictures', () => {
   const answered = () => vi.advanceTimersByTimeAsync(0);
   it('wait for the tile server, which announces their size, depth and providers', async () => {
-    const { photoNow, photoCredits, fetched } = await siteWith({ tileSize: 512, maxZoom: 17, sources: SOURCES });
+    const { photoNow, photoCredits, fetched } = await siteWith({
+      tileSize: 512,
+      maxZoom: 17,
+      sources: [{ attribution: '&copy; World' }]
+    });
     expect([photoNow(), photoCredits()]).toEqual([null, []]);
     await answered();
     const tiles = 'https://tiles.test/v1/satellite/base/{z}/{x}/{y}';
     expect(photoNow()).toEqual({ tiles, size: 512, deepest: 17 });
     expect(photoNow()).toBe(photoNow());
-    expect(photoCredits()).toContain('© World');
+    expect(photoCredits()).toEqual(['© World']);
     await vi.advanceTimersByTimeAsync(3_600_000);
     photoNow();
     expect(fetched.mock.calls).toEqual([['https://tiles.test/v1/satellite/meta']]);
@@ -60,16 +58,5 @@ describe('satellite pictures', () => {
     const { photoNow, photoCredits, state, fetched } = await siteWith({ tileSize: 512 });
     state.theme = 'stone';
     expect([photoNow(), photoCredits(), fetched.mock.calls]).toEqual([null, [], []]);
-  });
-});
-describe('credits', () => {
-  it('are those of the providers in view', async () => {
-    const { creditsIn } = await siteWith();
-    expect(creditsIn(SOURCES, [11, 47, 11.5, 47.5], 11)).toEqual(['© World', 'Tirol & Co']);
-    expect(creditsIn(SOURCES, [170, -45, 171, -44], 15)).toEqual(['© World', 'Close up']);
-  });
-  it('are plain text', async () => {
-    const { wordsOf } = await siteWith();
-    expect(wordsOf('<img src=x onerror=alert(1)>  Name <b>of</b>\n it')).toBe('Name of it');
   });
 });

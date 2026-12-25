@@ -1,7 +1,17 @@
 /** Rarely used pages, in one bundle. */
-export { Install } from './Install.tsx';
-export { Keys } from './Keys.tsx';
-export { Privacy } from './Privacy.tsx';
-export { Report } from './Report.tsx';
-export { Robot } from './Robot.tsx';
-export { Sources } from './Sources.tsx';
+import { Install } from './Install.tsx';
+import { Keys } from './Keys.tsx';
+import { Privacy } from './Privacy.tsx';
+import { Report } from './Report.tsx';
+import { Robot } from './Robot.tsx';
+import { Sources } from './Sources.tsx';
+
+export const PAGES = {
+  keys: Keys,
+  sources: Sources,
+  report: Report,
+  privacy: Privacy,
+  robot: Robot,
+  install: Install
+} as const;
+export type MorePage = keyof typeof PAGES;

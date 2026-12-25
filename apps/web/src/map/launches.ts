@@ -13,7 +13,7 @@ import { launchHour } from '../core/view.ts';
 const LAUNCHES_FROM = 0.16;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   S.map.k < LAUNCHES_FROM ? ready([]) : feed().launches(box);
-export const launchesIn = (box: Box): readonly Spot[] => valueOf(readLaunches(box)) ?? [];
+const launchesIn = (box: Box): readonly Spot[] => valueOf(readLaunches(box)) ?? [];
 const MAX = 260;
 /** Also launches this far outside the screen, so marks slide in at the edge, px. */
 const RIM = 10;

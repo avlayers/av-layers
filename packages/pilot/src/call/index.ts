@@ -6,7 +6,7 @@ import { airChecks, launchChecks, type Around, type Check, type CheckId } from '
 import { settle, type Settled, type Verdict } from './judge.ts';
 import { REASONS } from './reasons.ts';
 
-export type { Around, Check, CheckId } from './checks.ts';
+export type { Around, CheckId } from './checks.ts';
 export { isFlyable, RANK, settle, isWarning, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';

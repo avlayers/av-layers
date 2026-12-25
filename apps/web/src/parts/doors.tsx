@@ -17,7 +17,7 @@ interface ReliefParts {
 }
 let view: Lazy<ReliefParts> | null = null;
 /** The 3D view registers itself here and loads on first use. */
-export const relief = (load: () => Promise<ReliefParts>): void => {
+export const registerRelief = (load: () => Promise<ReliefParts>): void => {
   view = lazy(load);
 };
 export function ReliefView() {

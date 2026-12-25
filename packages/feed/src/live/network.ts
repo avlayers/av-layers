@@ -38,7 +38,7 @@ interface NetworkOptions {
   /** Called when the app goes offline or online. */
   readonly onChange: () => void;
 }
-export interface Network {
+interface Network {
   readonly fetch: typeof fetch;
   /** False while the browser reports no connection, or while the API does not answer. */
   readonly isOnline: () => boolean;
