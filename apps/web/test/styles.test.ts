@@ -1,6 +1,16 @@
 /** The stylesheets against the code and the tokens: no unknown token, no unused class, and one stylesheet for each class. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {
+  createSourceFile,
+  forEachChild,
+  isStringLiteralLike,
+  isTemplateHead,
+  isTemplateMiddleOrTemplateTail,
+  ScriptKind,
+  ScriptTarget,
+  type Node
+} from 'typescript';
 import { expect, it } from 'vitest';
 import { tokensCss } from '../../../packages/tokens/src/css.ts';
 
@@ -40,13 +50,22 @@ it('defines each class in one stylesheet', () => {
     for (const name of definedIn(text)) owners.set(name, (owners.get(name) ?? new Set()).add(file));
   expect([...owners].filter(([, files]) => files.size > 1).map(([name, files]) => [name, ...files])).toEqual([]);
 });
+/** The words in the texts of a file, without its comments and the names in its code. */
+function textsIn(file: string): readonly string[] {
+  const found: string[] = [];
+  const visit = (node: Node): void => {
+    if (isStringLiteralLike(node) || isTemplateHead(node) || isTemplateMiddleOrTemplateTail(node))
+      found.push(...(node.text.match(/[a-z][\w-]*/g) ?? []));
+    forEachChild(node, visit);
+  };
+  visit(createSourceFile(file, read(file), ScriptTarget.Latest, false, file.endsWith('x') ? ScriptKind.TSX : undefined));
+  return found;
+}
 it('has no styles for classes that the code does not use', () => {
-  const code = ['apps/web/src', 'packages/sky/src', 'packages/ui/src', 'packages/map/src']
-    .flatMap(folder => filesIn(folder, /\.tsx?$/))
-    .map(read)
-    .join('\n');
-  const html = read('apps/web/index.html');
-  const used = new Set((code + html).match(/[a-z][\w-]*/g));
+  const code = ['apps/web/src', 'packages/sky/src', 'packages/ui/src', 'packages/map/src'].flatMap(folder =>
+    filesIn(folder, /\.tsx?$/)
+  );
+  const used = new Set([...code.flatMap(textsIn), ...(read('apps/web/index.html').match(/[a-z][\w-]*/g) ?? [])]);
   const names = [...css.values()].flatMap(text => [...text.matchAll(/\.([a-z][\w-]*)/g)].map(([, name]) => name!));
   expect([...new Set(names)].filter(name => !used.has(name))).toEqual([]);
 });

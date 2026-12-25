@@ -59,8 +59,6 @@ slider('days', {
 });
 
 const PAGES = Array.from({ length: DAYS }, (_, i) => i);
-/** A position without a marker near it. */
-const NOWHERE = -999;
 
 interface RailProps {
   readonly rail: Rail;
@@ -76,7 +74,7 @@ function HoursOfDays({ rail }: RailProps) {
           <div
             key={first + i}
             class="day"
-            style={{ '--x': `${f(i * step)}px`, '--marker': i === open ? f(rail.x) : NOWHERE }}
+            style={{ '--x': `${f(i * step)}px`, '--marker': i === open ? f(rail.x) : undefined }}
           >
             {i > 0 && <i class="gap" />}
             <Svg of={drawing('strip', { width: dayW, height: HIGH }, pages.hours(i))} />

@@ -78,6 +78,12 @@
     fill: var(--wm-on-time);
     font-weight: var(--wm-weight-heavy);
   }
+  /* hidden below the time line, where the head shows the same reason */
+  .strip .sign {
+    --away: max(var(--x) - var(--marker, -999), var(--marker, -999) - var(--x));
+
+    opacity: clamp(0, (var(--away) - 10) / 6, 1);
+  }
 
   /* ---- hours as hills ---- */
   .hill {

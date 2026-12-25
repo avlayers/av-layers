@@ -116,6 +116,7 @@ export function WeekLine() {
   const t = shownT();
   const page = clamp(dayOf(t) - first, 0, DAYS - 1);
   const place = placeOf(hourOf(t));
+  const x = left(page) + place * hour;
   const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
   return (
     <div class="weekline">
@@ -132,10 +133,9 @@ export function WeekLine() {
           range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
           text: openHourText(openBar(days[open - first]?.bars ?? noBars()))
         })}
+        style={{ '--marker': f(x) }}
       >
-        <Svg
-          of={drawing('strip', { width: w, height: HIGH }, art + placed({ x: left(page) + place * hour }, marker))}
-        />
+        <Svg of={drawing('strip', { width: w, height: HIGH }, art + placed({ x }, marker))} />
       </div>
     </div>
   );
