@@ -28,7 +28,7 @@ const placeholder = (place: Place): Spot =>
     kind: place.own === true ? 'pin' : 'launch'
   });
 const rounded = (degrees: number): number => Math.round(degrees * 1e5) / 1e5;
-const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
+const rowOf = ({ name, lat, lon, kind }: Spot): Place => ({
   name: placeName(name) || UNNAMED,
   lat: rounded(lat),
   lon: rounded(lon),
@@ -43,7 +43,7 @@ export const PLACES: Entry = {
   formerKey: 'preview-favorite-sites',
   isShared: true,
   isUserData: true,
-  write: () => rows.write(S.saved.map(spot => ({ ...stored.get(idOf(spot)), ...placeOf(spot) }))),
+  write: () => rows.write(S.saved.map(spot => ({ ...stored.get(idOf(spot)), ...rowOf(spot) }))),
   read(text) {
     const places = rows.read(text);
     stored = new Map(places.map(place => [idOf(place), place]));

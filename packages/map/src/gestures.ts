@@ -109,7 +109,7 @@ export class Gestures<T> {
   private closest(event: Event, selector: string | undefined): HTMLElement | null {
     return selector ? (event.target as Element).closest<HTMLElement>(selector) : null;
   }
-  private placeOf({ clientX, clientY }: PointerEvent | WheelEvent): Point {
+  private pointOf({ clientX, clientY }: PointerEvent | WheelEvent): Point {
     const box = this.el.getBoundingClientRect();
     const scale = box.width / this.el.clientWidth || 1;
     return [(clientX - box.left) / scale, (clientY - box.top) / scale];
@@ -120,7 +120,7 @@ export class Gestures<T> {
     const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
     if (event.button > 0 || isCarrying) return;
     const hasStopped = this.handlers.touchStart();
-    const at = this.placeOf(event);
+    const at = this.pointOf(event);
     this.touches.set(event.pointerId, at);
     if (this.touches.size === 1) {
       this.hasStoppedMotion = hasStopped;
@@ -183,7 +183,7 @@ export class Gestures<T> {
   private move(event: PointerEvent): void {
     const before = this.touches.get(event.pointerId);
     if (!before) return;
-    const at = this.placeOf(event);
+    const at = this.pointOf(event);
     if (this.isStill && distance(at, this.start) <= TAP_PX) return;
     /* a button keeps the pointer for its tap, but not for a drag */
     if (this.isStill && this.isButton) this.capture(event.pointerId);
@@ -261,6 +261,6 @@ export class Gestures<T> {
   private wheel(event: WheelEvent): void {
     event.preventDefault();
     this.handlers.touchStart();
-    this.handlers.zoom(Math.exp(-event.deltaY * (event.ctrlKey ? TRACKPAD_ZOOM : WHEEL_ZOOM)), this.placeOf(event));
+    this.handlers.zoom(Math.exp(-event.deltaY * (event.ctrlKey ? TRACKPAD_ZOOM : WHEEL_ZOOM)), this.pointOf(event));
   }
 }

@@ -8,7 +8,7 @@ import { dayBars, openBar, openHourText } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
 import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { dayHours, dayOf, DAYS, firstHour, hourAtPlace, hourOf, lastHour, placeOf } from '../core/time.ts';
+import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
 import { flats, groundOf, hillAt, hills, NUMBERS, signs, type Tall } from '../paint/hills.ts';
@@ -55,7 +55,7 @@ const numbersArt = (bars: Bars, x: number, hour: number): string =>
       const bar = bars[dayHours().indexOf(at)];
       if (!bar) return [];
       const look = { size: 'xs', anchor: 'middle', ...groundOf(bar) } as const;
-      return words('hour-number', x + placeOf(at) * hour, FLOOR - 4, String(at), look);
+      return words('hour-number', x + offsetOf(at) * hour, FLOOR - 4, String(at), look);
     })
     .join('');
 /** Pales the part of today that is over. */
@@ -80,7 +80,7 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
           flats(bars, { ...row, floor: FLOOR - 0.5 }) +
           hills(bars, { ...row, floor: FLOOR + 1 }) +
           signs(bars, row, { foot: NUMBERS });
-      const over = placeOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
+      const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       return (
         (i ? gapArt(x) : '') +
         card +
@@ -115,7 +115,7 @@ export function WeekLine() {
   const { hour, left } = measuresOf(w);
   const t = shownT();
   const page = clamp(dayOf(t) - first, 0, DAYS - 1);
-  const place = placeOf(hourOf(t));
+  const place = offsetOf(hourOf(t));
   const x = left(page) + place * hour;
   const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
   return (
@@ -146,7 +146,7 @@ function scrub({ x: share, arg }: Touch): void {
   const { day, hour, left } = measuresOf(w);
   const x = share * w;
   const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
-  scrubTo(firstBarDay() + page, hourAtPlace((x - left(page)) / hour));
+  scrubTo(firstBarDay() + page, hourAtOffset((x - left(page)) / hour));
 }
 slider('weekline', {
   start(touch) {

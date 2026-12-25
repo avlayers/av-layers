@@ -38,8 +38,6 @@ export interface Precipitation {
 export interface Lift {
   readonly top: number;
   readonly climb: number;
-  /** Thermals without clouds. */
-  readonly blue: boolean;
   /** Torn by the wind. */
   readonly torn: boolean;
 }
@@ -69,8 +67,6 @@ export interface Air {
   readonly highCloud: number;
   /** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */
   readonly freezingLevel: number | null;
-  /** A warm layer above freezing ground, which causes freezing rain. */
-  readonly warmNose: Band | null;
   readonly precipitation: Precipitation | null;
   readonly storm: Storm | null;
   readonly wave: readonly Band[];

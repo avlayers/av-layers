@@ -111,6 +111,6 @@ export const icons = {
   compass:
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 5.5H9.8z" fill="currentColor"/><path d="M12 17.5l2.2-5.5H9.8z"/>',
   copy: '<path d="M8.5 8.5h11v11h-11zM5 15.5V4.5h11"/>',
-  robot: '<path d="M5 8.5h14v10H5zM12 8.5V5M9 13h.01M15 13h.01M9.5 16h5"/>',
+  robot: '<path d="M5 8.5h14v10H5zM12 8.5V5M9 13h.01M15 13h.01M9.5 16h5"/>'
 } as const;
 export type IconName = keyof typeof icons;

@@ -45,7 +45,6 @@ export function createRuns(outside: Outside) {
       name,
       gridKm,
       cycle: clock.ms(0) + start * HOUR_MS,
-      mapEnd: lastHour(outside.gaps ? Math.min(reach, LAST_MAP) : reach),
       end: lastHour(reach),
       late: isLate
     };

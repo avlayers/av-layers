@@ -7,7 +7,7 @@ import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { barHour, dayHours, dayOf, hourAtPlace, hourIndex, hourOf, placeOf } from '../core/time.ts';
+import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER } from './sheet.ts';
@@ -20,7 +20,7 @@ export interface Hours {
 }
 export function hoursOn(w: number): Hours {
   const wide = (w - GUTTER - EDGE) / dayHours().length;
-  return { wide, at: hour => GUTTER + placeOf(hour) * wide, nth: i => GUTTER + (i + 0.5) * wide };
+  return { wide, at: hour => GUTTER + offsetOf(hour) * wide, nth: i => GUTTER + (i + 0.5) * wide };
 }
 /** Room for the values beside the time line, px. */
 const VALUES_W = 96;
@@ -131,7 +131,7 @@ export function pill(x: number, y: number, side: 1 | -1, text: string, style: Pi
 
 /* ---- scrubbing on a chart ---- */
 /** The day and hour at a position on a chart, 0 to 1. */
-export const hourUnder = (x: number, w: number): number => hourAtPlace((x * w - GUTTER) / hoursOn(w).wide);
+export const hourUnder = (x: number, w: number): number => hourAtOffset((x * w - GUTTER) / hoursOn(w).wide);
 const pick = ({ x, arg }: Touch): void => scrubTo(dayOf(S.t), hourUnder(x, Number(arg)));
 slider('chart', {
   sideways: true,

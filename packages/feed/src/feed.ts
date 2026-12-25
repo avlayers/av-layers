@@ -13,9 +13,8 @@ export interface Run {
   /** Display name, such as `ICON-EU`. */
   readonly name: string;
   readonly gridKm: number;
-  /** Epoch ms: start of the run, its last hour on the map, and its last hour for a single place. */
+  /** Epoch ms: start of the run, and its last hour. */
   readonly cycle: number;
-  readonly mapEnd: number;
   readonly end: number;
   /** A newer run is overdue. */
   readonly late: boolean;

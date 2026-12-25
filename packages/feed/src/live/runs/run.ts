@@ -1,7 +1,7 @@
 /** A run of a model, and the order of several runs for a moment. */
 import { lateRun, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import type { ModelId } from '@av/contracts/publication';
 import type { Clock } from '../../clock.ts';
 import type { Run } from '../../feed.ts';
 import { momentIn, type Moment } from '../frames.ts';
@@ -15,14 +15,12 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
   const { manifest } = build;
   const { model } = manifest;
   const option = MODEL_OPTIONS.find(({ modelId }) => modelId === model);
-  const shown = renderedFrames(manifest);
   return {
     id: model,
     model,
     name: option?.label ?? model.toUpperCase(),
     gridKm: (option?.nominalDxMeters ?? 25_000) / 1000,
     cycle: Date.parse(manifest.cycle),
-    mapEnd: Date.parse(shown.at(-1)?.validTime ?? manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
     isStored: build.fromDevice === true,
     /* a run can become outdated while the app is open */

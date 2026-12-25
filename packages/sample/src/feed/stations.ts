@@ -37,7 +37,6 @@ export function createStations(outside: Outside, weather: () => Weather) {
       speed: speed / KMH,
       gust: (speed * (1.28 + 0.4 * b) + 3 + 4 * b) / KMH,
       from: speed < CALM ? null : (from + 34 * (b - 0.5) + 360) % 360,
-      temp: weather().temperature(height, t),
       at: clock.ms(t)
     };
   };

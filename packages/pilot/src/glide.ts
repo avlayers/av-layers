@@ -57,7 +57,6 @@ const OUT_OF_RANGE = -Infinity;
 export const isReached = (height: number): boolean => height > OUT_OF_RANGE;
 export interface Reach {
   readonly ground: Ground;
-  readonly start: number;
   /** Greatest arrival height of every cell, m above the sea; `OUT_OF_RANGE` for the others. */
   readonly height: Float32Array;
   /** The previous cell of the path to every cell. */
@@ -153,7 +152,7 @@ class Search {
       for (const step of steps) this.visit(c + step, c, corner);
     }
     const cells = height.reduce((sum, one) => sum + Number(isReached(one)), 0);
-    return { ground, start, height, from, area: (cells * cell * cell) / 1e6 };
+    return { ground, height, from, area: (cells * cell * cell) / 1e6 };
   }
   private settle(k: number, h: number, from: number): void {
     this.height[k] = h;

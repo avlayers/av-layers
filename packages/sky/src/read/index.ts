@@ -68,7 +68,7 @@ const LOW_LAYER = 150;
 /** Lift is torn if the shear is this many times the threshold, or if it covers this share of the lift. */
 const TORN = { times: 1.6, share: 0.45 };
 /** Usable lift. It ends below a closed cloud layer. */
-function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[], clouds: boolean): Air['lift'] {
+function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air['lift'] {
   const { ground, storm, lift } = hour;
   const { top, climb } = lift;
   if (top === null || !rises(climb) || (storm ?? 0) >= R.stormOver) return null;
@@ -76,7 +76,6 @@ function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[], clou
   return {
     top: Math.min(top, ...bases),
     climb,
-    blue: !clouds,
     torn: shear.some(({ lo, hi, value }) => value >= R.shear * TORN.times || hi - lo > TORN.share * (top - ground))
   };
 }
@@ -104,7 +103,6 @@ function airOf(hour: Hour): Air {
   const thermal = thermalCloudOf(hour, levels, all);
   const thermalCloud = thermal && isAbsorbed(thermal, all) ? null : thermal;
   const decks = thermalCloud ? all.filter(deck => isSeparate(thermalCloud, deck)) : all;
-  const warmNose = warmNoseOf(levels, ground);
   const shear = shearOf(hour, levels, mixed);
   const cumulus = lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null;
   return {
@@ -118,13 +116,12 @@ function airOf(hour: Hour): Air {
     unplaced: unplacedOf(hour, { fog, layers, cumulus }),
     highCloud: highCloudOf(hour, levels, decks),
     freezingLevel: freezingHeight(levels, ground),
-    warmNose,
-    precipitation: precipitationOf(hour, levels, { decks, thermalCloud, warmNose }),
+    precipitation: precipitationOf(hour, levels, { decks, thermalCloud, warmNose: warmNoseOf(levels, ground) }),
     storm,
     ...waveAndSink(hour, levels, mixed),
     shear,
     icing: icingOf(levels, decks, thermalCloud),
-    lift: liftOf(hour, decks, shear, thermal !== null),
+    lift: liftOf(hour, decks, shear),
     haze: sight === null ? 0 : clamp(1 - sight / R.haze),
     missing: missingFrom(hour)
   };

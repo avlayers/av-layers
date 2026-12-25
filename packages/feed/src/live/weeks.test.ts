@@ -95,7 +95,6 @@ describe('a week', () => {
     expect(run).toMatchObject({
       name: 'GFS',
       cycle: CYCLE - 6 * HOUR,
-      mapEnd: CYCLE + 66 * HOUR,
       end: CYCLE + 144 * HOUR,
       late: false
     });

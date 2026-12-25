@@ -13,7 +13,6 @@ export interface Station {
   readonly kind: StationKind;
 }
 export interface Observation extends Measured {
-  readonly temp: number | null;
   /** Time of the measurement, epoch ms; null if it is not known. */
   readonly at: number | null;
 }

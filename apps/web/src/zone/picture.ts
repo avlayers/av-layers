@@ -18,7 +18,6 @@ interface Paper {
   readonly lift: Lift;
   readonly w: number;
   readonly h: number;
-  readonly lo: number;
   x(metres: number): number;
   y(z: number): number;
 }
@@ -40,7 +39,6 @@ function paperOf(cut: Cut, w: number, h: number): Paper {
     lift: liftAt(S.t) ?? NO_LIFT,
     w,
     h,
-    lo,
     x: metres => ((metres + HALF) / (2 * HALF)) * w,
     y: z => h - ((z - lo) / (hi - lo)) * h
   };

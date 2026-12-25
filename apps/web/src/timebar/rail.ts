@@ -11,7 +11,7 @@ import { beat, nextFrame } from '../core/frames.ts';
 import { animate, isStill, stopAnimation } from '../core/motion.ts';
 import { isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtPlace, hourOf, placeOf } from '../core/time.ts';
+import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtOffset, hourOf, offsetOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -88,7 +88,7 @@ export class Rail {
   }
   /** Position of the marker, px from the left edge of the hours. */
   get x(): number {
-    return this.drag ? this.drag.x : placeOf(this.mark) * this.hourW;
+    return this.drag ? this.drag.x : offsetOf(this.mark) * this.hourW;
   }
 
   /** Runs in every render. */
@@ -120,7 +120,7 @@ export class Rail {
     this.lean = mix(this.lean, clamp((this.mark - this.before) * 60, -14, 14), 0.3);
     this.before = this.mark;
     return markerArt(hourOf(S.t), {
-      hill: hillAt(this.pages.shape(page), placeOf(this.mark), tall),
+      hill: hillAt(this.pages.shape(page), offsetOf(this.mark), tall),
       floor: FLOOR,
       lean: this.lean,
       joined: S.pane === 'launch' && S.page === 'sky' && !S.week && !isPaneBeside()
@@ -161,7 +161,7 @@ export class Rail {
     const page = clamp(Math.floor(way / step), 0, DAYS - 1);
     const rest = way - page * step;
     if (rest > this.dayW + NIGHT / 2 && page < DAYS - 1) return [page + 1, firstHour()];
-    return [page, heldToDay(hourAtPlace(rest / this.hourW))];
+    return [page, heldToDay(hourAtOffset(rest / this.hourW))];
   }
   private read({ x }: Drag): void {
     const [page, hour] = this.timeAt(x);
@@ -182,7 +182,7 @@ export class Rail {
     if (!drag) return;
     clearTimeout(drag.timer);
     const hour = hourOf(S.t);
-    const goal = placeOf(hour) * this.hourW;
+    const goal = offsetOf(hour) * this.hourW;
     const from = drag.x;
     const last = { ...drag, edge: 0 as const };
     this.drag = last;

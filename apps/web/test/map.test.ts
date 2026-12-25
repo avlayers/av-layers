@@ -122,7 +122,7 @@ describe('wind', () => {
     const [seen] = valueOf(feed.stations([0, 0, 1e6, 1e6]))!;
     const { station } = seen!;
     const markIn = async (from: number | null): Promise<HTMLElement> => {
-      const now = { at: clockNow().ms(nowT()), speed: 6, gust: null, from, temp: null };
+      const now = { at: clockNow().ms(nowT()), speed: 6, gust: null, from };
       connect(changed(feed, { stations: () => ready([{ station, now }]) }));
       await phone.walk([]);
       S.t = nowT();

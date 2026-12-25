@@ -6,7 +6,7 @@ import type { AirZone } from '../airspace.ts';
 import type { Settled } from '../call/index.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { flyRoute, type RouteAir, type RouteOptions } from './index.ts';
+import { flyRoute, type Flight, type RouteAir, type RouteOptions } from './index.ts';
 
 const GROUND = 1200;
 const over = (hour: Hour = noon({ speed: 0 }), change: Partial<RouteAir> = {}): RouteAir => ({
@@ -36,12 +36,14 @@ const say = (...flight: Parameters<typeof fly>): string => {
 const lift = (top: number | null, climb: number | null): Hour =>
   noon({ speed: 0, lift: { ...noon().lift, top, climb } });
 
+/** Minutes from the start to the landing. */
+const minutesOf = ({ times }: Flight): number => (times.at(-1)! - times[0]!) * 60;
 describe('flight time of a route', () => {
   it('depends on the wind', () => {
     const still = fly(FINE);
-    expect(still.minutes).toBeCloseTo(still.metres / kmh(24) / 60, -1);
+    expect(minutesOf(still)).toBeCloseTo(still.metres / kmh(24) / 60, -1);
     expect(still.verdict).toBe('ok');
-    const there = (air: RouteAir): number => flyRoute([KREUZJOCH, NEDER], 11, options, () => air).minutes;
+    const there = (air: RouteAir): number => minutesOf(flyRoute([KREUZJOCH, NEDER], 11, options, () => air));
     /* Neder is to the south-west */
     expect(there(over(noon({ from: 225, speed: 11 })))).toBeGreaterThan(there(FINE) * 1.2);
   });
@@ -186,7 +188,7 @@ describe('flight along a route', () => {
     expect(metres / stretches.length).toBeLessThanOrEqual(900);
   });
   it('is slower in weak climbs and slightly faster in strong ones', () => {
-    const minutes = (climb: number): number => oneWay(WAYS['east']!, over(lift(2800, climb))).minutes;
+    const minutes = (climb: number): number => minutesOf(oneWay(WAYS['east']!, over(lift(2800, climb))));
     expect(minutes(1) / minutes(2.25)).toBeCloseTo(1 / 0.75, 3);
     expect(minutes(2.25) / minutes(3)).toBeCloseTo(1.15, 3);
     expect(minutes(5)).toBeCloseTo(minutes(3), 6);

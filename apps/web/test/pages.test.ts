@@ -200,7 +200,7 @@ describe('measured wind', () => {
               dayHours().map(hour => {
                 const forecast = hourAt(S.site!, hour - 24);
                 const speed = Math.hypot(forecast?.u ?? 0, forecast?.v ?? 0) + more;
-                return { at: clockNow().ms(hour - 24), speed, gust: null, from: 270, temp: null };
+                return { at: clockNow().ms(hour - 24), speed, gust: null, from: 270 };
               })
             )
         })

@@ -104,14 +104,12 @@ it('three-hour steps are joined, a gap of half a day is not', () => {
 });
 it('a probe returns what is drawn at its position', () => {
   const noon = read(hour(13));
-  const { kinds, climb, wind, temp, rh } = probe(noon, 1500);
+  const { kinds, wind, temp, rh } = probe(noon, 1500);
   expect(kinds).toContain('lift');
-  expect(climb).toBe(1.8);
   expect([wind, temp]).not.toContain(null);
   expect(rh).toBeGreaterThan(0);
   expect(rh).toBeLessThanOrEqual(1);
   const above = probe(noon, 5000);
-  expect(above.climb).toBeNull();
   expect(above.kinds).not.toContain('lift');
   expect(probe(read(EDGES['no-levels'][1][5]), 3000).temp).toBeNull();
 });

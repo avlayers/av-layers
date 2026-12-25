@@ -68,7 +68,7 @@ const numbersOf = (text: string | null, count: number): readonly number[] | null
   const numbers = (text ?? '').split(',').map(numberOf);
   return numbers.length === count && numbers.every(value => value !== null) ? numbers : null;
 };
-const placeOf = (text: string | null): LatLon | null => {
+const placeIn = (text: string | null): LatLon | null => {
   const [lat, lon] = numbersOf(text, 2) ?? [];
   if (lat === undefined || lon === undefined) return null;
   return validPosition(lat, lon);
@@ -117,11 +117,11 @@ function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   };
 }
 function glideIn(query: URLSearchParams): LinkedGlide | null {
-  const from = placeOf(query.get('glide'));
+  const from = placeIn(query.get('glide'));
   return (
     from && {
       from,
-      to: placeOf(query.get('glideTo')),
+      to: placeIn(query.get('glideTo')),
       still: query.get('glideMode') === 'still',
       polar: polarIn(query)
     }
@@ -165,7 +165,7 @@ export function readLink(search: string): Linked {
   return {
     camera: cameraIn(query),
     at: momentOf(query.get('t')),
-    site: placeOf(query.get('site')),
+    site: placeIn(query.get('site')),
     name: placeName(query.get('name') ?? ''),
     page: pageFrom(query.get('page'), query.get('view')),
     tall: query.get('full') === '1',

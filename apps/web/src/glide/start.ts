@@ -15,7 +15,6 @@ export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAroun
 
 export interface Start {
   readonly at: Pos;
-  readonly ground: number;
   /** Height at the start, m above the sea. */
   readonly alt: number;
   /** The launch or slope below; null for a start in the air. */
@@ -53,7 +52,7 @@ export function glideStart(): Start | null {
   if (!place) return null;
   const { startHeight } = S.glide;
   const isFlying = place.kind !== 'launch' && startHeight >= IN_THE_AIR;
-  return { at, ground: place.alt, alt: place.alt + startHeight, spot: isFlying ? null : place };
+  return { at, alt: place.alt + startHeight, spot: isFlying ? null : place };
 }
 
 /** Landing fields are searched within this distance of the start, m. */

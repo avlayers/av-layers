@@ -7,7 +7,7 @@ import { liftStep, typeScale } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { dayHours, DAYS, firstHour, lastHour, placeOf as placeInDay } from '../../core/time.ts';
+import { dayHours, DAYS, firstHour, lastHour, offsetOf } from '../../core/time.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { airOfDay, dayHeld, placeOf, strainAt } from '../place.ts';
 import { GUTTER, timeLine } from '../sheet.ts';
@@ -47,7 +47,7 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
 }
 /** While a day slides in, only the time line is shown, at its final position. */
 export const slidingMarks = ({ w, h }: Paper, hour: number): string =>
-  timeLine(GUTTER + (placeInDay(hour) * dayWidth(w)) / dayHours().length, h);
+  timeLine(GUTTER + (offsetOf(hour) * dayWidth(w)) / dayHours().length, h);
 
 const WEEK_BARB = 18;
 function windMark(spot: Spot, x: number, y: number, z: number, blow: Wind): string {

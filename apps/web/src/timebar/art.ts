@@ -5,7 +5,7 @@ import { blankAt, hatch } from '@av/ui';
 import type { Bars } from '../core/bar.ts';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
-import { dayOf, hourOf, placeOf } from '../core/time.ts';
+import { dayOf, hourOf, offsetOf } from '../core/time.ts';
 import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
@@ -23,7 +23,7 @@ export function dayArt(bars: Bars, w: number, day: number, blank: string | null)
       signs(bars, { ...row, floor: FLOOR }, { foot: NUMBERS }) +
       hourNumbers(bars, hour, FLOOR - 4, 'xs');
   const now = nowT();
-  return hours + (day === dayOf(now) ? gone(placeOf(hourOf(now)) * hour, w) : '');
+  return hours + (day === dayOf(now) ? gone(offsetOf(hourOf(now)) * hour, w) : '');
 }
 /** Pales the part of today that is over. */
 const gone = (x: number, w: number): string =>

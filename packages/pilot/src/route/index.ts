@@ -33,14 +33,12 @@ interface Stretch extends RoutePoint {
   /** Wind at flying height, and its component along the route, m/s. */
   readonly wind: Wind | null;
   readonly tailwind: number;
-  readonly zone: AirZone | null;
 }
 export interface Flight extends Settled {
   readonly stretches: readonly Stretch[];
   /** Time at each turnpoint, including the start. */
   readonly times: readonly number[];
   readonly metres: number;
-  readonly minutes: number;
   /** The part of the route that decides the result: a stretch, or the launch. */
   readonly worst: RoutePoint | null;
 }
@@ -112,7 +110,6 @@ const NOTHING = {
   top: null,
   wind: null,
   tailwind: 0,
-  zone: null,
   ...unknown('missing'),
   soft: true
 };
@@ -137,7 +134,7 @@ function flyPiece(piece: Piece, i: number, { t, metres }: Pick<Stretch, 't' | 'm
   const input = { over, wind, tailwind, zone: zone ?? (hasAllZones ? null : undefined), top, isFinalGlide, landing };
   const own = speed * paceIn(air.hour.lift.climb ?? DEFAULT_CLIMB) + tailwind;
   const result = { speed: overGround ? speed : Math.max(MIN_SPEED, own), ...judge(input, limits) };
-  return { ...place, ...result, air, ground, top, wind, tailwind, zone };
+  return { ...place, ...result, air, ground, top, wind, tailwind };
 }
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
@@ -159,5 +156,5 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const reason = worst?.reason ?? null;
-  return { stretches, times, metres, minutes: (t - start) * 60, verdict, reason, soft, worst };
+  return { stretches, times, metres, verdict, reason, soft, worst };
 }

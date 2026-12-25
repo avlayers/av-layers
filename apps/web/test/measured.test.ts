@@ -21,7 +21,6 @@ const reading = (own: Partial<Observation>): Observation => ({
   speed: 3,
   gust: null,
   from: 180,
-  temp: null,
   ...own
 });
 

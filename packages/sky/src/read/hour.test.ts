@@ -11,8 +11,8 @@ const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none
 describe('lift', () => {
   const lift = (more: Partial<Hour>) => read(hour(12, more)).lift;
   it('has a top, with and without a cloud', () => {
-    expect(lift({ lift: LIFT })).toEqual({ top: 2100, climb: 1.8, blue: false, torn: false });
-    expect(lift({ lift: { ...LIFT, clouds: 'none' } })!.blue).toBe(true);
+    const calm = { top: 2100, climb: 1.8, torn: false };
+    expect([lift({ lift: LIFT }), lift({ lift: { ...LIFT, clouds: 'none' } })]).toEqual([calm, calm]);
   });
   it('is null if it is too weak, unknown, or in a storm', () => {
     const weak = [

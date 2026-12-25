@@ -9,7 +9,7 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { ageText, freshOf, isOver, minutesOld, placeOf, warningsOf } from '../live/stations.ts';
+import { ageText, freshOf, isOver, minutesOld, positionOf, warningsOf } from '../live/stations.ts';
 import type { Extra } from './tools.ts';
 
 /** Stations this close to each other are shown as one, and stations this close to a launch at its mark, px. */
@@ -50,7 +50,7 @@ function nameOf(seen: Seen): string {
 }
 function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Room): Extra {
   const { station, now } = seen;
-  const at = placeOf(station);
+  const at = positionOf(station);
   const own = stage.at(...at);
   const fresh = freshOf(seen);
   const [dx, dy] = downwind(now.from);
@@ -81,7 +81,7 @@ export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Ro
   const used: Point[] = [];
   const marks: Extra[] = [];
   for (const seen of valueOf(feed().stations(stage.bounds(20))) ?? []) {
-    const own = stage.at(...placeOf(seen.station));
+    const own = stage.at(...positionOf(seen.station));
     const isBeside = ([x, y]: Point, px: number) => Math.hypot(x - own[0], y - own[1]) < px;
     if (seen.now.speed === null || used.some(at => isBeside(at, SAME_PX))) continue;
     used.push(own);

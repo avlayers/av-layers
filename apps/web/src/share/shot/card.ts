@@ -12,7 +12,6 @@ export const SHOT_W = 362;
 export const INSET = 10;
 export interface Shot {
   readonly svg: string;
-  readonly h: number;
   /** The picture in words, for screen readers and for the message that goes with it. */
   readonly text: string;
 }
@@ -119,5 +118,5 @@ export function shot(content: ShotContent): Shot {
     clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
     group('', rect('plate', sheet) + inside, { clip: 'shot-clip' });
   const said = [`${place}, ${time}: ${verdictText(verdict, call.reason ? why : '')}`, ...facts].join('. ');
-  return { svg: drawing('shot-art', { ...sheet, label: said }, clipped, { look: 'light' }), h: y, text: `${said}.` };
+  return { svg: drawing('shot-art', { ...sheet, label: said }, clipped, { look: 'light' }), text: `${said}.` };
 }

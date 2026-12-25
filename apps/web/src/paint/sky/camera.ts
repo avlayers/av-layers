@@ -1,7 +1,7 @@
 /** Positions of the days while the view zooms out from one hour across the screen to one day and to the week. */
 import { mix } from '@av/sky/math';
 import { firstBarDay } from '../../core/clockwork.ts';
-import { dayHours, DAYS, placeOf } from '../../core/time.ts';
+import { dayHours, DAYS, offsetOf } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../sheet.ts';
 
 /** A zoom level, px: width of a day, left edge of the open day, and the gap between two days. */
@@ -43,7 +43,7 @@ export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
   const aDay: Stop = { wide: dayWidth(w), start: GUTTER, night: 26 };
   const [from, to]: readonly [Stop, Stop] = isWeek
     ? [aDay, { wide: slot - 5, start: 4 + (day - first) * slot + 2.5, night: 5 }]
-    : [{ wide: count * w, start: w * HOUR_AT - placeOf(hour) * w, night: 26 }, aDay];
+    : [{ wide: count * w, start: w * HOUR_AT - offsetOf(hour) * w, night: 26 }, aDay];
   /* an even zoom changes the width by equal factors */
   const wide = from.wide * (to.wide / from.wide) ** (isWeek ? zoom - 1 : zoom);
   const way = (from.wide - wide) / (from.wide - to.wide);
@@ -57,7 +57,7 @@ export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
     first,
     xOf(which) {
       const left = start + (which - day - pan) * (wide + night);
-      return at => left + placeOf(at) * (wide / count);
+      return at => left + offsetOf(at) * (wide / count);
     }
   };
 }

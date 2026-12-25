@@ -118,14 +118,14 @@ function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: 
   const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size }));
   const stride = attributes.reduce((sum, [, size]) => sum + size, 0) * FLOAT_BYTES;
   const places = new Map<string, WebGLUniformLocation | null>();
-  const placeOf = (name: string): WebGLUniformLocation | null => {
+  const locationOf = (name: string): WebGLUniformLocation | null => {
     if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name));
     return places.get(name)!;
   };
   return {
     use: () => gl.useProgram(program),
     set(values) {
-      for (const [name, value] of Object.entries(values)) setUniform(gl, placeOf(name), value);
+      for (const [name, value] of Object.entries(values)) setUniform(gl, locationOf(name), value);
     },
     bind(buffer) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);

@@ -20,7 +20,7 @@ const TOP_ZONE = 7;
 const LOW_ZONE = 26;
 const rulerHeight = (): number => (isLandscape() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
 /** The position of a height on the ruler, px, and the height at a position. */
-function placeOf(metres: number, kind: keyof typeof RANGE, h: number): number {
+function heightOnRuler(metres: number, kind: keyof typeof RANGE, h: number): number {
   const { from, to } = RANGE[kind];
   return HEAD + (1 - (metres - from) / (to - from)) * (h - FOOT);
 }
@@ -50,7 +50,7 @@ const AT_TOP = 4;
 const AT_LOWEST = 16;
 function arrowAt(height: Height, h: number): number {
   if (height.kind === 'top') return AT_TOP;
-  return isLowest(height) ? h - AT_LOWEST : placeOf(height.metres, height.kind, h);
+  return isLowest(height) ? h - AT_LOWEST : heightOnRuler(height.metres, height.kind, h);
 }
 function Label({ of: height }: { readonly of: Height }) {
   if (height.kind === 'top') return <Icon id="top" size="sm" />;
@@ -63,7 +63,7 @@ function Label({ of: height }: { readonly of: Height }) {
 }
 function Ruler({ h }: { readonly h: number }) {
   const thousands = S.above ? [1000, 2000] : [1000, 2000, 3000];
-  const ticks = thousands.map(z => `M15 ${f(placeOf(z, reference(), h))}h14`);
+  const ticks = thousands.map(z => `M15 ${f(heightOnRuler(z, reference(), h))}h14`);
   const art =
     path('height-scale', `M22 14V${h - 20}`) +
     path('tick', ticks.join('')) +

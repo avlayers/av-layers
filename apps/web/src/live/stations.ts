@@ -47,7 +47,7 @@ export function isOver(seen: Observation): boolean {
   const { verdict, gust } = warningsOf(seen);
   return verdict !== null || gust !== null;
 }
-export const placeOf = ({ lat, lon }: Station): Pos => xy(lat, lon);
+export const positionOf = ({ lat, lon }: Station): Pos => xy(lat, lon);
 
 export interface Near extends Seen {
   readonly metres: number;
@@ -68,7 +68,7 @@ export const nearest = (spot: Spot, max = 5): Reading<readonly Near[]> =>
     all
       .map((seen): Near => {
         const { z } = seen.station;
-        const metres = distance(placeOf(seen.station), spot.at);
+        const metres = distance(positionOf(seen.station), spot.at);
         const up = z === null ? null : z - spot.alt;
         return { ...seen, metres, up, closeness: closeness(metres / 1000, up) };
       })

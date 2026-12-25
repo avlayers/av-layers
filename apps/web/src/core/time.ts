@@ -47,7 +47,7 @@ export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));
 /** Its index in the hours of a day. */
 export const hourIndex = (t: number): number => barHour(t) - firstHour();
 /** The hours of a day side by side, each one wide: the middle of an hour from the left edge of the day, and the hour at such a place. */
-export const placeOf = (hour: number): number => hour - firstHour() + 0.5;
-export const hourAtPlace = (place: number): number => place + firstHour() - 0.5;
+export const offsetOf = (hour: number): number => hour - firstHour() + 0.5;
+export const hourAtOffset = (offset: number): number => offset + firstHour() - 0.5;
 /** The same as a time. */
 export const wholeHour = (t: number): number => dayOf(t) * 24 + barHour(t);

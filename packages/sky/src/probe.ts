@@ -4,13 +4,10 @@ import { airAt, windAt, type Air, type Band, type Inversion } from './read/index
 import { isStormy } from './rules.ts';
 
 interface Probe {
-  readonly z: number;
   readonly wind: { readonly speed: number; readonly from: number } | null;
   readonly temp: number | null;
   /** Relative humidity, 0 to 1. */
   readonly rh: number | null;
-  /** Climb rate if the height is within the lift, m/s. */
-  readonly climb: number | null;
   /** Features at this height, most important first. */
   readonly kinds: readonly Kind[];
 }
@@ -41,15 +38,13 @@ function kindsAt(air: Air, z: number): Kind[] {
   return [...kinds, precipitation.melts !== null && z > precipitation.melts ? 'snow' : precipitation.kind];
 }
 export function probe(air: Air, z: number): Probe {
-  const { hour, lift } = air;
+  const { hour } = air;
   const wind = windAt(hour, z);
   const at = airAt(hour, z);
   return {
-    z,
     wind: wind && { speed: wind.speed, from: wind.from },
     temp: at?.temp ?? null,
     rh: at?.rh ?? null,
-    climb: lift && z <= lift.top && z >= hour.ground ? lift.climb : null,
     kinds: kindsAt(air, z)
   };
 }
