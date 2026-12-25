@@ -2,8 +2,7 @@
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
-import { WORLD, xy, type Fit, type Listed, type Pos } from '@av/pilot';
-import type { Box } from '../../feed.ts';
+import { WORLD, xy, type Box, type Fit, type Listed, type Pos } from '@av/pilot';
 import { LOADING, ready, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 

@@ -13,7 +13,7 @@ import {
   type WindHeight
 } from '@av/feed';
 import { xy, type Pos } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import { KMH, mix } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 import { dayOf, pressureAt, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
@@ -24,7 +24,6 @@ import { LAST_MAP, modelOn, versionOf } from './runs.ts';
 import { HEIGHTS, LEAST_HEIGHT, SLOPES, VALUES } from './values.ts';
 import { slotOf } from './weeks.ts';
 
-const KMH = 3.6;
 /** Side of a cell, units: finer where a layer follows the slopes. */
 const FINE = 8;
 const COARSE = 16;

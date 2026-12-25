@@ -1,19 +1,19 @@
 /** The new front end's feed against the real API over the real batch's output: the same numbers as the old charts, the same on the map as in a week. */
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
-import { ApiClient, assessHour, type PointFrame } from '@av/client';
-import { valueOf, type Box, type FieldId, type Reading, type Week } from '@av/feed';
-import { createLiveFeed, type LiveFeed } from '@av/feed/live';
-import { call, facts, isBare, PILOTS, xy, type LatLon, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFixtureWorker } from '~tests/scripts-wrangler.js';
+import { ApiClient, assessHour, type PointFrame } from '@av/client';
+import { valueOf, type FieldId, type Reading, type Week } from '@av/feed';
+import { createLiveFeed, type LiveFeed } from '@av/feed/live';
+import { call, facts, isBare, PILOTS, xy, type Box, type LatLon, type Spot } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
 import { heightsOf } from '../packages/feed/src/live/ground.ts';
 import { readServedHour, type Served } from '../packages/sky/test/served.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
-import { prepareAlpsData } from './fixtures/alps.js';
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
+import { prepareAlpsData } from './fixtures/alps.js';
 
 /** From the Stubai valley to the Karwendel, inside the test forecast: it covers 47° to 48° north and 11° to 12° east. */
 const FILES = 'http://files.test';

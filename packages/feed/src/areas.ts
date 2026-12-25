@@ -1,6 +1,5 @@
 /** What a pilot keeps on the phone for a valley without a signal: the ground, the forecast and the airspace of an area, or along a route, for a few days. */
-import type { Pos } from '@av/pilot';
-import type { Box } from './feed.ts';
+import type { Box, Pos } from '@av/pilot';
 
 export type Extent = { readonly box: Box } | { readonly line: readonly Pos[] };
 export interface KeptArea {

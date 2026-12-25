@@ -7,7 +7,7 @@ export interface Drag<T> {
   move(target: T): void;
   end?(target: T): void;
 }
-export interface Hands<T> {
+interface Hands<T> {
   /** What a place in the picture stands for, or null where a tap means nothing. */
   aim(at: Spot): T | null;
   /** A finger came down: what still moves by itself stops. */

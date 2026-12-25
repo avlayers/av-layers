@@ -1,11 +1,54 @@
 /** The ground and the air a picture is drawn from, kept while a place stays open. */
 import { valueOf, type Choice } from '@av/feed';
-import { groundCut, latLon, metresPerUnit, type Spot } from '@av/pilot';
+import { boxAround, groundCut, latLon, MOST, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
-import { chosen, feed, landingAt, weekOf, zonesAt } from '../core/world.ts';
-import { hourOf, HOURS } from '../core/time.ts';
 import { S } from '../core/state.ts';
+import { hourOf, HOURS } from '../core/time.ts';
+import { chosen, feed, landingAt, weekOf, zonesAt } from '../core/world.ts';
 
+/* ---- the ground ---- */
+/** How far around a launch the ground is read, m, and how fine, m. */
+const AROUND = 6500;
+const GRID = 75;
+/** Stands in while the heights of the ground are on their way: level from the valley to behind the launch. */
+const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
+  front: [
+    [-2500, alt],
+    [0, alt]
+  ],
+  back: [
+    [0, alt],
+    [900, alt]
+  ]
+});
+const MOST_PLACES = 60;
+const places = new Map<string, { readonly key: string; readonly value: Place }>();
+export function placeOf(spot: Spot): Place {
+  const landing = valueOf(landingAt(spot));
+  const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
+  const zones = zonesAt(spot.at);
+  const { name, alt, faces, flat } = spot;
+  const over = zones.map(zone => [zone.name, zone.low, zone.high]);
+  const key = [name, alt, faces, flat, landing?.name, landing?.alt, !!relief, over].join('|');
+  const held = places.get(spot.id);
+  if (held?.key === key) return held.value;
+  const cut = relief && !flat ? groundCut(relief, spot, landing?.at ?? null) : null;
+  const value: Place = {
+    name,
+    ...latLon(spot.at),
+    kind: flat ? 'field' : 'slope',
+    launch: alt,
+    landing: flat ? null : (landing?.alt ?? null),
+    faces,
+    ...(cut ?? level(alt)),
+    airspace: zones.map(zone => ({ name: zone.name, kind: zone.kind, from: zone.low, to: zone.high }))
+  };
+  if (places.size > MOST_PLACES) places.clear();
+  places.set(spot.id, { key, value });
+  return value;
+}
+
+/* ---- the air ---- */
 /** An hour nobody has: every value missing, so a drawing shows a gap and not calm air. */
 const noHour = (at: number, hour: number, ground: number): Hour => ({
   at,
@@ -29,82 +72,42 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
   lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null },
   levels: []
 });
-
-/** A flat stand-in while the heights of the ground are on their way. */
-const PLAIN = {
-  front: [
-    [-2500, 0],
-    [0, 0]
-  ],
-  back: [
-    [0, 0],
-    [900, 0]
-  ]
-} as const;
-const places = new Map<string, { readonly key: string; readonly value: Place }>();
-export function placeOf(spot: Spot): Place {
-  const landing = valueOf(landingAt(spot));
-  const reach = 6500 / metresPerUnit(spot.at[1]);
-  const [x, y] = spot.at;
-  const relief = valueOf(feed().relief([x - reach, y - reach, x + reach, y + reach], 75));
-  const zones = zonesAt(spot.at);
-  const key = `${landing?.name ?? ''}|${relief ? 1 : 0}|${zones.length}|${spot.name}`;
-  const held = places.get(spot.id);
-  if (held?.key === key) return held.value;
-  const cut = relief && !spot.flat ? groundCut(relief, spot, landing?.at ?? null) : null;
-  const level = (line: readonly (readonly [number, number])[]) => line.map(([m]) => [m, spot.alt] as const);
-  const value: Place = {
-    name: spot.name,
-    ...latLon(spot.at),
-    kind: spot.flat ? 'field' : 'slope',
-    launch: spot.alt,
-    landing: spot.flat ? null : (landing?.alt ?? null),
-    faces: spot.faces,
-    front: cut?.front ?? level(PLAIN.front),
-    back: cut?.back ?? level(PLAIN.back),
-    airspace: zones.map(zone => ({ name: zone.name, kind: zone.kind, from: zone.low, to: zone.high }))
-  };
-  if (places.size > 60) places.clear();
-  places.set(spot.id, { key, value });
-  return value;
-}
-
 /** The sun stands where it stands, whether or not anybody knows the weather. */
-const momentAt = (spot: Spot, t: number): number => feed().clock(spot).ms(t);
-const lowest = (place: Place): number => Math.round(Math.min(...place.front.map(([, z]) => z)));
-export function hourAt(spot: Spot, t: number, choice: Choice = chosen()): Hour | null {
-  return valueOf(weekOf(spot, choice))?.at(t) ?? null;
+function missing(spot: Spot, t: number): Hour {
+  const valley = Math.min(...placeOf(spot).front.map(([, z]) => z));
+  return noHour(feed().clock(spot).ms(t), hourOf(t), Math.round(valley));
 }
+export const hourAt = (spot: Spot, t: number, choice: Choice = chosen()): Hour | null =>
+  valueOf(weekOf(spot, choice))?.at(t) ?? null;
+/** Whether the forecast reaches the middle of a day. */
+export const dayHeld = (spot: Spot, day: number): boolean => hourAt(spot, day * 24 + 13) !== null;
+
 const airs = new WeakMap<Hour, Air>();
 /** What the air does in one hour; an hour without a forecast reads as all gaps. */
 export function airOf(spot: Spot, t: number, choice: Choice = chosen()): Air {
-  const hour = hourAt(spot, t, choice) ?? noHour(momentAt(spot, t), hourOf(t), lowest(placeOf(spot)));
-  let air = airs.get(hour);
-  if (!air) airs.set(hour, (air = read(hour)));
-  return air;
-}
-
-let days = new Map<string, Day>();
-let week: unknown = null;
-export function dayOf(spot: Spot, day: number, choice: Choice = chosen()): Day {
-  const now = valueOf(weekOf(spot, choice));
-  if (now !== week) {
-    days = new Map();
-    week = now;
-  }
-  const key = `${spot.id}|${day}|${choice.model}|${choice.before ?? 0}`;
-  let made = days.get(key);
-  if (!made)
-    days.set(
-      key,
-      (made = readDay(
-        HOURS.map(
-          hour => now?.at(day * 24 + hour) ?? noHour(momentAt(spot, day * 24 + hour), hour, lowest(placeOf(spot)))
-        )
-      ))
-    );
+  const hour = hourAt(spot, t, choice) ?? missing(spot, t);
+  const held = airs.get(hour);
+  if (held) return held;
+  const made = read(hour);
+  airs.set(hour, made);
   return made;
 }
-export const skyLimits = (): Limits => ({ wind: S.limits.wind, gust: S.limits.gust, land: S.limits.land });
-/** Whether the forecast reaches the middle of a day. */
-export const dayHeld = (spot: Spot, day: number): boolean => hourAt(spot, day * 24 + 13) !== null;
+
+/** Days as read out of one week of one place; a new week starts over. */
+let days: { readonly week: unknown; readonly read: Map<string, Day> } = { week: null, read: new Map() };
+export function dayOf(spot: Spot, day: number, choice: Choice = chosen()): Day {
+  const week = valueOf(weekOf(spot, choice));
+  if (days.week !== week) days = { week, read: new Map() };
+  const key = [spot.id, day, choice.model, choice.before ?? 0].join('|');
+  const held = days.read.get(key);
+  if (held) return held;
+  const made = readDay(HOURS.map(hour => week?.at(day * 24 + hour) ?? missing(spot, day * 24 + hour)));
+  days.read.set(key, made);
+  return made;
+}
+
+/** What the drawings compare the wind with. */
+export const skyLimits = (): Limits => {
+  const { wind, gust, land } = S.limits;
+  return { wind, gust, land, most: MOST.wind };
+};

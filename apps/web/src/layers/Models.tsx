@@ -1,0 +1,31 @@
+/** Every forecast that reaches here with its hours; a tap takes that one for the whole app. */
+import { Blank } from '@av/ui';
+import { forecastAt, mapBars } from '../core/bars.ts';
+import { S } from '../core/state.ts';
+import { dayOf } from '../core/time.ts';
+import { feed, middle, runOn } from '../core/world.ts';
+import { HourRow } from '../parts/HourRow.tsx';
+
+export function Models({ w }: { readonly w: number }) {
+  const day = dayOf(S.t);
+  const at = forecastAt() ?? middle();
+  const runs = feed().runs(at);
+  if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" />;
+  const used = S.model ?? runOn(day, at)?.model;
+  return (
+    <div class="rows">
+      {runs.value.map(({ model, name, gridKm }) => (
+        <HourRow
+          key={model}
+          label={gridKm}
+          w={w}
+          act={`model:${model}`}
+          state={model === used ? 'open' : 'dim'}
+          name={`${name}, ${gridKm} km grid`}
+          blank="models"
+          bars={mapBars(day, { model })}
+        />
+      ))}
+    </div>
+  );
+}

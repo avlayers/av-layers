@@ -3,4 +3,4 @@ export { arrow, band, quad, WHITE, type Color, type Corners } from './flat.ts';
 export type { Vec3 } from './gl.ts';
 export type { Kit, Moment, Puff, ReliefScene } from './scene.ts';
 export { ReliefView } from './view.ts';
-export { FINE, World, type Box } from './world.ts';
+export { FINE, World } from './world.ts';

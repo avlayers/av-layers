@@ -4,8 +4,8 @@ import { Stage, type Ground, type GroundLook } from '@av/map';
 import { onBeat } from '../core/beat.ts';
 import { act, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { onCover } from '../shell/pane.ts';
-import { stopFlight, setScreen } from './camera.ts';
+import { onCover } from '../parts/pane/index.ts';
+import { setScreen, stopFlight } from './camera.ts';
 import { isDarkMap, paint } from './scene.tsx';
 import { openTool } from './tools.ts';
 

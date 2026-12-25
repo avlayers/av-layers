@@ -20,8 +20,11 @@ forecast lacks. The painters draw `null` as absent and never as zero.
 - [rules.ts](src/rules.ts): every threshold, once.
 - [shapes](src/shapes/index.ts), [words.ts](src/words.ts): one sign and one
   name for each thing.
-- [paint](src/paint): an hour at a launch, the day, a sounding, flat ground,
-  measured wind. A picture is a list of layers, from the back to the front;
-  each takes what was measured once for all of them and returns SVG.
+- [paint/now](src/paint/now/index.ts), [paint/day](src/paint/day/index.ts): an
+  hour at a launch and the day by height. A picture is a list of layers from
+  the back to the front; each takes what was measured once for all of them and
+  returns SVG. Beside them the [sounding](src/paint/column.ts),
+  [flat ground](src/paint/field.ts) and [measured wind](src/paint/live.ts).
+- [strain.ts](src/strain.ts): how near a wind comes to a limit.
 - [test/skies.ts](test/skies.ts) reads the recorded forecasts of
   [`@av/windgram`](../windgram/README.md).

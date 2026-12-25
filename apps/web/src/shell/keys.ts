@@ -1,53 +1,31 @@
-/** Shortcut keys: the same letters as in the old app. `pages/words.ts` lists them for people. */
-import { valueOf } from '@av/feed';
-import { heldToDay, hourOf } from '../core/time.ts';
-import { act, render } from '../core/run.ts';
+/** Shortcut keys: the same letters as in the old app. `pages/more/Keys.tsx` lists them for people. */
+import { act, define, render } from '../core/run.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { feed, middle } from '../core/world.ts';
+import { heldToDay, hourOf } from '../core/time.ts';
 import { mapStage } from '../map/MapView.tsx';
-import { isWide } from './size.ts';
 
 const ZOOM = 1.35;
-const zoom = (by: number): void => {
-  mapStage()?.zoom(by);
-};
-const hour = (by: number): void => act(`hour:${heldToDay(Math.round(hourOf(S.t)) + by)}`);
-/** Through the forecasts of the place, and back to the best one. */
-const nextModel = (): void => {
-  const ids: (string | null)[] = [null, ...(valueOf(feed().runs(middle())) ?? []).map(run => run.model)];
-  const next = ids[(ids.indexOf(S.model) + 1) % ids.length] ?? null;
-  S.model = next;
-  render();
-};
-/** Every chart of the open launch, and back. */
-const whole = (): void => {
-  if (isWide()) act('big');
-  else if (S.pane === 'launch') {
-    S.tall = !S.tall;
-    S.page ??= 'sky';
-    render();
-  }
-};
-const KEYS: Readonly<Record<string, string | (() => void)>> = {
-  ArrowRight: () => hour(1),
-  ArrowLeft: () => hour(-1),
+const hourBy = (by: number): string => `hour:${heldToDay(Math.round(hourOf(S.t)) + by)}`;
+/** What a key does: a command, or what makes one out of the state. */
+const KEYS: Readonly<Record<string, string | (() => string)>> = {
+  ArrowRight: () => hourBy(1),
+  ArrowLeft: () => hourBy(-1),
   PageDown: 'day-by:1',
   PageUp: 'day-by:-1',
   n: 'now',
   '/': 'show:find',
-  f: () => act(`here:${S.map.x},${S.map.y}`),
+  f: () => `here:${S.map.x},${S.map.y}`,
   b: 'board',
   g: 'glide',
   x: 'route',
-  Enter: () => {
-    if (S.pane === 'launch') act(S.page ? 'page:' : 'page:why');
-  },
-  c: whole,
+  Enter: 'charts',
+  c: () => (isWide() ? 'big' : 'whole'),
   l: 'layers',
   v: 'last-layer',
   h: 'bare',
   p: 'bare',
-  s: () => act(`layer:${S.map.layer === 'vertical' ? 'climb' : 'vertical'}`),
+  s: () => `layer:${S.map.layer === 'vertical' ? 'climb' : 'vertical'}`,
   z: 'over:airspace',
   w: 'over:wind',
   i: 'over:live',
@@ -55,80 +33,100 @@ const KEYS: Readonly<Record<string, string | (() => void)>> = {
   j: 'drawn:peaks',
   ',': 'fade:-0.1',
   '.': 'fade:0.1',
-  e: () => act(`theme:${S.theme === 'sat' ? 'stone' : 'sat'}`),
+  e: () => `theme:${S.theme === 'sat' ? 'stone' : 'sat'}`,
   '[': 'theme:-',
   ']': 'theme:+',
-  m: nextModel,
+  m: 'next-model',
   a: 'above',
   u: 'units',
-  '+': () => zoom(ZOOM),
-  '=': () => zoom(ZOOM),
-  '-': () => zoom(1 / ZOOM),
-  '?': () => act(S.full ? 'shut' : isWide() ? 'show:keys' : 'show:guide')
+  '+': 'zoom:1',
+  '=': 'zoom:1',
+  '-': 'zoom:-1',
+  '?': () => (S.full ? 'shut' : `show:${isWide() ? 'keys' : 'guide'}`)
 };
-/** One step back, whatever is open. */
-function back(): void {
-  if (S.naming) act('named');
-  else if (S.full) act('shut');
-  else if (S.relief) act('relief');
-  else if (S.big) act('big');
-  else if (S.tall) {
-    S.tall = false;
-    render();
-  } else if (S.page) {
-    S.page = null;
-    S.week = false;
-    render();
-  } else if (S.pane === 'glide') act('glide-back');
-  else act('close');
-}
+define({
+  /** The charts of the open launch, and back to its picture. */
+  charts() {
+    if (S.pane === 'launch') act(S.page ? 'page:' : 'page:why');
+  },
+  /** Every chart of the open launch, and back. */
+  whole() {
+    if (S.pane !== 'launch') return;
+    S.tall = !S.tall;
+    S.page ??= 'sky';
+  },
+  zoom: steps => mapStage()?.zoom(ZOOM ** Number(steps)),
+  /** One step back: the uppermost thing that is open closes. */
+  back() {
+    if (S.naming) return act('named');
+    if (S.full) return act('shut');
+    if (S.relief) return act('relief');
+    if (S.big) return act('big');
+    if (S.tall) {
+      S.tall = false;
+      return;
+    }
+    if (S.page) {
+      S.page = null;
+      S.week = false;
+      return;
+    }
+    act(S.pane === 'glide' ? 'glide-back' : 'close');
+  }
+});
 /** The map without its colours while the space bar is held. */
 function peek(on: boolean): void {
   if (on === S.peek || (on && S.map.bare)) return;
-  S.peek = S.map.bare = on;
+  S.peek = on;
+  S.map.bare = on;
   render();
 }
-function down(event: KeyboardEvent, root: HTMLElement): void {
-  const { key } = event;
-  const on = document.activeElement;
-  const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
-  const done = () => event.preventDefault();
-  if (typing && key === 'Enter' && S.naming) {
-    act('named');
-    done();
-    return;
-  }
-  if (typing && key !== 'Escape') return;
-  if (event.metaKey || event.ctrlKey) {
-    if (key === 'z' && S.pane === 'route') {
-      act('route-undo');
-      done();
-    }
-    return;
-  }
-  if (!root.contains(on) && on !== document.body) return;
-  if (key === 'Escape') {
-    back();
-    done();
-    return;
-  }
-  if (on !== document.body && on?.matches('button,a,[role=slider]') && (key === 'Enter' || key === ' ')) return;
-  if ((S.keysOff && key.length === 1) || event.altKey) return;
-  if (key === ' ') {
-    if (!event.repeat) peek(true);
-    done();
-    return;
-  }
+
+/** What a key does right now; null leaves it to the browser. */
+type Meaning = (() => void) | null;
+const command = (text: string) => (): void => {
+  act(text);
+};
+const isField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+function whileTyping(key: string): Meaning {
+  if (key === 'Escape') return command('back');
+  return key === 'Enter' && S.naming ? command('named') : null;
+}
+function byItself(key: string, isRepeat: boolean): Meaning {
+  if (key === ' ')
+    return () => {
+      if (!isRepeat) peek(true);
+    };
   const does = KEYS[key] ?? KEYS[key.toLowerCase()];
-  if (!does) return;
-  if (typeof does === 'string') act(does);
-  else does();
-  done();
+  if (does === undefined) return null;
+  return command(typeof does === 'string' ? does : does());
+}
+/** Buttons, links and sliders answer to these themselves. */
+const isPress = (key: string, focus: Element | null): boolean =>
+  (key === 'Enter' || key === ' ') && !!focus?.matches('button,a,[role=slider]');
+const focused = (): Element | null => {
+  const focus = document.activeElement;
+  return focus === document.body ? null : focus;
+};
+function meaningOf({ key, target, repeat, altKey, metaKey, ctrlKey }: KeyboardEvent, root: HTMLElement): Meaning {
+  if (isField(target)) return whileTyping(key);
+  if (metaKey || ctrlKey) return key === 'z' && S.pane === 'route' ? command('route-undo') : null;
+  const focus = focused();
+  if (focus && !root.contains(focus)) return null;
+  if (key === 'Escape') return command('back');
+  const isLeft = altKey || isPress(key, focus) || (S.keysOff && key.length === 1);
+  return isLeft ? null : byItself(key, repeat);
 }
 export function listenKeys(root: HTMLElement): void {
-  document.addEventListener('keydown', event => down(event, root));
-  document.addEventListener('keyup', event => {
-    if (event.key === ' ') peek(false);
+  document.addEventListener('keydown', event => {
+    const does = meaningOf(event, root);
+    if (!does) return;
+    does();
+    event.preventDefault();
+  });
+  document.addEventListener('keyup', ({ key }) => {
+    if (key === ' ') peek(false);
   });
   addEventListener('blur', () => peek(false));
 }

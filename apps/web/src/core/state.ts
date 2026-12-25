@@ -1,5 +1,4 @@
 /** What the app knows right now. One plain object: everything on the screen is drawn from it, and every command changes only it. */
-import type { IconName } from '@av/tokens/icons';
 import type { FieldId, WindHeight } from '@av/feed';
 import {
   METRIC,
@@ -14,6 +13,7 @@ import {
   type Wing,
   type WingId
 } from '@av/pilot';
+import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
 /** Pages of a launch, in the order of their names. */
@@ -161,15 +161,11 @@ export interface State {
   peek: boolean;
   /** Heights above launch or ground instead of above the sea. */
   above: boolean;
-  /** Height a finger points at in the day, m above sea level. */
-  probe: { readonly t: number; readonly z: number } | null;
   /** What the map keeps in view while the pane changes its height, until a finger moves it. */
   frame: Frame | null;
   glide: GlideState;
   route: RouteState;
   routes: readonly SavedRoute[];
-  station: string | null;
-  topic: string | null;
 
   pilot: PilotId;
   limits: Limits;
@@ -216,10 +212,7 @@ const initial = (): State => ({
   hello: false,
   peek: false,
   above: false,
-  probe: null,
   frame: null,
-  station: null,
-  topic: null,
   glide: { from: { kind: 'site' }, goal: null, extra: 10, spare: 50, still: false, back: null },
   route: {
     points: [],

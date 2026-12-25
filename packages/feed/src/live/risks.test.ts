@@ -1,6 +1,6 @@
+import { expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
-import { expect, it, vi } from 'vitest';
 import { Asks } from './asks.ts';
 import { createRisks } from './risks.ts';
 

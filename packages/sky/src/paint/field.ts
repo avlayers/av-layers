@@ -21,6 +21,7 @@ import {
   smoke,
   stormCeiling
 } from '../shapes/index.ts';
+import { strain, type Limits } from '../strain.ts';
 import { liftInk, liftTone } from '../tones.ts';
 import { isTall } from './now/geo.ts';
 import { sock, type NowFrame } from './now/index.ts';
@@ -224,9 +225,10 @@ const PLATES = {
   care: { fill: INK.careFill, ink: INK.deep },
   ok: { fill: INK.paper, ink: INK.ink }
 } as const;
-function plateOf(speed: number, { wind, gust }: NowFrame['limits']): keyof typeof PLATES {
-  if (speed > gust) return 'no';
-  return speed > wind ? 'care' : 'ok';
+function plateOf(speed: number, { wind, most }: Limits): keyof typeof PLATES {
+  const strained = strain(speed, wind, most);
+  if (strained > RULES.farOver) return 'no';
+  return strained > RULES.over ? 'care' : 'ok';
 }
 /** The wind at every rung, on a plate in the colour of the pilot's limits. */
 function winds(field: Field): string {

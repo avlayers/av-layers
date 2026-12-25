@@ -7,6 +7,10 @@ import type { Facts, Spot } from './facts.ts';
 import { kmh, type Limits } from './limits.ts';
 
 export type Verdict = 'ok' | 'care' | 'no' | 'unknown';
+/** A check that stands in the way, a little or entirely. */
+export const warns = (verdict: Verdict | undefined): verdict is 'care' | 'no' => verdict === 'care' || verdict === 'no';
+/** An hour somebody can fly. */
+export const isFlyable = (verdict: Verdict): boolean => verdict === 'ok' || verdict === 'care';
 export type CheckId = 'site' | 'light' | 'rain' | 'cloud' | 'wind' | 'lee' | 'land' | 'shear' | 'air' | 'lift';
 /** Why a check is not fine. Words and signs for each live in `REASONS`. */
 export type Reason =
@@ -63,7 +67,7 @@ export interface Around {
 }
 
 /** Wind and gusts that end every "care": over their own limit, nobody launches in more. */
-const MOST = { wind: kmh(32), gust: kmh(42) };
+export const MOST = { wind: kmh(32), gust: kmh(42) };
 /** Half a km/h over the limit is still the limit: numbers are shown rounded. */
 const SLACK = kmh(0.5);
 const MIN_WIND = kmh(5);
@@ -73,7 +77,8 @@ const SHOWERS = 0.15;
 const RAIN = 1;
 
 type Known = Exclude<Verdict, 'unknown'>;
-const RANK: Readonly<Record<Known, number>> = { ok: 0, care: 1, no: 2 };
+/** Best first. */
+export const RANK: Readonly<Record<Verdict, number>> = { ok: 0, care: 1, no: 2, unknown: 3 };
 const worse = (a: Known, b: Known): Known => (RANK[a] > RANK[b] ? a : b);
 type Judgement = Omit<Check, 'id'>;
 const FINE: Judgement = { verdict: 'ok', reason: null };
@@ -86,6 +91,12 @@ function against(value: number, limit: number, most = Infinity): Known {
   if (value <= limit + SLACK) return 'ok';
   return value <= limit * RULES.farOver && value < most ? 'care' : 'no';
 }
+
+/** What a wind means beside the limits for launching, anywhere: on launch, high above it, at a station. */
+export const windVerdict = ({ wind, gust: most }: Limits, speed: number, gust: number | null = null): Known =>
+  worse(against(speed, wind, MOST.wind), gust === null ? 'ok' : against(gust, most, MOST.gust));
+/** And beside the one for landing. */
+export const landingVerdict = ({ land }: Limits, speed: number): Known => against(speed, land);
 
 /** Storms, here or around: the same for a launch and for a stretch of a route. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
@@ -127,16 +138,14 @@ function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
 function launchWind(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
   const { wind, gust } = facts;
   if (!wind) return MISSING;
-  const mean = against(wind.speed, limits.wind, MOST.wind);
-  const peak = gust === null ? 'ok' : against(gust, limits.gust, MOST.gust);
-  const strong = worse(mean, peak);
+  const strong = windVerdict(limits, wind.speed, gust);
   const behind = faces !== null && Math.cos(((wind.from - faces) * Math.PI) / 180) < -0.2;
   const wrong = direction(facts, behind);
   const side = behind ? 'behind' : 'across';
   /* a direction guessed from the ground may warn, but it does not forbid */
   if (wrong === 'no' && !guessed && strong !== 'no') return no(side);
   if (strong === 'ok') return wrong === 'ok' ? FINE : care(side);
-  const named = peak === strong ? 'gust' : 'wind';
+  const named = gust !== null && against(gust, limits.gust, MOST.gust) === strong ? 'gust' : 'wind';
   return strong === 'no' ? no(`${named}-far`) : care(named);
 }
 /** The wind on launch, then the wind above it. */
@@ -154,7 +163,7 @@ function leeCheck({ lee }: Facts, { guessed }: Spot): Judgement {
 }
 function landingCheck(wind: number | null, limits: Limits): Judgement {
   if (wind === null) return MISSING;
-  const verdict = against(wind, limits.land);
+  const verdict = landingVerdict(limits, wind);
   if (verdict === 'ok') return FINE;
   return verdict === 'no' ? no('landing-far') : care('landing');
 }

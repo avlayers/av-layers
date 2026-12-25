@@ -1,15 +1,15 @@
 /** The wind at a height over the whole view, and the air it pushes up the slopes. */
 import type { WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
-import { latLon, metresPerUnit, type Relief } from '@av/pilot';
+import { latLon, metresPerUnit, type Box, type Relief } from '@av/pilot';
 import { mix } from '@av/sky/math';
-import type { Box, Choice, Field, WindField, WindHeight } from '../../feed.ts';
+import type { Choice, Field, WindField, WindHeight } from '../../feed.ts';
 import { blank, mapReading, type Reading } from '../../reading.ts';
 import type { Door, Look } from './door.ts';
 
 type Wind = readonly [east: number, north: number];
 export type WindReader = (lat: number, lon: number) => Wind | null;
-export type Height = Parameters<WindDataSource['field']>[0];
+type Height = Parameters<WindDataSource['field']>[0];
 type Datum = 'agl' | 'msl';
 
 export function windReader(source: WindDataSource, height: Height, datum: Datum = 'agl'): WindReader {
@@ -19,7 +19,7 @@ export function windReader(source: WindDataSource, height: Height, datum: Datum 
     return u === null || v === null ? null : [u, v];
   };
 }
-export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];
+const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];
 
 /** Loads winds and makes something of them. What is made keeps the source until it is dropped. */
 interface Held<T> {

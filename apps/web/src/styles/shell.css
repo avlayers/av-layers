@@ -154,7 +154,7 @@
     touch-action: pan-y;
   }
 
-  /* a phone held sideways: the pane slides in beside the map and stands on the bar of time; `--beside` is how far it has come (shell/pane.ts) */
+  /* a phone held sideways: the pane slides in beside the map and stands on the bar of time; `--beside` is how far it has come (parts/pane) */
   .app[data-low] {
     --in: var(--beside, 0px);
   }

@@ -4,13 +4,8 @@ import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import type { Pt } from '../../shapes/index.ts';
+import type { Limits } from '../../strain.ts';
 
-/** What this pilot allows, m/s: wind on launch, gusts, and wind on the landing field. */
-export interface Limits {
-  readonly wind: number;
-  readonly gust: number;
-  readonly land: number;
-}
 export interface Frame {
   readonly id: string;
   readonly x: (hour: number) => number;

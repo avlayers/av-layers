@@ -1,6 +1,6 @@
 /** Airspace over a view, out of the tiles the site ships. */
-import type { Pos, Relief } from '@av/pilot';
-import type { Airspace, Box } from '../../feed.ts';
+import type { Box, Pos, Relief } from '@av/pilot';
+import type { Airspace } from '../../feed.ts';
 import { blank, LOADING, ready, unserved, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';

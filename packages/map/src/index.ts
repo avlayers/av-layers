@@ -3,8 +3,9 @@ export { edges, fitView, scaleOf, zoomOf, toScreen, WHOLE_WORLD, type Range, typ
 export { paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
 export { Flow } from './flow.ts';
 export { placeLabel, placeMarks, type PlacedMark } from './marks.ts';
-export { textWidth, writeNames, writeNumber, writePeak } from './names.ts';
+export { textWidth, writeNames, writeNumber, writePeak, type Name } from './names.ts';
 export { Room, type Rect } from './room.ts';
+export { INKS } from './inks.ts';
 export { landPicture } from './land.ts';
 export { createSheet, type SheetData } from './sheet.ts';
 export { Stage, type Ground, type GroundLook, type MapDrag } from './stage.ts';

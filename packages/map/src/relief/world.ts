@@ -1,5 +1,5 @@
 /** The ground as solid shape: a fine square around the place, everything else out to the horizon, and the sun on both. Kilometres: east, up, south; the middle is the origin. */
-import { metresPerUnit, sunlight, type Pos, type Relief } from '@av/pilot';
+import { metresPerUnit, squareAround, sunlight, type Box, type Pos, type Relief } from '@av/pilot';
 import type { Vec3 } from './gl.ts';
 
 /** Heights are drawn a little taller than they are. */
@@ -13,7 +13,6 @@ const FINE_N = 241;
 const WIDE_N = 128;
 /** Bytes hold heights up to this, m. */
 const MOST_M = 5000;
-export type Box = readonly [number, number, number, number];
 const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / MOST_M) * 255));
 
 const grid = (n: number, keep?: (column: number, row: number) => boolean): Uint16Array => {
@@ -67,9 +66,7 @@ export class World {
     return 1 / this.unit;
   }
   box(size: number): Box {
-    const [x, y] = this.middle;
-    const h = size / 2;
-    return [x - h, y - h, x + h, y + h];
+    return squareAround(this.middle, size / 2);
   }
   /** Ground, m; null where nobody knows it. */
   ground(x: number, y: number): number | null {

@@ -4,10 +4,10 @@ import type { Place } from '../../hour.ts';
 import { INK } from '../../ink.ts';
 import { clamp, f, turn } from '../../math.ts';
 import { windAt, type Air, type Deck } from '../../read/index.ts';
-import type { Limits } from '../day/index.ts';
+import type { Limits } from '../../strain.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
-export type Mark = 'care' | 'no';
+type Mark = 'care' | 'no';
 export interface NowFrame {
   readonly id: string;
   readonly w: number;

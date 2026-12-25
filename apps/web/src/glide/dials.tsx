@@ -1,0 +1,160 @@
+/** Numbers of a glide as dials: drag one sideways or tap its ends. And the start, pulled up and down on the picture. */
+import { kmh } from '@av/pilot';
+import { clamp } from '@av/sky/math';
+import type { IconName } from '@av/tokens/icons';
+import { Icon } from '@av/ui';
+import { define, render } from '../core/run.ts';
+import { S } from '../core/state.ts';
+import { slider } from '../core/touch.ts';
+import { U } from '../core/world.ts';
+
+type DialId = 'ratio' | 'speed' | 'sink' | 'extra' | 'spare';
+interface Dial {
+  readonly icon: IconName;
+  readonly name: string;
+  readonly value: () => number;
+  readonly turn: (steps: number) => void;
+  readonly say: () => readonly [value: string, unit: string];
+}
+const plain = (metres: number): string => U().height(metres).replace(',', '');
+const refit = (change: Partial<typeof S.wing>): void => {
+  S.wing = { ...S.wing, ...change };
+};
+/** Heights to start from, above the ground, m. */
+const HIGHEST = 3000;
+const startAt = (metres: number): void => {
+  S.glide.extra = clamp(Math.round(metres / 10) * 10, 0, HIGHEST);
+};
+/** Small steps near the ground, larger ones higher up, m. */
+function stepAt(metres: number): number {
+  if (metres < 100) return 10;
+  return metres < 500 ? 50 : 100;
+}
+function climbSteps(steps: number): void {
+  let metres = S.glide.extra;
+  for (let i = 0; i < Math.abs(steps); i++) metres += steps > 0 ? stepAt(metres) : -stepAt(metres - 1);
+  startAt(metres);
+}
+const DIALS: Readonly<Record<DialId, Dial>> = {
+  ratio: {
+    icon: 'ang',
+    name: 'Glide of the wing in still air',
+    value: () => S.wing.ratio,
+    turn: steps => refit({ ratio: clamp(S.wing.ratio + steps * 0.5, 4, 16) }),
+    say: () => [`${S.wing.ratio}:1`, '']
+  },
+  speed: {
+    icon: 'gauge',
+    name: 'Airspeed',
+    value: () => S.wing.speed,
+    turn: steps => refit({ speed: clamp(S.wing.speed + kmh(steps), kmh(20), kmh(60)) }),
+    say: () => [U().wind(S.wing.speed), U().units.wind]
+  },
+  sink: {
+    icon: 'sink',
+    name: 'Extra sink on the way',
+    value: () => S.wing.sink,
+    turn: steps => refit({ sink: Number(clamp(S.wing.sink + steps * 0.1, 0, 1.5).toFixed(1)) }),
+    say: () => [S.wing.sink ? `+${S.wing.sink.toFixed(1)}` : '0', 'm/s']
+  },
+  extra: {
+    icon: 'top',
+    name: 'Start this high above the ground',
+    value: () => S.glide.extra,
+    turn: climbSteps,
+    say: () => [`+${plain(S.glide.extra)}`, U().units.height]
+  },
+  spare: {
+    icon: 'flag',
+    name: 'Arrive at least this high',
+    value: () => S.glide.spare,
+    turn(steps) {
+      S.glide.spare = clamp(S.glide.spare + steps * 50, 0, 750);
+    },
+    say: () => [`+${plain(S.glide.spare)}`, U().units.height]
+  }
+};
+
+interface FaceProps {
+  readonly icon: IconName;
+  readonly value: string;
+  readonly unit: string;
+}
+export const Face = ({ icon, value, unit }: FaceProps) => (
+  <span>
+    <b>{value}</b>
+    <i>
+      <Icon id={icon} size={16} weight={2.4} />
+      <small>{unit}</small>
+    </i>
+  </span>
+);
+function DialView({ id }: { readonly id: DialId }) {
+  const { icon, name, value, say } = DIALS[id];
+  const [words, unit] = say();
+  return (
+    <div
+      class="dial"
+      data-slide={`dial:${id}`}
+      role="slider"
+      tabIndex={0}
+      aria-label={name}
+      aria-valuenow={Math.round(value() * 10) / 10}
+      aria-valuetext={`${words} ${unit}`}
+    >
+      <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
+        <Icon id="prev" size={15} weight={2.8} />
+      </button>
+      <Face icon={icon} value={words} unit={unit} />
+      <button data-act={`dial:${id},1`} aria-label={`${name}: more`} tabIndex={-1}>
+        <Icon id="next" size={15} weight={2.8} />
+      </button>
+    </div>
+  );
+}
+export const Dials = () => (
+  <>
+    {(Object.keys(DIALS) as DialId[]).map(id => (
+      <DialView key={id} id={id} />
+    ))}
+  </>
+);
+
+/** A finger turns a dial by one step for each of these, px. */
+const STEP_PX = 10;
+/** Steps turned since the finger came down. */
+let turned = 0;
+slider('dial', {
+  sideways: true,
+  pullOnly: true,
+  start() {
+    turned = 0;
+  },
+  move({ dx, arg }) {
+    const steps = Math.trunc(dx / STEP_PX);
+    if (steps === turned) return;
+    DIALS[arg as DialId].turn(steps - turned);
+    turned = steps;
+    render();
+  }
+});
+/** The way of the finger is the way of the height, a little faster. */
+const PULL = 1.5;
+/** Height the start had when the finger came down. */
+let from = 0;
+slider('glide-start', {
+  start() {
+    from = S.glide.extra;
+  },
+  move({ dy, el, arg }) {
+    const share = dy / el.getBoundingClientRect().height;
+    startAt(from - share * Number(arg) * PULL);
+    render();
+  }
+});
+define({
+  dial(text) {
+    const [id, steps] = text.split(',');
+    DIALS[id as DialId]?.turn(Number(steps));
+  }
+});

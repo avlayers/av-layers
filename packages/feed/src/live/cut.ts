@@ -9,7 +9,7 @@ import type { Runs } from './runs.ts';
 
 type Transect = typeof import('@av/client/transect');
 type Column = Awaited<ReturnType<Transect['fetchTransect']>>['columns'][number];
-export interface CutOptions {
+interface CutOptions {
   readonly asks: Asks;
   readonly runs: Runs;
   /** null while the part that reads maps loads. */

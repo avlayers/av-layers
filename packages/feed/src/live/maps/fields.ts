@@ -10,8 +10,8 @@ import {
   PRECIP_STORM_SHIFT,
   STAR_HAZARD_SHIFT
 } from '@av/contracts/wind-data';
-import { latLon } from '@av/pilot';
-import type { Box, Choice, Field, FieldId } from '../../feed.ts';
+import { latLon, type Box } from '@av/pilot';
+import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, mapReading, unserved, type Reading } from '../../reading.ts';
 import { capeFactor, climbOf } from '../air.ts';
 import type { Door, Look } from './door.ts';
@@ -62,7 +62,7 @@ const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
   'low-cloud': { layer: 'cloud-cover-low', read: share }
 };
 
-export const asField = (read: Reader): Field => ({
+const asField = (read: Reader): Field => ({
   at: (x, y) => {
     const { lat, lon } = latLon([x, y]);
     return read(lat, lon);

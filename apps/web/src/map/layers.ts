@@ -1,8 +1,9 @@
 /** What can colour the map: name, colours, and how each number is read. One row per layer; the picker, the key, the map and the marks all use it. */
-import { scales, type Scale } from '@av/tokens';
 import type { Spot } from '@av/pilot';
-import { heightText, U, type Look } from '../core/world.ts';
+import { RULES } from '@av/sky';
+import { scales, type Scale } from '@av/tokens';
 import { S, type LayerId } from '../core/state.ts';
+import { heightText, U, type Look } from '../core/world.ts';
 
 interface LayerInfo {
   /** One word under its picture, and what a finger that waits on it reads. */
@@ -47,7 +48,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.top,
     unit: () => U().units.height,
     step: v => U().height(v),
-    at: ({ facts }, spot) => facts && known(facts.top, v => ((facts.climb ?? 0) < 0.25 ? '–' : heightText(v, spot)))
+    at: ({ facts }, spot) =>
+      facts && known(facts.top, v => ((facts.climb ?? 0) < RULES.climbMin ? '–' : heightText(v, spot)))
   },
   base: {
     short: 'Base',
@@ -152,7 +154,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   }
 };
 /** Main pictures of the picker, in reading order. */
-export const MAIN: readonly LayerId[] = [
+export const MAIN = [
   'call',
   'climb',
   'top',
@@ -165,7 +167,7 @@ export const MAIN: readonly LayerId[] = [
   'cape',
   'cover',
   'sight'
-];
+] as const satisfies readonly LayerId[];
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The colour on the map, or null while the map is plain. */
 export const shownLayer = (): Colour | null =>

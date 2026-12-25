@@ -1,23 +1,14 @@
 /** The words of the guide. What a thing in the sky means stands in @av/sky (WORDS), so the guide and a finger on the picture say the same. */
 import type { Limits, Topic } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
-import type { GuidePage, LayerId } from '../core/state.ts';
-import type { View } from './skies.ts';
-
-export const TABS: readonly (readonly [GuidePage, string])[] = [
-  ['sky', 'Sky'],
-  ['days', 'Days'],
-  ['map', 'Map'],
-  ['nums', 'Numbers'],
-  ['trust', 'Trust'],
-  ['hands', 'Hands']
-];
+import type { LayerId } from '../core/state.ts';
+import type { View } from './skies/paint.ts';
 
 /* ---- sky: each thing with the example that shows it best ---- */
 const WINDY: Limits = { wind: 7, gust: 11, land: 5 };
 const VALLEY = Array.from({ length: 15 }, (_, i) => Math.max(0, 8.4 * Math.sin(((i - 4) / 10) * Math.PI)));
 const CALM: Limits = { wind: 40, gust: 50, land: 40 };
-type Thing = readonly [topic: Topic, sky: string, view: View];
+export type Thing = readonly [topic: Topic, sky: string, view: View];
 export const THINGS: readonly (readonly [title: string, things: readonly Thing[]])[] = [
   [
     'Lift',
@@ -207,7 +198,21 @@ export const RELIEF = {
 } as const;
 
 /* ---- numbers ---- */
-type Row = readonly [id: string, name: string, text: string, how: string];
+export type NumberId =
+  | 'wind'
+  | 'land'
+  | 'top'
+  | 'jump'
+  | 'climb'
+  | 'base'
+  | 'freeze'
+  | 'get'
+  | 'need'
+  | 'tight'
+  | 'red'
+  | 'blue'
+  | 'trigger';
+type Row = readonly [id: NumberId, name: string, text: string, how: string];
 export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[] = [
   [
     'At a launch',

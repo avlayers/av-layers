@@ -1,7 +1,6 @@
-import { SITE_TILES } from '@av/client/site-version';
-import { isBare, xy, type Relief } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
-import type { Box } from '../../feed.ts';
+import { SITE_TILES } from '@av/client/site-version';
+import { isBare, xy, type Box, type Relief } from '@av/pilot';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { Asks } from '../asks.ts';
 import { createPlaces } from './index.ts';

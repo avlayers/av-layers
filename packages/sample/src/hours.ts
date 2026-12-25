@@ -1,10 +1,9 @@
 /** The invented week in the shape a real point forecast has: levels with temperature, dew point and wind, and the surface values. */
 import type { Hour, Level } from '@av/sky';
-import { soft } from '@av/sky/math';
+import { KMH, soft } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
 
-const KMH = 3.6;
 /** Heights of the levels above the ground, m. */
 const ABOVE = [
   60, 140, 260, 400, 560, 740, 940, 1160, 1400, 1660, 1940, 2240, 2560, 2900, 3300, 3800, 4400, 5100, 5900, 6800, 7800

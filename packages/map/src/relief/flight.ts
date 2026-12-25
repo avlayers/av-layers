@@ -1,14 +1,13 @@
 /** Moves something through time: one flight at a time, until it lands or a newer one starts. */
-import { clamp } from '@av/sky/math';
+import { clamp, inOut } from '@av/sky/math';
 
-export interface FlightHost {
+interface FlightHost {
   /** People who ask for less motion are there at once. */
   calm(): boolean;
   /** The picture is on the page. */
   alive(): boolean;
   draw(): void;
 }
-export const easeInOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 export const steady = (u: number): number => u;
 
 export class Flight {
@@ -18,7 +17,7 @@ export class Flight {
     this.host = host;
   }
   /** `step` hears how far it is, 0 to 1. */
-  start(ms: number, step: (share: number) => void, done: () => void = () => {}, ease = easeInOut): void {
+  start(ms: number, step: (share: number) => void, done: () => void = () => {}, ease = inOut): void {
     const own = ++this.now;
     if (this.host.calm()) {
       step(1);

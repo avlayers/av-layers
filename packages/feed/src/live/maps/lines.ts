@@ -2,8 +2,8 @@
 import type { FieldMosaic } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
-import { distance, latLon, xy, type Pos } from '@av/pilot';
-import type { Box, Choice, Lines } from '../../feed.ts';
+import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
+import type { Choice, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { Door, Look } from './door.ts';

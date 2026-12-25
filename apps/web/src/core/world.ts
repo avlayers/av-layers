@@ -5,7 +5,6 @@ import {
   LOADING,
   valueOf,
   type Airspace,
-  type Box,
   type Choice,
   type Clock,
   type Feed,
@@ -14,7 +13,6 @@ import {
   type Run,
   type Week
 } from '@av/feed';
-import type { Hour } from '@av/sky';
 import {
   call,
   facts,
@@ -23,9 +21,12 @@ import {
   isBare,
   latLon,
   NO_CALL,
+  signed,
+  squareAround,
   WAITING,
   windOver,
   type Blow,
+  type Box,
   type Call,
   type Facts,
   type Format,
@@ -34,10 +35,11 @@ import {
   type Shut,
   type Spot
 } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import type { MarkKind } from '@av/ui';
-import { dayOf, heldToDay, hourOf, HOURS } from './time.ts';
 import { render } from './run.ts';
 import { S } from './state.ts';
+import { dayOf, heldToDay, hourOf, HOURS } from './time.ts';
 
 let door: Feed | null = null;
 let leave = (): void => {};
@@ -57,8 +59,14 @@ export const feed = (): Feed => {
 
 /* ---- numbers and time ---- */
 let format: Format = formatter(S.units);
-export const U = (): Format => (format.units === S.units ? format : (format = formatter(S.units)));
+/** Writes numbers in the units of the pilot. */
+export function U(): Format {
+  if (format.units !== S.units) format = formatter(S.units);
+  return format;
+}
+/** The open place, else the middle of the map. */
 export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);
+
 let clock: { readonly key: string; readonly value: Clock; fresh: boolean } | null = null;
 /** The clock of the open place, else of the middle of the map. */
 export function clockNow(): Clock {
@@ -68,13 +76,18 @@ export function clockNow(): Clock {
   const before = clock?.key === key ? clock.value : null;
   const value = feed().clock(at);
   clock = { key, value, fresh: true };
-  if (!before || (before.zone === value.zone && before.date(0) === value.date(0))) return value;
-  /* midnight, or the place turned out to lie in another time zone: the screen keeps the moment it shows. A day that is over makes way for today. */
-  const t = value.t(before.ms(S.t));
-  S.t = (S.t >= 0 ? Math.max(0, dayOf(t)) : dayOf(t)) * 24 + heldToDay(Math.floor(hourOf(t)));
-  forget();
-  clock.fresh = true;
+  if (before && (before.zone !== value.zone || before.date(0) !== value.date(0))) {
+    keepMoment(before, value);
+    forget();
+    clock.fresh = true;
+  }
   return value;
+}
+/** Midnight, or the place turned out to lie in another time zone: the screen keeps the moment it shows. A day that is over makes way for today. */
+function keepMoment(before: Clock, after: Clock): void {
+  const t = after.t(before.ms(S.t));
+  const day = S.t >= 0 ? Math.max(0, dayOf(t)) : dayOf(t);
+  S.t = day * 24 + heldToDay(Math.floor(hourOf(t)));
 }
 /** Time went by without anything new: the next look at the clock reads it again. */
 export const tick = (): void => {
@@ -88,11 +101,27 @@ export const isNow = (): boolean => dayOf(S.t) === dayOf(nowT()) && Math.abs(S.t
 /* ---- one place ---- */
 export const chosen = (): Choice => ({ model: S.model });
 export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> => feed().week(place, choice, S.t);
-export function runOn(day: number, place: LatLon): Run | null {
-  return valueOf(weekOf(place))?.run(day) ?? null;
-}
+export const runOn = (day: number, place: LatLon): Run | null => valueOf(weekOf(place))?.run(day) ?? null;
 
-/** One hour at one spot: its numbers and what they mean for this pilot. */
+export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
+/** Height over a landing field at which its wind is read, m. */
+const OVER_LANDING_M = 40;
+/** Wind on the landing field. undefined where no landing is known. */
+export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): Blow | null | undefined {
+  const landing = valueOf(landingAt(spot));
+  if (!landing) return undefined;
+  const hour = valueOf(weekOf(latLon(landing.at), choice))?.at(t);
+  return hour ? windOver(hour, landing.alt + OVER_LANDING_M) : null;
+}
+export const zonesAt = (at: Pos): readonly Airspace[] =>
+  (valueOf(feed().airspace(squareAround(at, 1))) ?? []).filter(zone => zone.rings.some(ring => inRing(at, ring)));
+/** Airspace that starts at the ground over a spot. */
+export const shutAt = (spot: Spot): (Airspace & Shut) | null => {
+  const zone = zonesAt(spot.at).find(item => item.kind !== 'notice' && item.low <= spot.alt && item.high > spot.alt);
+  return zone ? { ...zone, closed: zone.kind === 'nogo' } : null;
+};
+
+/* ---- the call: one hour at one spot, its numbers and what they mean for this pilot ---- */
 export interface Look {
   readonly call: Call;
   readonly facts: Facts | null;
@@ -100,80 +129,54 @@ export interface Look {
 const NOTHING: Look = { call: NO_CALL, facts: null };
 const COMING: Look = { call: WAITING, facts: null };
 export const kindOf = ({ verdict, waiting }: Call): MarkKind => (waiting ? 'wait' : verdict);
-let judged = new WeakMap<Hour, Map<string, Look>>();
+/** The limits of the pilot as a part of a key. */
+export const limitsKey = (): string => {
+  const { wind, gust, land, climb, gap } = S.limits;
+  return `${wind},${gust},${land},${climb},${gap}`;
+};
+
+const MOST_LOOKS = 6000;
 let looks = new Map<string, Look>();
+let judged = new WeakMap<Hour, Map<string, Look>>();
 let version = 0;
 /** Answers change when the feed learns something, and with the pilot's limits. */
 export function forget(): void {
   looks = new Map();
   judged = new WeakMap();
-  if (clock) clock.fresh = false;
+  tick();
   version++;
 }
 /** Counts what the feed has learned, for drawings that keep their own copies. */
 export const feedVersion = (): number => version;
 
-export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
-/** Wind on the landing field, 40 m up, m/s. undefined where no landing is known. */
-export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): Blow | null | undefined {
-  const landing = valueOf(landingAt(spot));
-  if (!landing) return undefined;
-  const hour = valueOf(weekOf(latLon(landing.at), choice))?.at(t);
-  return hour ? windOver(hour, landing.alt + 40) : null;
-}
-const near = (at: Pos): Box => [at[0] - 1, at[1] - 1, at[0] + 1, at[1] + 1];
-export const zonesAt = (at: Pos): readonly Airspace[] =>
-  (valueOf(feed().airspace(near(at))) ?? []).filter(zone => zone.rings.some(ring => inRing(at, ring)));
-/** Airspace that starts at the ground over a spot. */
-export const shutAt = (spot: Spot): (Airspace & Shut) | null => {
-  const zone = zonesAt(spot.at).find(item => item.kind !== 'notice' && item.low <= spot.alt && item.high > spot.alt);
-  return zone ? { ...zone, closed: zone.kind === 'nogo' } : null;
-};
-
-/** The call for an hour somebody else holds: a mark on the map, a row of a list. The wind at the landing is not known there. */
-export function judge(spot: Spot, hour: Hour | null | undefined): Look {
-  if (hour === undefined) return COMING;
-  if (!hour || isBare(spot)) return NOTHING;
-  const { wind, gust, land, climb, gap } = S.limits;
-  const key = `${spot.id}|${wind},${gust},${land},${climb},${gap}`;
-  const own = judged.get(hour) ?? new Map<string, Look>();
-  const held = own.get(key);
-  if (held) return held;
-  const air = facts(hour, spot);
-  const made: Look = { facts: air, call: call(air, spot, S.limits, { shut: shutAt(spot) }) };
-  judged.set(hour, own.set(key, made));
-  return made;
-}
-/** The hour at a launch in view, as far as the maps tell. */
-export function launchHour(spot: Spot, t: number): Hour | null | undefined {
-  const view = viewBox();
-  const key = `${view.join()}|${Math.round(t)}|${S.model}|${version}`;
-  if (marks?.key !== key || !marks.hours)
-    marks = { key, hours: known(feed().launchHours(view, Math.round(t), chosen())) };
-  return marks.hours && marks.hours.get(spot.id);
-}
-let marks: { readonly key: string; readonly hours: ReadonlyMap<string, Hour | null> | null | undefined } | null = null;
-
+/** An hour at a launch, out of the launch's own forecast. */
 export function look(spot: Spot, t: number, choice: Choice = chosen()): Look {
   if (isBare(spot)) return NOTHING;
-  const { wind, gust, land, climb, gap } = S.limits;
-  const key = `${spot.id}|${t}|${choice.model}|${choice.before ?? 0}|${wind},${gust},${land},${climb},${gap}`;
+  const key = [spot.id, t, choice.model, choice.before ?? 0, limitsKey()].join('|');
   const held = looks.get(key);
   if (held) return held;
   const week = known(weekOf(spot, choice));
   const hour = week && week.at(t);
   if (!hour) return hour === undefined ? COMING : NOTHING;
-  const own = facts(hour, spot);
+  const air = facts(hour, spot);
   const landing = landingWind(spot, t, choice);
-  const made: Look = {
-    facts: own,
-    call: call(own, spot, S.limits, {
-      shut: shutAt(spot),
-      ...(landing === undefined ? {} : { landing: landing?.speed ?? null })
-    })
-  };
-  if (looks.size > 6000) looks.clear();
+  const beside = { shut: shutAt(spot), ...(landing === undefined ? {} : { landing: landing?.speed ?? null }) };
+  const made: Look = { facts: air, call: call(air, spot, S.limits, beside) };
+  if (looks.size > MOST_LOOKS) looks.clear();
   looks.set(key, made);
+  return made;
+}
+/** The call for an hour somebody else holds: a mark on the map, a row of a list. The wind at the landing is not known there. */
+export function judge(spot: Spot, hour: Hour | null | undefined): Look {
+  if (hour === undefined) return COMING;
+  if (!hour || isBare(spot)) return NOTHING;
+  const calls = judged.get(hour) ?? new Map<string, Look>();
+  const key = `${spot.id}|${limitsKey()}`;
+  const held = calls.get(key);
+  if (held) return held;
+  const air = facts(hour, spot);
+  const made: Look = { facts: air, call: call(air, spot, S.limits, { shut: shutAt(spot) }) };
+  judged.set(hour, calls.set(key, made));
   return made;
 }
 /** A launch right now: its own forecast, and until that is here what the map knows about this hour. */
@@ -181,20 +184,19 @@ export function lookNow(spot: Spot): Look {
   const own = look(spot, S.t);
   return own.call.waiting ? judge(spot, launchHour(spot, S.t)) : own;
 }
-/** What a picture of a place still waits for: this hour, or every hour of the day. */
-export function awaited(spot: Spot, whole: boolean): Reading<Week> | null {
-  const week = weekOf(spot);
-  const day = dayOf(S.t) * 24;
-  return week.state !== 'ready'
-    ? week
-    : (whole ? HOURS.some(hour => week.value.at(day + hour) === undefined) : week.value.at(S.t) === undefined)
-      ? LOADING
-      : null;
-}
 /** Every hour of a day that a strip shows. */
 export const dayLooks = (spot: Spot, day: number, choice: Choice = chosen()): readonly Look[] =>
   HOURS.map(hour => look(spot, day * 24 + hour, choice));
+/** What a picture of a place still waits for: this hour, or every hour of the day. */
+export function awaited(spot: Spot, whole: boolean): Reading<Week> | null {
+  const week = weekOf(spot);
+  if (week.state !== 'ready') return week;
+  const midnight = dayOf(S.t) * 24;
+  const hours = whole ? HOURS.map(hour => midnight + hour) : [S.t];
+  return hours.some(t => week.value.at(t) === undefined) ? LOADING : null;
+}
 
+/* ---- the map ---- */
 /** What the map shows, as a box of world positions. The map keeps it up to date; before that it is a box around the middle. */
 let box: Box | null = null;
 export const setView = (view: Box): void => {
@@ -202,8 +204,23 @@ export const setView = (view: Box): void => {
 };
 export const viewBox = (): Box => box ?? [S.map.x - 200, S.map.y - 300, S.map.x + 200, S.map.y + 300];
 
+type LaunchHours = ReadonlyMap<string, Hour | null>;
+let inView: { readonly key: string; readonly hours: LaunchHours | null | undefined } | null = null;
+/** The hour at a launch in view, as far as the maps tell. */
+export function launchHour(spot: Spot, t: number): Hour | null | undefined {
+  const view = viewBox();
+  const hour = Math.round(t);
+  const key = [...view, hour, S.model, version].join('|');
+  if (inView?.key !== key || !inView.hours) inView = { key, hours: known(feed().launchHours(view, hour, chosen())) };
+  return inView.hours && inView.hours.get(spot.id);
+}
+
 /** Heights above the sea, or above launch when the pilot asked for that. */
-export const heightText = (z: number, spot: Spot | null): string =>
-  S.above && spot ? `${z >= spot.alt - 4 ? '+' : '−'}${U().height(Math.abs(z - spot.alt))}` : U().height(z);
+export function heightText(z: number, spot: Spot | null): string {
+  if (!S.above || !spot) return U().height(z);
+  /* a hair below launch is launch */
+  const up = z - spot.alt;
+  return signed(up >= -4 ? Math.abs(up) : up, U().height);
+}
 /** Whether this app can keep a forecast on the phone. */
 export const keepsAreas = (): boolean => feed().areas().state !== 'blank';

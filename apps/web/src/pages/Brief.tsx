@@ -1,49 +1,56 @@
 /** The morning briefing: one launch, with words, readable from the back of the room. */
-import { REASONS, VERDICTS } from '@av/pilot';
+import { REASONS, VERDICTS, type Spot } from '@av/pilot';
 import { Icon, Mark, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { dayLabel, look, U } from '../core/world.ts';
+import { dayLabel, look, U, type Look } from '../core/world.ts';
 import { picture } from '../paint/picture.ts';
-import { isWide } from '../shell/size.ts';
-import { TimeBar } from '../shell/timebar.tsx';
-import { limitsName, saysOf } from '../share/shot.ts';
+import { limitsName } from '../share/limits.ts';
+import { saysOf } from '../share/shot/launch.ts';
+import { TimeBar } from '../timebar/TimeBar.tsx';
 
+const Back = ({ size }: { readonly size: number }) => (
+  <button class="icon-button" data-act="shut" aria-label="Back">
+    <Icon id="back" size={size} weight={2.6} />
+  </button>
+);
+function BriefHead({ spot, look: { call } }: { readonly spot: Spot; readonly look: Look }) {
+  const { verdict, soft, reason } = call;
+  const isPale = soft && verdict !== 'no';
+  const { long, number } = dayLabel(dayOf(S.t));
+  const why = reason ? REASONS[reason].name : '';
+  return (
+    <header class="head" data-tone={verdict} data-soft={isPale ? '' : undefined}>
+      <Back size={30} />
+      <Mark kind={verdict} size={92} soft={isPale} inverse={!isPale} />
+      <div>
+        <h1>{VERDICTS[verdict]}</h1>
+        <p>{verdict === 'ok' && !reason ? 'All checks pass' : why}</p>
+      </div>
+      <div>
+        <h2>
+          {spot.name}, {U().clock(hourOf(S.t))}
+        </h2>
+        <p>
+          {long} {number}, {limitsName()} limits
+        </p>
+      </div>
+    </header>
+  );
+}
+const PICTURE = { wide: 640, narrow: 330, h: 236 };
 export function Brief() {
   const spot = S.site;
-  if (!spot)
-    return (
-      <button class="icon-button" data-act="shut" aria-label="Back">
-        <Icon id="back" size={26} weight={2.6} />
-      </button>
-    );
+  if (!spot) return <Back size={26} />;
   const now = look(spot, S.t);
-  const { verdict, soft, reason } = now.call;
-  const pale = soft && verdict !== 'no';
-  const day = dayLabel(dayOf(S.t));
+  const w = isWide() ? PICTURE.wide : PICTURE.narrow;
   return (
     <div class="brief">
-      <header class="head" data-tone={verdict} data-soft={pale ? '' : undefined}>
-        <button class="icon-button" data-act="shut" aria-label="Back">
-          <Icon id="back" size={30} weight={2.6} />
-        </button>
-        <Mark kind={verdict} size={92} soft={pale} inverse={!pale} />
-        <div>
-          <h1>{VERDICTS[verdict]}</h1>
-          <p>{reason ? REASONS[reason].name : verdict === 'ok' ? 'All checks pass' : ''}</p>
-        </div>
-        <div>
-          <h2>
-            {spot.name}, {U().clock(hourOf(S.t))}
-          </h2>
-          <p>
-            {day.long} {day.number}, {limitsName()} limits
-          </p>
-        </div>
-      </header>
+      <BriefHead spot={spot} look={now} />
       <div class="brief-picture">
-        <Svg of={picture(spot, S.t, now, { w: isWide() ? 640 : 330, h: 236, id: 'brief' })} />
+        <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>
       <p class="brief-says">{saysOf(launchBars(spot, dayOf(S.t)))}</p>
       <div class="brief-bar">

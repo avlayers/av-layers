@@ -16,7 +16,7 @@ function saturatedTop(levels: readonly Level[]): number | null {
   }
   return top;
 }
-export interface Ground {
+interface Ground {
   /** Top of the fog, or null. */
   readonly fog: number | null;
   /** The layers of cloud with those on the ground sorted out: fog, rain cloud hanging low, or just damp morning air. */

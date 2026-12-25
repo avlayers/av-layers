@@ -3,7 +3,6 @@ import { S } from './state.ts';
 
 const running = new Map<string, object>();
 const out = (u: number): number => 1 - (1 - u) ** 3;
-export const inOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 const asked = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const calm = (): boolean => S.still || asked() || typeof requestAnimationFrame !== 'function';
 

@@ -1,26 +1,25 @@
 /** What a bare point on the map is called: the summit it is on, else the nearest village, else where it lies. */
+import type { Name } from '@av/map';
 import { distance, latLon, type Pos } from '@av/pilot';
+import { leastBy } from '@av/sky/math';
 import { mapStage } from './MapView.tsx';
 
 const SUMMIT_M = 600;
 const VILLAGE_M = 6000;
+const isSummit = ({ rank }: Name): boolean => rank >= 4;
 export function nameAround(at: Pos): string {
-  let summit = '';
-  let village = '';
-  let high = SUMMIT_M;
-  let near = VILLAGE_M;
-  for (const { text, at: place, rank } of mapStage()?.land?.names() ?? []) {
-    const d = distance(place, at);
-    if (rank >= 4) {
-      if (d < high) {
-        high = d;
-        summit = text;
-      }
-    } else if (d < near) {
-      near = d;
-      village = text;
-    }
-  }
+  const names = mapStage()?.land?.names() ?? [];
+  const nearest = (list: readonly Name[], reach: number): string | null => {
+    const name = leastBy(list, one => distance(one.at, at));
+    return name && distance(name.at, at) < reach ? name.text : null;
+  };
   const { lat, lon } = latLon(at);
-  return summit || village || `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`;
+  return (
+    nearest(names.filter(isSummit), SUMMIT_M) ??
+    nearest(
+      names.filter(name => !isSummit(name)),
+      VILLAGE_M
+    ) ??
+    `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`
+  );
 }

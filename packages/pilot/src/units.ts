@@ -15,19 +15,23 @@ const FT = 3.28084;
 const KT = 1.943844;
 const MILE = 1609.344;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
-/** One pair of digits groups thousands everywhere, whatever the phone's language. */
-/** Airspace without a ceiling has no number. */
+/** Thousands apart by a comma, whatever the language of the phone. Airspace without a ceiling has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
+/** With its sign in front, the minus as wide as the plus. */
+export const signed = (value: number, say: (value: number) => string): string =>
+  `${value < 0 ? '−' : '+'}${say(Math.abs(value))}`;
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
+  const up = (m: number): string => whole(feet ? to(m * FT, 10) : to(m, 5));
   const wind = (ms: number): string =>
     units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
   const climb = (ms: number): string =>
     units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KT : ms).toFixed(1);
+  const degrees = (c: number): string => `${Math.round(units.temp === '°F' ? c * 1.8 + 32 : c)}°`;
   const clock = (hour: number): string => {
     const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -37,8 +41,9 @@ export function formatter(units: Units) {
     /** Height above the sea: the number alone, and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
-    /** A difference of heights, in finer steps. */
-    rise: (m: number): string => `${whole(feet ? to(m * FT, 10) : to(m, 5))} ${units.height}`,
+    /** A difference of heights, in finer steps: the number alone, and with its unit. */
+    up,
+    rise: (m: number): string => `${up(m)} ${units.height}`,
     exact: (m: number): string => `${whole(feet ? m * FT : m)} ${units.height}`,
     /** Short label of a height on a narrow axis. */
     axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
@@ -65,7 +70,9 @@ export function formatter(units: Units) {
       const far = m / (units.distance === 'mi' ? MILE : 1000);
       return far < 2 ? far.toFixed(1) : String(far < 10 ? Math.round(far) : to(far, 5));
     },
-    temp: (c: number): string => (units.temp === '°F' ? `${Math.round(c * 1.8 + 32)}°F` : `${Math.round(c)}°C`),
+    /** Without the letter of its unit, and with it. */
+    degrees,
+    temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
     clock,
     duration: (minutes: number): string =>
       minutes < 59.5

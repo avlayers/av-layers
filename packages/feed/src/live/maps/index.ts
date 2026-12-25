@@ -1,6 +1,6 @@
 /** What the forecast says over a whole view at one hour: colours, winds, lines, and the hour at every launch on the map. */
-import type { LatLon, Relief } from '@av/pilot';
-import type { Box, Choice, Field, FieldId, Lines, WindField, WindHeight } from '../../feed.ts';
+import type { Box, LatLon, Relief } from '@av/pilot';
+import type { Choice, Field, FieldId, Lines, WindField, WindHeight } from '../../feed.ts';
 import type { Reading } from '../../reading.ts';
 import { createRisks } from '../risks.ts';
 import { createDoor, type DoorOptions } from './door.ts';

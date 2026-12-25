@@ -1,6 +1,6 @@
 /** Hours and weeks at the launches in view, and hours at the places of a list. */
-import { mapReading, ready, unserved, type Box, type Choice, type Feed, type Week } from '@av/feed';
-import type { LatLon, Spot } from '@av/pilot';
+import { mapReading, ready, unserved, type Choice, type Feed, type Week } from '@av/feed';
+import type { Box, LatLon, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Kept } from './kept.ts';
 import type { Maps } from './maps.ts';

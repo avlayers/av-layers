@@ -25,6 +25,10 @@ one bundle and one set of styles for months.
   `ready`, `loading` or `blank`. What no server supplies yet has a name in
   [`GAPS`](../../packages/feed/src/gaps.ts) and stays on the screen as a blank
   spot.
+- Prettier lays out v2 and its packages, and the linter keeps them readable:
+  one declaration a line, no nested ternaries, functions under 80 lines,
+  folders that import in one direction
+  ([eslint.config.mjs](../../eslint.config.mjs)).
 - Libraries: MapLibre draws the land, Preact the page. Four pieces are our
   own. `Stage` paints colours, wind and marks on canvases over the land, so a
   theme never touches them. `ReliefView` draws sheets of air, cloud and sun

@@ -13,9 +13,9 @@ import {
   PRECIP_STORM_MASK,
   PRECIP_STORM_SHIFT
 } from '@av/contracts/wind-data';
-import type { LatLon } from '@av/pilot';
+import type { Box, LatLon } from '@av/pilot';
 import type { Hour, Level, Storm } from '@av/sky';
-import type { Box, Choice, Standing } from '../../feed.ts';
+import type { Choice, Standing } from '../../feed.ts';
 import { blank, mapReading, type Reading } from '../../reading.ts';
 import { climbOf } from '../air.ts';
 import { createOnce } from '../once.ts';
@@ -25,7 +25,7 @@ import { bits, changed, fineGrid, liftTops, nativeGrid, NOTHING, numbers, type R
 import { windReader, type WindReader } from './winds.ts';
 
 /** The hour at any place of a view: null outside the forecast, undefined while part of it is on its way. */
-export type HourAt = (place: Standing) => Hour | null | undefined;
+type HourAt = (place: Standing) => Hour | null | undefined;
 
 /** Heights of the wind that make the air at a launch, metres above the model's ground. */
 const STACK = [100, 250, 500, 1000, 1500, 2000, 3000] as const;

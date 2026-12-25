@@ -1,6 +1,5 @@
-import { WORLD, xy } from '@av/pilot';
 import { describe, expect, it } from 'vitest';
-import type { Box } from '../feed.ts';
+import { WORLD, xy, type Box } from '@av/pilot';
 import { viewOf } from './view.ts';
 
 const [x, y] = xy(47, 11);

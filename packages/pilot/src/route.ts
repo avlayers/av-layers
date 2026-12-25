@@ -1,8 +1,8 @@
 /** Flies a line in time: every kilometre is checked at the hour you get there. */
 import type { Hour } from '@av/sky';
+import { stormCheck, warns, type Verdict } from './call.ts';
 import { distance, inRing, type Pos } from './geo.ts';
 import { kmh, type Limits } from './limits.ts';
-import { stormCheck, type Verdict } from './call.ts';
 
 /** The air over one point of a route. Heights above sea level, m; speeds m/s. null where the forecast has nothing. */
 export interface RouteAir {
@@ -132,7 +132,7 @@ function windProblem(wind: Stretch['wind'], limits: Limits): Problem | null {
 function weatherProblem(air: RouteAir): Problem | null {
   const { verdict } = stormCheck(air);
   if (verdict !== 'no' && (air.rain ?? 0) > 1) return ['no', 'rain'];
-  return verdict === 'no' || verdict === 'care' ? [verdict, 'storm'] : null;
+  return warns(verdict) ? [verdict, 'storm'] : null;
 }
 /** Everything wrong with a stretch, in the order it is named. A glide in to land needs no lift. */
 const problemsOf = (

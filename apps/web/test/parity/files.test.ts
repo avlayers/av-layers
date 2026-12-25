@@ -1,18 +1,18 @@
 /** Routes, airspace limits and the phone's memory mean the same in v1 and in v2. */
-import { ceiling } from '../../../../packages/feed/src/live/airspace/tile.ts';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decodeLine,
+  distance,
   encodeLine,
   homeOf,
-  taskFile,
   TASK_FORMATS,
+  taskFile,
   waypoints,
   xctrackCode,
   xctrackLink,
-  xy,
-  distance
+  xy
 } from '@av/pilot';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { ceiling } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
 import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../preview/src/features/airspace/airspace-format';
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
@@ -22,12 +22,12 @@ import {
   xctrackLink as linkBefore,
   xctrackQrText
 } from '../../../preview/src/features/route/route-export';
-import { decodeRoute, encodeRoute } from '../../../preview/src/features/route/route-model';
 import { ROUTE_KEY } from '../../../preview/src/features/route/route-key';
+import { decodeRoute, encodeRoute } from '../../../preview/src/features/route/route-model';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';
-import { keep, restore } from '../../src/core/store.ts';
+import { keep, restore } from '../../src/core/store/index.ts';
 
 const NAMED = [
   { lat: 47.1451, lon: 11.3078, name: 'Kreuzjoch (Schlick 2000)' },

@@ -1,0 +1,72 @@
+/** Where a result leads. */
+import { valueOf, type Found } from '@av/feed';
+import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
+import { leastBy } from '@av/sky/math';
+import { define } from '../../core/run.ts';
+import { S } from '../../core/state.ts';
+import { feed } from '../../core/world.ts';
+import { flyTo } from '../../map/camera.ts';
+import { findMe } from '../../places/me.ts';
+import { want } from '../../places/open.ts';
+
+/** The command that goes to a place: `go-town:47.2,11.4,Innsbruck`. */
+export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
+  `go-${kind}:${lat},${lon},${name}`;
+interface Goal extends LatLon {
+  readonly at: Pos;
+  readonly name: string;
+}
+function goalIn(text: string): Goal {
+  const [lat = '', lon = '', ...name] = text.split(',');
+  const place = { lat: Number(lat), lon: Number(lon) };
+  return { ...place, at: xy(place.lat, place.lon), name: name.join(',') };
+}
+/** Names of summits sit a little beside the highest ground: this many units, looked at this finely, m. */
+const BESIDE = 4;
+const GRID = 40;
+function highestNear(at: Pos): Pos {
+  const relief = valueOf(feed().relief(squareAround(at, BESIDE * 2), GRID));
+  const side = 2 * BESIDE + 1;
+  const around = Array.from({ length: side * side }, (_, i): Pos => [
+    at[0] + (i % side) - BESIDE,
+    at[1] + Math.floor(i / side) - BESIDE
+  ]);
+  return leastBy(around, place => -(relief?.at(...place) ?? -Infinity)) ?? at;
+}
+/** How close the map comes, pixels per unit. */
+const CLOSE = { launch: 1.3, spot: 2, town: 1.5, summit: 1.6 };
+
+define({
+  search(text) {
+    S.query = text;
+  },
+  'find-near'() {
+    S.query = '';
+    if (!S.me) findMe(() => {});
+  },
+  'go-launch'(text) {
+    const { lat, lon, at, name } = goalIn(text);
+    S.full = null;
+    want({ lat, lon }, name);
+    flyTo(at, Math.max(S.map.k, CLOSE.launch));
+  },
+  'go-spot'(text) {
+    const { lat, lon, at } = goalIn(text);
+    S.full = null;
+    want({ lat, lon });
+    flyTo(at, CLOSE.spot);
+  },
+  'go-town'(text) {
+    S.full = null;
+    S.pane = 'board';
+    S.board = 'view';
+    flyTo(goalIn(text).at, CLOSE.town);
+  },
+  'go-summit'(text) {
+    const { at, name } = goalIn(text);
+    const top = highestNear(at);
+    S.full = null;
+    want(latLon(top), name);
+    flyTo(top, CLOSE.summit);
+  }
+});

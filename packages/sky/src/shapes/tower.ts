@@ -68,6 +68,7 @@ export function tower(x0: number, x1: number, base: number, top: number, flat: b
 export const stormCeiling = (width: number): string =>
   `<path d="M-6 -6H${width + 6}V22c-16 14-34 12-48 3-14 16-44 15-58 0-18 18-52 16-66-1-16 20-56 22-72 2-18 17-50 15-62-2-16 12-40 12-52 0-14 9-26 8-38 3z" fill="${INK.tower}"/>`;
 
+export const BOLT = 'M2.5 -8l-7.5 9.5h4.5l-2 7.5 8.5-10.5h-4.8l3.3-6.5z';
 /** Lightning. Hollow while it is only possible. */
 export const bolt = (x: number, y: number, size: number, hollow = false): string =>
-  `<path transform="translate(${f(x)} ${f(y)}) scale(${f(size)})" d="M2.5 -8l-7.5 9.5h4.5l-2 7.5 8.5-10.5h-4.8l3.3-6.5z" fill="${hollow ? INK.paper : INK.bolt}" stroke="${INK.deep}" stroke-width="${f(1.3 / Math.max(size, 0.6))}" stroke-linejoin="round" paint-order="stroke"/>`;
+  `<path transform="translate(${f(x)} ${f(y)}) scale(${f(size)})" d="${BOLT}" fill="${hollow ? INK.paper : INK.bolt}" stroke="${INK.deep}" stroke-width="${f(1.3 / Math.max(size, 0.6))}" stroke-linejoin="round" paint-order="stroke"/>`;

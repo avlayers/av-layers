@@ -2,7 +2,7 @@
  * The mountains from the side, lit by the sun of the hour. One finger turns, two fingers zoom and move, a tap asks what it is like there.
  * What stands on the land comes from the host as a scene; this file brings camera, fingers and painter together.
  */
-import type { Pos, Relief } from '@av/pilot';
+import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Fingers, type Spot } from '../fingers.ts';
@@ -30,7 +30,7 @@ import { Flight, steady } from './flight.ts';
 import { project, type Mat4, type Vec3 } from './gl.ts';
 import { Painter } from './painter.ts';
 import type { Kit, ReliefScene } from './scene.ts';
-import { FINE, WIDE, World, type Box } from './world.ts';
+import { FINE, WIDE, World } from './world.ts';
 
 interface ReliefHost {
   scene(world: World | null): ReliefScene | null;
@@ -275,9 +275,8 @@ export class ReliefView {
   private settle({ subject, aim }: ReliefScene): World | null {
     if (this.world && subject === this.subject) return this.world;
     const { at, far, along, pitch, up = 0 } = aim;
-    const square = (side: number): Box => [at[0] - side / 2, at[1] - side / 2, at[0] + side / 2, at[1] + side / 2];
-    const fine = this.host.relief(square(FINE), FINE_CELL);
-    const wide = this.host.relief(square(WIDE), WIDE_CELL);
+    const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
+    const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
     if (!fine || !wide) return null;
     const old = this.subject ? this.world : null;
     const world = new World(at, fine, wide);

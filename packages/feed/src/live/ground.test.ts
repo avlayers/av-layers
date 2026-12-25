@@ -1,12 +1,11 @@
-import { WORLD, xy } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
+import { squareAround, WORLD, xy, type Box } from '@av/pilot';
 import { valueOf } from '../reading.ts';
-import type { Box } from '../feed.ts';
 import { Asks } from './asks.ts';
 import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
 
 const at = xy(47, 11);
-const around = (reach: number): Box => [at[0] - reach, at[1] - reach, at[0] + reach, at[1] + reach];
+const around = (reach: number): Box => squareAround(at, reach);
 /** A plane that rises one metre a unit to the east. */
 const plane = (z: number, x: number): Int16Array =>
   Int16Array.from(

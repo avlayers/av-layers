@@ -1,8 +1,8 @@
 /** What the host shows in the view from the side. */
-import type { Pos } from '@av/pilot';
-import type { Axes, Vec3 } from './gl.ts';
+import type { Box, Pos } from '@av/pilot';
 import type { Corners } from './flat.ts';
-import type { Box, Sun, World } from './world.ts';
+import type { Axes, Vec3 } from './gl.ts';
+import type { Sun, World } from './world.ts';
 
 /** Where the camera goes for a subject: the place, kilometres away, the compass direction it looks along (null: as before), and how steep. */
 interface Aim {

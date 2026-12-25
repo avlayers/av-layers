@@ -1,0 +1,70 @@
+// @vitest-environment happy-dom
+/** Who speaks on the bar and on the marks while something is missing. */
+import { expect, it } from 'vitest';
+import { blank, mapReading } from '@av/feed';
+import { bareSpot } from '@av/pilot';
+import { leastBy } from '@av/sky/math';
+import { hoursOf, launchBars, mapBars, speaker } from '../src/core/bars.ts';
+import { S } from '../src/core/state.ts';
+import { FIRST_HOUR } from '../src/core/time.ts';
+import { connect, look } from '../src/core/world.ts';
+import { launchesInView } from '../src/map/launches.ts';
+import { faults } from './faults.ts';
+import { changed, NOON, openPhone, quietly, sampleFeed } from './phone.ts';
+
+quietly();
+const phone = await openPhone();
+const { feed, root } = phone;
+const tone = (): string | undefined => root.querySelector<HTMLElement>('.head')?.dataset['tone'];
+const names = (): (string | null)[] =>
+  [...root.querySelectorAll('.mark-pin > span')].map(({ textContent }) => textContent);
+
+it('lets the launch in the middle speak while no server knows them all, and says which', async () => {
+  await phone.walk([]);
+  expect([speaker(), names()]).toEqual([null, []]);
+  connect(sampleFeed({ gaps: true }));
+  await phone.walk([]);
+  const { x, y } = S.map;
+  const { spot } = leastBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
+  expect([speaker()?.id, names()]).toEqual([spot.id, [spot.name]]);
+  expect(hoursOf('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
+  connect(feed);
+});
+it('judges a glide with nowhere to land by its launch, and from anywhere else not at all', async () => {
+  connect(sampleFeed({ gaps: true }));
+  await phone.walk(['open:elfer', 'glide']);
+  const bars = launchBars(S.site!, 0);
+  expect(hoursOf('main', 0)).toEqual({ state: 'ready', value: bars });
+  expect(new Set(bars.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
+  for (const [i, { verdict }] of bars.entries()) {
+    await phone.go(`hour:${FIRST_HOUR + i}`);
+    expect(tone(), `at ${FIRST_HOUR + i}`).toBe(verdict);
+  }
+  expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');
+  S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null };
+  await phone.settle();
+  expect([tone(), hoursOf('main', 0)]).toEqual(['plain', mapBars(0)]);
+  connect(feed);
+});
+it('judges nothing that stands on unknown ground', async () => {
+  const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };
+  connect(
+    changed(feed, {
+      launches: view => mapReading(feed.launches(view), launches => launches.map(bareSpot)),
+      spot: () => blank('failed')
+    })
+  );
+  await phone.walk([]);
+  S.saved = [bareSpot({ ...elfer, kind: 'launch' })];
+  await phone.go('board');
+  expect(root.querySelectorAll('.mark-pin').length).toBeGreaterThan(3);
+  expect(launchesInView().every(({ look: { call } }) => call.verdict === 'unknown')).toBe(true);
+  expect(look(S.saved[0]!, NOON).call.verdict).toBe('unknown');
+  await phone.go(`open:${elfer.id}`);
+  expect([S.site, S.want?.name]).toEqual([null, elfer.name]);
+  expect(root.querySelector('.nothing [data-act=retry]')).not.toBeNull();
+  expect(faults(root)).toEqual([]);
+  connect(feed);
+  await phone.settle();
+  expect(S.site?.alt).toBe(1790);
+});

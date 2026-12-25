@@ -2,14 +2,11 @@
  * The one door between the screens and the outside. Every method answers at once from what is already here, starts the load when
  * something is missing, and tells subscribers when the answer changed. `live/` asks the servers; @av/sample invents a week for tests.
  */
+import type { Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import type { LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Areas } from './areas.ts';
 import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';
-
-/** A box of world positions: west, north, east, south. */
-export type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 
 export interface Run {
   readonly model: string;

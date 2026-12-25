@@ -1,10 +1,10 @@
 /** One address opens the same place, hour, route or glide in v1 and in v2. */
+import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';
-import { beforeEach, describe, expect, it } from 'vitest';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { encodeRoute } from '../../../preview/src/features/route/route-model';
-import { readLink, writeLink } from '../../src/core/link.ts';
+import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
@@ -54,7 +54,12 @@ describe('a link from v1 in v2', () => {
           settings: { ratio: 9.5, speedKmh: 38, extraM: 50, extraSinkMs: 0, minArrival: 100 }
         }
       }).glide
-    ).toEqual({ from: TURNS[0], to: TURNS[1], still: true, polar: [9.5, 38, 50, 0, 100] });
+    ).toEqual({
+      from: TURNS[0],
+      to: TURNS[1],
+      still: true,
+      polar: { wing: { ratio: 9.5, speed: kmh(38), sink: 0 }, extra: 50, spare: 100 }
+    });
   });
   it('shows the same layers', () => {
     expect(v2({ layer: 'cape-jkg' }).layer).toBe('cape');

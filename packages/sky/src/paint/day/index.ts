@@ -5,18 +5,18 @@
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { f } from '../../math.ts';
-import { veil, sink, wave } from './aloft.ts';
+import { sink, veil, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';
 import { cumulus, decks, storms, towers } from './clouds.ts';
 import { gaps } from './gaps.ts';
-import { climbs, lift } from './lift.ts';
 import { haze, lids } from './lids.ts';
+import { climbs, lift } from './lift.ts';
 import { light } from './light.ts';
 import { paperOf, type Frame, type Paper } from './paper.ts';
 import { falling, fogs, freezing, icing } from './water.ts';
 import { strong, valleyWind } from './wind.ts';
 
-export type { Frame, Limits } from './paper.ts';
+export type { Frame } from './paper.ts';
 export { paintWind } from './wind.ts';
 
 /** From the back to the front. */

@@ -1,4 +1,5 @@
 /** Opening and leaving the pages that cover everything. Back goes to the page before, then to the map; `shut:all` to the map at once. */
+import { focusLater } from '../core/focus.ts';
 import { define } from '../core/run.ts';
 import { S, type FullPage } from '../core/state.ts';
 
@@ -16,11 +17,6 @@ function shut(how: string): void {
     Object.assign(S, S.sent.own);
     S.sent = null;
   }
-}
-/** The keyboard comes up with the page, on phones that allow it. */
-function focusLater(selector: string): void {
-  if (typeof document !== 'undefined')
-    setTimeout(() => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }), 60);
 }
 define({
   show: name => {

@@ -3,7 +3,7 @@
  * moment, on top of what replaced them, deaf to fingers. Nothing here knows what a part means.
  */
 import { calm } from '../core/motion.ts';
-import { isBeside } from './size.ts';
+import { isBeside } from '../core/size.ts';
 
 interface Before {
   readonly pane: HTMLElement | null;

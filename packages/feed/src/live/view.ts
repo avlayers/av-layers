@@ -1,7 +1,6 @@
 /** Views in steps, so a map that is dragged a little asks nothing new, and every answer covers more than the screen that asked for it. */
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { latLon, metresPerUnit, WORLD, type LatLon } from '@av/pilot';
-import type { Box } from '../feed.ts';
+import { latLon, metresPerUnit, WORLD, type Box, type LatLon } from '@av/pilot';
 
 export interface View {
   readonly key: string;

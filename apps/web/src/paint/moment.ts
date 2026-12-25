@@ -1,52 +1,61 @@
-/** The air between two hours, so a finger on the clock moves the wing smoothly. Pictures of weather stay on whole hours. */
+/** The air between two hours, so the wing moves smoothly under a finger on the clock. Pictures of weather stay on whole hours. */
 import { facts, windOver, type Blow, type Spot } from '@av/pilot';
-import { mix, polar } from '@av/sky/math';
 import type { Storm } from '@av/sky';
+import { mix, polar, vector } from '@av/sky/math';
 import { hourAt } from './place.ts';
 
 export interface Moment {
   readonly wind: Blow | null;
   readonly gust: number | null;
+  /** 0 where nothing rises. */
   readonly climb: number;
   readonly top: number;
   readonly base: number | null;
   readonly storm: Storm;
 }
-const blend = (a: number | null, b: number | null, k: number): number | null =>
-  a === null || b === null ? (k < 0.5 ? a : b) : mix(a, b, k);
-const between = <T>(t: number, at: (t: number) => T): readonly [T, T, number] => {
-  const a = Math.floor(t);
-  const k = t - a;
-  const from = at(a);
-  return [from, k ? at(a + 1) : from, k];
-};
+interface Between<T> {
+  readonly before: T;
+  readonly after: T;
+  /** 0 at the hour before, 1 at the one after. */
+  readonly share: number;
+  readonly nearest: T;
+}
+function between<T>(t: number, at: (hour: number) => T): Between<T> {
+  const hour = Math.floor(t);
+  const share = t - hour;
+  const before = at(hour);
+  const after = share ? at(hour + 1) : before;
+  return { before, after, share, nearest: share < 0.5 ? before : after };
+}
+/** One side unknown: the value of the nearest hour, known or not. */
+function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf: (of: T) => number | null) {
+  const value = (of: T | null): number | null => (of === null ? null : valueOf(of));
+  const [a, b] = [value(before), value(after)];
+  return a === null || b === null ? value(nearest) : mix(a, b, share);
+}
 
+/** Wind turns through the shorter side, and slows down where it turns round. */
 export function windBetween(spot: Spot, z: number, t: number): Blow | null {
-  const [a, b, k] = between(t, hour => {
+  const { before, after, share, nearest } = between(t, hour => {
     const air = hourAt(spot, hour);
     return air && windOver(air, z);
   });
-  if (!a || !b) return k < 0.5 ? a : b;
-  const part = (blow: Blow): readonly [number, number] => {
-    const to = ((blow.from + 180) * Math.PI) / 180;
-    return [Math.sin(to) * blow.speed, Math.cos(to) * blow.speed];
-  };
-  const [au, av] = part(a);
-  const [bu, bv] = part(b);
-  return polar(mix(au, bu, k), mix(av, bv, k));
+  if (!before || !after) return nearest;
+  const [east, north] = vector(before);
+  const [nextEast, nextNorth] = vector(after);
+  return polar(mix(east, nextEast, share), mix(north, nextNorth, share));
 }
 export function momentOf(spot: Spot, t: number): Moment {
-  const [a, b, k] = between(t, hour => {
+  const known = between(t, hour => {
     const air = hourAt(spot, hour);
     return air && facts(air, spot);
   });
-  const near = k < 0.5 ? a : b;
   return {
     wind: windBetween(spot, spot.alt + 30, t),
-    gust: blend(a?.gust ?? null, b?.gust ?? null, k),
-    climb: blend(a?.climb ?? null, b?.climb ?? null, k) ?? 0,
-    top: blend(a?.top ?? spot.alt, b?.top ?? spot.alt, k) ?? spot.alt,
-    base: blend(a?.base ?? null, b?.base ?? null, k),
-    storm: near?.storm ?? 0
+    gust: blend(known, ({ gust }) => gust),
+    climb: blend(known, ({ climb }) => climb) ?? 0,
+    top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
+    base: blend(known, ({ base }) => base),
+    storm: known.nearest?.storm ?? 0
   };
 }

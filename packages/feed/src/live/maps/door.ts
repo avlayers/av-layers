@@ -2,9 +2,9 @@
 import { FieldMapSource, LiftMapSource, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import { WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
-import type { LatLon } from '@av/pilot';
+import type { Box, LatLon } from '@av/pilot';
 import type { Clock } from '../../clock.ts';
-import type { Box, Choice } from '../../feed.ts';
+import type { Choice } from '../../feed.ts';
 import { blank, ready, unserved, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { frameAt } from '../frames.ts';

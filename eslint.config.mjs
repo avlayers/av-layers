@@ -37,6 +37,56 @@ const VIEW_RULES = [
   ...COPY_RULES
 ];
 
+// v2 and its packages stay readable without a review saying so: one thing a line, short functions, no riddles (docs/decisions/0012-two-front-ends.md).
+const V2 = ['apps/web/**/*.{ts,tsx}', 'packages/{tokens,sky,pilot,feed,map,ui,sample}/**/*.{ts,tsx}'];
+const READABLE = {
+  complexity: ['error', 20],
+  'max-depth': ['error', 3],
+  'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
+  'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
+  'no-cond-assign': ['error', 'always'],
+  'no-multi-assign': 'error',
+  'no-nested-ternary': 'error',
+  'no-return-assign': ['error', 'always'],
+  'no-sequences': 'error',
+  'no-unneeded-ternary': 'error',
+  'one-var': ['error', 'never'],
+  '@typescript-eslint/no-shadow': 'error'
+};
+// Folders of apps/web/src, from the ground up. A folder imports from the ones above it in this list; those in one line do not know each other.
+const WEB_FOLDERS = [
+  ['core'],
+  ['paint'],
+  ['parts'],
+  ['live'],
+  ['map'],
+  ['places'],
+  ['timebar'],
+  ['layers'],
+  ['launch', 'glide', 'route', 'zone', 'board'],
+  ['relief'],
+  ['share'],
+  ['pages', 'guide', 'offline'],
+  ['shell']
+];
+// The two front ends share packages, links and what the phone remembers, never code (docs/swap.md).
+const NO_V1 = ['**/preview/**', '@av/preview'];
+const webFolders = WEB_FOLDERS.flatMap((line, i) =>
+  line.map(folder => {
+    const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()];
+    const upwards = {
+      regex: `^(\\.\\./)+(${closed.join('|')})/`,
+      message: `${folder}/ stands below this folder (WEB_FOLDERS in eslint.config.mjs).`
+    };
+    const patterns = [{ group: NO_V1 }, ...(closed.length ? [upwards] : [])];
+    return {
+      files: [`apps/web/src/${folder}/**/*.{ts,tsx}`],
+      ignores: ['**/*.test.ts'],
+      rules: { 'no-restricted-imports': ['error', { patterns }] }
+    };
+  })
+);
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
   ...tseslint.configs.recommended,
@@ -82,12 +132,15 @@ export default tseslint.config(
       'no-restricted-syntax': ['error', ...VIEW_RULES]
     }
   },
+  { files: V2, rules: READABLE },
+  { files: ['**/*.test.ts'], rules: { 'max-lines-per-function': 'off' } },
   {
-    // The two front ends share packages, links and what the phone remembers, never code (docs/swap.md). Only tests that compare them see both.
+    // Only tests that compare them see both front ends.
     files: ['apps/web/**/*.{ts,tsx}'],
     ignores: ['apps/web/test/parity/**'],
-    rules: { 'no-restricted-imports': ['error', { patterns: ['**/preview/**', '@av/preview'] }] }
+    rules: { 'no-restricted-imports': ['error', { patterns: NO_V1 }] }
   },
+  ...webFolders,
   {
     files: ['apps/preview/**/*.{ts,tsx}'],
     ignores: ['apps/preview/src/**'],

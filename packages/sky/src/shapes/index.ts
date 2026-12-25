@@ -3,7 +3,7 @@
  * Each function returns SVG. Colours are custom properties with a default, so a host can restyle them without touching this folder.
  */
 export { cloud, flock, layer, lens, wisps } from './cloud.ts';
-export { bolt, stormCeiling, tower } from './tower.ts';
+export { BOLT, bolt, stormCeiling, tower } from './tower.ts';
 export { fall, flake } from './fall.ts';
 export { fog, smoke } from './ground.ts';
 export { arrow, barb, barbPath } from './wind.ts';

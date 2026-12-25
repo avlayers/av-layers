@@ -1,4 +1,4 @@
-/** The handful of controls every screen is made of. `act` names a command (`open:elfer`); one listener at the root runs it (hands.ts). */
+/** The handful of controls every screen is made of. `act` names a command (`open:elfer`); one listener at the root runs it (apps/web/src/shell/hands). */
 import type { ComponentChildren } from 'preact';
 import type { IconName } from '@av/tokens/icons';
 import { chevronsSvg, iconSvg, markSvg, type MarkKind } from './signs.ts';
@@ -110,12 +110,12 @@ export const Button = ({
   </button>
 );
 
-export interface Option<T extends string> {
+interface Option<T extends string> {
   readonly value: T;
   readonly show: ComponentChildren;
   readonly label?: string;
 }
-/** One of a few. */
+/** One of a few. `act` is a command that ends where the value begins: `shade:`. */
 export function Segments<T extends string>({
   act,
   value,
@@ -135,7 +135,7 @@ export function Segments<T extends string>({
           role="radio"
           aria-checked={option.value === value}
           aria-label={option.label}
-          data-act={`${act}:${option.value}`}
+          data-act={act + option.value}
         >
           {option.show}
         </button>
@@ -144,7 +144,7 @@ export function Segments<T extends string>({
   );
 }
 
-/** A number with less and more. */
+/** A number with less and more. `act` is a command that ends where the step begins: `limit:wind,`. */
 export function Stepper({
   act,
   icon,
@@ -155,14 +155,14 @@ export function Stepper({
   return (
     <div class="stepper" data-hold={label}>
       {icon}
-      <button data-act={`${act}:-1`} aria-label={`Less: ${label}`}>
+      <button data-act={`${act}-1`} aria-label={`Less: ${label}`}>
         <Icon id="minus" size={20} weight={2.6} />
       </button>
       <output>
         {value}
         {unit && <small>{unit}</small>}
       </output>
-      <button data-act={`${act}:1`} aria-label={`More: ${label}`}>
+      <button data-act={`${act}1`} aria-label={`More: ${label}`}>
         <Icon id="plus" size={20} weight={2.6} />
       </button>
     </div>

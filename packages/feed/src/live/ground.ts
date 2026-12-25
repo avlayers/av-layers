@@ -1,6 +1,5 @@
 /** The shape of the land, from the same height tiles the map shades its hills with. */
-import { metresPerUnit, WORLD, type Relief } from '@av/pilot';
-import type { Box } from '../feed.ts';
+import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { blank, LOADING, ready, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
 

@@ -7,11 +7,14 @@ import { clamp, f, mix } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { RULES as R } from '../../rules.ts';
 import { arrow, barb, through, type Pt } from '../../shapes/index.ts';
-import type { Frame, Limits, Paper } from './paper.ts';
+import { strain, type Limits } from '../../strain.ts';
+import type { Frame, Paper } from './paper.ts';
 
-/** The wind allowed at a height: down at the landing field it is another one than on launch. */
-const limitAt = ({ landing, launch }: Place, limits: Limits, z: number): number =>
-  landing !== null && z < landing + 300 && z < launch - 80 ? limits.land : limits.wind;
+/** Wind at a height beside its limit: down at the landing field it is another one than on launch. */
+function strainAt({ landing, launch }: Place, { wind, land, most }: Limits, z: number, speed: number): number {
+  const isLow = landing !== null && z < landing + 300 && z < launch - 80;
+  return isLow ? strain(speed, land) : strain(speed, wind, most);
+}
 
 const stripes = (id: string, size: number, ink: string, width: number, opacity: number, ground = ''): string =>
   `<defs><pattern id="${id}" width="${size}" height="${size}" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">${ground}<path d="M0 0H9" stroke="${ink}" stroke-width="${width}" stroke-opacity="${opacity}"/></pattern></defs>`;
@@ -25,18 +28,18 @@ export function strong({ airs, place, limits, small, lo, hi, x, y, left, right, 
   const rows = small ? 14 : 24;
   const columns = airs.length * 2 - 1;
   const height = (row: number) => mix(lo + 20, hi, row / (rows - 1));
-  /* wind in shares of its limit, by hour and height; null where nobody knows */
-  const shares = airs.map(({ hour }) =>
+  /* wind beside its limit, by hour and height; null where nobody knows */
+  const strains = airs.map(({ hour }) =>
     Array.from({ length: rows }, (_, row) => {
       const wind = windAt(hour, Math.max(height(row), hour.ground + 10));
-      return wind && wind.speed / limitAt(place, limits, height(row));
+      return wind && strainAt(place, limits, height(row), wind.speed);
     })
   );
   /* one more column between every two hours, with their mean */
   const around = (column: number) => [column >> 1, Math.min(airs.length - 1, (column + 1) >> 1)] as const;
-  const share = (column: number, row: number): number => {
+  const value = (column: number, row: number): number => {
     const [a, b] = around(column);
-    const [before, after] = [shares[a][row], shares[b][row]];
+    const [before, after] = [strains[a][row], strains[b][row]];
     return before === null || after === null ? NaN : (before + after) / 2;
   };
   const columnAt = (column: number): number => {
@@ -50,7 +53,7 @@ export function strong({ airs, place, limits, small, lo, hi, x, y, left, right, 
     return row === 0 ? floor + 2 : y(height(row));
   };
   return OVER.map(({ level, name, ink, width, opacity }) => {
-    const d = area(share, columns, rows, columnAt, rowAt, level);
+    const d = area(value, columns, rows, columnAt, rowAt, level);
     if (!d) return '';
     return `${stripes(id + name, small ? 5 : 7, ink, width, opacity)}<path d="${d}" fill="url(#${id}${name})" stroke="${ink}" stroke-width="${small ? 1.1 : 1.7}" stroke-linejoin="round"/>`;
   }).join('');
@@ -98,9 +101,9 @@ interface WindMarks {
   readonly unit: (ms: number) => number;
   readonly skip?: (hour: number) => boolean;
 }
-function warning(share: number): string | null {
-  if (share > R.farOver) return INK.no;
-  return share > R.over ? INK.careDark : null;
+function warning(strained: number): string | null {
+  if (strained > R.farOver) return INK.no;
+  return strained > R.over ? INK.careDark : null;
 }
 /** Wind marks on a grid of hours and heights, coloured only where they pass a limit. */
 export function paintWind({ airs }: Day, place: Place, { x, y, limits }: Frame, marks: WindMarks): string {
@@ -108,7 +111,7 @@ export function paintWind({ airs }: Day, place: Place, { x, y, limits }: Frame, 
   const mark = ({ hour, lift }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
     if (!wind || z < hour.ground - 50) return '';
-    const over = warning(wind.speed / limitAt(place, limits, z));
+    const over = warning(strainAt(place, limits, z, wind.speed));
     /* on the hill of lift a mark stands out more, and turns white where the hill is dark */
     const climb = lift && z < lift.top - 60 ? lift.climb : 0;
     const quiet = climb > 1.2 ? 0.9 : 0.6;

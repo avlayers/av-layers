@@ -9,7 +9,7 @@ import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
 
 /** One picture. */
-export interface Picture {
+interface Picture {
   readonly scene: ReliefScene;
   readonly world: World;
   readonly pose: Pose;

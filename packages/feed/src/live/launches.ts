@@ -1,7 +1,7 @@
 /** The hour at launches of the map and at places of a list, out of the map's own tiles. */
-import { isBare, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isBare, xy, type Box, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import type { Box, Choice, Standing } from '../feed.ts';
+import type { Choice, Standing } from '../feed.ts';
 import { known, LOADING, mapReading, ready, type Reading } from '../reading.ts';
 import type { Maps } from './maps/index.ts';
 import type { Places } from './places/index.ts';

@@ -13,7 +13,7 @@ import { sceneOf, type NowFrame, type Scene } from './scene.ts';
 
 export { rose, sock } from './dial.ts';
 export { nowGeo, type NowGeo } from './geo.ts';
-export type { Mark, NowFrame } from './scene.ts';
+export type { NowFrame } from './scene.ts';
 
 const airspace = ({ place, geo, frame }: Scene): string => rooms(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
 const compass = ({ frame, wind, dark }: Scene): string =>

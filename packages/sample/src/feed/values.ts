@@ -1,11 +1,10 @@
 /** What each layer of the map says at a place, in SI units. */
 import type { FieldId } from '@av/feed';
-import { clamp } from '@av/sky/math';
+import { clamp, KMH } from '@av/sky/math';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
 
-const KMH = 3.6;
 /** Metres in a unit at the middle of the region, and units to each side for the slope. */
 const UNIT_M = 73;
 const REACH = 3;

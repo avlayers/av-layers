@@ -1,6 +1,6 @@
 /** On the ground: the valley with its landing, and the launch with its wind. */
 import { INK } from '../../ink.ts';
-import { clamp, f } from '../../math.ts';
+import { clamp, f, KMH } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
 import { LINE, smoke } from '../../shapes/index.ts';
 import { sock } from './dial.ts';
@@ -62,7 +62,7 @@ function launchWind(scene: Scene): string {
   let out = '';
   if (blows) {
     const failedInk = no ? INK.noText : INK.careText;
-    out += `<path d="M${f(tail)} ${f(y)}H${f(tip)}M${f(tip + way * 9)} ${f(y - 8)}l${-way * 9} 8 ${way * 9} 8" ${LINE} stroke="${wind.onto || !failed ? ink : failedInk}" stroke-width="${f(clamp(2.6 + wind.speed * 3.6 * 0.07, 2.6, 5))}"/>`;
+    out += `<path d="M${f(tail)} ${f(y)}H${f(tip)}M${f(tip + way * 9)} ${f(y - 8)}l${-way * 9} 8 ${way * 9} 8" ${LINE} stroke="${wind.onto || !failed ? ink : failedInk}" stroke-width="${f(clamp(2.6 + wind.speed * KMH * 0.07, 2.6, 5))}"/>`;
   }
   const beside = blows ? tail + way * 7 : launchX - 15;
   const x = wind.onto || !blows ? beside - wind.wide : beside;

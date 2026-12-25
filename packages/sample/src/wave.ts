@@ -1,13 +1,12 @@
 /** Lee waves behind the ridges a line crosses, invented: rising and sinking bands that lean into the wind and fade downwind, a rotor under the first crest. */
 import type { AirColumn } from '@av/feed';
 import { distance, type Pos, type Relief } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp, KMH } from '@av/sky/math';
 import { ORIGIN } from './ground.ts';
 import type { Weather } from './weather/index.ts';
 
 const COLUMNS = 61;
 const HEIGHTS = Array.from({ length: 27 }, (_, i) => 400 + i * 240);
-const KMH = 3.6;
 
 export function waveCut(weather: Weather, relief: Relief, from: Pos, to: Pos, t: number): readonly AirColumn[] {
   const length = distance(from, to);

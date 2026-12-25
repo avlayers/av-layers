@@ -2,47 +2,46 @@
 import { insist, pending } from '@av/feed';
 import { start } from './app.ts';
 import { firstHour, firstPlace } from './core/first.ts';
-import { follow } from './core/follow.ts';
-import { readLink, writeLink } from './core/link.ts';
-import { act, isCommand, render, watch } from './core/run.ts';
+import { readLink } from './core/link/index.ts';
+import { act, isCommand, render } from './core/run.ts';
 import { S } from './core/state.ts';
-import { isNew, keep, phone, restore, visit } from './core/store.ts';
-import { clockNow, tick } from './core/world.ts';
+import { isNew, phone, restore, visit } from './core/store/index.ts';
+import { follow } from './places/follow.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
+import { keepTime } from './shell/minute.ts';
 import { welcome } from './shell/welcome.ts';
+import { writeBack } from './shell/writeback.ts';
 import './styles/index.css';
 
-/** With a weak signal a page that stands counts for more than an hour that is certain. */
-const ZONE_MS = 5000;
 const root = document.querySelector<HTMLElement>('#app')!;
 const shelf = phone();
-const env = import.meta.env;
+/** Gigabytes. Browsers that keep it to themselves count as a phone. */
+const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
+
 const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
   createLiveFeed({
-    api: env.AV_API_BASE ?? 'http://localhost:8787',
-    airspace: env.VITE_AIRSPACE ?? '',
-    memory: (navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory ?? 4
+    api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
+    airspace: import.meta.env.VITE_AIRSPACE ?? '',
+    memory
   })
 );
+const zoned = live.then(feed => feed.zoned);
 const feed = pending(live);
 
 reloadOnDeploy();
 restore(shelf, navigator.language, Date.now());
 const link = readLink(location.search);
-const first = isNew(shelf) && !link.camera && !link.site && !link.route && !link.glide;
-/* an hour in a link is an hour at its place, wherever this phone is */
+/** An hour in a link is an hour at its place, wherever this phone is. With a weak signal a page that stands counts for more than an hour that is certain. */
+const ZONE_MS = 5000;
 if (link.at !== null || link.sent !== null || link.route?.start)
-  await Promise.race([
-    live.then(({ zoned }) => zoned),
-    new Promise(done => {
-      setTimeout(done, ZONE_MS);
-    })
-  ]);
+  await Promise.race([zoned, new Promise(done => setTimeout(done, ZONE_MS))]);
+
+const isFirstLook = isNew(shelf) && !link.camera && !link.site && !link.route && !link.glide;
 start({
   root,
   feed,
-  begin: () => {
-    if (first) {
+  begin() {
+    if (isFirstLook) {
       firstPlace();
       S.t = firstHour(true);
     }
@@ -51,46 +50,11 @@ start({
   ground: async look => (await insist(async () => (await import('./map/land.ts')).land))(look)
 });
 welcome(root, visit(shelf));
-/* after the first forecast, so it takes nothing from it */
-void live.then(({ zoned }) => zoned).then(() => setTimeout(() => void keepWorker().catch(() => {}), 4000));
+writeBack(root, shelf);
+keepTime(live);
 
-/* the address and the phone's memory follow what is on the screen, once it rests */
-const REST_MS = 260;
-let waiting: ReturnType<typeof setTimeout> | undefined;
-const note = (): void => {
-  waiting = undefined;
-  keep(shelf);
-  if (S.full !== 'guest') history.replaceState(null, '', `${location.pathname}${writeLink(S, clockNow())}`);
-};
-const soon = (): void => {
-  clearTimeout(waiting);
-  waiting = setTimeout(note, REST_MS);
-};
-watch(soon);
-root.addEventListener('pointerup', soon);
-root.addEventListener('wheel', soon, { passive: true });
-addEventListener('pagehide', () => {
-  if (waiting !== undefined) note();
-});
-let whole = false;
-void live.then(() => {
-  whole = true;
-});
-/* some browsers never ask twice for a file that failed: without the feed only a new start helps */
-addEventListener('online', () => {
-  if (whole) act('retry');
-  else location.reload();
-});
-/* a minute passed, or the phone woke up: now moves on, and a newer forecast may be out */
-const minute = (): void => {
-  if (document.visibilityState !== 'visible') return;
-  tick();
-  void live.then(({ renew }) => {
-    renew();
-  });
-  render();
-};
-document.addEventListener('visibilitychange', minute);
-setInterval(minute, 60_000);
+/** The worker downloads the app once more: long after the first forecast, so it takes nothing from it. */
+const WORKER_AFTER_MS = 4000;
+void zoned.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_AFTER_MS));
 
-if (env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });
+if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

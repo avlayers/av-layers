@@ -1,12 +1,12 @@
 /** Moves the one camera. One flight at a time, from where it is; a finger on the map always wins. */
-import { clamp, mix } from '@av/sky/math';
 import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { animate, calm, halt, inOut } from '../core/motion.ts';
+import { clamp, inOut, mix } from '@av/sky/math';
+import { animate, calm, halt } from '../core/motion.ts';
 import { render } from '../core/run.ts';
+import { frame, isWide } from '../core/size.ts';
 import { S, type Frame } from '../core/state.ts';
-import { frame, isWide } from '../shell/size.ts';
-import { goal, rests } from '../shell/pane.ts';
+import { goal, rests } from '../parts/pane/index.ts';
 
 interface Screen {
   readonly size: Size;

@@ -1,63 +1,63 @@
-/** Measured wind on the map: one ink, streaming downwind. On a launch it grows out of the launch's own mark. */
-import { valueOf } from '@av/feed';
-import type { PlacedMark, Room, Stage } from '@av/map';
-import { pointName } from '@av/pilot';
-import { streamer } from '@av/sky';
+/** Measured wind as a mark beside other things. */
+import type { Observation, Spot } from '@av/pilot';
+import { streamer, type Fresh } from '@av/sky';
 import { f } from '@av/sky/math';
-import { light } from '@av/tokens';
-import { S } from '../core/state.ts';
-import { feed, isNow, U } from '../core/world.ts';
-import type { Extra } from '../map/tools.ts';
-import { ageText, freshOf, isOver, minutesOld, stationAt } from './live.ts';
+import { isDark } from '../core/state.ts';
+import { U } from '../core/world.ts';
+import { INK, PAPER, SOFT } from '../paint/text.ts';
+import { ageText, freshOf, isOver, minutesOld, witnessOf } from './stations.ts';
 
-/** Two stations this close show as one; closer to a mark than that it belongs to the mark, px. Numbers from this scale on. */
-const SAME_PX = 13;
-const MARK_PX = 20;
-const NUMBERS_FROM = 1.5;
-const SIZE = 96;
-const showsLive = (): boolean => S.map.live && isNow();
-export function stationMarks(stage: Stage, placed: readonly PlacedMark[], room: Room, dark: boolean): readonly Extra[] {
-  if (!showsLive()) return [];
-  const used: (readonly [number, number])[] = [];
-  const format = U();
-  const out: Extra[] = [];
-  for (const seen of valueOf(feed().stations(stage.bounds(20))) ?? []) {
-    const { station, now } = seen;
-    const at = stationAt(station);
-    const [x0, y0] = stage.at(...at);
-    const fresh = freshOf(seen);
-    const over = isOver(now);
-    if (now.speed === null || used.some(([a, b]) => Math.hypot(a - x0, b - y0) < SAME_PX)) continue;
-    used.push([x0, y0]);
-    const pin = placed.find(mark => Math.hypot(mark.x - x0, mark.y - y0) < MARK_PX);
-    if (pin && fresh === 'stale') continue;
-    const down = (((now.from ?? 0) + 180) * Math.PI) / 180;
-    const off = pin && now.from !== null ? 17 : 0;
-    const x = pin ? pin.x + Math.sin(down) * off : x0;
-    const y = pin ? pin.y - Math.cos(down) * off : y0;
-    const reach = pin ? 34 : 19;
-    const lx = -Math.sin(down) * reach;
-    const ly = Math.cos(down) * reach;
-    const numbers =
-      fresh !== 'stale' &&
-      (S.map.k > NUMBERS_FROM || S.map.numbers) &&
-      room.open([x + lx - 21, y + ly - 9, x + lx + 21, y + ly + 9]);
-    const gust = now.gust === null ? '' : format.wind(now.gust);
-    const label = numbers
-      ? `<text x="${f(lx)}" y="${f(ly + 5)}" text-anchor="middle" font-size="13.500" font-weight="780" fill="${dark ? '#fff' : over ? light.no : light.ink}" stroke="${dark ? 'rgba(11,24,38,.8)' : 'rgba(255,255,255,.92)'}" stroke-width="3.400" paint-order="stroke" stroke-linejoin="round" letter-spacing="-.3">${format.wind(now.speed)}<tspan font-size="11" font-weight="700" dx="2.500">${gust}</tspan></text>`
-      : '';
-    if (numbers) room.take([x + lx - 21, y + ly - 9, x + lx + 21, y + ly + 9]);
-    out.push({
-      id: `station-${station.id}`,
-      at,
-      kind: 'station',
-      act: `station:${station.id}`,
-      shift: [x - x0, y - y0],
-      light: true,
-      name: `${station.name}, ${fresh === 'stale' ? 'no fresh reading' : `${now.from === null ? 'calm' : pointName(now.from)} ${format.wind(now.speed)}, gusts ${gust} ${format.units.wind}`}, ${ageText(minutesOld(now))} ago`,
-      art: `<svg width="${SIZE}" height="${SIZE}" viewBox="${-SIZE / 2} ${-SIZE / 2} ${SIZE} ${SIZE}" aria-hidden="true">${streamer(0, 0, now, fresh, { over, size: 1.12, ink: light.ink, paper: '#fff' })}${label}</svg>`
-    });
-    room.take([x - 12, y - 12, x + 12, y + 12]);
-  }
-  return out;
+/** The strongest wind and gust there is room for, m/s; without one for gusts they are left out. */
+interface Room {
+  readonly wind: number;
+  readonly gust?: number;
+}
+function held(seen: Observation, { wind, gust: most }: Room): Observation {
+  const { speed, gust } = seen;
+  return {
+    ...seen,
+    speed: speed === null ? null : Math.min(speed, wind),
+    gust: gust === null || most === undefined ? null : Math.min(gust, most)
+  };
+}
+/** On its side: which way it streams is on the compass, here only strength and age count. */
+const sideways = (seen: Observation): Observation => ({ ...seen, from: seen.from === null ? null : 270 });
+
+interface MarkStyle extends Room {
+  readonly w: number;
+  readonly h: number;
+  readonly size: number;
+}
+/** The mark as a picture of its own. It is no longer than its room, but as red as the wind is strong. */
+export const streamerSvg = (seen: Observation, fresh: Fresh, { w, h, size, ...room }: MarkStyle): string =>
+  `<svg viewBox="${-w / 2} ${-h / 2} ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${streamer(0, 0, held(seen, room), fresh, { over: isOver(seen), size })}</svg>`;
+
+/** In a list: the mark on its side. */
+export function chipSvg(seen: Observation, fresh: Fresh): string {
+  const mark = streamer(-6, 0, sideways(held(seen, { wind: 1.7 })), fresh, { over: isOver(seen), size: 0.8 });
+  return `<svg viewBox="-13 -9 34 18" width="34" height="18" aria-hidden="true">${mark}</svg>`;
+}
+const LETTER = 9;
+const SMALL_LETTER = 7;
+/** A small tag on the hill of the launch picture. */
+export function liveTag(spot: Spot, w: number, h: number): string {
+  const near = witnessOf(spot);
+  if (!near) return '';
+  const { now } = near;
+  const { wind } = U();
+  const mean = wind(now.speed);
+  const gust = now.gust === null ? '' : wind(now.gust);
+  const over = isOver(now);
+  const wide = 66 + mean.length * LETTER + gust.length * SMALL_LETTER;
+  const x = w - wide - 8;
+  const y = h - 30;
+  const look = { over, size: 0.92, ...(isDark() ? { ink: INK } : {}) };
+  const mark = streamer(x + 15, y + 11.5, sideways(held(now, { wind: 1.95 })), freshOf(near), look);
+  const age = ageText(minutesOld(now));
+  return (
+    `<g><rect x="${f(x)}" y="${f(y)}" width="${f(wide)}" height="23" rx="11.500" fill="${PAPER}" fill-opacity=".96"/>${mark}` +
+    `<text x="${f(x + 38)}" y="${f(y + 16.5)}" font-size="15" font-weight="780" fill="${over ? 'var(--wm-no-text)' : INK}">${mean}` +
+    `<tspan font-size="12" font-weight="700" dx="3">${gust}</tspan>` +
+    `<tspan font-size="11.500" font-weight="640" dx="6" fill="${SOFT}">${age}</tspan></text></g>`
+  );
 }

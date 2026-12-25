@@ -1,18 +1,17 @@
 /** Soft random fields that are the same in every run: patches of cloud, showers, and small differences from place to place. */
-import { mix } from '@av/sky/math';
+import { chance, mix } from '@av/sky/math';
 
-const cell = (i: number, j: number, seed: number): number => {
-  let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed, 1274126177);
-  n = Math.imul(n ^ (n >>> 13), 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-};
 const eased = (share: number): number => share * share * (3 - 2 * share);
 const patch = (x: number, y: number, seed: number): number => {
   const i = Math.floor(x);
   const j = Math.floor(y);
   const u = eased(x - i);
   const v = eased(y - j);
-  return mix(mix(cell(i, j, seed), cell(i + 1, j, seed), u), mix(cell(i, j + 1, seed), cell(i + 1, j + 1, seed), u), v);
+  return mix(
+    mix(chance(i, j, seed), chance(i + 1, j, seed), u),
+    mix(chance(i, j + 1, seed), chance(i + 1, j + 1, seed), u),
+    v
+  );
 };
 /** 0 to 1, in patches of about one unit with smaller ones in them. */
 export const noise = (x: number, y: number, seed: number): number =>

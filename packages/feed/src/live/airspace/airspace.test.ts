@@ -1,12 +1,12 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { inRing, xy } from '@av/pilot';
 import { describe, expect, it, vi } from 'vitest';
+import { inRing, xy, type Box } from '@av/pilot';
+import type { Airspace } from '../../feed.ts';
 import { ready, valueOf } from '../../reading.ts';
-import type { Airspace, Box } from '../../feed.ts';
+import { Asks } from '../asks.ts';
 import { createAirspace } from './index.ts';
 import { ceiling } from './tile.ts';
-import { Asks } from '../asks.ts';
 
 /* a zone across the seam between two tiles (11.25° east), one with a hole, one in New Zealand's notation */
 const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({

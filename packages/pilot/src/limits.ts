@@ -1,7 +1,10 @@
 /** What this pilot allows, and the wing they fly. Speeds and climbs in m/s, heights in metres. */
+import { KMH } from '@av/sky/math';
 import type { Wing } from './glide.ts';
 
-export const kmh = (value: number): number => value / 3.6;
+/** Kilometres an hour to metres a second, and back. */
+export const kmh = (value: number): number => value / KMH;
+export const toKmh = (value: number): number => value * KMH;
 
 export interface Limits {
   /** Mean wind and gusts on launch, and wind on the landing field. */

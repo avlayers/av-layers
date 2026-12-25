@@ -1,6 +1,18 @@
 /** Launches, landings, lifts and names of the region. */
-import { blank, ready, unserved, type Box, type Found, type Landing, type Reading } from '@av/feed';
-import { distance, latLon, metresPerUnit, spotOn, xy, type LatLon, type Pos, type Relief, type Spot } from '@av/pilot';
+import { blank, ready, unserved, type Found, type Landing, type Reading } from '@av/feed';
+import {
+  distance,
+  latLon,
+  metresPerUnit,
+  spotOn,
+  xy,
+  type Box,
+  type LatLon,
+  type Pos,
+  type Relief,
+  type Spot
+} from '@av/pilot';
+import { leastBy } from '@av/sky/math';
 import { ORIGIN, pointsOf, type SampleMap } from '../ground.ts';
 import { LANDINGS, LAUNCHES, sectorsOf } from '../region.ts';
 import { Kept } from './kept.ts';
@@ -27,8 +39,8 @@ export const inBox =
     x >= x0 && x <= x1 && y >= y0 && y <= y1;
 /** The nearest of a list, no farther than `reach` metres. */
 const nearest = <T extends { readonly at: Pos }>(list: readonly T[], at: Pos, reach: number): T | null => {
-  const near = list.filter(item => distance(item.at, at) < reach);
-  return near.sort((a, b) => distance(a.at, at) - distance(b.at, at))[0] ?? null;
+  const item = leastBy(list, one => distance(one.at, at));
+  return item && distance(item.at, at) < reach ? item : null;
 };
 const namesOf = (rows: readonly (readonly [x: number, y: number, name: string, ...rest: number[]])[]): Named[] =>
   rows.map(([x, y, name]) => ({ name, at: [ORIGIN[0] + x, ORIGIN[1] + y] }));

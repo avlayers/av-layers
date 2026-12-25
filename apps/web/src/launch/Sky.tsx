@@ -1,147 +1,155 @@
 /** The drawing of a launch that unrolls: this hour, the day by height, the whole week. It follows the thumb on the pane, frame by frame. */
-import { clamp } from '@av/sky/math';
 import type { Spot } from '@av/pilot';
+import { clamp } from '@av/sky/math';
 import { Svg } from '@av/ui';
-import { shownHour, shownT, stopPlay, toward } from '../core/clockwork.ts';
-import { animate, calm } from '../core/motion.ts';
 import { beat } from '../core/beat.ts';
+import { setDay, shownT, toward } from '../core/clockwork.ts';
+import { animate, calm } from '../core/motion.ts';
 import { beforeDraw, render } from '../core/run.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { DAYS, dayOf, FIRST_HOUR, heldToDay, hourOf, HOURS } from '../core/time.ts';
-import { liveTag } from '../live/live.ts';
-import { sky } from '../paint/sky.ts';
-import { picture } from '../paint/picture.ts';
-import { EDGE, GUTTER } from '../paint/text.ts';
+import { dayOf, DAYS, firstDay, heldToDay, hourOf, wholeHour } from '../core/time.ts';
+import { slider, type Touch } from '../core/touch.ts';
 import { look } from '../core/world.ts';
-import { useBeat } from '../shell/hooks.ts';
-import { pictureHeight, unrolled } from '../shell/pane.ts';
-import { isWide } from '../shell/size.ts';
-import { slider, type Touch } from '../shell/sliders.ts';
-import { heightAt, pointAt } from './reading.tsx';
+import { liveTag } from '../live/marks.ts';
+import { endScrub, hoursOn, startScrub, timeUnder, turnTo } from '../paint/chart.ts';
+import { picture } from '../paint/picture.ts';
+import { heightAt, sky } from '../paint/sky/index.ts';
+import { GUTTER } from '../paint/text.ts';
+import { useBeat } from '../parts/hooks.ts';
+import { pictureHeight, unrolled } from '../parts/pane/index.ts';
+import { pointAt } from './reading.tsx';
 
 /* ---- a day slides in from the side it lies on ---- */
+const SLIDE_MS = 300;
+const PER_DAY_MS = 60;
+/** Days the paper still has to move. */
 let pan = 0;
 let lastDay: number | null = null;
+const isOnDay = (): boolean => S.pane === 'launch' && S.page !== null && !S.week && !S.play;
 beforeDraw(() => {
   const day = dayOf(S.t);
-  const was = lastDay;
+  const moved = day - (lastDay ?? day);
   lastDay = day;
-  if (was === null || was === day || !S.page || S.pane !== 'launch' || S.week || S.play || calm()) return;
-  const start = (pan = pan + (was - day));
-  animate('spin', 300 + 60 * Math.min(3, Math.abs(day - was)), u => {
-    pan = start * (1 - u);
+  if (moved === 0 || !isOnDay() || calm()) return;
+  const start = pan - moved;
+  pan = start;
+  animate('spin', SLIDE_MS + PER_DAY_MS * Math.min(3, Math.abs(moved)), share => {
+    pan = start * (1 - share);
     beat();
   });
 });
 
-/* ---- fingers: on the day a finger picks the hour and reads the height, on the picture it turns the clock ---- */
-function pick(touch: Touch): void {
-  const w = Number(touch.arg);
-  const hours = ((touch.x * w - GUTTER) / (w - GUTTER - EDGE)) * HOURS.length;
-  const day = dayOf(S.t) * 24;
-  const hour = heldToDay(Math.floor(hours) + FIRST_HOUR);
+/* ---- on the day a finger picks the hour and reads the height ---- */
+/** A finger this far outside the drawing no longer reads it, px. */
+const OUTSIDE = { above: 30, below: 60 };
+/** The ring stays this far inside the drawing, px. */
+const INSIDE = { top: 2, bottom: 9 };
+function read({ el, arg, y: down, clientX, clientY }: Touch, t: number): void {
   const spot = S.site;
-  toward(day + heldToDay(FIRST_HOUR + hours - 0.5), day + shownHour());
-  if (day + hour !== S.t) {
-    S.t = day + hour;
-    render();
-  }
   if (!spot) return;
-  const box = touch.el.getBoundingClientRect();
+  const w = Number(arg);
+  const box = el.getBoundingClientRect();
   const scale = box.width / w;
   const h = box.height / scale;
-  const y = touch.y * h;
-  const inside = y > -30 && y < h + 60;
-  pointAt(
-    inside
-      ? {
-          spot,
-          t: day + hour,
-          z: heightAt(spot, y, h),
-          x: touch.clientX,
-          y: touch.clientY,
-          ringX: box.left + (GUTTER + ((hour - FIRST_HOUR + 0.5) * (w - GUTTER - EDGE)) / HOURS.length) * scale,
-          ringY: box.top + clamp(y, 2, h - 9) * scale
-        }
-      : null
-  );
+  const y = down * h;
+  if (y < -OUTSIDE.above || y > h + OUTSIDE.below) {
+    pointAt(null);
+    return;
+  }
+  const x = hoursOn(w).at(hourOf(t));
+  pointAt({
+    spot,
+    t,
+    z: heightAt(spot, y, h),
+    finger: [clientX, clientY],
+    ring: [box.left + x * scale, box.top + clamp(y, INSIDE.top, h - INSIDE.bottom) * scale]
+  });
+}
+function pick(touch: Touch): void {
+  const time = timeUnder(touch.x, Number(touch.arg));
+  turnTo(time);
+  read(touch, time.whole);
   beat();
 }
-const rest = (): void => {
-  S.scrub = false;
-  pointAt(null);
-  toward(S.t);
-  render();
-};
 slider('sky', {
   sideways: true,
   start(touch) {
-    stopPlay();
-    S.scrub = true;
+    startScrub();
     pick(touch);
   },
   move: pick,
-  end: rest
+  end() {
+    pointAt(null);
+    endScrub();
+  }
 });
+
+/* ---- on the picture it turns the clock ---- */
 const PIXELS_PER_HOUR = 26;
-let turned = 0;
+let from = 0;
 slider('turn', {
   sideways: true,
   pullOnly: true,
   start() {
-    stopPlay();
-    S.scrub = true;
-    turned = shownT();
+    startScrub();
+    from = shownT();
   },
   move({ dx }) {
-    const day = dayOf(turned) * 24;
-    const hour = heldToDay(turned - day + dx / PIXELS_PER_HOUR);
-    toward(day + hour);
-    if (day + Math.round(hour) !== S.t) {
-      S.t = day + Math.round(hour);
-      render();
-    }
+    const midnight = dayOf(from) * 24;
+    const between = midnight + heldToDay(from - midnight + dx / PIXELS_PER_HOUR);
+    toward(between);
+    const whole = Math.round(between);
+    if (whole === S.t) return;
+    S.t = whole;
+    render();
   },
-  end: rest
+  end: endScrub
 });
+
+/* ---- on the week it picks the day ---- */
+/** Day at the left of the week when the finger came down. */
+let first = 0;
+function pickDay({ x }: Touch): void {
+  const day = first + Math.floor(clamp(x, 0, 0.999) * DAYS);
+  if (day === dayOf(S.t)) return;
+  setDay(day);
+  render();
+}
 slider('week', {
   sideways: true,
-  move({ x }) {
-    const day = Math.floor(clamp(x, 0, 0.999) * DAYS) + Math.min(0, dayOf(S.t));
-    const t = day * 24 + hourOf(S.t);
-    if (t !== S.t) {
-      S.t = t;
-      render();
-    }
+  start(touch) {
+    first = firstDay(dayOf(S.t));
+    pickDay(touch);
   },
+  move: pickDay,
   end() {
     S.week = false;
     render();
   }
 });
 
+/** What a finger does on the drawing, for what it shows. */
+function doesOf(isDay: boolean, w: number) {
+  if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:sky', role: 'button', tabIndex: 0 } as const;
+  if (S.week) return { 'data-slide': 'week', role: 'group' } as const;
+  return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
+}
+/** Below this the pane rests on the picture of the hour. */
+const CLOSED = 0.004;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useBeat();
   const { zoom, h } = unrolled();
   const t = shownT();
-  const day = S.page || isWide();
-  const does = !day
-    ? { 'data-slide': 'turn', 'data-act': 'page:sky', role: 'button' as const, tabIndex: 0 }
-    : { 'data-slide': S.week ? 'week' : `sky:${w}`, role: 'group' as const };
-  const whole = dayOf(t) * 24 + heldToDay(Math.round(hourOf(t)));
+  const low = pictureHeight();
+  const whole = wholeHour(t);
   const art =
-    zoom <= 0.004
-      ? picture(spot, whole, look(spot, whole), { w, h: pictureHeight(), over: liveTag(spot, w, pictureHeight()) })
-      : sky(spot, { zoom, t, w, h, h2: h, pan });
+    zoom <= CLOSED
+      ? picture(spot, whole, look(spot, whole), { w, h: low, over: liveTag(spot, w, low) })
+      : sky(spot, { zoom, t, w, h, pan });
+  const isDay = S.page !== null || isWide();
   return (
-    <div
-      class="sky"
-      data-explain="sky"
-      data-w={w}
-      data-gutter={day && !S.week ? GUTTER : undefined}
-      aria-label={spot.name}
-      {...does}
-    >
+    <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...doesOf(isDay, w)}>
       <Svg of={art} />
     </div>
   );

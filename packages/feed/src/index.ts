@@ -9,7 +9,6 @@ export type {
   AirColumn,
   Airspace,
   Along,
-  Box,
   Choice,
   Feed,
   Field,

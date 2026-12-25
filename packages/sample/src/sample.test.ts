@@ -1,6 +1,6 @@
-import { call, facts, PILOTS, type Verdict } from '@av/pilot';
-import { valueOf, type Box } from '@av/feed';
 import { expect, it } from 'vitest';
+import { valueOf } from '@av/feed';
+import { call, facts, PILOTS, type Box, type Verdict } from '@av/pilot';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
 import { ORIGIN } from './ground.ts';

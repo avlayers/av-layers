@@ -1,5 +1,5 @@
 /** Wind as arrows and barbs. */
-import { clamp, f } from '../math.ts';
+import { clamp, f, KMH } from '../math.ts';
 import { LINE } from './line.ts';
 
 /** Wind arrow, flying with the wind. Length and weight grow with speed; a ring is calm. */
@@ -11,7 +11,7 @@ export function arrow(
   size = 1,
   halo?: string
 ): string {
-  const kmh = wind.speed * 3.6;
+  const kmh = wind.speed * KMH;
   if (kmh < 2)
     return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(2.4 * size)}" fill="none" stroke="${color}" stroke-width="1.7"/>`;
   const long = clamp(10 + kmh * 0.26, 11, 23) * size;

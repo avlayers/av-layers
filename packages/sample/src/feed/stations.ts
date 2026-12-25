@@ -1,14 +1,13 @@
 /** Wind stations: the forecast at each of them, a little stronger and noisy, so measured and forecast never quite agree. */
-import { blank, ready, unserved, type Box, type Reading, type Seen } from '@av/feed';
-import { xy, type Observation, type Station } from '@av/pilot';
-import { polar } from '@av/sky/math';
+import { blank, ready, unserved, type Reading, type Seen } from '@av/feed';
+import { xy, type Box, type Observation, type Station } from '@av/pilot';
+import { KMH, polar } from '@av/sky/math';
 import { STATION_KIND, STATIONS } from '../region.ts';
 import type { Weather } from '../weather/index.ts';
 import { steady } from '../weather/random.ts';
 import { local, type Outside } from './outside.ts';
 import { inBox } from './places.ts';
 
-const KMH = 3.6;
 /** Minutes since each station last spoke, in the order of the list. */
 const AGES = [2, 1, 3, 1, 9, 2, 1, 3, 13, 2, 1, 2, 4, 1, 3, 2, 190, 1, 2];
 /** Readings of a day begin at this hour, one every ten minutes. */

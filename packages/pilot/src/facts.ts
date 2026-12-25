@@ -1,5 +1,6 @@
 /** What one hour of air means at one place: only numbers a pilot compares with a limit, and null for every one the forecast lacks. */
-import { read, windAt, jump, type Air, type Deck, type Hour } from '@av/sky';
+import { jump, read, windAt, type Air, type Deck, type Hour } from '@av/sky';
+import { leastBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type Pos } from './geo.ts';
 import { kmh } from './limits.ts';
@@ -66,7 +67,14 @@ export interface Facts {
 const LEE = kmh(20);
 /** Flying is legal until civil twilight ends: the sun 6° under the horizon. */
 const TWILIGHT_DEG = -6;
+/** A layer that covers more than this share of the sky closes it. */
 const CLOSED = 0.35;
+/** The lowest closed layer. */
+export const closedDeck = ({ decks }: Air): Deck | null =>
+  leastBy(
+    decks.filter(({ cover }) => cover > CLOSED),
+    ({ lo }) => lo
+  );
 
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
@@ -77,7 +85,6 @@ export function facts(hour: Hour, spot: Spot): Facts {
   const aloft = windAt(hour, spot.alt + 750);
   const open = spot.sectors.every(fit => fit === 2);
   const fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
-  const deck = air.decks.filter(layer => layer.cover > CLOSED).sort((a, b) => a.lo - b.lo)[0] ?? null;
   return {
     hour,
     air,
@@ -89,7 +96,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
     climb: hour.lift.climb,
     top: air.lift?.top ?? null,
     base: air.heap?.lo ?? null,
-    deck,
+    deck: closedDeck(air),
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,

@@ -176,7 +176,7 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     name: 'Over your limit',
     see: 'Hatched with an amber edge. Red where it is far over.',
     means: 'At that hour and height the wind is more than you told us you fly in.',
-    how: 'Your own limits, compared with the wind at every height. Red from 1.35 times the limit, as in the call.'
+    how: 'Your own limits, compared with the wind at every height. Red where the same wind on launch would be a no.'
   },
   valley: {
     name: 'Valley wind',

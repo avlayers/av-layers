@@ -3,7 +3,7 @@
  * (its length, a gap for each 10 km/h, a thread out to the gusts) and how old (solid when fresh, hollow when ageing, a dotted ring when stale).
  */
 import { INK } from '../ink.ts';
-import { clamp, f } from '../math.ts';
+import { clamp, f, KMH } from '../math.ts';
 
 export interface Measured {
   /** m/s. null means not reported, never 0. */
@@ -52,11 +52,11 @@ export function streamer(
     );
   const solid = fresh === 'live';
   const eye = `<circle r="1.700" fill="${solid ? paper : ink}"/>`;
-  const kmh = speed * 3.6;
+  const kmh = speed * KMH;
   if (kmh < 2 || from === null)
     return place(`<circle r="6.500" fill="${paper}" stroke="${ink}" stroke-width="${solid ? 2.4 : 1.5}"/>${eye}`);
   const long = along(kmh);
-  const tip = gust === null ? 0 : along(gust * 3.6);
+  const tip = gust === null ? 0 : along(gust * KMH);
   /* round at the station, thin downwind, a thread out to the gusts */
   const body = `M0 -4.400L${f(long)} -1.900A1.900 1.900 0 0 1 ${f(long)} 1.900L0 4.400A4.400 4.400 0 1 1 0 -4.400Z`;
   const thread = tip > long + 4 ? `M${f(long + 2)} 0H${f(tip)}` : '';

@@ -1,61 +1,88 @@
 /** A link opened by somebody new: the answer first, the app second. And a link older than its forecast says so before anything else. */
+import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { dayLabel, feed, nowT, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
-import { PageHead } from '../shell/Head.tsx';
-import { Nothing } from '../shell/Nothing.tsx';
-import { TimeBar } from '../shell/timebar.tsx';
-import { launchShot, limitsName, SHOT_W } from './shot.ts';
+import { PageHead } from '../parts/Head.tsx';
+import { Nothing } from '../parts/Nothing.tsx';
+import { TimeBar } from '../timebar/TimeBar.tsx';
+import { limitsName } from './limits.ts';
+import { launchShot, SHOT_W } from './shot/index.ts';
 
-const when = (t: number): string =>
-  dayOf(t) === dayOf(nowT()) ? `at ${U().clock(hourOf(t))}` : `${dayLabel(dayOf(t)).long}, ${U().clock(hourOf(t))}`;
-/** The day it was meant for is over. */
-const isOld = (): boolean => !!S.sent && dayOf(S.t) < dayOf(nowT());
+function when(t: number): string {
+  const clock = U().clock(hourOf(t));
+  return dayOf(t) === dayOf(nowT()) ? `at ${clock}` : `${dayLabel(dayOf(t)).long}, ${clock}`;
+}
+function Note({ isOld, sent }: { readonly isOld: boolean; readonly sent: number }) {
+  return (
+    <p class="driver-note">
+      <Icon id={isOld ? 'history' : 'message'} size={21} weight={2.1} />
+      {isOld ? `For ${dayLabel(dayOf(S.t)).long}` : `Sent to you ${when(sent)}`}
+    </p>
+  );
+}
+/** The picture as it was sent, or with a bar of its own to look around the day. */
+function Picture({
+  spot,
+  isOld,
+  isFaded
+}: {
+  readonly spot: Spot;
+  readonly isOld: boolean;
+  readonly isFaded: boolean;
+}) {
+  return (
+    <div class="shot" data-faded={isFaded ? '' : undefined}>
+      <Svg of={launchShot(spot, S.t, isOld).svg} data-look="light" />
+      {!isOld && (
+        <div class="shot-bar" style={{ '--w': `${SHOT_W}px` }}>
+          <TimeBar hours="launch" />
+        </div>
+      )}
+    </div>
+  );
+}
+function Checked() {
+  const { wind, units } = U();
+  const { limits } = S;
+  return (
+    <p class="guest-words">
+      Checked against <b>{limitsName()}</b> limits: wind {wind(limits.wind)}, gusts {wind(limits.gust)} {units.wind}.
+    </p>
+  );
+}
+const Coming = () => (
+  <>
+    <PageHead />
+    <Nothing of={S.want && feed().spot(S.want, S.want.name)} />
+  </>
+);
 export function Guest() {
-  const spot = S.site;
-  const old = isOld();
-  const format = U();
-  const { wind, gust } = S.limits;
-  if (!spot || !S.sent)
-    return (
-      <>
-        <PageHead />
-        <Nothing of={S.want && feed().spot(S.want, S.want.name)} />
-      </>
-    );
-  const faded = old && !S.sent.asSent;
+  const { site: spot, sent } = S;
+  if (!spot || !sent) return <Coming />;
+  /* the day it was meant for is over */
+  const isOld = dayOf(S.t) < dayOf(nowT());
+  const isFaded = isOld && !sent.asSent;
   return (
     <div class="guest" data-scroll>
-      <p class="driver-note">
-        <Icon id={old ? 'history' : 'message'} size={21} weight={2.1} />
-        {old ? `For ${dayLabel(dayOf(S.t)).long}` : `Sent to you ${when(S.sent.t)}`}
-      </p>
-      <div class="shot" data-faded={faded ? '' : undefined}>
-        <Svg of={launchShot(spot, S.t, old).svg} data-look="light" />
-        {!old && (
-          <div class="shot-bar" style={{ '--w': `${SHOT_W}px` }}>
-            <TimeBar hours="launch" />
-          </div>
-        )}
-      </div>
-      {!old && (
-        <p class="guest-words">
-          Checked against <b>{limitsName()}</b> limits: wind {format.wind(wind)}, gusts {format.wind(gust)}{' '}
-          {format.units.wind}.
-        </p>
+      <Note isOld={isOld} sent={sent.t} />
+      <Picture spot={spot} isOld={isOld} isFaded={isFaded} />
+      {isOld ? (
+        <Button act="guest-today" label="Show the newest forecast" tone="strong" wide>
+          Newest forecast
+        </Button>
+      ) : (
+        <>
+          <Checked />
+          <Button act="guest-open" label="Open the map" tone="strong" wide>
+            Open the map
+          </Button>
+        </>
       )}
-      <Button
-        act={old ? 'guest-today' : 'guest-open'}
-        label={old ? 'Show the newest forecast' : 'Open the map'}
-        tone="strong"
-        wide
-      >
-        {old ? 'Newest forecast' : 'Open the map'}
-      </Button>
-      {faded ? (
+      {isFaded ? (
         <Button act="guest-sent" label="Show it as it was sent" wide>
           As it was sent
         </Button>
@@ -67,11 +94,14 @@ export function Guest() {
     </div>
   );
 }
-const open = (): void => {
+
+/** How close the map comes to the launch, pixels per unit. */
+const CLOSE = 1.3;
+function open(): void {
   act('shut:all');
   S.pane = 'launch';
-  if (S.site) flyTo(S.site.at, Math.max(S.map.k, 1.3));
-};
+  if (S.site) flyTo(S.site.at, Math.max(S.map.k, CLOSE));
+}
 define({
   'guest-open': open,
   'guest-today'() {

@@ -1,39 +1,32 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from 'vitest';
-import { reset } from '../src/core/state.ts';
-import { launchesInView } from '../src/map/scene.tsx';
+import { expect, it, vi } from 'vitest';
+import { leastBy } from '@av/sky/math';
+import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
-import { rests } from '../src/shell/pane.ts';
-import { faults, KEPT, NOON, openPhone, S, SCREENS } from './phone.ts';
+import { launchesInView } from '../src/map/launches.ts';
+import { rests } from '../src/parts/pane/index.ts';
+import { openPhone, quietly } from './phone.ts';
+import { SCREENS } from './screens.ts';
 
+quietly();
 /** A phone held sideways: the pane slides in beside the map. */
 const phone = await openPhone({ w: 844, h: 390 });
-const complaints = vi.spyOn(console, 'error');
-afterEach(() => {
-  expect(complaints).not.toHaveBeenCalled();
-});
-const walk = async (acts: readonly string[]): Promise<void> => {
-  reset({ t: NOON, routes: KEPT });
-  await phone.settle();
-  await phone.go(...acts);
-};
+const beside = (): number => rests()[1];
 
 it('keeps the open launch in sight, in what the pane leaves of the map', async () => {
-  await walk([]);
-  expect([phone.root.querySelector('.app')!.hasAttribute('data-low'), rests()[1]]).toEqual([true, 0]);
-  const last = [...launchesInView()].sort((a, b) => b.spot.at[0] - a.spot.at[0])[0]!.spot;
-  await phone.go(`open:${last.id}`, 'page:sky');
+  await phone.walk([]);
+  expect(phone.root.querySelector('.app')!.hasAttribute('data-low')).toBe(true);
+  expect(beside()).toBe(0);
+  const { spot: eastmost } = leastBy(launchesInView(), ({ spot }) => -spot.at[0])!;
+  await phone.go(`open:${eastmost.id}`, 'page:sky');
   await vi.waitFor(() => {
-    expect(inSight(last.at)).toBe(true);
+    expect(inSight(eastmost.at)).toBe(true);
   });
-  expect(rests()[1]).toBe(405);
+  expect(beside()).toBe(405);
   await phone.go('lower', 'lower');
-  expect([S.pane, rests()[1]]).toEqual([null, 0]);
+  expect([S.pane, beside()]).toEqual([null, 0]);
 });
-it.each(Object.entries(SCREENS).filter(([, acts]) => !acts.some(one => one.startsWith('show:'))))(
-  'has a name for every button and a meaning for every tap: %s',
-  async (_name, acts) => {
-    await walk(acts);
-    expect(faults(phone.root)).toEqual([]);
-  }
-);
+const overTheMap = Object.entries(SCREENS).filter(([, acts]) => !acts.some(act => act.startsWith('show:')));
+it.each(overTheMap)('has a name for every button and a meaning for every tap: %s', async (_name, acts) => {
+  expect(await phone.walk(acts)).toEqual([]);
+});

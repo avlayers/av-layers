@@ -1,0 +1,33 @@
+/** What every row of the checks is drawn from. */
+import type { CheckId, Spot, Verdict } from '@av/pilot';
+import { f } from '@av/sky/math';
+import type { IconName } from '@av/tokens/icons';
+import type { Look } from '../../core/world.ts';
+import { BAR, checkOf, pill, type Hours } from '../../paint/chart.ts';
+
+export interface Day {
+  readonly spot: Spot;
+  /** Midnight, as the app counts hours. */
+  readonly midnight: number;
+  readonly looks: readonly Look[];
+  /** The hour under the orange line, and where numbers beside it stand. */
+  readonly here: Look;
+  readonly now: { readonly i: number; readonly x: number; readonly side: 1 | -1 };
+  readonly w: number;
+  readonly hours: Hours;
+}
+export interface Row {
+  readonly high: number;
+  /** The row with its top at `y`, and the number that lies over the orange line. */
+  draw(y: number): { readonly art: string; readonly number: string };
+}
+interface NumberStyle {
+  readonly small?: string;
+  readonly icon?: IconName;
+}
+/** The number of a row at the orange line, in the colour of its check. */
+export const numberOf = ({ now, here }: Day, y: number, id: CheckId, words: string, style: NumberStyle = {}): string =>
+  pill(now.x, y, now.side, words, { verdict: checkOf(here.call, id), ...style });
+export const verdictOf = ({ here }: Day, id: CheckId): Verdict | undefined => checkOf(here.call, id);
+/** An hour with nothing to say. */
+export const dot = (x: number, y: number): string => `<circle cx="${f(x)}" cy="${f(y + 19)}" r="1.600" fill="${BAR}"/>`;

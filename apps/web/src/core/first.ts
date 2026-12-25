@@ -1,7 +1,7 @@
 /** What an open without a link shows: where the pilot last was, or on a first visit where he may fly, at an hour that is worth a look. */
 import { homeOf, xy } from '@av/pilot';
 import { solarPosition } from '@av/solar';
-import { scaleOfZoom } from './link.ts';
+import { scaleOfZoom } from './link/index.ts';
 import { S } from './state.ts';
 import { dayOf, heldToDay, hourOf } from './time.ts';
 import { clockNow, middle, nowT } from './world.ts';

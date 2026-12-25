@@ -1,0 +1,96 @@
+/** Runs and frames as the forecast API serves them, with only what the feed reads. */
+import type { PinnedBuild, PointFrame } from '@av/client';
+import { DEFAULT_PRODUCT } from '@av/contracts/models';
+
+export const HOUR = 3_600_000;
+export const NOW = Date.UTC(2026, 7, 13, 8);
+export const CYCLE = Date.UTC(2026, 7, 13, 0);
+export const PLACE = { lat: 47.1, lon: 11.3 };
+/** Frames for the first hours of a run. */
+export const firstHours = (count: number): readonly number[] => Array.from({ length: count }, (_, i) => i + 1);
+
+interface Run {
+  readonly model: string;
+  readonly id: string;
+  readonly cycle: number;
+  /** Hours after the cycle that have a frame, and how many of them are on the map. */
+  readonly hours: readonly number[];
+  readonly shown?: number;
+}
+export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run): PinnedBuild =>
+  ({
+    expiresAtMs: NOW + 48 * HOUR,
+    manifest: {
+      model,
+      buildId: id,
+      cycle: new Date(cycle).toISOString(),
+      createdAt: new Date(cycle + 4 * HOUR).toISOString(),
+      expiresAt: new Date(NOW + 48 * HOUR).toISOString(),
+      mapFrameCount: shown,
+      layers: DEFAULT_PRODUCT.layers,
+      method: { id: 'm', hash: 'h' },
+      frames: hours.map(h => ({ id: `f${h}`, validTime: new Date(cycle + h * HOUR).toISOString() })),
+      surfaces: [{ kind: 'native', profiles: {} }],
+      descriptors: { layers: {}, bounds: [-180, -90, 180, 90] }
+    }
+  }) as unknown as PinnedBuild;
+
+export const valid = (value: number) => ({
+  status: 'valid',
+  value,
+  support: 0,
+  interpolated: true,
+  surfaceId: 'native'
+});
+type Values = Readonly<Record<string, unknown>>;
+const LAYERS: Values = {
+  'wind-10m-u': valid(-2),
+  'wind-10m-v': valid(0),
+  'wind-gust-10m': valid(6),
+  'precip-rate': valid(0),
+  'sfc-temp-c': valid(20),
+  'sfc-dewpoint-c': valid(8),
+  'thermal-velocity': valid(1.8),
+  'thermal-top-msl': valid(2900),
+  'surface-lcl-msl': valid(2600),
+  'cape-jkg': valid(100),
+  'cloud-cover-total': valid(40),
+  'cloud-cover-low': valid(30)
+};
+/** Height, m, pressure, hPa, and temperature, °C, of each level. */
+const LEVELS = [
+  [1200, 880, 18],
+  [2000, 800, 12],
+  [3000, 710, 4]
+] as const;
+/** A frame of an ordinary afternoon. */
+export const frameOf = (id: string, layers: Values = {}, change: Values = {}): PointFrame =>
+  ({
+    id,
+    validTime: '',
+    intervalStart: null,
+    intervalEnd: null,
+    layers: { ...LAYERS, ...layers },
+    profile: {
+      status: 'valid',
+      modelTerrainM: 1000,
+      surfacePressureHpa: 900,
+      levels: LEVELS.map(([heightM, pressureHpa, temperatureC]) => ({
+        heightM,
+        pressureHpa,
+        temperatureC,
+        dewPointC: 2,
+        uWindMps: -3,
+        vWindMps: 1,
+        omegaPaS: -1
+      }))
+    },
+    derived: {
+      effectiveCloudLimitM: null,
+      mixedLayerLclM: null,
+      cuPotentialM: 300,
+      overdeveloped: false,
+      cloudCapped: true
+    },
+    ...change
+  }) as unknown as PointFrame;

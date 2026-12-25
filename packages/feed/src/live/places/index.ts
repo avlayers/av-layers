@@ -1,6 +1,17 @@
 /** Launches of the catalogue, places a pilot picks, and the search. */
-import { bareSpot, isBare, spotOn, spotReach, xy, type LatLon, type Pos, type Relief, type Spot } from '@av/pilot';
-import type { Box } from '../../feed.ts';
+import {
+  bareSpot,
+  isBare,
+  spotOn,
+  spotReach,
+  squareAround,
+  xy,
+  type Box,
+  type LatLon,
+  type Pos,
+  type Relief,
+  type Spot
+} from '@av/pilot';
 import { blank, ready, valueOf, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { createFind } from './find.ts';
@@ -24,7 +35,7 @@ const MOST_LISTS = 40;
 function around([x0, y0, x1, y1]: Box): Box {
   const at: Pos = [(x0 + x1) / 2, (y0 + y1) / 2];
   const reach = Math.max(spotReach(at), (x1 - x0) / 2, (y1 - y0) / 2);
-  return [at[0] - reach, at[1] - reach, at[0] + reach, at[1] + reach];
+  return squareAround(at, reach);
 }
 
 export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
@@ -66,9 +77,8 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
     /** The launches of a list whose ground did not load: nothing can be said about them. */
     lost: (list: readonly Spot[]): readonly Spot[] => (groundless.has(list) ? list.filter(isBare) : []),
     spot(place: LatLon, name = ''): Reading<Spot> {
-      const [x, y] = xy(place.lat, place.lon);
-      const reach = spotReach([x, y]);
-      const land = relief([x - reach, y - reach, x + reach, y + reach], FINE);
+      const at = xy(place.lat, place.lon);
+      const land = relief(squareAround(at, spotReach(at)), FINE);
       if (land.state !== 'ready') return land;
       const spot = spotOn(land.value, { ...place, id: idOf(place.lat, place.lon), name, area: '', kind: 'pin' });
       return spot ? ready(spot) : blank('outside');

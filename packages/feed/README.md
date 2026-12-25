@@ -18,8 +18,10 @@ call. The same question gives the same object until something new is known.
 - [feed.ts](src/feed.ts): the questions. Heights are metres, speeds m/s, hours
   count from the midnight that began today at the place.
 - [gaps.ts](src/gaps.ts): what no server supplies yet. Serving one means
-  replacing its `unserved('…')` in [live](src/live/index.ts).
+  taking its door out of `UNSERVED` in [live](src/live/index.ts).
 - [live/asks.ts](src/live/asks.ts): loading, keeping, releasing, passing over.
 - [live/air.ts](src/live/air.ts): the only file that knows the server's names.
+- [live/server.ts](src/live/server.ts): how much is asked for at once, and how
+  much is held.
 - [`@av/sample`](../sample/README.md) answers the same questions from an
   invented week.
