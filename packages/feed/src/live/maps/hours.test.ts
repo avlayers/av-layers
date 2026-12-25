@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_CUMULUS } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, CLOUD_SPREADS } from '@av/contracts/wind-data';
 import { call, facts, PILOTS, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
+import type { Standing } from '../../feed.ts';
 import { hourAt, windDown, type Readers } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
@@ -21,6 +22,85 @@ describe('the wind on a slope below the lowest served height', () => {
   });
   it('does not guess further than half a kilometre', () => {
     expect(windDown(0, level(2000, 12), level(2150, 13), [1, 0]).wind[0]).toBe(9);
+  });
+});
+
+describe('an hour out of the tiles', () => {
+  /* land at 1,500 m, 2 m/s from the west on it, 6 m/s 100 m up and 1 m/s more every 100 m */
+  const TILES: Readers = {
+    ground: () => 1500,
+    ten: () => [2, 0],
+    stack: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
+    gust: () => 7,
+    rain: () => 0.2,
+    storm: () => 1,
+    cover: () => 0.4,
+    lowCover: () => 0.3,
+    climb: () => 1.6,
+    top: () => 2900,
+    base: () => 2700,
+    tier: () => CLOUD_CUMULUS
+  };
+  const when = { at: 7, hour: 13 };
+  const read = (more: Partial<Readers> = {}, place: Partial<Standing> = {}) =>
+    hourAt({ ...TILES, ...more }, when, { lat: 47, lon: 11, ...place });
+  it('has what they say, and a gap for what they never hold', () => {
+    expect(read()).toEqual({
+      ...when,
+      ...{
+        rough: false,
+        ground: 1500,
+        pressure: null,
+        temp: null,
+        dew: null,
+        u: 2,
+        v: 0,
+        gust: 7,
+        rain: 0.2,
+        storm: 1
+      },
+      ...{ risks: null, cape: null, sight: null, cover: { all: 0.4, low: 0.3, mid: null, high: null } },
+      bands: { low: 3500, mid: 7500 },
+      lift: { top: 2700, climb: 1.6, base: 2700, cloudTop: null, clouds: 'cumulus' },
+      levels: [level(1600, 6), level(1750, 7.5), level(2000, 10)]
+    });
+  });
+  it('is none outside the forecast', () => {
+    expect([read({ ground: () => null }), read({ ten: () => null })]).toEqual([null, null]);
+    const [ten, twoHundredFifty] = [TILES.stack[0]!, [250, () => null] as const];
+    expect(read({ stack: [ten, twoHundredFifty] })!.levels).toEqual([level(1600, 6)]);
+  });
+  it('gives a launch under the lowest wind a level of its own, and ground under that', () => {
+    const { levels, ground, rough } = read({}, { alt: 1400 })!;
+    expect([levels[0], levels.length, ground, rough]).toEqual([
+      level(1430, expect.closeTo(4.3) as number),
+      4,
+      1405,
+      false
+    ]);
+    expect(read({}, { alt: 1570 })!.levels).toHaveLength(3);
+    expect(read({}, { alt: 1400, flat: true })!.levels).toHaveLength(3);
+    /* a valley wind from the other side: which one blows here is a guess */
+    expect(read({ ten: () => [-5, 0] }, { alt: 1400 })!.rough).toBe(true);
+  });
+  it('knows its clouds by the kind the server gives them', () => {
+    const lift = (more: Partial<Readers>) => read(more)!.lift;
+    const kinds = [0, CLOUD_CUMULUS, CLOUD_SPREADS, null].map(tier => lift({ tier: () => tier }).clouds);
+    expect(kinds).toEqual(['none', 'cumulus', 'spread', null]);
+    /* lift ends at the base of cumulus, and only of those */
+    expect([lift({ tier: () => 0 }).top, lift({ tier: () => null }).top, lift({ top: () => 2600 }).top]).toEqual([
+      2900, 2900, 2600
+    ]);
+    expect([lift({ base: () => 1500 }), lift({ base: () => null }), lift({ top: () => null })]).toMatchObject([
+      { base: null, top: 2900 },
+      { base: null, top: 2900 },
+      { base: 2700, top: null }
+    ]);
+  });
+  it('is rough under more low cloud than cumulus make: it may hang at the launch', () => {
+    const isRough = (low: number | null, base: number | null = 2700) =>
+      read({ lowCover: () => low, base: () => base })!.rough;
+    expect([isRough(0.51), isRough(0.5), isRough(null), isRough(0.9, null)]).toEqual([true, false, false, false]);
   });
 });
 
