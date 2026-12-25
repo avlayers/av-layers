@@ -3,7 +3,7 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { act, toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { assign, S } from '../core/state.ts';
 import { requestPlace } from './open.ts';
 
 /** Scale of the map for a link that has a place but no view, px per unit. */
@@ -16,9 +16,9 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   }
   if (theme) S.theme = theme;
   if (model) S.model = model;
-  if (layer) Object.assign(S.map, { layer, bare: false });
+  if (layer) assign(S.map, { layer, hidesLayer: false });
   if (height) S.map.height = height;
-  Object.assign(S.map, map);
+  assign(S.map, map);
 }
 function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
   S.route = { ...S.route, points, overGround, speed: speed ?? S.route.speed };

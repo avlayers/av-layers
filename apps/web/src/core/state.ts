@@ -283,12 +283,17 @@ const initial = (): State => ({
 });
 
 export const S: State = initial();
+/** `Object.assign` with a type check, for changes to several fields. */
+export const assign = <T extends object>(target: T, values: Partial<T>): void => {
+  Object.assign(target, values);
+};
 /** Puts everything back to how a first visit starts, then applies `change`. @internal */
 export function reset(change: Partial<State> = {}): void {
   const { map } = S;
   const { map: first, ...rest } = initial();
-  /* the map on the page looks at this very object */
-  Object.assign(S, rest, change, { map: Object.assign(map, first, change.map) });
+  /* the map on the page reads this object, so it is not replaced */
+  assign(map, { ...first, ...change.map });
+  assign(S, { ...rest, ...change, map });
 }
 export const isDark = (): boolean => S.theme === 'slate';
 /** The open page of the launch, null while its first one or another pane is open. */

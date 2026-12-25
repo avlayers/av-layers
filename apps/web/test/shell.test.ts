@@ -84,7 +84,7 @@ describe('the keyboard focus', () => {
   it('moves any slider in both directions', async () => {
     const dead: string[] = [];
     const seen = (): string => JSON.stringify([S.t, S.map, S.wing, S.glide, S.zone, S.guide]);
-    for (const name of ['map', 'glide', 'layers', 'zone', 'guide thing']) {
+    for (const name of ['map', 'glide', 'layers', 'zone', 'guide topic']) {
       await phone.walk(SCREENS[name]!);
       for (const { dataset } of root.querySelectorAll<HTMLElement>('[role=slider][tabindex="0"]')) {
         const slide = `[data-slide="${dataset['slide']}"]`;

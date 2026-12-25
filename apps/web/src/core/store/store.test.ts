@@ -200,10 +200,10 @@ describe('stored data that are not valid', () => {
   });
   it('are ignored field by field', () => {
     const limits = { wind: kmh(19), gust: 'x', land: kmh(18), climb: 2 };
-    const map = { layer: 'magic', fade: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
+    const map = { layer: 'magic', opacity: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
     open(phoneWith({ [PILOT]: JSON.stringify({ pilot: 'xc', limits }), [MAP]: JSON.stringify(map) }).store);
     expect(S.limits).toEqual({ ...PILOTS.xc, wind: kmh(19), land: kmh(18), climb: 2 });
-    expect(S.map).toMatchObject({ layer: 'call', fade: 1, mark: 'arrow', wind: false, airspace: true });
+    expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
   });
   it('a full or blocked storage is reported and causes no error', () => {
     const full: Store = {

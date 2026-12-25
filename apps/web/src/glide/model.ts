@@ -115,9 +115,9 @@ export function glideGoal(): Pos | null {
   if (!map) return null;
   const fields = (valueOf(fieldsAround()) ?? []).flatMap(({ at }) => {
     const line = lineTo(map, at);
-    return line?.ok ? [{ at, arrive: line.arrivalHeight }] : [];
+    return line?.ok ? [{ at, height: line.arrivalHeight }] : [];
   });
-  return minBy(fields, ({ arrive }) => -arrive)?.at ?? null;
+  return minBy(fields, ({ height }) => -height)?.at ?? null;
 }
 
 /* ---- verdict ---- */

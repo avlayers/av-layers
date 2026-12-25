@@ -5,7 +5,7 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
-import { middle, OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
+import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
 import { MAIN, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 
@@ -25,13 +25,13 @@ function show(id: LayerId): void {
   map.layer = map.layer === id && !map.hidesLayer ? 'call' : id;
   map.hidesLayer = false;
   /* the speed layer shows with the moving lines */
-  if (map.layer === 'speed' && !map.wind) Object.assign(map, { wind: true, flow: true });
+  if (map.layer === 'speed' && !map.wind) assign(map, { wind: true, flow: true });
 }
 /** Selects barbs or arrows, or hides the ones that show. */
 function toggleMarks(mark: 'barb' | 'arrow'): void {
   const { map } = S;
   const isShown = map.marks && map.mark === mark;
-  Object.assign(map, isShown ? { marks: false, flow: true } : { marks: true, mark });
+  assign(map, isShown ? { marks: false, flow: true } : { marks: true, mark });
 }
 define({
   layers() {

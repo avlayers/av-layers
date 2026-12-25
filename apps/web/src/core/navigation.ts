@@ -1,5 +1,5 @@
 /** Opens and closes full pages and panes. Closing a page returns to the one it was opened from. */
-import { S, type FullPage, type Pane } from './state.ts';
+import { assign, S, type FullPage, type Pane } from './state.ts';
 
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
@@ -20,11 +20,11 @@ export function showMap(): void {
   S.full = null;
   S.fullHistory = [];
   if (!S.sent) return;
-  Object.assign(S, S.sent.own);
+  assign(S, S.sent.own);
   S.sent = null;
 }
 /** Opens a pane in its initial state. */
 export function openPane(pane: Pane): void {
   showMap();
-  Object.assign(S, { pane, page: null, week: false, tall: false, frame: null });
+  assign(S, { pane, page: null, week: false, tall: false, frame: null });
 }

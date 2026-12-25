@@ -57,8 +57,13 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
   const values = facts(hour, spot);
   const landing = landingWindAtMs(spot, ms, choice);
-  const around = { shut: airspaceAt(spot), ...(landing === undefined ? {} : { landing: landing?.speed ?? null }) };
-  const made: Assessment = { facts: values, call: call(values, spot, limitsNow(), around) };
+  const made: Assessment = {
+    facts: values,
+    call: call(values, spot, limitsNow(), {
+      airspace: airspaceAt(spot),
+      ...(landing === undefined ? {} : { landing: landing?.speed ?? null })
+    })
+  };
   if (byMoment.size > MAX) byMoment.clear();
   byMoment.set(key, made);
   return made;

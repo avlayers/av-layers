@@ -2,7 +2,7 @@
 import { windHeight, type WindHeight } from '@av/feed';
 import { LIMIT_RANGES, PILOT_IDS, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
-import { OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
+import { assign, OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
 import { each, flag, oneOf, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
 
@@ -77,7 +77,7 @@ export const SETTINGS: readonly Entry[] = [
       const fields = fieldsIn(text);
       S.pilot = oneOf(PILOT_IDS)(fields['pilot'], S.pilot);
       S.limits = limits(fields['limits'], PILOTS[S.pilot]);
-      Object.assign(S, pilotReader(fields, S));
+      assign(S, pilotReader(fields, S));
     }
   },
   {
@@ -85,8 +85,8 @@ export const SETTINGS: readonly Entry[] = [
     write: () => JSON.stringify(ownSettings(mapNow())),
     read(text) {
       const fields = fieldsIn(text);
-      Object.assign(S, lookReader(fields, S));
-      Object.assign(S.map, mapReader(fields, S.map));
+      assign(S, lookReader(fields, S));
+      assign(S.map, mapReader(fields, S.map));
     }
   }
 ];

@@ -84,6 +84,11 @@ const WEB_FOLDERS = [
 ];
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
+const STATE_WRITES = {
+  selector:
+    'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
+  message: 'Use assign() from core/state.ts, which checks the types.'
+};
 const webFolders = WEB_FOLDERS.flatMap((line, i) =>
   line.map(folder => {
     const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()].join('|');
@@ -96,7 +101,7 @@ const webFolders = WEB_FOLDERS.flatMap((line, i) =>
       ignores: ['**/*.test.ts'],
       rules: {
         'no-restricted-imports': ['error', { patterns }],
-        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, ...(closed ? [later] : [])]
+        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES, ...(closed ? [later] : [])]
       }
     };
   })

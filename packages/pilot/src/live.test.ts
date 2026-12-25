@@ -26,7 +26,7 @@ describe('measured wind', () => {
     }
   });
   it('is compared with the forecast from three readings on', () => {
-    const pair = (measured: number, forecast: number) => ({ seen, said });
+    const pair = (measured: number, forecast: number) => ({ measured, forecast });
     expect(medianDifference([pair(5, 4), pair(6, 4)])).toBeNull();
     expect(medianDifference([pair(5, 4), pair(7, 4), pair(6, 4), { measured: null, forecast: 4 }])).toBe(2);
   });

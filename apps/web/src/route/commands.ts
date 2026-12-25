@@ -4,7 +4,7 @@ import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
-import { ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
+import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { forgetDays } from './days.ts';
@@ -26,7 +26,7 @@ function undo(): void {
   const before = history.at(-1);
   if (!before) return;
   const { points, name, removed } = before;
-  Object.assign(S.route, { points, name, past: history.slice(0, -1), selected: null });
+  assign(S.route, { points, name, history: history.slice(0, -1), selected: null });
   if (removed) S.routes = [removed, ...S.routes];
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
@@ -38,11 +38,11 @@ function change(points: readonly Pos[], name = ''): void {
   }
   if (lineKey(line) === lineKey(S.route.points)) return;
   remember();
-  Object.assign(S.route, { points: line, name });
+  assign(S.route, { points: line, name });
 }
 /** Shows a line while it is dragged. */
 export function pull(points: readonly Pos[]): void {
-  Object.assign(S.route, { points: withoutRepeats(points), name: '' });
+  assign(S.route, { points: withoutRepeats(points), name: '' });
 }
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
@@ -164,7 +164,7 @@ define({
     const point = selectedPoint();
     if (!point) return;
     act('glide');
-    Object.assign(S.glide, { from: { kind: 'spot', at: point.at }, startHeight: heightAt(point.index), back: 'route' });
+    assign(S.glide, { from: { kind: 'spot', at: point.at }, startHeight: heightAt(point.index), back: 'route' });
     S.site = null;
     flyTo(point.at, AT_GLIDE);
   },
